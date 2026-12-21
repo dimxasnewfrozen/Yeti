@@ -225,7 +225,10 @@ internal sealed class LitProgram
 /// </summary>
 internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textures textures, Time time, Instancing instancing, RenderStats stats)
 {
-    /// <summary>The texture unit the directional shadow atlas is bound to: above raylib's material maps (0..11) and batch units (1..4).</summary>
+    /// <summary>
+    /// The texture unit the directional shadow atlas is bound to (<see cref="TextureUnits"/>: 0 albedo, 1–5 the PBR maps,
+    /// 5–8 custom, 9–11 motion data, previous bones and reflections, 12 IBL, 13 bones, 14 and 15 the shadow atlases).
+    /// </summary>
     public const int ShadowSlot = TextureUnits.ShadowMap;
 
     /// <summary>The texture unit the spot/point shadow atlas is bound to.</summary>
@@ -280,7 +283,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     private readonly Matrix4x4[] _cascadeVP = new Matrix4x4[ShadowSettings.MaxCascades];
     private readonly Vector4[] _cascadeRect = new Vector4[ShadowSettings.MaxCascades];
     private readonly Vector4[] _cascadeBias = new Vector4[ShadowSettings.MaxCascades];
-    private Matrix4x4 _legacyVP;
+    private Matrix4x4 _legacyVP; // deprecated pre-cascade lightVP; goes away with the v2 shader ABI (D-077)
     private Matrix4x4[] _spotShadowVP = [];
     private Vector4[] _spotShadowParams = [], _pointShadowParams = [];
     private int _spotShadows, _pointShadows;
@@ -297,7 +300,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     public InstancedDrawer Instancer { get; } = new();
 
     /// <summary>Mesh drawing on the device inside a camera's pass (M19 S7a): what lit mesh, model and instanced draws go through.</summary>
-    public MeshDraw MeshDraw { get; } = new();
+    public MeshDraw MeshDraw { get; } = new() { Stats = stats, Meshlets = GpuInterop.Meshlets };
 
     /// <summary>The entities' last transforms, for motion vectors (M22 S4; the client plugin shares its resource).</summary>
     public MotionVectors Motion { get; set; } = new();
@@ -318,12 +321,25 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         if (program == null)
             log.LogWarning("The built-in 3D lighting shader failed to compile; 3D meshes draw unlit. {Log}", glsl);
         _builtIn = new LitProgram(program ?? GpuProgram.Fallback("lit"));
+        // M23 A6c: on the native device's full tier the built-in lit shader draws through its v2 twin (LitInterface2).
+        if (LitInterface2.AttachTwin(_builtIn.Program, V2ProgramKind.Lit, false, "lit.vert", "lit.frag", defines, "lit (v2)", log))
+        {
+            MeshDraw.V2Black = GpuInterop.CreateTexture(1, 1, TextureFormat.Rgba8, [0, 0, 0, 255], default, name: "v2 unbound unit");
+            LitInterface2.AttachMeshletTwin(_builtIn.Program, "lit.frag", defines, "lit (meshlets, v2)", log); // M23 A7
+        }
         _material = DrawMaterial.Default(White); // raylib's LoadMaterialDefault
         Depth.Load(log);
         Loaded = true;
     }
 
-    internal static string ReadResource(string file)
+    /// <summary>
+    /// An embedded engine shader as v1 programs compile it: its <c>YETI_V2</c> conditionals resolved for v1
+    /// (<see cref="ShaderPreprocessor.StripV2"/>, M23 A6c), so the text is what it was before the v2 guards.
+    /// </summary>
+    internal static string ReadResource(string file) => ShaderPreprocessor.StripV2(ReadResourceRaw(file));
+
+    /// <summary>An embedded engine shader as written (M23 A6c: what the v2 twins compile, <see cref="LitInterface2"/>).</summary>
+    internal static string ReadResourceRaw(string file)
     {
         var name = "Yeti.Graphics.Shaders." + file;
         using var stream = typeof(LitShader).Assembly.GetManifestResourceStream(name)
@@ -379,6 +395,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
             {
                 _skinnedState = 1;
                 _builtInSkinned = new LitProgram(program);
+                LitInterface2.AttachTwin(program, V2ProgramKind.Lit, true, "lit.vert", "lit.frag", _defines, "lit (skinned, v2)", _log);
             }
         }
         return _builtInSkinned;
@@ -606,12 +623,6 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     /// </summary>
     public void SetClusters(bool active) => _clustered = active;
 
-    /// <summary>Whether the current view lights from its light clusters (<see cref="SetClusters"/>).</summary>
-    internal bool ViewClustered => _clustered;
-
-    /// <summary>The lighting model the current view's programs get: 1 PBR, 0 Classic (yeti_lighting.glsl's <c>yetiLightModel</c>).</summary>
-    internal int ViewLightModel => _lightModel;
-
     private void PrepareCascades(ShadowMap map)
     {
         for (var k = 0; k < map.CascadeCount; k++)
@@ -621,7 +632,8 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
             _cascadeRect[k] = ShadowMath.TileRect(k, map.Columns, map.Rows);
             _cascadeBias[k] = new Vector4(c.DepthBias, c.NormalBias, 0f, 0f);
         }
-        // The single-map uniforms: cascade 0, mapped into its atlas tile (identity with one cascade).
+        // The deprecated single-map uniforms (no engine shader reads them; removed with the v2 shader ABI, D-077):
+        // cascade 0, mapped into its atlas tile (identity with one cascade).
         var r = _cascadeRect[0];
         var tile = default(Matrix4x4);
         tile.M11 = r.Z;
@@ -637,6 +649,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     private void Upload(LitProgram p)
     {
         p.Stamp = _stamp;
+        p.Program.ViewVersion++; // M23 A6c: a v2 twin writes its view record again
         var w = p.Program.Begin();
         w.Set(p.ViewPos, _viewPos);
         w.Set(p.ViewDir, _viewDir);
@@ -698,7 +711,9 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
             w.Set(p.ShadowDistance, map.Distance);
             w.Set(p.ShadowKernel, map.Kernel);
 
-            // The pre-cascade single-map uniforms, for surface shaders written against them.
+            // The deprecated pre-cascade single-map uniforms, for old surface shaders written against them. No engine
+            // shader, sample, guide or test reads them; they go away with the v2 shader ABI (D-077). The GLSL
+            // declarations stay until then so the GL shader hash doesn't shift.
             w.Set(p.LightVP, _legacyVP);
             w.Set(p.ShadowTexel, 1f / Math.Max(map.Atlas.Width, map.Atlas.Height));
             w.Set(p.ShadowDepthBias, map.Cascades[0].DepthBias);
@@ -730,6 +745,8 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     {
         if (!Loaded) return;
         _material = default;
+        if (!MeshDraw.V2Black.IsNull && GpuInterop.HasDevice) GpuInterop.Device.Destroy(MeshDraw.V2Black);
+        MeshDraw.V2Black = default;
         _builtIn!.Program.Release();
         _builtIn = null;
         _builtInSkinned?.Program.Release();

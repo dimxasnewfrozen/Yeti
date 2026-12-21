@@ -1,4 +1,5 @@
 #version 450
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
 // GPU particles, pass 3: ages and moves every live particle (Particles.Step: gravity, drag, spin; plus curl-noise
 // turbulence and collision with last frame's scene depth), frees the dead, and appends survivors to the next alive list
 // with their rank among their emitter's particles. Counters are gathered per group in shared memory first.
@@ -33,7 +34,7 @@ shared uint groupDeadBase;
 
 vec3 viewPosition(vec2 uv)
 {
-    float d = textureLod(sceneDepth, uv, 0.0).r;
+    float d = yetiDepth(textureLod(sceneDepth, uv, 0.0).r);
     vec2 ndc = (uv - depthUvRect.xy) / depthUvRect.zw * 2.0 - 1.0;
     vec4 v = depthInverseProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
     return v.xyz / v.w;
@@ -49,7 +50,7 @@ int collide(vec3 world, float thickness, out vec3 hitPoint, out vec3 normal)
     vec3 ndc = clip.xyz / clip.w;
     if (any(greaterThan(abs(ndc.xy), vec2(1.0)))) return 0;
     vec2 uv = depthUvRect.xy + (ndc.xy * 0.5 + 0.5) * depthUvRect.zw;
-    float d = textureLod(sceneDepth, uv, 0.0).r;
+    float d = yetiDepth(textureLod(sceneDepth, uv, 0.0).r);
     if (d >= 1.0) return 0; // sky
     vec3 scene = viewPosition(uv);
     float particleDepth = -(depthView * vec4(world, 1.0)).z;

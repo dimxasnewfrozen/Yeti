@@ -10,8 +10,8 @@ namespace Yeti.Client;
 /// post-processing, <see cref="Graphics.Draw"/> and <see cref="Graphics.RenderPipeline"/> are always added.</para>
 /// <list type="table">
 /// <listheader><term>Flag</term><description>What it adds; what leaving it out means</description></listheader>
-/// <item><term><see cref="Input"/></term><description>The raylib keyboard, mouse, gamepad and touch backend
-/// (<see cref="Input.RaylibInputPlugin"/>). Without it nothing writes <see cref="Yeti.Input.InputDevices"/>: add your own
+/// <item><term><see cref="Input"/></term><description>The keyboard, mouse, gamepad and touch backend
+/// (<see cref="Input.InputBackendPlugin"/>), which reads the client's backend. Without it nothing writes <see cref="Yeti.Input.InputDevices"/>: add your own
 /// backend, or the game runs without input. Needs Core's input plugin (<see cref="DefaultPlugins.Input"/>).</description></item>
 /// <item><term><see cref="Audio"/></term><description>The <c>AudioPlayer</c>, <c>Sounds</c> and <c>Musics</c>
 /// resources and their systems. Without it the audio device isn't opened and those resources don't exist.</description></item>

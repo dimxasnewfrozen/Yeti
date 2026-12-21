@@ -220,9 +220,6 @@ public sealed class CameraOccluders
     /// <summary>Starts drawing a camera (each 3D camera's shadow passes and lit pass): which fades it sees from now on.</summary>
     internal void BeginView(Entity camera, bool ignore) => _viewMask = ViewMaskOf(camera, ignore);
 
-    /// <summary>The current camera's viewer bits.</summary>
-    internal ushort ViewMask => _viewMask;
-
     /// <summary>A fade gathered with <see cref="RawFadeOf"/>, as the current camera sees it: 0 unless one of its viewers is the camera's.</summary>
     internal byte ForView(byte fade, ushort viewers) => fade != 0 && (viewers & _viewMask) != 0 ? fade : (byte)0;
 

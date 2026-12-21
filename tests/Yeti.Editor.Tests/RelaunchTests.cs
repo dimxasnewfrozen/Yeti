@@ -184,4 +184,16 @@ public sealed class RelaunchTests
     [InlineData("--smoke")]
     public void Options_refuse_unknown_flags_and_missing_values(string arg) =>
         Assert.Throws<ArgumentException>(() => EditorOptions.Parse([arg]));
+
+    [Theory]
+    [InlineData("raylib", null)]
+    [InlineData("SDL3", "sdl3")]
+    [InlineData("Vulkan", "vulkan")] // M23: the native Vulkan backend
+    public void The_backend_flag_names_the_editor_windows_backend(string value, string? backend)
+    {
+        var o = EditorOptions.Parse(["--backend", value]);
+        Assert.Equal(value.ToLowerInvariant(), o.Backend);
+        Assert.Equal(backend, o.CreateBackend()?.Name);
+        Assert.Throws<ArgumentException>(() => EditorOptions.Parse(["--backend", "d3d12"]));
+    }
 }

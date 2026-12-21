@@ -92,7 +92,10 @@ public sealed unsafe class RenderPass
     /// <summary>True inside <see cref="Renderable3D.DrawShadows"/>: 3D draws write depth only, from the light's view (a directional cascade, a spot light, or one face of a point light).</summary>
     public bool IsShadowPass => _shadow;
 
-    /// <summary>True when drawing into an off-screen buffer (a <see cref="RenderTarget"/> or the post-processing buffer), where Y is flipped.</summary>
+    /// <summary>
+    /// True when drawing into an off-screen buffer (a <see cref="RenderTarget"/> or the post-processing buffer), where Y is
+    /// flipped; also on the window where the backend draws it the same way (the native Vulkan backend, M23).
+    /// </summary>
     public bool Offscreen { get; private set; }
 
     /// <summary>The camera's viewport on its surface, in surface pixels (logical: window pixels, or target pixels).</summary>
@@ -176,7 +179,7 @@ public sealed unsafe class RenderPass
         _fullWindow = view.FullWindow;
         Camera = view.Entity;
         Stage = stage;
-        Offscreen = surface.Offscreen;
+        Offscreen = surface.FlipY; // the native backend's window too (A6b): drawn flipped like a target
         Viewport = new Rect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
         _shadow = false;
         _active = true;
@@ -737,7 +740,6 @@ internal sealed class CustomKind3D(Renderable3D renderable, RenderPass pass) : R
 public sealed class RenderPipeline
 {
     private readonly List<CustomKind2D> _kinds2D = [];
-    private readonly List<CustomKind3D> _kinds3D = [];
     private readonly List<CustomRenderable3D> _renderables3D = [];
     private readonly List<Hook> _hooks = [];
     private Hook[] _sorted = [];
@@ -782,9 +784,7 @@ public sealed class RenderPipeline
         ArgumentNullException.ThrowIfNull(renderable);
         foreach (var r in _renderables3D)
             if (r.Renderable == renderable) return;
-        var kind = new CustomKind3D(renderable, Pass);
-        _kinds3D.Add(kind);
-        _renderables3D.Add(new CustomRenderable3D(renderable, kind));
+        _renderables3D.Add(new CustomRenderable3D(renderable, new CustomKind3D(renderable, Pass)));
         Version++;
     }
 

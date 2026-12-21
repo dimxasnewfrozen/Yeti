@@ -16,7 +16,6 @@ internal sealed class RaylibClientBackend : ClientBackend
     /// <inheritdoc />
     public override string Name => "raylib";
 
-    internal override bool IsRaylib => true;
 
     internal override IPlatform CreatePlatform() => new RaylibPlatform();
 

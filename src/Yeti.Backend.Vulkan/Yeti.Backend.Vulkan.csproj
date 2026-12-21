@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- M23 (D-077; docs/design/native-vulkan.md): the native Vulkan backend. It reuses the SDL3 backend's window, input,
+       importers and shader toolchain through a project reference (D10, Q8: reference, don't split), and brings its own
+       device: a Vulkan 1.3 instance and device through Vortice.Vulkan, memory through VMA. -->
+  <PropertyGroup>
+    <PackageId>Yeti.Backend.Vulkan</PackageId>
+    <Description>Yeti's native Vulkan client backend (Windows, Linux): an SDL3 window and input with a native Vulkan 1.3 device. Opt in with WindowConfig.Backend = VulkanBackend.Create().</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Backend/Yeti.Backend.csproj" />
+    <!-- The window, input, importers and shader toolchain (design D10). -->
+    <ProjectReference Include="../Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
+    <!-- Backends are hidden from games (D-012, AGENTS rule 2): runtime assets flow, types don't. -->
+    <PackageReference Include="Vortice.Vulkan" PrivateAssets="compile" />
+    <PackageReference Include="Vortice.VulkanMemoryAllocator" PrivateAssets="compile" />
+    <!-- No SDL3-CS here: the window's Vulkan surface and instance extensions come through the SDL3 backend
+         (Sdl3VulkanSurface), so SDL stays inside Yeti.Backend.Sdl3 (D-074). -->
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Keeps only the win-x64 and linux-x64 VMA natives (design D10), here and in every project that references this
+         package (buildTransitive). -->
+    <None Include="buildTransitive/Yeti.Backend.Vulkan.targets" Pack="true" PackagePath="buildTransitive/Yeti.Backend.Vulkan.targets" />
+  </ItemGroup>
+  <Import Project="buildTransitive/Yeti.Backend.Vulkan.targets" />
+  <Import Project="../Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
+  <ItemGroup>
+    <!-- The native device's tests share the SDL3 tests' serial device collection (no two Vulkan devices at once). -->
+    <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
+  </ItemGroup>
+</Project>

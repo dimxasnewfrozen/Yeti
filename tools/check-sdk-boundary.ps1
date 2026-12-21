@@ -16,7 +16,10 @@
     and the SDL3 backend reaches raylib's audio and decoders only through its Yeti.Backend.Raylib project reference.
     Likewise the SDL3 backend's libraries (SDL3-CS and its native packages, Glslang.NET, Vortice.SpirvCross,
     Vortice.SPIRV, SharpGLTF.Core) may be referenced only by Yeti.Backend.Sdl3 and Yeti.Backend.Sdl3.Tests (D-074); SharpGLTF.Core
-    also by Yeti.Import.Tests, which reads converted GLB files with it. The build-time texture encoder (BCnEncoder.Net,
+    also by Yeti.Import.Tests, which reads converted GLB files with it. The native Vulkan backend's libraries
+    (Vortice.Vulkan, Vortice.VulkanMemoryAllocator; D-077) may be referenced only by Yeti.Backend.Vulkan and by
+    Yeti.Backend.Sdl3.Tests, which holds its tests (they share the serial SDL3 device collection). The Vortice namespace
+    is already banned in samples (Vortice.Vulkan included). The build-time texture encoder (BCnEncoder.Net,
     CommunityToolkit.HighPerformance; D-075) may be referenced only by Yeti.Import and Yeti.Import.Tests.
     Exits 0 when clean and 1 otherwise. Runs on Windows PowerShell 5.1 and PowerShell 7 (Windows and Linux).
 
@@ -58,10 +61,13 @@ $failures = New-Object System.Collections.Generic.List[string]
 # Backend package references: each package only in these projects (by file name), anywhere in the repo.
 $raylibAllowed = @('Yeti.Backend.Raylib.csproj', 'Yeti.Backend.Raylib.Tests.csproj')
 $sdl3Allowed = @('Yeti.Backend.Sdl3.csproj', 'Yeti.Backend.Sdl3.Tests.csproj')
+$vulkanAllowed = @('Yeti.Backend.Vulkan.csproj', 'Yeti.Backend.Sdl3.Tests.csproj')
 $packageRules = @(
     @{ Packages = @('Raylib-cs'); Allowed = $raylibAllowed; Why = 'only the raylib backend may (D-073)' },
     @{ Packages = @('SDL3-CS', 'SDL3-CS.Windows', 'SDL3-CS.Linux', 'SDL3-CS.MacOS', 'Glslang.NET', 'Vortice.SpirvCross', 'Vortice.SPIRV')
        Allowed = $sdl3Allowed; Why = 'only the SDL3 backend may (D-074)' },
+    # M23 (D-077): the native Vulkan backend's binding and allocator.
+    @{ Packages = @('Vortice.Vulkan', 'Vortice.VulkanMemoryAllocator'); Allowed = $vulkanAllowed; Why = 'only the native Vulkan backend may (D-077)' },
     @{ Packages = @('SharpGLTF.Core'); Allowed = $sdl3Allowed + @('Yeti.Import.Tests.csproj')
        Why = 'only the SDL3 backend (D-074) and the FBX converter tests may' },
     # M21 (D-075 A1): the texture encoder runs at build time only, inside Yeti.Import.
@@ -117,5 +123,5 @@ if ($failures.Count -gt 0) {
     exit 1
 }
 
-Write-Host "SDK boundary check passed: $($files.Count) sample file(s) reference no backend library; raylib packages only in $($raylibAllowed -join ', '); SDL3 backend packages only in $($sdl3Allowed -join ', ')." -ForegroundColor Green
+Write-Host "SDK boundary check passed: $($files.Count) sample file(s) reference no backend library; raylib packages only in $($raylibAllowed -join ', '); SDL3 backend packages only in $($sdl3Allowed -join ', '); Vulkan backend packages only in $($vulkanAllowed -join ', ')." -ForegroundColor Green
 exit 0

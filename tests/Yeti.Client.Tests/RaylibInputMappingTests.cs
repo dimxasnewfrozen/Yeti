@@ -1,4 +1,3 @@
-#pragma warning disable CS0618 // RaylibInputPlugin is obsolete (M20); these tests check that ClientPlugin still adds it on raylib
 using Yeti.Backend.Raylib;
 using Yeti.Client.Input;
 using Yeti.Input;
@@ -65,11 +64,11 @@ public class RaylibInputMappingTests
     }
 
     [Fact]
-    public void ClientPlugin_adds_raylib_input_backend()
+    public void ClientPlugin_adds_the_input_backend_on_raylib()
     {
         var app = new App();
         app.AddPlugin(new ClientPlugin());
-        Assert.True(app.HasPlugin<RaylibInputPlugin>());
+        Assert.True(app.HasPlugin<InputBackendPlugin>());
         Assert.True(app.Resources.Contains<InputDevices>());
     }
 

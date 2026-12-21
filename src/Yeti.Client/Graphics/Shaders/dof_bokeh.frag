@@ -7,10 +7,14 @@
 // that spread over it (the out-of-focus foreground's soft edge over a sharp background).
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;   // dof_prepare's output: colour, signed radius (half-resolution pixels)
 uniform vec2 texel;           // 1 / half size
 uniform float maxRadius;      // half-resolution pixels
 uniform float spacing;        // how fast the spiral grows: the ring step in pixels at radius 1
+#endif
 
 out vec4 finalColor;
 

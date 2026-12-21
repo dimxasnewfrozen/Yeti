@@ -7,7 +7,7 @@
       1. its resolved NuGet packages, transitive included (dotnet list package --include-transitive),
          for any forbidden graphics package, and
       2. its transitive project references (from obj/project.assets.json) for Yeti.Client, Yeti.Editor or a client
-         backend (Yeti.Backend, Yeti.Backend.Raylib, Yeti.Backend.Sdl3, and any later Yeti.Backend.*), and
+         backend (Yeti.Backend, Yeti.Backend.Raylib, Yeti.Backend.Sdl3, Yeti.Backend.Vulkan, and any later Yeti.Backend.*), and
       3. that it doesn't copy Valve's steam_api library (YetiSteamSdk, M21 ST2) unless it opts in with
          YetiSteamServer=true. Yeti.Steam itself is headless and allowed; Valve's native library is not, by default.
     Exits 0 when every project is clean and 1 otherwise. Runs on Windows PowerShell 5.1 and PowerShell 7
@@ -55,7 +55,9 @@ $headless = @(
 )
 $forbiddenPackages = @('Raylib-cs', 'ImGui.NET',
     # M20 (D-074): the SDL3 backend's window, GPU, shader-compiler and glTF libraries.
-    'SDL3-CS', 'SDL3-CS.Windows', 'SDL3-CS.Linux', 'SDL3-CS.MacOS', 'Glslang.NET', 'Vortice.SpirvCross', 'Vortice.SPIRV', 'SharpGLTF.Core')
+    'SDL3-CS', 'SDL3-CS.Windows', 'SDL3-CS.Linux', 'SDL3-CS.MacOS', 'Glslang.NET', 'Vortice.SpirvCross', 'Vortice.SPIRV', 'SharpGLTF.Core',
+    # M23 (D-077): the native Vulkan backend's binding and allocator.
+    'Vortice.Vulkan', 'Vortice.VulkanMemoryAllocator')
 $forbiddenProjects = @('Yeti.Client', 'Yeti.Editor', 'Yeti.Backend')
 # M19 (D-073): every client backend package is graphics, whatever its name after Yeti.Backend.
 $forbiddenProjectPrefix = 'Yeti.Backend.'

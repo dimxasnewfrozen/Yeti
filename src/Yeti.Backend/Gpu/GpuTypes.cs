@@ -419,9 +419,18 @@ internal sealed record ImageData(int Width, int Height, TextureFormat Format, by
 /// sampled ones compute passes write: what volumetric fog's froxel volumes need. SDL3 asks
 /// <c>SDL_GPUTextureSupportsFormat</c> (true on Vulkan; Metal lacks 3D storage writes on some older GPUs); GL 3.3: false.
 /// </param>
+/// <param name="TimestampsPerFrame">
+/// How many <see cref="ICommandList.Timestamp"/> marks one frame holds; later ones are dropped. GL: 64. 0 (the default)
+/// with <see cref="TimestampQueries"/> is <see cref="DeviceOptions.DefaultTimestampsPerFrame"/>.
+/// </param>
 internal readonly record struct GpuCaps(
     int MaxTextureSize, int MaxMsaa, bool TimestampQueries, bool SamplerObjects, int FramesInFlight, bool DebugGroups,
-    bool Compute = false, bool StorageBuffers = false, bool IndirectDraws = false, bool Textures3D = false, bool StorageTextures3D = false);
+    bool Compute = false, bool StorageBuffers = false, bool IndirectDraws = false, bool Textures3D = false, bool StorageTextures3D = false,
+    int TimestampsPerFrame = 0)
+{
+    /// <summary>The timestamp marks a frame holds: 0 without <see cref="TimestampQueries"/>, else <see cref="TimestampsPerFrame"/> or the default.</summary>
+    public int TimestampCapacity => !TimestampQueries ? 0 : TimestampsPerFrame > 0 ? TimestampsPerFrame : DeviceOptions.DefaultTimestampsPerFrame;
+}
 
 /// <summary>
 /// The backend's coordinate conventions (docs/design/backend-abstraction.md 2.5). C# always works in OpenGL clip
@@ -436,13 +445,42 @@ internal readonly record struct GpuCaps(
 /// <param name="ClipDepthZeroToOne">Clip-space depth is 0..1 (SDL3) instead of -1..1 (GL); the vertex wrapper maps GL's range onto it.</param>
 /// <param name="FragCoordOriginTopLeft"><c>gl_FragCoord</c>'s origin is the top-left instead of the bottom-left (GL and SDL3: false).</param>
 /// <param name="FlipClipY">The vertex wrapper negates <c>gl_Position.y</c> (SDL3: true), so NDC -1 lands on memory row 0 as on GL.</param>
-internal readonly record struct GpuConventions(bool OffscreenFlipY, bool ClipDepthZeroToOne, bool FragCoordOriginTopLeft, bool FlipClipY = false)
+/// <param name="WindowFlipY">
+/// M23 A6b (D-077): the window is drawn like an off-screen target (Y flipped, rectangles from its top row), so the back
+/// buffer is top-row-first and is presented without a flip (the native Vulkan backend). GL and SDL3: false, the window
+/// keeps GL's layout.
+/// </param>
+/// <param name="ReverseZ">
+/// M23 A6b (D-077): depth targets hold reverse-Z (near 1, far 0) although v1 programs and C# keep writing standard depth
+/// tests and clear values: the device inverts the depth range, flips the compares and converts depth clear values and
+/// readbacks. Shaders that read a depth texture decode it with <c>yetiDepth</c> (<c>yeti_platform.glsl</c>, which also
+/// defines <c>YETI_V2_TARGET</c>). The native Vulkan backend: true.
+/// </param>
+internal readonly record struct GpuConventions(
+    bool OffscreenFlipY, bool ClipDepthZeroToOne, bool FragCoordOriginTopLeft, bool FlipClipY = false, bool WindowFlipY = false, bool ReverseZ = false)
 {
     /// <summary>OpenGL's conventions.</summary>
     public static GpuConventions OpenGl => new(true, false, false);
 
     /// <summary>The SDL3 GPU backend's conventions: GL's layout, with 0..1 clip depth and clip Y negated in the vertex wrapper.</summary>
     public static GpuConventions Sdl3 => new(true, true, false, FlipClipY: true);
+
+    /// <summary>
+    /// The native Vulkan backend's v1 conventions on the full tier (M23 A6b, D-077 A6 answers): SDL3's toolchain and
+    /// off-screen layout, with the window drawn like an off-screen target (every camera image is top-row-first, the window
+    /// presented without a flip) and reverse-Z depth.
+    /// </summary>
+    public static GpuConventions Native => new(true, true, false, FlipClipY: true, WindowFlipY: true, ReverseZ: true);
+
+    /// <summary>
+    /// Whether every image a camera draws (off-screen targets and the window) has its top row first in memory: with
+    /// <see cref="WindowFlipY"/>, or without an off-screen flip. GL and SDL3: false (the window keeps GL's layout). Atlases
+    /// (shadow, IBL, impostor tiles) are drawn unflipped on every backend and read through <c>yetiNdcToUv</c>.
+    /// </summary>
+    public bool TopRowFirst => WindowFlipY || !OffscreenFlipY;
+
+    /// <summary>A v1 depth value (standard: near 0, far 1) as a depth target holds it: 1 − <paramref name="depth"/> with <see cref="ReverseZ"/>.</summary>
+    public float StoredDepth(float depth) => ReverseZ ? 1f - depth : depth;
 }
 
 /// <summary>How the device is created.</summary>
@@ -458,8 +496,27 @@ internal readonly record struct GpuConventions(bool OffscreenFlipY, bool ClipDep
 /// SDL3: load-time uploads are batched into one command buffer, submitted at the next frame or once this many bytes
 /// are staged (default 64 MB). GL ignores it.
 /// </param>
+/// <param name="TimestampsPerFrame">
+/// The native Vulkan device: GPU timestamp queries one frame may record (the render graph uses two per pass, the
+/// profiler two per timed section); more are dropped with one warning. 0 (the default) is
+/// <see cref="DefaultTimestampsPerFrame"/>. Other devices ignore it.
+/// </param>
+/// <param name="HeapTextures">
+/// The native Vulkan device (M23 A5): texture slots in the bindless heap (sampled and storage images share them); 0 is
+/// the default (16,384), clamped to the GPU's limits. Other devices ignore it.
+/// </param>
+/// <param name="HeapBuffers">The native device: storage buffer slots in the heap; 0 is the default (4,096).</param>
+/// <param name="HeapSamplers">The native device: sampler slots in the heap; 0 is the default (256).</param>
 internal readonly record struct DeviceOptions(
-    bool Debug = false, int TransientRingBytes = 4 << 20, string? AppName = null, string? ShaderCacheDirectory = null, int LoadBatchBytes = 64 << 20);
+    bool Debug = false, int TransientRingBytes = 4 << 20, string? AppName = null, string? ShaderCacheDirectory = null, int LoadBatchBytes = 64 << 20,
+    int TimestampsPerFrame = 0, int HeapTextures = 0, int HeapBuffers = 0, int HeapSamplers = 0)
+{
+    /// <summary>The timestamp queries a frame may record when <see cref="TimestampsPerFrame"/> is 0: 512 (256 timed passes).</summary>
+    public const int DefaultTimestampsPerFrame = 512;
+
+    /// <summary><see cref="TimestampsPerFrame"/>, or the default when it is 0 or less.</summary>
+    public int TimestampCapacity => TimestampsPerFrame > 0 ? TimestampsPerFrame : DefaultTimestampsPerFrame;
+}
 
 /// <summary>One GPU timestamp from a completed frame.</summary>
 /// <param name="Frame">The device frame it was recorded in.</param>

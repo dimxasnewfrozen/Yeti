@@ -60,7 +60,6 @@ internal sealed class FoliageLayerState
     public FoliageLayer Layer;
     public long Seen;
     public bool OnGpu;
-    public bool Warned;
     public TerrainData? Terrain;
     public readonly FoliagePlacementRules Rules = new();
     /// <summary>The ring radius (scaled).</summary>

@@ -16,6 +16,15 @@ namespace Yeti.Backend;
 /// </summary>
 internal static class DeviceSelfTest
 {
+    /// <summary>
+    /// The debug switch that asks for the self-test (<c>YETI_DEBUG_DEVICE_SELFTEST=1</c>): read by the client runner, and
+    /// by a backend that has a self-test of its own to run when it makes its device (the native Vulkan backend, M23).
+    /// </summary>
+    internal const string Variable = "YETI_DEBUG_DEVICE_SELFTEST";
+
+    /// <summary>Whether <see cref="Variable"/> asks for the self-test in this process.</summary>
+    internal static bool Requested => Environment.GetEnvironmentVariable(Variable) == "1";
+
     private const int Size = 64;
 
     // Both go through ShaderPreprocessor: vertexPosition gets its location, main is wrapped, yeti_platform.glsl is generated.

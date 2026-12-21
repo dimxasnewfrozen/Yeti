@@ -51,6 +51,18 @@ internal static class SdkBoundary
     /// <summary>Test projects that may reference SharpGLTF.Core besides the SDL3 backend: the FBX converter's tests (M21, D-075).</summary>
     public static readonly string[] SharpGltfAlsoAllowed = ["Yeti.Import.Tests.csproj"];
 
+    /// <summary>The native Vulkan backend's libraries (D-077): the Vulkan binding and the memory allocator.</summary>
+    public static readonly string[] VulkanPackages = ["Vortice.Vulkan", "Vortice.VulkanMemoryAllocator"];
+
+    /// <summary>
+    /// The only projects that may reference <see cref="VulkanPackages"/>: the native backend, and the SDL3 tests project,
+    /// which holds its tests so that its devices share the serial SDL3 device collection.
+    /// </summary>
+    public static readonly string[] VulkanAllowed = ["Yeti.Backend.Vulkan.csproj", "Yeti.Backend.Sdl3.Tests.csproj"];
+
+    /// <summary>Every project that references one of <see cref="VulkanPackages"/> but isn't in <see cref="VulkanAllowed"/>, as "path: package".</summary>
+    public static List<string> FindVulkanReferences(string root) => FindPackageReferences(root, VulkanPackages, VulkanAllowed);
+
     /// <summary>The build-time texture encoder and its dependency (D-075 A1).</summary>
     public static readonly string[] ImportPackages = ["BCnEncoder.Net", "CommunityToolkit.HighPerformance"];
 

@@ -9,6 +9,7 @@
 in vec3 fragPosition;
 in vec2 fragSample;
 
+#ifndef YETI_V2 // M23 A6d: the engine's v2 program reads these from the draw's record (yeti_v2_draw.glsl)
 uniform sampler2D terrainHeight;
 uniform sampler2D terrainSplat0;   // weights of layers 0..3
 uniform sampler2D terrainSplat1;   // weights of layers 4..7
@@ -34,14 +35,48 @@ uniform vec2 terrainSamples;
 uniform vec2 terrainSplatScale;    // splat texels per sample, minus the end
 uniform vec2 terrainSplatSize;
 uniform vec3 terrainBaseColor;     // the color with no layers
+#endif
 
+#ifdef YETI_V2
+// M23 A6d: the v2 program declares what the v1 toolchain injects: zero G-buffer-lite outputs (camera motion only, no
+// reflections) for camera passes with motion-vector and surface targets.
+layout(location = 0) out vec4 finalColor;
+#ifdef YETI_GBUFFER
+layout(location = 1) out vec4 yetiGBufferVelocity;
+layout(location = 2) out vec4 yetiGBufferSurface;
+#endif
+#else
 out vec4 finalColor;
+#endif
 
 float heightAt(vec2 s)
 {
     return texture(terrainHeight, (s + 0.5) / terrainSamples).r;
 }
 
+#ifdef YETI_V2
+// M23 A6d: Vulkan GLSL builds a sampler at its point of use, so the v2 program passes the layer's v1 unit
+// (layerAlbedoN, layerNormalN are unit numbers there) and builds the sampler from the draw record here.
+vec3 sampleLayer(int unit, int i, vec3 p, vec3 n)
+{
+    vec4 prm = layerParams[i];
+    if (prm.y > 0.5)
+    {
+        vec3 w = pow(abs(n), vec3(4.0));
+        w /= (w.x + w.y + w.z);
+        return texture(yetiDrawTexture(unit), p.zy * prm.x).rgb * w.x + texture(yetiDrawTexture(unit), p.xz * prm.x).rgb * w.y + texture(yetiDrawTexture(unit), p.xy * prm.x).rgb * w.z;
+    }
+    return texture(yetiDrawTexture(unit), p.xz * prm.x).rgb;
+}
+
+vec3 sampleNormal(int unit, int i, vec3 p)
+{
+    if (layerParams[i].z < 0.5) return vec3(0.0, 0.0, 1.0);
+    // Z rebuilt from X and Y, as in lit.frag (two-channel formats such as BC5 don't store it).
+    vec2 xy = texture(yetiDrawTexture(unit), p.xz * layerParams[i].x).xy * 2.0 - 1.0;
+    return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
+}
+#else
 vec3 sampleLayer(sampler2D tex, int i, vec3 p, vec3 n)
 {
     vec4 prm = layerParams[i];
@@ -61,6 +96,7 @@ vec3 sampleNormal(sampler2D tex, int i, vec3 p)
     vec2 xy = texture(tex, p.xz * layerParams[i].x).xy * 2.0 - 1.0;
     return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
 }
+#endif
 
 void main()
 {
@@ -130,4 +166,10 @@ void main()
 
     vec3 color = yetiLight(albedo, fragPosition, yetiFacingNormal(n));
     finalColor = vec4(yetiFog(color, fragPosition), 1.0);
+#ifdef YETI_V2
+#ifdef YETI_GBUFFER
+    yetiGBufferVelocity = vec4(0.0);
+    yetiGBufferSurface = vec4(0.0);
+#endif
+#endif
 }

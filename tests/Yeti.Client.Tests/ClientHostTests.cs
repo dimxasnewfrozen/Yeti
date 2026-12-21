@@ -1,4 +1,3 @@
-#pragma warning disable CS0618 // RaylibInputPlugin is obsolete (M20); these tests check that ClientPlugin still adds it on raylib
 using System.Numerics;
 using Yeti.Graphics;
 using Yeti.UI;
@@ -31,7 +30,7 @@ public class ClientHostTests
         app.AddPlugin(new ClientPlugin(new WindowConfig { Features = features })); // building opens no window
         bool Has(ClientFeatures f) => (features & f) != 0;
 
-        Assert.Equal(Has(ClientFeatures.Input), app.HasPlugin<Input.RaylibInputPlugin>());
+        Assert.Equal(Has(ClientFeatures.Input), app.HasPlugin<Input.InputBackendPlugin>());
         Assert.Equal(Has(ClientFeatures.Audio), app.Resources.Contains<Yeti.Audio.AudioPlayer>());
         Assert.Equal(Has(ClientFeatures.UI), app.HasPlugin<UiPlugin>());
         Assert.Equal(Has(ClientFeatures.UI), app.Resources.Contains<UiFocus>());

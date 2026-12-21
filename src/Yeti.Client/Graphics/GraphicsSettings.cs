@@ -98,42 +98,42 @@ public sealed record QualityTier(string Name)
     /// <summary>Multiplies <see cref="ShadowSettings.Distance"/>. Default 1.</summary>
     public float ShadowDistance { get; init; } = 1;
 
-    /// <summary>Whether SSAO may run (a camera's <c>PostProcess.Ssao</c> must also enable it). Default true.</summary>
+    /// <summary>Whether SSAO may run (a camera's <c>PostProcess.AmbientOcclusion</c> with the SSAO method, or the deprecated <c>PostProcess.Ssao</c>, must also enable it). Default true.</summary>
     public bool Ssao { get; init; } = true;
 
     /// <summary>Whether bloom may run (a camera's <c>PostProcess.Bloom</c> must also enable it). Default true.</summary>
     public bool Bloom { get; init; } = true;
 
-    /// <summary>Whether GTAO may run (a camera's <c>PostProcess.AmbientOcclusion</c> must also enable it; M22, off at Low). Default true.</summary>
+    /// <summary>Whether GTAO may run (a camera's <c>PostProcess.AmbientOcclusion</c> must also enable it; off at Low). Default true.</summary>
     public bool Gtao { get; init; } = true;
 
     /// <summary>
-    /// Whether auto-exposure may meter with the compute histogram where the device has compute (M22, D-076 D6: High and
+    /// Whether auto-exposure may meter with the compute histogram where the device has compute (High and
     /// Ultra); otherwise it averages with fragment passes. Default true.
     /// </summary>
     public bool ExposureHistogram { get; init; } = true;
 
     /// <summary>
-    /// Whether depth of field may run (a camera's <c>PostProcess.DepthOfField</c> must also enable it; M22, D-076 D6:
+    /// Whether depth of field may run (a camera's <c>PostProcess.DepthOfField</c> must also enable it;
     /// only Ultra among the default tiers). Default true.
     /// </summary>
     public bool DepthOfField { get; init; } = true;
 
     /// <summary>
     /// Whether temporal anti-aliasing may run (a camera's <c>PostProcess.TemporalAntiAliasing</c> must also enable it;
-    /// M22 S4, D-076 D6: Medium and up). Default true.
+    /// Medium and up). Default true.
     /// </summary>
     public bool Taa { get; init; } = true;
 
     /// <summary>
     /// Whether screen-space reflections may run (a camera's <c>PostProcess.ScreenSpaceReflections</c> must also enable
-    /// them; M22 S4, D-076 D6: High and up). Default true.
+    /// them; High and up). Default true.
     /// </summary>
     public bool Ssr { get; init; } = true;
 
     /// <summary>
-    /// Whether screen-space reflections set to <see cref="SsrResolution.Auto"/> trace at full resolution (M22 S4, D-076
-    /// D6: Ultra); else at half. Default false.
+    /// Whether screen-space reflections set to <see cref="SsrResolution.Auto"/> trace at full resolution
+    /// (Ultra); else at half. Default false.
     /// </summary>
     public bool SsrFullResolution { get; init; }
 
@@ -148,19 +148,19 @@ public sealed record QualityTier(string Name)
 
     /// <summary>
     /// Whether <see cref="ClusteredLightingMode.Auto"/> may light from light clusters where the device can build them
-    /// (M22 S5, D-076 D6: High and Ultra among the default tiers). Default true.
+    /// (High and Ultra among the default tiers). Default true.
     /// </summary>
     public bool ClusteredLighting { get; init; } = true;
 
     /// <summary>
-    /// Whether <see cref="VolumetricFogMode.Auto"/> may draw volumetric fog where the device can (M22 S8, D-076 D6: High and
+    /// Whether <see cref="VolumetricFogMode.Auto"/> may draw volumetric fog where the device can (High and
     /// Ultra among the default tiers). Default true.
     /// </summary>
     public bool VolumetricFog { get; init; } = true;
 
     /// <summary>
-    /// Whether volumetric fog set to <see cref="VolumetricFogResolution.Auto"/> builds its full grid (M22 S8, D-076 D6:
-    /// Ultra); else half the tiles across and up. Default false.
+    /// Whether volumetric fog set to <see cref="VolumetricFogResolution.Auto"/> builds its full grid
+    /// (Ultra); else half the tiles across and up. Default false.
     /// </summary>
     public bool VolumetricFogFullResolution { get; init; }
 
@@ -177,21 +177,21 @@ public sealed record QualityTier(string Name)
     public int ParticleLimit { get; init; } = 100_000;
 
     /// <summary>
-    /// The most GPU-simulated particles (M22 S6; with <see cref="GpuParticleSettings.Capacity"/>, the smaller wins). 0
+    /// The most GPU-simulated particles (with <see cref="GpuParticleSettings.Capacity"/>, the smaller wins). 0
     /// runs GPU emitters on the CPU. Default 1,000,000 (the default tiers: 0 Low and Medium, 1,000,000 High, 2,000,000 Ultra).
     /// </summary>
     public int GpuParticleCapacity { get; init; } = GpuParticleSettings.DefaultCapacity;
 
     /// <summary>
-    /// The GPU foliage instance budget (M22 S7; with <see cref="FoliageSettings.MaxGpuInstances"/>, the smaller wins). 0
+    /// The GPU foliage instance budget (with <see cref="FoliageSettings.MaxGpuInstances"/>, the smaller wins). 0
     /// places foliage layers on the CPU. Default 524,288 (the default tiers: 0 Low and Medium, 524,288 High, 1,048,576 Ultra).
     /// </summary>
     public int GpuFoliageInstances { get; init; } = FoliageSettings.DefaultGpuInstances;
 
-    /// <summary>Multiplies every foliage layer's density (M22 S7). Default 1 (the default tiers: 0.4 Low, 0.7 Medium, 1 High, 1.25 Ultra).</summary>
+    /// <summary>Multiplies every foliage layer's density. Default 1 (the default tiers: 0.4 Low, 0.7 Medium, 1 High, 1.25 Ultra).</summary>
     public float FoliageDensity { get; init; } = 1;
 
-    /// <summary>Multiplies foliage rings and draw distances (M22 S7). Default 1 (the default tiers: 0.6 Low, 0.8 Medium, 1 High, 1.25 Ultra).</summary>
+    /// <summary>Multiplies foliage rings and draw distances. Default 1 (the default tiers: 0.6 Low, 0.8 Medium, 1 High, 1.25 Ultra).</summary>
     public float FoliageDistance { get; init; } = 1;
 
     /// <summary>
@@ -216,14 +216,14 @@ public sealed record QualityTier(string Name)
 /// image-based reflections or reflection probes), <b>Medium</b> (2048, 3 cascades, 0.75
 /// distance, no SSAO, bloom, LOD 0.8, 0.75 scatter, 0.8 cull, 10 000 particles, 512 MiB), <b>High</b> (2048, 4 cascades,
 /// everything at 1, 100 000 particles, 1 GiB) and <b>Ultra</b> (no shadow cap, 1.25 distance, LOD 1.25, 1.25 cull, 2 GiB).
-/// GPU particles (M22, D-076 D6): none on Low and Medium (their emitters run on the CPU), 1,000,000 on High, 2,000,000
-/// on Ultra. GPU foliage (M22 S7): none on Low and Medium (layers place on the CPU, at 0.4 and 0.7 density and 0.6 and 0.8
-/// distance), 524,288 instances on High, 1,048,576 on Ultra with 1.25 density and distance. The post stack (M22, D-076 D6): GTAO from Medium up, the auto-exposure histogram from High up (lower tiers
+/// GPU particles: none on Low and Medium (their emitters run on the CPU), 1,000,000 on High, 2,000,000
+/// on Ultra. GPU foliage: none on Low and Medium (layers place on the CPU, at 0.4 and 0.7 density and 0.6 and 0.8
+/// distance), 524,288 instances on High, 1,048,576 on Ultra with 1.25 density and distance. The post stack: GTAO from Medium up, the auto-exposure histogram from High up (lower tiers
 /// meter with the fragment average), depth of field allowed on Ultra only (it still runs only where a camera enables it).
-/// Clustered lighting (M22 S5): from High up (<see cref="ClusteredLightingMode.Auto"/>; Low and Medium keep the uniform light arrays).
-/// Temporal effects (M22 S4): TAA from Medium up, screen-space reflections from High up, at half resolution, and at full
+/// Clustered lighting: from High up (<see cref="ClusteredLightingMode.Auto"/>; Low and Medium keep the uniform light arrays).
+/// Temporal effects: TAA from Medium up, screen-space reflections from High up, at half resolution, and at full
 /// resolution on Ultra (each still runs only where a camera enables it).
-/// Volumetric fog (M22 S8): from High up, at half resolution on High and full on Ultra (it still runs only where
+/// Volumetric fog: from High up, at half resolution on High and full on Ultra (it still runs only where
 /// <see cref="Lighting.VolumetricFog"/> enables it).
 /// </remarks>
 public sealed class QualityTiers
@@ -335,40 +335,40 @@ public sealed class RenderQuality
     /// <summary>Whether bloom may run. Default true.</summary>
     public bool Bloom { get; set; } = true;
 
-    /// <summary>Whether GTAO may run (M22). Default true.</summary>
+    /// <summary>Whether GTAO may run. Default true.</summary>
     public bool Gtao { get; set; } = true;
 
-    /// <summary>Whether auto-exposure may meter with the compute histogram (M22; else the fragment average). Default true.</summary>
+    /// <summary>Whether auto-exposure may meter with the compute histogram (else the fragment average). Default true.</summary>
     public bool ExposureHistogram { get; set; } = true;
 
-    /// <summary>Whether depth of field may run (M22). Default true.</summary>
+    /// <summary>Whether depth of field may run. Default true.</summary>
     public bool DepthOfField { get; set; } = true;
 
-    /// <summary>Whether temporal anti-aliasing may run (M22 S4; off at the Low tier). Default true.</summary>
+    /// <summary>Whether temporal anti-aliasing may run (off at the Low tier). Default true.</summary>
     public bool Taa { get; set; } = true;
 
-    /// <summary>Whether screen-space reflections may run (M22 S4; off below the High tier). Default true.</summary>
+    /// <summary>Whether screen-space reflections may run (off below the High tier). Default true.</summary>
     public bool Ssr { get; set; } = true;
 
-    /// <summary>Whether screen-space reflections in <see cref="SsrResolution.Auto"/> trace at full resolution (M22 S4; the Ultra tier). Default false.</summary>
+    /// <summary>Whether screen-space reflections in <see cref="SsrResolution.Auto"/> trace at full resolution (the Ultra tier). Default false.</summary>
     public bool SsrFullResolution { get; set; }
 
-    /// <summary>Whether image-based lighting may run (M22). Default true.</summary>
+    /// <summary>Whether image-based lighting may run. Default true.</summary>
     public bool Ibl { get; set; } = true;
 
-    /// <summary>Whether image-based reflections may run (M22; off at the Low tier). Default true.</summary>
+    /// <summary>Whether image-based reflections may run (off at the Low tier). Default true.</summary>
     public bool IblSpecular { get; set; } = true;
 
-    /// <summary>Whether reflection probes may light surfaces (M22; off at the Low tier). Default true.</summary>
+    /// <summary>Whether reflection probes may light surfaces (off at the Low tier). Default true.</summary>
     public bool ReflectionProbes { get; set; } = true;
 
-    /// <summary>Whether <see cref="ClusteredLightingMode.Auto"/> may light from light clusters (M22 S5; off at Low and Medium). Default true.</summary>
+    /// <summary>Whether <see cref="ClusteredLightingMode.Auto"/> may light from light clusters (off at Low and Medium). Default true.</summary>
     public bool ClusteredLighting { get; set; } = true;
 
-    /// <summary>Whether <see cref="VolumetricFogMode.Auto"/> may draw volumetric fog (M22 S8; off at Low and Medium). Default true.</summary>
+    /// <summary>Whether <see cref="VolumetricFogMode.Auto"/> may draw volumetric fog (off at Low and Medium). Default true.</summary>
     public bool VolumetricFog { get; set; } = true;
 
-    /// <summary>Whether volumetric fog in <see cref="VolumetricFogResolution.Auto"/> builds its full grid (M22 S8; the Ultra tier); else half. Default false.</summary>
+    /// <summary>Whether volumetric fog in <see cref="VolumetricFogResolution.Auto"/> builds its full grid (the Ultra tier); else half. Default false.</summary>
     public bool VolumetricFogFullResolution { get; set; }
 
     /// <summary>Multiplies <see cref="Lods.Bias"/>. Default 1.</summary>
@@ -383,16 +383,16 @@ public sealed class RenderQuality
     /// <summary>The most particles per emitter. Default no cap.</summary>
     public int MaxParticlesPerEmitter { get; set; } = int.MaxValue;
 
-    /// <summary>The most GPU-simulated particles (M22 S6; caps <see cref="GpuParticleSettings.Capacity"/>); 0 runs GPU emitters on the CPU. Default no cap.</summary>
+    /// <summary>The most GPU-simulated particles (caps <see cref="GpuParticleSettings.Capacity"/>); 0 runs GPU emitters on the CPU. Default no cap.</summary>
     public int MaxGpuParticles { get; set; } = int.MaxValue;
 
-    /// <summary>The GPU foliage instance budget (M22 S7; caps <see cref="FoliageSettings.MaxGpuInstances"/>); 0 places foliage on the CPU. Default no cap.</summary>
+    /// <summary>The GPU foliage instance budget (caps <see cref="FoliageSettings.MaxGpuInstances"/>); 0 places foliage on the CPU. Default no cap.</summary>
     public int MaxGpuFoliageInstances { get; set; } = int.MaxValue;
 
-    /// <summary>Multiplies foliage densities (M22 S7). Default 1.</summary>
+    /// <summary>Multiplies foliage densities. Default 1.</summary>
     public float FoliageDensity { get; set; } = 1;
 
-    /// <summary>Multiplies foliage rings and draw distances (M22 S7). Default 1.</summary>
+    /// <summary>Multiplies foliage rings and draw distances. Default 1.</summary>
     public float FoliageDistance { get; set; } = 1;
 
     /// <summary>The texture memory budget in bytes, which <see cref="TextureStreaming"/> follows. Default no limit (streaming then uses its own 512 MiB).</summary>

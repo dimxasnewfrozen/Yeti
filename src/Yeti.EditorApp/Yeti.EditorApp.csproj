@@ -17,6 +17,8 @@
     <ProjectReference Include="../Yeti.Client/Yeti.Client.csproj" />
     <!-- M20 (D-074): the backend flag runs the editor's window on the SDL3 backend. -->
     <ProjectReference Include="../Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
+    <!-- M23 (D-077): - -backend vulkan runs it on the native Vulkan backend. -->
+    <ProjectReference Include="../Yeti.Backend.Vulkan/Yeti.Backend.Vulkan.csproj" />
     <ProjectReference Include="../Yeti.Editor/Yeti.Editor.csproj" />
     <ProjectReference Include="../Yeti.Physics2D/Yeti.Physics2D.csproj" />
     <ProjectReference Include="../Yeti.Physics3D/Yeti.Physics3D.csproj" />
@@ -43,4 +45,5 @@
   </ItemGroup>
   <!-- The SDL3 backend's native pruning (win-x64 and linux-x64 only), which a project reference must import. -->
   <Import Project="../Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
+  <Import Project="../Yeti.Backend.Vulkan/buildTransitive/Yeti.Backend.Vulkan.targets" />
 </Project>

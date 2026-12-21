@@ -1,6 +1,6 @@
 namespace Yeti.Graphics;
 
-/// <summary>When the 3D renderer lights surfaces from light clusters (<see cref="ClusteredLighting.Mode"/>, M22).</summary>
+/// <summary>When the 3D renderer lights surfaces from light clusters (<see cref="ClusteredLighting.Mode"/>).</summary>
 public enum ClusteredLightingMode
 {
     /// <summary>Never: every surface takes the strongest <see cref="Lighting.MaxPointLights"/> and <see cref="Lighting.MaxSpotLights"/> of its camera.</summary>
@@ -20,7 +20,7 @@ public enum ClusteredLightingMode
 }
 
 /// <summary>
-/// Clustered forward lighting settings (<see cref="Lighting.Clustered"/>, M22 S5, D-076): instead of the strongest few
+/// Clustered forward lighting settings (<see cref="Lighting.Clustered"/>): instead of the strongest few
 /// lights per camera, each camera's view is cut into a grid of clusters (<see cref="TilesX"/> × <see cref="TilesY"/>
 /// screen tiles × <see cref="Slices"/> logarithmic depth slices), a compute pass lists the point and spot lights that
 /// reach each cluster, and every lit surface loops over its own cluster's list. A scene can then have about a thousand

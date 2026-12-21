@@ -8,6 +8,7 @@
   </PropertyGroup>
   <!-- The backend's native pruning (win-x64 and linux-x64 only), as a package reference would import it. -->
   <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
+  <Import Project="../../src/Yeti.Backend.Vulkan/buildTransitive/Yeti.Backend.Vulkan.targets" />
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
     <!-- The engine's shaders, for the shader toolchain tests (S1). -->
@@ -15,6 +16,13 @@
     <PackageReference Include="xunit.v3" />
     <!-- G1's device tests implement the SDL layer (ISdlGpu) with SDL's own structs; no native SDL call is made. -->
     <PackageReference Include="SDL3-CS" />
+    <!-- M23 (D-077): the native Vulkan backend's tests live here, so its real devices share Sdl3DeviceCollection (never two
+         Vulkan devices at once); they use its Vulkan structs and handles. -->
+    <ProjectReference Include="../../src/Yeti.Backend.Vulkan/Yeti.Backend.Vulkan.csproj" />
+    <PackageReference Include="Vortice.Vulkan" />
+    <PackageReference Include="Vortice.VulkanMemoryAllocator" />
+    <!-- M23 A7 (D-077): the meshlet stream's writer, to round-trip it through the glTF importer. -->
+    <ProjectReference Include="../../src/Yeti.Import/Yeti.Import.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
@@ -25,5 +33,7 @@
     <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
     <!-- The engine program catalogue the seed tool compiles. -->
     <Compile Include="../../tools/sdl3-shader-seed/EnginePrograms.cs" Link="Shared/EnginePrograms.cs" />
+    <!-- M23 A7: test meshes for the meshlet stream. -->
+    <Compile Include="../Shared/MeshletTestMeshes.cs" Link="Shared/MeshletTestMeshes.cs" />
   </ItemGroup>
 </Project>

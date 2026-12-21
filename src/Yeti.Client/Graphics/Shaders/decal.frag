@@ -22,7 +22,7 @@ out vec4 finalColor;
 
 void main()
 {
-    float depth = texture(depthCopy, yetiFragCoord().xy * depthTexel).r;
+    float depth = yetiDepth(texture(depthCopy, yetiFragCoord().xy * depthTexel).r);
     vec2 ndc = (yetiFragCoord().xy - viewportPx.xy) / viewportPx.zw * 2.0 - 1.0;
     vec4 w = invViewProj * vec4(ndc, depth * 2.0 - 1.0, 1.0);
     vec3 world = w.xyz / w.w;

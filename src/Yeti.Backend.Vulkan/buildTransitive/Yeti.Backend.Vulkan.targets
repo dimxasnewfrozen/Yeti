@@ -1,0 +1,32 @@
+<Project>
+  <!--
+    Yeti.Backend.Vulkan (M23, D-077; docs/design/native-vulkan.md D10): keeps the native Vulkan backend's native library
+    to the RIDs it supports. Vortice.VulkanMemoryAllocator ships VMA (vma.dll, libvma.so, libvma.dylib) for win-x64,
+    win-arm64, linux-x64, linux-arm64, osx and three Android RIDs; the native backend runs on Windows and Linux x64 only
+    (macOS stays on SDL3/Metal, design D11), so a RID-less build (dotnet build / dotnet run) keeps only win-x64 and
+    linux-x64. Vortice.Vulkan is managed only (the Vulkan loader comes with the GPU driver), so nothing else is pruned.
+    The deps.json is generated from the same items, so it stays consistent with bin/.
+
+    Settings a game may override in its project:
+      YetiVulkanPruneNatives   false keeps every native (default true)
+      YetiVulkanNativeRids     the RIDs to keep, ';'-separated (default win-x64;linux-x64)
+  -->
+  <PropertyGroup>
+    <YetiVulkanPruneNatives Condition="'$(YetiVulkanPruneNatives)' == ''">true</YetiVulkanPruneNatives>
+    <YetiVulkanNativeRids Condition="'$(YetiVulkanNativeRids)' == ''">win-x64;linux-x64</YetiVulkanNativeRids>
+  </PropertyGroup>
+
+  <Target Name="_YetiVulkanPruneNatives" AfterTargets="ResolvePackageAssets" Condition="'$(YetiVulkanPruneNatives)' == 'true'">
+    <PropertyGroup>
+      <_YetiVulkanRids>;$(YetiVulkanNativeRids.ToLowerInvariant());</_YetiVulkanRids>
+    </PropertyGroup>
+    <ItemGroup>
+      <!-- Other RIDs (RID-less builds list every RID here). -->
+      <_YetiVulkanPruned Include="@(RuntimeTargetsCopyLocalItems)"
+                         Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' != ''
+                                    and $([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.NuGetPackageId)').ToLowerInvariant()) == 'vortice.vulkanmemoryallocator'
+                                    and !$(_YetiVulkanRids.Contains(';$([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)').ToLowerInvariant());'))" />
+      <RuntimeTargetsCopyLocalItems Remove="@(_YetiVulkanPruned)" />
+    </ItemGroup>
+  </Target>
+</Project>

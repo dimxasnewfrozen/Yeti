@@ -75,7 +75,7 @@ internal sealed class GpuParticles
     private Program? _emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack, _draw;
     private GpuBuffer _particles, _dead, _aliveA, _aliveB, _counters, _ranges, _emitters, _batches, _dispatch, _drawArgs, _drawList, _pairs, _quad;
     private int _allocated, _pairCapacity, _batchCapacity;
-    private bool _flip, _fresh;
+    private bool _flip;
     private float _time;
 
     private GpuTexture _depth;
@@ -677,7 +677,6 @@ internal sealed class GpuParticles
         _pairs = device.CreateBuffer(new BufferDesc(_pairCapacity * 8, BufferUsage.Storage, Name: "particle sort pairs"));
         _quad = device.CreateBuffer(new BufferDesc(6 * sizeof(uint), BufferUsage.Index, Name: "particle quad"));
         _flip = false;
-        _fresh = true;
         Array.Clear(_retiring);
         Array.Clear(_clearOnce);
         if (reallocated)
@@ -702,9 +701,6 @@ internal sealed class GpuParticles
         cmd.UpdateBuffer(_quad, 0, MemoryMarshal.AsBytes(quad));
         return true;
     }
-
-    /// <summary>Whether the pool was (re)created in the last simulated frame (tests).</summary>
-    internal bool Fresh => _fresh;
 
     private bool Compile(IGpuDevice device)
     {

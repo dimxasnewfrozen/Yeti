@@ -5,8 +5,8 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The motion vectors behind <see cref="TemporalAntiAliasing"/> and <see cref="ScreenSpaceReflections"/> (M22 S4,
-/// D-076; SDL3): remembers each drawn entity's transform (and bones) from the last frame, so its surfaces can write
+/// The motion vectors behind <see cref="TemporalAntiAliasing"/> and <see cref="ScreenSpaceReflections"/>
+/// (SDL3): remembers each drawn entity's transform (and bones) from the last frame, so its surfaces can write
 /// where they were. A resource <see cref="Yeti.Client.ClientPlugin"/> adds. It costs nothing while no camera uses either effect.
 /// </summary>
 /// <remarks>
@@ -69,6 +69,13 @@ public sealed class MotionVectors
 
     /// <summary>Whether some camera uses motion vectors this frame (set by the render system before gathering).</summary>
     internal bool Active { get; private set; }
+
+    /// <summary>
+    /// Whether motion vectors can be drawn on this device at all: TAA or SSR loaded (compute and storage, their shaders
+    /// compiled). Set by the post processor when it loads. Unlike <see cref="Active"/> it is known before the frame's
+    /// cameras are looked at, so GPU skinning can keep last frame's bones ready.
+    /// </summary>
+    internal bool Supported { get; set; }
 
     /// <summary>The frame counter of <see cref="BeginFrame"/>.</summary>
     internal long Frame => _frame;

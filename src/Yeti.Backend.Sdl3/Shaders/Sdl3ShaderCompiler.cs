@@ -52,6 +52,12 @@
 // Targets (M21 MO1): the compiler makes SPIR-V for SDL's Vulkan driver, or, with Sdl3ShaderTarget.Msl, translates that
 // SPIR-V to MSL for SDL's Metal driver (Sdl3MslTranslator: same slots, SDL's Metal argument indices, entry main0).
 //
+// Contract v2 (M23 A5, D-077): v2 programs are written against yeti.glsl (ShaderInterface2). On the portable tier they
+// are prepared into ordinary GLSL 330/450 (push and frame constants as loose uniforms, heap textures on samplers
+// yetiHeapTexture0..7, heap buffers at storage slots 0..N-1) and come through this compiler unchanged. On the native
+// full tier NativeShaderCompiler compiles them as GLSL 460 for Vulkan 1.3 / SPIR-V 1.6 into contract v2's one layout,
+// unpatched, under the Sdl3ShaderTarget.Vulkan target (its own key prefix; the seed has none yet).
+//
 // Caching (Sdl3ShaderCache): key = SHA-256 of (the target language and its options; the two sources, which carry the
 // defines; the compiler options; the Glslang.NET and Vortice.SpirvCross versions; ShaderAbi). Lookups go to the
 // embedded seed of the engine's default programs (Sdl3ShaderSeed, built by tools/sdl3-shader-seed; SPIR-V only), then
@@ -112,7 +118,7 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
     /// The version of the toolchain's own rules (rewrites, options, patching, the value format). Part of every cache
     /// key: bump it whenever compiled output would change, then re-run <c>tools/sdl3-shader-seed</c>.
     /// </summary>
-    public const int ShaderAbi = 5; // 3: the value format carries the target and entry points (M21 MO1); 4: storage and compute (M22); 5: read-only storage images as sampled images
+    public const int ShaderAbi = 6; // 3: the value format carries the target and entry points (M21 MO1); 4: storage and compute (M22); 5: read-only storage images as sampled images; 6: contract v2's profiles (M23 A5: the full tier's SPIR-V 1.6 target and the portable yeti.glsl)
 
     /// <summary>
     /// The most uniform bytes one stage may read, from the start of the program's block: 4,096. SDL 3.4's Vulkan backend
@@ -650,6 +656,7 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
     internal static string TargetKey(Sdl3ShaderTarget target) => target switch
     {
         Sdl3ShaderTarget.Msl => "target=msl;" + Sdl3MslTranslator.Options,
+        Sdl3ShaderTarget.Vulkan => "target=vulkan1.3;spv1.6;" + NativeShaderCompiler.Options,
         _ => "target=spirv",
     };
 }

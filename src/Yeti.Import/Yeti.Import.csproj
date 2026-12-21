@@ -4,13 +4,26 @@
        Games reference it with PrivateAssets="all": it never reaches a published game. Headless: no graphics library. -->
   <PropertyGroup>
     <PackageId>Yeti.Import</PackageId>
-    <Description>Yeti's build-time asset import pipeline: processors, per-asset sidecar settings, a content-hash cache, and the texture processor (BC7/BC5/BC4/BC1 into KTX2). Build time only; reference with PrivateAssets="all".</Description>
+    <Description>Yeti's build-time asset import pipeline: processors, per-asset sidecar settings, a content-hash cache, the texture processor (BC7/BC5/BC4/BC1 into KTX2), and the meshlet processor (meshlets and cone bounds in GLB models, built with meshoptimizer, MIT). Build time only; reference with PrivateAssets="all".</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
     <!-- D-075 A1: build time only, hidden from games (rule 2). -->
     <PackageReference Include="BCnEncoder.Net" PrivateAssets="compile" />
     <PackageReference Include="CommunityToolkit.HighPerformance" PrivateAssets="compile" />
+  </ItemGroup>
+  <PropertyGroup>
+    <!-- D-077 A7: the meshlet builder's P/Invoke binding (Meshlets/YetiMeshoptNative.cs). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- D-077 A7: yeti_meshopt (meshoptimizer v1.3, MIT, vendored in native/meshoptimizer) is built from source by
+         native/meshoptimizer/build.ps1 (win-x64) and build.sh (linux-x64, osx), locally or in CI (build-natives.yml); it
+         isn't committed (Meshlets/NATIVE-VERSIONS.md). Copied next to the assembly for project references and tests, and
+         packed under runtimes/ (and with the yeti-import tool under tools/runtimes/). Import time only: games reference
+         Yeti.Import with PrivateAssets="all" IncludeAssets="build", so it never reaches a published game. -->
+    <None Include="runtimes/**/*" Pack="true" PackagePath="runtimes/" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../native/meshoptimizer/LICENSE-meshoptimizer" Pack="true" PackagePath="LICENSE-meshoptimizer" Link="LICENSE-meshoptimizer" />
   </ItemGroup>
   <!-- The yeti-import tool (src/Yeti.Import.Tool) goes in the package's tools/ folder with everything it runs on (the FBX
        native under tools/runtimes/), and build/Yeti.Import.props points Yeti.Build at it. -->
@@ -35,6 +48,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Import.Fbx" />
     <InternalsVisibleTo Include="Yeti.Import.Tests" />
+    <InternalsVisibleTo Include="Yeti.Client.Tests" />
+    <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
     <InternalsVisibleTo Include="yeti-import" />
   </ItemGroup>
 </Project>

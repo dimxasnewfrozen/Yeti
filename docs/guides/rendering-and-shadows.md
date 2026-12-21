@@ -276,17 +276,25 @@ It's a GLSL 330 fragment shader, with an optional vertex shader of the same name
 
 - **`yeti_lighting.glsl`** (for the `.frag`) declares every light, shadow and fog uniform, and gives you `yetiLight(albedo, position, normal)` (ambient plus every light, with shadows), `yetiLightPbr(albedo, metallic, roughness, occlusion, position, normal)` (the same with PBR inputs; `yetiLight` is it for a dielectric of roughness 0.8), `yetiFog(color, position)` and `yetiFacingNormal(normal)`. Both lighting functions follow `Lighting.Model`, image-based lighting, the probes, the light clusters and the volumetric fog, so a surface shader written before M22 gets all of it.
 - **`yeti_vertex.glsl`** (for the `.vert`) declares the matrices and the instancing attributes, and gives you `yetiDeform`, `yetiModelMatrix()`, `yetiNormalMatrix()`, `yetiInstanceColor()` and `yetiClipPosition(position, world)`.
-- **`yeti_platform.glsl`** (any shader; `yeti_lighting.glsl` already includes it) holds the coordinate conventions of the GPU backend: `yetiFragCoord()` (the fragment's window position with the origin at the lower left, like GL's `gl_FragCoord`), `yetiFrontFacing()` (`gl_FrontFacing`, corrected for off-screen passes, where Y is flipped), `yetiNdcToUv(ndc)` and the `flipFacing` uniform. The helpers are the portable spelling, but raw `gl_FragCoord` and `gl_FrontFacing` work too: the SDL3 (Vulkan) backend keeps OpenGL's conventions, so both mean the same on every backend. SDL3 has a few rules of its own (each stage reads at most 4 KB of uniforms, sampler arrays take constant indices): see [Choosing a backend](backends.md#shaders-on-sdl3).
+- **`yeti_platform.glsl`** (any shader; `yeti_lighting.glsl` already includes it) holds the coordinate conventions of the GPU backend: `yetiFragCoord()` (the fragment's window position with the origin at the lower left, like GL's `gl_FragCoord`), `yetiFrontFacing()` (`gl_FrontFacing`, corrected for off-screen passes, where Y is flipped), `yetiNdcToUv(ndc)`, `yetiDepth(d)` (a value read from `shadowMap` or another depth texture as standard depth, near 0 and far 1) and the `flipFacing` uniform. Use the helpers rather than raw `gl_FragCoord`, `gl_FrontFacing` or depth values: the native Vulkan backend draws the window flipped, like an off-screen target, and stores depth reversed (reverse-Z), and the helpers hide both. On raylib and SDL3 they are exactly the raw values. SDL3 has a few rules of its own (each stage reads at most 4 KB of uniforms, sampler arrays take constant indices): see [Choosing a backend](backends.md#shaders-on-sdl3).
+
+**On the native Vulkan backend** (M23, opt-in) your GLSL 330 shaders keep working unchanged: they run through a
+compatibility layer with SDL3's rules, the texture units below and the same uniforms, while the engine's own core
+shaders moved to a bindless GLSL 460 interface. That backend stores depth reversed and draws the window top row first,
+so `yetiDepth` and `yetiFragCoord()` matter there: a shader that reads raw `gl_FragCoord` or raw depth values gets them
+flipped or reversed on native Vulkan only. GLSL 330 custom shaders are supported through M23; they are planned to be
+deprecated in M23b, with a migration guide to the new interface, and removed no earlier than M24
+([Choosing a backend](backends.md#shaders-on-native-vulkan)).
 
 ### Texture units
 
-A sampler reads the unit the engine binds for its name, the same on every backend (the engine sets each sampler's unit once, when the shader links):
+A sampler reads the unit the engine binds for its name, the same on every backend, native Vulkan included (the engine sets each sampler's unit once, when the shader links):
 
 | Unit | Sampler | What |
 |---:|---|---|
 | 0 | `texture0` | the material's texture (`Material.Texture`; white when none) |
-| 1..4 | your own `sampler2D`s | `MaterialUniforms` textures, in the order your shader declares them (the built-in lit shader reads its PBR maps on 1..5: 1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission) |
-| 5..8 | | free for your own renderables (the sky borrows 5..10 while it draws, before the scene; decals bind 0..2 for their own draws) |
+| 1..4 | your own `sampler2D`s | `MaterialUniforms` textures, in the order your shader declares them. The built-in lit shader reads its PBR maps on 1..5 instead (1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission) |
+| 5..8 | | free for a custom program's own textures (the sky borrows 5..10 while it draws, before the scene; decals bind 0..2 for their own draws) |
 | 9 | `yetiMotionData` | M22, SDL3: last frame's matrices for motion vectors, bound while a camera uses TAA or SSR (`yeti_vertex.glsl`) |
 | 10 | `yetiPrevBones` | M22, SDL3: last frame's bones, for skinned motion vectors (`yeti_vertex.glsl`) |
 | 11 | `yetiSsr` | M22, SDL3: last frame's screen-space reflections (the built-in `lit.frag`) |
@@ -444,7 +452,7 @@ a.World.CreateEntity(new Transform3D(new Vector3(0, 3, 8)), new Camera3D(), new 
 
 ### Ambient occlusion
 
-`AmbientOcclusion` is GTAO by default (ground-truth ambient occlusion: a few horizon searches around each pixel, steadier and more accurate than SSAO); `Method = AmbientOcclusionMethod.Ssao` gives the older hemisphere kernel. Both run at half resolution with a depth-aware blur by default. [Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion) has the settings. The older `PostProcess.Ssao` field still works for existing scenes and code; it runs only while `AmbientOcclusion` is off.
+`AmbientOcclusion` is GTAO by default (ground-truth ambient occlusion: a few horizon searches around each pixel, steadier and more accurate than SSAO); `Method = AmbientOcclusionMethod.Ssao` gives the older hemisphere kernel. Both run at half resolution with a depth-aware blur by default. [Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion) has the settings. The older `PostProcess.Ssao` field is deprecated: it still works for existing scenes, but runs only while `AmbientOcclusion` is off; port it to `AmbientOcclusion` with `Method = AmbientOcclusionMethod.Ssao`.
 
 ### Auto-exposure
 
@@ -495,7 +503,7 @@ Any move longer than `MotionVectors.TeleportDistance` (4 m) in one frame counts 
 
 While a camera uses TAA or SSR, it renders two extra small targets (motion, and normal plus roughness). Cameras without them pay nothing.
 
-A **screen shader** is a GLSL 330 fragment shader that reads the image so far (`texture0`) and writes `finalColor`. It may declare `uniform vec2 resolution` and `uniform float time`, and `#include "yeti_platform.glsl"` for `yetiFragCoord()` (the pixel position, lower-left origin, on every backend). Load it with `Shaders.Load` (not `LoadSurface`), wrap it in a `PostEffect` and give it up to 4 uniforms:
+A **screen shader** is a GLSL 330 fragment shader that reads the image so far (`texture0`) and writes `finalColor`. It may declare `uniform vec2 resolution` and `uniform float time`, and `#include "yeti_platform.glsl"` for `yetiFragCoord()` (the pixel position, lower-left origin on the window, on every backend; raw `gl_FragCoord` counts from the top there on the native Vulkan backend). Load it with `Shaders.Load` (not `LoadSurface`), wrap it in a `PostEffect` and give it up to 4 uniforms:
 
 ```csharp
 app.OnStartup(a =>
@@ -624,7 +632,9 @@ Objects with a `CameraOccluder` dither out when they come between a camera rig a
 
 ## Measuring what a feature costs
 
-On OpenGL the profiler times every render pass on the GPU. SDL's GPU API has **no timestamp queries**, so on SDL3 the profiler shows "GPU n/a", and a pass can't be timed by itself. What you can measure there is the whole frame: `FrameTimeProbe` switches one feature off and on over alternating windows of frames and reports the median difference, the **frame time delta**. It's the feature's cost to the frame, CPU and GPU together, not a GPU time, and it works on every backend.
+On OpenGL and on the native Vulkan backend the profiler times the shadow, scene and post-processing passes on the GPU (`GPU.Shadows`, `GPU.Scene`, `GPU.PostProcess`). The native backend also times every pass of its render graph: set `YETI_DEBUG_FRAME_GRAPH=N` to log frame N's passes with their GPU times and their sum. Each timed pass takes two timestamps, and `WindowConfig.GpuTimestampsPerFrame` (default 512) caps a frame's; past it, later passes go untimed and the log says so once ([Choosing a backend](backends.md#settings)).
+
+SDL's GPU API has **no timestamp queries**, so on SDL3 the profiler shows "GPU n/a", and a pass can't be timed by itself. What you can measure there is the whole frame: `FrameTimeProbe` switches one feature off and on over alternating windows of frames and reports the median difference, the **frame time delta**. It's the feature's cost to the frame, CPU and GPU together, not a GPU time, and it works on every backend. (A GPU-time mode that sums the native backend's pass timings is planned; today the probe measures the frame time delta on native Vulkan too.)
 
 ```csharp
 app.AddPlugin(new FrameTimeProbePlugin());   // after ClientPlugin: it steps the probe each frame
@@ -651,8 +661,8 @@ The Showcase sample's panel has a Measure row built on it, and `--measure <featu
 - No shader graph: surface shaders are GLSL.
 - Only one directional light casts shadows. Shadows are filtered with PCF; there are no contact or soft area shadows.
 - CPU billboard particles and trails don't cast or receive shadows, and lit ones can't bloom. Mesh particles are lit and can cast shadows.
-- Clustered lighting, TAA, SSR, volumetric fog, GPU particles and GPU foliage need the SDL3 backend; on raylib (OpenGL 3.3) they keep the older behaviour. There is no reactive mask for TAA, so fast transparent effects can ghost a little.
-- No ray tracing, mesh shaders, bindless resources or variable-rate shading (planned with a native Vulkan backend, M23). No Direct3D backend. See [Choosing a backend](backends.md).
+- Clustered lighting, TAA, SSR, volumetric fog, GPU particles and GPU foliage need the SDL3 or native Vulkan backend; on raylib (OpenGL 3.3) they keep the older behaviour. There is no reactive mask for TAA, so fast transparent effects can ghost a little.
+- No ray tracing or variable-rate shading yet: the native Vulkan backend (M23a, opt-in) has bindless resources, a render graph and mesh-shader meshlets, and detects ray tracing and VRS, which M23b uses. No Direct3D backend. See [Choosing a backend](backends.md#the-native-vulkan-backend).
 
 ## See also
 

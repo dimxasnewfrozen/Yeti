@@ -5,12 +5,17 @@
 // With YETI_SKY_CAPTURE defined (M22 S2, the image-based lighting bake) it draws the whole sphere of directions into an
 // octahedral map instead (fragNdc spans the target), in linear light (yetiToLinear of what the camera would show).
 #include "yeti_brdf.glsl"
+#ifdef YETI_V2
+// M23 A6d: the engine's v2 program reads its uniforms (and the camera's fog) from the draw's record.
+#include "yeti_v2_draw.glsl"
+#endif
 #ifndef YETI_SKY_CAPTURE
 // M22 S8: the camera's volumetric fog over the sky at the volume's far end (yeti_fog.glsl; empty without 3D storage).
 #include "yeti_fog.glsl"
 #endif
 in vec2 fragNdc;
 
+#ifndef YETI_V2
 uniform mat4 invViewProj;    // inverse of the camera's view-projection (as drawn: Y flipped off-screen)
 uniform int mode;            // 0 procedural, 1 panorama, 2 cube faces
 uniform vec3 zenith;
@@ -26,8 +31,19 @@ uniform vec3 tint;           // tint times exposure
 uniform vec4 fog;            // rgb: the scene's fog colour (as the lit shaders mix it), a: 1 when the scene has fog
 uniform sampler2D panorama;  // unit 5
 uniform sampler2D faces[6];  // units 5..10: +X -X +Y -Y +Z -Z
+#endif
 
+#ifdef YETI_V2
+// M23 A6d: the v2 program declares what the v1 toolchain injects: zero G-buffer-lite outputs for camera passes with
+// motion-vector and surface targets (a blended pipeline leaves them as they are).
+layout(location = 0) out vec4 finalColor;
+#ifdef YETI_GBUFFER
+layout(location = 1) out vec4 yetiGBufferVelocity;
+layout(location = 2) out vec4 yetiGBufferSurface;
+#endif
+#else
 out vec4 finalColor;
+#endif
 
 const float PI = 3.14159265;
 
@@ -83,12 +99,21 @@ vec3 cubeFace(vec3 d)
     else { ma = a.z; face = d.z > 0.0 ? 4 : 5; sc = d.z > 0.0 ? d.x : -d.x; tc = -d.y; }
     vec2 uv = vec2(sc, tc) / ma * 0.5 + 0.5;
     // Dynamic indexing of a sampler array isn't allowed in GLSL 330: branch on the face.
+#ifdef YETI_V2
+    if (face == 0) return textureLod(yetiSkyFace(0), uv, 0.0).rgb;
+    if (face == 1) return textureLod(yetiSkyFace(1), uv, 0.0).rgb;
+    if (face == 2) return textureLod(yetiSkyFace(2), uv, 0.0).rgb;
+    if (face == 3) return textureLod(yetiSkyFace(3), uv, 0.0).rgb;
+    if (face == 4) return textureLod(yetiSkyFace(4), uv, 0.0).rgb;
+    return textureLod(yetiSkyFace(5), uv, 0.0).rgb;
+#else
     if (face == 0) return textureLod(faces[0], uv, 0.0).rgb;
     if (face == 1) return textureLod(faces[1], uv, 0.0).rgb;
     if (face == 2) return textureLod(faces[2], uv, 0.0).rgb;
     if (face == 3) return textureLod(faces[3], uv, 0.0).rgb;
     if (face == 4) return textureLod(faces[4], uv, 0.0).rgb;
     return textureLod(faces[5], uv, 0.0).rgb;
+#endif
 }
 
 void main()
@@ -120,4 +145,10 @@ void main()
     if (yetiFogVolumeActive()) color = yetiFogVolumeApply(color, yetiFogView.eye.xyz + d * (yetiFogView.forward.w / max(dot(d, yetiFogView.forward.xyz), 1e-3)));
 #endif
     finalColor = vec4(color, 1.0);
+#ifdef YETI_V2
+#ifdef YETI_GBUFFER
+    yetiGBufferVelocity = vec4(0.0);
+    yetiGBufferSurface = vec4(0.0);
+#endif
+#endif
 }

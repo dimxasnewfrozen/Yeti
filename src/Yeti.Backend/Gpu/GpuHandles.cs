@@ -101,7 +101,7 @@ internal static class GpuHandle
 /// Main thread only, like every device call.
 /// </summary>
 /// <typeparam name="T">The backend's record for the object (GL ids, descriptors, ...).</typeparam>
-internal sealed class HandlePool<T>
+internal sealed class HandlePool<T> : IDeferredDestroyPool
 {
     private enum SlotState : byte { Free, Live, Dying }
 
@@ -181,6 +181,18 @@ internal sealed class HandlePool<T>
     public bool Destroy(uint handle, long frame)
     {
         if (!IsValid(handle)) return false;
+        if (DeferredDestroys.Active)
+        {
+            DeferredDestroys.Add(this, handle, frame); // a frame is being recorded: its commands still name the handle
+            return true;
+        }
+        return DestroyNow(handle, frame);
+    }
+
+    /// <inheritdoc />
+    public bool DestroyNow(uint handle, long frame)
+    {
+        if (!IsValid(handle)) return false;
         var index = GpuHandle.Index(handle);
         _states[index] = SlotState.Dying;
         _generations[index] = GpuHandle.Next(_generations[index]);
@@ -231,12 +243,6 @@ internal sealed class HandlePool<T>
         LiveCount = 0;
     }
 
-    /// <summary>Visits every live object.</summary>
-    public void ForEachLive(Action<uint, T> visit)
-    {
-        for (var i = 0; i < _count; i++)
-            if (_states[i] == SlotState.Live) visit(GpuHandle.Pack(i, _generations[i]), _items[i]);
-    }
 
     private static InvalidOperationException Stale(uint handle) => handle == 0
         ? new InvalidOperationException($"A default (null) {typeof(T).Name} handle was used.")
@@ -254,4 +260,46 @@ internal static class TextureBindingPolicy
 {
     /// <summary>The texture to bind for <paramref name="texture"/>: itself when <paramref name="live"/> or null, else <paramref name="white"/>.</summary>
     public static GpuTexture Resolve(GpuTexture texture, bool live, GpuTexture white) => live || texture.IsNull ? texture : white;
+}
+
+/// <summary>A <see cref="HandlePool{T}"/> as <see cref="DeferredDestroys"/> sees it.</summary>
+internal interface IDeferredDestroyPool
+{
+    /// <summary>Invalidates <paramref name="handle"/> and schedules its object to be freed after <paramref name="frame"/> (<see cref="HandlePool{T}.Destroy"/> without deferral).</summary>
+    bool DestroyNow(uint handle, long frame);
+}
+
+/// <summary>
+/// Holds back handle destruction while a frame is being recorded (M23 A6, <see cref="FrameRecorder"/>): the renderer may
+/// destroy a texture or buffer after recording draws that use it (a resized target, a finished bake), and the recorded
+/// commands only reach the device when the frame's render graph runs. While <see cref="Active"/>, every
+/// <see cref="HandlePool{T}.Destroy"/> keeps the handle valid and is queued; <see cref="Flush"/> (after the graph ran)
+/// destroys them for the frame they were destroyed in, so the GPU frees them exactly as before. Main thread only, like
+/// every device call (thread-static, so tests on other threads don't see it).
+/// </summary>
+internal static class DeferredDestroys
+{
+    [ThreadStatic] private static bool _active;
+    [ThreadStatic] private static List<(IDeferredDestroyPool Pool, uint Handle, long Frame)>? _pending;
+
+    /// <summary>Whether destruction is being held back on this thread.</summary>
+    public static bool Active => _active;
+
+    /// <summary>Destructions held back now.</summary>
+    public static int Pending => _pending?.Count ?? 0;
+
+    /// <summary>Starts holding destruction back (a frame starts recording).</summary>
+    public static void Begin() => _active = true;
+
+    /// <summary>Queues one destruction.</summary>
+    public static void Add(IDeferredDestroyPool pool, uint handle, long frame) => (_pending ??= []).Add((pool, handle, frame));
+
+    /// <summary>Stops holding back and destroys everything queued, in order.</summary>
+    public static void Flush()
+    {
+        _active = false;
+        if (_pending is not { Count: > 0 } pending) return;
+        foreach (var (pool, handle, frame) in pending) pool.DestroyNow(handle, frame);
+        pending.Clear();
+    }
 }

@@ -1,0 +1,54 @@
+// Yeti GPU-driven meshlets (M23 A7, D-077), task stage: one workgroup culls 32 meshlets of one object (workgroup y is
+// the instance of an instanced draw) against the frustum and, where back faces are culled, the normal cone, and
+// launches a mesh workgroup per meshlet that survives. Full tier only; see yeti_meshlet.glsl.
+#include "yeti_v2_draw.glsl"
+#include "yeti_meshlet.glsl"
+
+layout(local_size_x = YETI_MESHLET_GROUP) in;
+
+struct YetiMeshletPayload
+{
+    uint instance;
+    uint meshlets[YETI_MESHLET_GROUP];
+};
+taskPayloadSharedEXT YetiMeshletPayload yetiPayload;
+
+shared uint yetiVisible;
+shared mat4 yetiClip;
+shared vec3 yetiCamera;
+shared bool yetiCones;
+
+void main()
+{
+    uint flags = yetiMeshletFlags();
+    uint instance = gl_WorkGroupID.y;
+    if (gl_LocalInvocationIndex == 0u)
+    {
+        yetiVisible = 0u;
+        yetiPayload.instance = instance;
+        // The object's model matrix and clip matrix, as the vertex path computes them.
+        mat4 model = (flags & YETI_MESHLET_INSTANCED) != 0u ? yetiMeshletInstanceMatrix(instance) : matModel;
+        yetiClip = (flags & YETI_MESHLET_INSTANCED) != 0u ? matProjection * matView * model : mvp;
+        // The camera in the object's space: the cone test is affine-invariant for a model matrix that keeps the winding.
+        mat3 rotation = mat3(matView);
+        vec3 eye = -(transpose(rotation) * matView[3].xyz);
+        yetiCamera = (inverse(model) * vec4(eye, 1.0)).xyz;
+        yetiCones = (flags & YETI_MESHLET_CONE) != 0u && determinant(mat3(model)) > 0.0;
+    }
+    barrier();
+
+    uint index = yetiPushU32(7) + gl_WorkGroupID.x * uint(YETI_MESHLET_GROUP) + gl_LocalInvocationIndex;
+    if (index < yetiMeshletCount())
+    {
+        YetiMeshlet m = yetiLoadMeshlet(index);
+        bool culled = (flags & YETI_MESHLET_FRUSTUM) != 0u && yetiMeshletOutsideFrustum(yetiClip, m.sphere);
+        culled = culled || (yetiCones && yetiMeshletBackfacing(m.sphere, m.cone, yetiCamera));
+        if (!culled)
+        {
+            uint slot = atomicAdd(yetiVisible, 1u);
+            yetiPayload.meshlets[slot] = index;
+        }
+    }
+    barrier();
+    EmitMeshTasksEXT(yetiVisible, 1u, 1u);
+}

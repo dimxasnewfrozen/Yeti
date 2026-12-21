@@ -1,4 +1,5 @@
 #version 330
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
 
 // Yeti GTAO (M22 S3): ground-truth ambient occlusion (Jimenez et al. 2016, after XeGTAO's formulation). For a few
 // slice directions around the pixel (turned by the 4x4 noise tile), it searches the depth buffer both ways for the
@@ -8,6 +9,9 @@
 // ssao_blur.frag denoises it.
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;   // the scene depth
 uniform sampler2D noiseTex;   // 4x4 random rotations in xy
 uniform mat4 projection;      // the camera projection as drawn (Y flipped off-screen)
@@ -23,6 +27,7 @@ uniform int slices;           // 1..4
 uniform int steps;            // 1..16 per side
 uniform float falloffStart;   // fraction of the radius where an occluder's weight starts to fall
 uniform float maxScreenRadius; // fraction of the viewport height
+#endif
 
 out vec4 finalColor;
 
@@ -44,13 +49,13 @@ ivec2 depthTexelAt(vec2 uv)
 vec3 viewPosAt(vec2 uv)
 {
     ivec2 t = depthTexelAt(uv);
-    return viewPosAt((vec2(t) + 0.5) * depthTexel, texelFetch(texture0, t, 0).r);
+    return viewPosAt((vec2(t) + 0.5) * depthTexel, yetiDepth(texelFetch(texture0, t, 0).r));
 }
 
 void main()
 {
     vec2 uv = (vec2(depthTexelAt(fragTexCoord)) + 0.5) * depthTexel;
-    float depth = texelFetch(texture0, depthTexelAt(uv), 0).r;
+    float depth = yetiDepth(texelFetch(texture0, depthTexelAt(uv), 0).r);
     if (depth >= 1.0)
     {
         finalColor = vec4(1.0);

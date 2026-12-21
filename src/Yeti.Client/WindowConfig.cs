@@ -39,8 +39,9 @@ public sealed record WindowConfig
 
     /// <summary>
     /// Multisample anti-aliasing samples for the window's framebuffer: 0 turns it off, 4 (the default) is 4x MSAA. The
-    /// bundled raylib desktop backend can only request 4 samples, so any positive value means 4x and a warning is logged
-    /// for other values. Render targets and post-processing buffers are not multisampled.
+    /// SDL3 backend supports 2, 4 and 8, using the highest power of two the GPU allows up to this value. The raylib
+    /// backend can only request 4 samples, so there any positive value means 4x and a warning is logged for other
+    /// values. Render targets and post-processing buffers are not multisampled.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Negative.</exception>
     public int MsaaSamples
@@ -53,14 +54,6 @@ public sealed record WindowConfig
         }
     } = 4;
 
-    /// <summary>Obsolete: use <see cref="MsaaSamples"/>. <c>true</c> means 4 samples and <c>false</c> 0; reads as <c>MsaaSamples &gt; 0</c>.</summary>
-    [Obsolete("Use MsaaSamples (0 = off, 4 = 4x MSAA). Msaa = true maps to MsaaSamples = 4, false to 0.")]
-    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-    public bool Msaa
-    {
-        get => MsaaSamples > 0;
-        init => MsaaSamples = value ? 4 : 0;
-    }
 
     /// <summary>
     /// Which optional client features <see cref="ClientPlugin"/> adds; <see cref="ClientFeatures.All"/> by default. Clear
@@ -98,6 +91,42 @@ public sealed record WindowConfig
     /// (every run compiles the shaders the engine doesn't ship precompiled). The raylib backend ignores it.
     /// </summary>
     public string? ShaderCacheDirectory { get; init; }
+
+    /// <summary>
+    /// How many GPU timestamps one frame may record on a backend that has them (the native Vulkan backend): the render
+    /// graph times each pass with two, the frame profiler each timed section with two. The default, 512, times 256;
+    /// past the limit further timestamps are dropped (logged once). 0 or less means the default. Other backends ignore it.
+    /// </summary>
+    public int GpuTimestampsPerFrame { get; init; } = 512;
+
+    /// <summary>
+    /// How many textures the native Vulkan backend's bindless heap holds (every sampled or storage texture takes one slot
+    /// while it exists; render targets and fonts count too). The default, 16,384, fits large open worlds; past it the
+    /// backend warns once and further textures read as white in engine shaders. The GPU's own limit caps it. 0 or less
+    /// means the default. Other backends ignore it.
+    /// </summary>
+    public int GpuHeapTextures { get; init; } = DefaultGpuHeapTextures;
+
+    /// <summary>
+    /// How many samplers the native Vulkan backend's bindless heap holds (one per distinct filter and wrap combination the
+    /// game uses, so few are ever made). The default is 256; 0 or less means the default. Other backends ignore it.
+    /// </summary>
+    public int GpuHeapSamplers { get; init; } = DefaultGpuHeapSamplers;
+
+    /// <summary>
+    /// How many storage buffers the native Vulkan backend's bindless heap holds (per-draw data, lights, particle and
+    /// foliage state). The default is 4,096; 0 or less means the default. Other backends ignore it.
+    /// </summary>
+    public int GpuHeapBuffers { get; init; } = DefaultGpuHeapBuffers;
+
+    /// <summary>The default of <see cref="GpuHeapTextures"/>: 16,384.</summary>
+    public const int DefaultGpuHeapTextures = 16384;
+
+    /// <summary>The default of <see cref="GpuHeapSamplers"/>: 256.</summary>
+    public const int DefaultGpuHeapSamplers = 256;
+
+    /// <summary>The default of <see cref="GpuHeapBuffers"/>: 4,096.</summary>
+    public const int DefaultGpuHeapBuffers = 4096;
 
     /// <summary>
     /// This config with the player's <paramref name="settings"/> laid over it: every field the settings set (size, mode,

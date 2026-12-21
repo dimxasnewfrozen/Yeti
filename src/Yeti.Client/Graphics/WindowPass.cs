@@ -18,7 +18,7 @@ internal sealed class WindowPass
     {
         pass = default;
         viewport = default;
-        if (_open || !GpuInterop.HasDevice || GpuInterop.Device.FrameCommands is not { } cmd) return null;
+        if (_open || !GpuInterop.HasDevice || GpuInterop.Commands(GpuInterop.Device) is not { } cmd) return null;
         var target = Batch2D.ForSurface(surface);
         cmd.BeginRenderPass(target.Pass);
         _open = true;
@@ -32,6 +32,6 @@ internal sealed class WindowPass
     {
         if (!_open) return;
         _open = false;
-        if (GpuInterop.HasDevice) GpuInterop.Device.FrameCommands?.EndRenderPass();
+        if (GpuInterop.HasDevice) GpuInterop.Commands(GpuInterop.Device)?.EndRenderPass();
     }
 }

@@ -12,6 +12,20 @@ namespace Yeti.Backend.Sdl3;
 internal sealed record Sdl3SeedProgram(string Name, string Vertex, string Fragment, string Defines, string VertexDefines = "");
 
 /// <summary>
+/// One full-tier engine program in the native seed (M23 A6, D-077 A5 answer 4): a contract v2 program's sources, written
+/// against <c>yeti.glsl</c> (<see cref="ShaderInterface2"/>), and the defines it is created with.
+/// </summary>
+/// <param name="Name">A unique name (the seed's key for diffs).</param>
+/// <param name="Vertex">The vertex stage, as <see cref="ShaderDesc2.VertexSource"/>.</param>
+/// <param name="Fragment">The fragment stage.</param>
+/// <param name="Defines">Defines both stages get.</param>
+/// <param name="Include">Resolves its <c>#include</c>s as the engine does when it creates it (M23 A6c: the mesh programs' generated includes); null: only <c>yeti.glsl</c>.</param>
+/// <param name="Mesh">M23 A7: a mesh-shader program's mesh stage (<see cref="ShaderDesc2.MeshSource"/>; <paramref name="Vertex"/> unused).</param>
+/// <param name="Task">M23 A7: its task stage, if any.</param>
+internal sealed record NativeSeedProgram(string Name, string Vertex, string Fragment, string Defines = "", Func<string, string?>? Include = null, string? Mesh = null,
+    string? Task = null);
+
+/// <summary>
 /// The cache seed (docs/design/sdl3-backend.md 3.3): the engine's default programs compiled ahead of time, embedded in
 /// this assembly as <see cref="ResourceName"/> so a first launch doesn't compile them. Built and checked by
 /// <c>tools/sdl3-shader-seed</c> (<c>--verify</c> in CI). A miss only costs a run-time compile.
@@ -24,9 +38,17 @@ internal sealed class Sdl3ShaderSeed
     /// <summary>The seed file's path under the repository root.</summary>
     public const string RepoPath = "src/Yeti.Backend.Sdl3/Shaders/engine.shaderseed";
 
+    /// <summary>The native seed's resource name (M23 A6): the full tier's engine programs, compiled by <see cref="NativeShaderCompiler"/>.</summary>
+    public const string NativeResourceName = "Yeti.Backend.Sdl3.Shaders.native.shaderseed";
+
+    /// <summary>The native seed's path in the repository (the seed tool writes it).</summary>
+    public const string NativeRepoPath = "src/Yeti.Backend.Sdl3/Shaders/native.shaderseed";
+
+    private static readonly Lazy<Sdl3ShaderSeed?> LazyNative = new(() => LoadEmbedded(NativeResourceName));
+
     private static ReadOnlySpan<byte> Magic => "YSEED1"u8;
 
-    private static readonly Lazy<Sdl3ShaderSeed?> LazyEmbedded = new(LoadEmbedded);
+    private static readonly Lazy<Sdl3ShaderSeed?> LazyEmbedded = new(() => LoadEmbedded(ResourceName));
 
     private readonly SortedDictionary<string, (string Key, byte[] Value)> _byName;
     private readonly Dictionary<string, byte[]> _byKey;
@@ -41,6 +63,13 @@ internal sealed class Sdl3ShaderSeed
 
     /// <summary>The seed embedded in this assembly, or null if there is none or it can't be read.</summary>
     public static Sdl3ShaderSeed? Embedded => LazyEmbedded.Value;
+
+    /// <summary>
+    /// The native seed embedded in this assembly (M23 A6, D-077 A5 answer 4): the full tier's engine programs as
+    /// <see cref="NativeShaderCompiler"/> compiles them, so the native device's first frames don't compile; null when the
+    /// build has none.
+    /// </summary>
+    public static Sdl3ShaderSeed? Native => LazyNative.Value;
 
     /// <summary>The <see cref="Sdl3ShaderCompiler.CompilerVersion"/> the seed was built with.</summary>
     public string CompilerVersion { get; }
@@ -71,17 +100,45 @@ internal sealed class Sdl3ShaderSeed
     }
 
     /// <summary>
+    /// The task stage stored under <paramref name="key"/> (M23 A7: a mesh program's, in the compute format,
+    /// <see cref="NativeShaderCompiler.TaskKey"/>).
+    /// </summary>
+    public bool TryGetCompute(string key, out Sdl3CompiledCompute shader)
+    {
+        shader = null!;
+        if (!_byKey.TryGetValue(key, out var value)) return false;
+        try
+        {
+            shader = Sdl3CompiledCompute.Deserialize(value);
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// The <see cref="ShaderDesc"/> the client creates for <paramref name="program"/> on SDL3:
     /// <see cref="ShaderPreprocessor.InjectDefines"/> of the vertex defines, then <see cref="ShaderPreprocessor.Prepare"/>
     /// of both stages with <paramref name="include"/> and <see cref="GpuConventions.Sdl3"/>.
     /// </summary>
-    public static ShaderDesc Prepare(Sdl3SeedProgram program, Func<string, string?> include)
+    public static ShaderDesc Prepare(Sdl3SeedProgram program, Func<string, string?> include) => Prepare(program, include, GpuConventions.Sdl3);
+
+    /// <summary>
+    /// The <see cref="ShaderDesc"/> a device with <paramref name="conventions"/> gets for <paramref name="program"/> (M23 A6b:
+    /// the native backend's v1 programs, <see cref="GpuConventions.Native"/>).
+    /// </summary>
+    public static ShaderDesc Prepare(Sdl3SeedProgram program, Func<string, string?> include, in GpuConventions conventions)
     {
         var vertex = program.VertexDefines.Length > 0 ? ShaderPreprocessor.InjectDefines(program.Vertex, program.VertexDefines) : program.Vertex;
         return new ShaderDesc(
-            ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, program.Defines, include, GpuConventions.Sdl3),
-            ShaderPreprocessor.Prepare(program.Fragment, ShaderStage.Fragment, program.Defines, include, GpuConventions.Sdl3), program.Name);
+            ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, program.Defines, include, conventions),
+            ShaderPreprocessor.Prepare(program.Fragment, ShaderStage.Fragment, program.Defines, include, conventions), program.Name);
     }
+
+    /// <summary>The prefix of the native seed's v1 programs' names (M23 A6b), which share it with the full tier's v2 programs.</summary>
+    public const string NativeV1Prefix = "v1 ";
 
     /// <summary>Compiles <paramref name="programs"/> into a seed. Programs that fail are left out and listed in <paramref name="errors"/>.</summary>
     public static Sdl3ShaderSeed Build(IEnumerable<Sdl3SeedProgram> programs, Func<string, string?> include, List<string> errors)
@@ -93,6 +150,82 @@ internal sealed class Sdl3ShaderSeed
             var result = Sdl3ShaderCompiler.CompileUncached(desc);
             if (result.Program == null) errors.Add(result.Log);
             else if (!byName.TryAdd(p.Name, (Sdl3ShaderCache.Key(desc), result.Program.Serialize()))) errors.Add($"Two seed programs are called '{p.Name}'.");
+        }
+        return new Sdl3ShaderSeed(Sdl3ShaderCompiler.CompilerVersion, byName);
+    }
+
+    /// <summary>
+    /// A mesh-shader program's seed entries (M23 A7): the mesh and fragment stages under its name and
+    /// <see cref="NativeShaderCompiler.MeshKey"/>, its task stage under "<c>name (task)</c>" and
+    /// <see cref="NativeShaderCompiler.TaskKey"/>, as <see cref="NativeShaderCompiler.CompileMesh"/> looks them up.
+    /// </summary>
+    private static void AddMesh(SortedDictionary<string, (string, byte[])> byName, NativeSeedProgram p, List<string> errors)
+    {
+        var task = p.Task == null ? null : ShaderInterface2.PrepareMesh(p.Task, task: true, p.Defines, p.Include);
+        var mesh = ShaderInterface2.PrepareMesh(p.Mesh!, task: false, p.Defines, p.Include);
+        var fragment = ShaderInterface2.Prepare(p.Fragment, ShaderStage.Fragment, p.Defines, p.Include, ShaderTarget2.Full);
+        var result = NativeShaderCompiler.CompileMeshUncached(task, mesh, fragment, p.Name);
+        if (result.Program == null)
+        {
+            errors.Add(result.Log);
+            return;
+        }
+        var key = NativeShaderCompiler.MeshKey(task, mesh, fragment);
+        var (program, taskEntry) = NativeShaderCompiler.ToEntries(result.Program);
+        if (!byName.TryAdd(p.Name, (key, program.Serialize()))) errors.Add($"Two native seed programs are called '{p.Name}'.");
+        if (taskEntry != null && !byName.TryAdd(p.Name + " (task)", (NativeShaderCompiler.TaskKey(key), taskEntry.Serialize())))
+            errors.Add($"Two native seed programs are called '{p.Name} (task)'.");
+    }
+
+    /// <summary>
+    /// A full-tier program as the native device creates it: <see cref="ShaderInterface2.Prepare"/> for
+    /// <see cref="ShaderTarget2.Full"/>, each stage, as <c>CreateShader2</c> does.
+    /// </summary>
+    public static ShaderDesc PrepareNative(NativeSeedProgram program) => new(
+        ShaderInterface2.Prepare(program.Vertex, ShaderStage.Vertex, program.Defines, program.Include, ShaderTarget2.Full),
+        ShaderInterface2.Prepare(program.Fragment, ShaderStage.Fragment, program.Defines, program.Include, ShaderTarget2.Full), program.Name);
+
+    /// <summary>
+    /// The full tier's engine programs (M23 A6, D-077 A5 answer 4): every contract v2 program the engine creates on the
+    /// native device with <c>CreateShader2</c>, with the defines it uses there. Until features move to v2 these are the
+    /// device self-test's (the bindless heap's stripes and reverse-Z depth draws); each feature that moves adds its
+    /// programs here. <c>tools/sdl3-shader-seed</c> compiles them into the native seed.
+    /// </summary>
+    public static IEnumerable<NativeSeedProgram> NativePrograms()
+    {
+        yield return new NativeSeedProgram("bindless self-test stripes", BindlessSelfTest.StripesVertex, BindlessSelfTest.StripesFragment, "#define STRIPES 16\n");
+        yield return new NativeSeedProgram("bindless self-test depth", BindlessSelfTest.DepthVertex, BindlessSelfTest.DepthFragment);
+    }
+
+    /// <summary>
+    /// Compiles the full tier's engine programs with <see cref="NativeShaderCompiler"/> into a native seed; failures go to
+    /// <paramref name="errors"/>. M23 A6b: with <paramref name="v1Programs"/>, the seed also holds the engine's v1
+    /// programs as the native device's v1 shim compiles them (<see cref="GpuConventions.Native"/>, the SDL3 toolchain,
+    /// named with <see cref="NativeV1Prefix"/>), so the native device's first frames compile nothing.
+    /// </summary>
+    public static Sdl3ShaderSeed BuildNative(IEnumerable<NativeSeedProgram> programs, List<string> errors,
+        IEnumerable<Sdl3SeedProgram>? v1Programs = null, Func<string, string?>? include = null)
+    {
+        var byName = new SortedDictionary<string, (string, byte[])>(StringComparer.Ordinal);
+        foreach (var p in programs)
+        {
+            if (p.Mesh != null)
+            {
+                AddMesh(byName, p, errors);
+                continue;
+            }
+            var desc = PrepareNative(p);
+            var result = NativeShaderCompiler.CompileUncached(desc);
+            if (result.Program == null) errors.Add(result.Log);
+            else if (!byName.TryAdd(p.Name, (NativeShaderCompiler.Key(desc), result.Program.Serialize()))) errors.Add($"Two native seed programs are called '{p.Name}'.");
+        }
+        foreach (var p in v1Programs ?? [])
+        {
+            var desc = Prepare(p, include ?? (_ => null), GpuConventions.Native);
+            var result = Sdl3ShaderCompiler.CompileUncached(desc);
+            if (result.Program == null) errors.Add(result.Log);
+            else if (!byName.TryAdd(NativeV1Prefix + p.Name, (Sdl3ShaderCache.Key(desc), result.Program.Serialize())))
+                errors.Add($"Two native seed programs are called '{NativeV1Prefix + p.Name}'.");
         }
         return new Sdl3ShaderSeed(Sdl3ShaderCompiler.CompilerVersion, byName);
     }
@@ -122,6 +255,29 @@ internal sealed class Sdl3ShaderSeed
         var desc = DeviceSelfTest.StorageProgram(GpuConventions.Sdl3);
         var result = Sdl3ShaderCompiler.CompileUncached(desc, Sdl3ShaderTarget.Msl);
         return (desc.Name ?? "storage", result.Program, result.Log);
+    }
+
+    /// <summary>
+    /// M23 A5: the bindless self-test's contract v2 programs and kernel, prepared for the portable tier on SDL3
+    /// (<see cref="ShaderInterface2"/>) and translated to MSL as the Metal device does, for <c>--msl</c>: the macOS CI job
+    /// compiles the portable <c>yeti.glsl</c> with Xcode's <c>metal</c>.
+    /// </summary>
+    public static (List<(string Name, Sdl3CompiledProgram? Program, string Log)> Programs, List<(string Name, Sdl3CompiledCompute? Shader, string Log)> Kernels) V2ToMsl()
+    {
+        var c = GpuConventions.Sdl3;
+        var programs = new List<(string, Sdl3CompiledProgram?, string)>();
+        foreach (var (name, vertex, fragment, defines) in (ReadOnlySpan<(string, string, string, string)>)[
+            ("v2 stripes", BindlessSelfTest.StripesVertex, BindlessSelfTest.StripesFragment, "#define STRIPES 8\n"),
+            ("v2 depth", BindlessSelfTest.DepthVertex, BindlessSelfTest.DepthFragment, "")])
+        {
+            var desc = new ShaderDesc(ShaderInterface2.Prepare(vertex, ShaderStage.Vertex, defines, null, ShaderTarget2.Portable, c),
+                ShaderInterface2.Prepare(fragment, ShaderStage.Fragment, defines, null, ShaderTarget2.Portable, c), name);
+            var result = Sdl3ShaderCompiler.CompileUncached(desc, Sdl3ShaderTarget.Msl);
+            programs.Add((name, result.Program, result.Log));
+        }
+        var kernel = Sdl3ShaderCompiler.CompileComputeUncached(new ComputeShaderDesc(
+            ShaderInterface2.PrepareCompute(BindlessSelfTest.KernelSource, "#define YETI_HEAP_BUFFERS 1\n", null, ShaderTarget2.Portable, c), "v2 kernel"), Sdl3ShaderTarget.Msl);
+        return (programs, [("v2 kernel", kernel.Shader, kernel.Log)]);
     }
 
     /// <summary>
@@ -217,9 +373,9 @@ internal sealed class Sdl3ShaderSeed
         }
     }
 
-    private static Sdl3ShaderSeed? LoadEmbedded()
+    private static Sdl3ShaderSeed? LoadEmbedded(string resource)
     {
-        using var stream = typeof(Sdl3ShaderSeed).Assembly.GetManifestResourceStream(ResourceName);
+        using var stream = typeof(Sdl3ShaderSeed).Assembly.GetManifestResourceStream(resource);
         if (stream == null) return null;
         using var copy = new MemoryStream();
         stream.CopyTo(copy);

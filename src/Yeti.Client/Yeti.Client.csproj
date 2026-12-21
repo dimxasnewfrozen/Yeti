@@ -15,7 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Built-in shaders, loaded with GetManifestResourceStream("Yeti.Graphics.Shaders.<file>"). -->
-    <EmbeddedResource Include="Graphics/Shaders/*.vert;Graphics/Shaders/*.frag;Graphics/Shaders/*.glsl;Graphics/Shaders/*.comp" LogicalName="Yeti.Graphics.Shaders.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Graphics/Shaders/*.vert;Graphics/Shaders/*.frag;Graphics/Shaders/*.glsl;Graphics/Shaders/*.comp;Graphics/Shaders/*.task;Graphics/Shaders/*.mesh" LogicalName="Yeti.Graphics.Shaders.%(Filename)%(Extension)" />
     <!-- M21 (D-075 A2): the C# port of bcdec (MIT or Unlicense) ships its licence. -->
     <None Include="Graphics/Compression/LICENSE-bcdec.txt" Pack="true" PackagePath="licenses/LICENSE-bcdec.txt" />
   </ItemGroup>
@@ -27,5 +27,7 @@
     <InternalsVisibleTo Include="Yeti.Backend.Raylib.Tests" />
     <!-- The editor renders through its own camera (Cameras.Override) and picks with the renderers' bounds. -->
     <InternalsVisibleTo Include="Yeti.Editor" />
+    <!-- M23 A6c: the shader seed tool compiles the mesh programs' v2 twins (LitInterface2) into the native seed. -->
+    <InternalsVisibleTo Include="Sdl3ShaderSeed" />
   </ItemGroup>
 </Project>

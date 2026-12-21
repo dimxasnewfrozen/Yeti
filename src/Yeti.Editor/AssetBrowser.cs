@@ -79,9 +79,6 @@ internal sealed class AssetBrowser
 
     public void MarkDirty() => _dirty = true;
 
-    /// <summary>The last rename or move's warnings (for the dialog and test support).</summary>
-    internal IReadOnlyList<string> LastWarnings => _warnings;
-
     public void Draw()
     {
         foreach (var e in _assets.Events)

@@ -38,7 +38,7 @@ bool yetiFadeDiscard(float code)
     float a = floor(code * 255.0 + 0.5);
     bool mirror = a >= 128.0;
     float keep = (mirror ? a - 128.0 : a) / 127.0;
-    float t = yetiDither(gl_FragCoord.xy);
+    float t = yetiDither(yetiFragCoord().xy); // the same pattern on every target and backend (M23 A6b: the native window is drawn flipped)
     return (mirror ? 1.0 - t : t) > keep;
 }
 

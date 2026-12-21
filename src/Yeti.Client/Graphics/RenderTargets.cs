@@ -383,6 +383,11 @@ public sealed class RenderTargetSettings
 /// culls front faces (see <see cref="Renderer3D"/>).
 /// </summary>
 /// <remarks>
+/// M23 A6b (D-077 A6 answer 1): on a device whose window is top row first (<see cref="GpuConventions.WindowFlipY"/>, the
+/// native Vulkan backend) the window is drawn the same way (<see cref="FlipY"/>): projection flipped, rectangles counted
+/// from its top row, so the back buffer is presented without a flip.
+/// </remarks>
+/// <remarks>
 /// <para>Logical sizes are the camera's pixel space (the window's screen size); <see cref="Scale"/> maps them to
 /// framebuffer pixels (high DPI).</para>
 /// <para>M19 S8: a surface names its device target explicitly (<see cref="Pass"/>: the swapchain, or the colour and
@@ -393,6 +398,12 @@ internal readonly struct RenderSurface
 {
     /// <summary>True for a framebuffer (flipped), false for the window.</summary>
     public readonly bool Offscreen;
+
+    /// <summary>
+    /// Whether drawing on this surface flips Y (row 0 at the image's top): every off-screen surface, and the window where
+    /// the device draws it like one (<see cref="GpuConventions.WindowFlipY"/>, M23 A6b).
+    /// </summary>
+    public readonly bool FlipY;
 
     /// <summary>Framebuffer size in pixels.</summary>
     public readonly int PixelWidth, PixelHeight;
@@ -412,6 +423,7 @@ internal readonly struct RenderSurface
     private RenderSurface(bool offscreen, int pixelWidth, int pixelHeight, int width, int height, GpuTexture color, GpuTexture depth, Color? clear)
     {
         Offscreen = offscreen;
+        FlipY = offscreen || (GpuInterop.HasDevice && GpuInterop.Device.Conventions.WindowFlipY);
         PixelWidth = pixelWidth;
         PixelHeight = pixelHeight;
         Width = width;
@@ -424,8 +436,6 @@ internal readonly struct RenderSurface
     /// <summary>Framebuffer pixels per logical unit.</summary>
     public float Scale => Width > 0 ? (float)PixelWidth / Width : 1f;
 
-    /// <summary>Whether the device knows the surface's target (always for the window; for a target with textures).</summary>
-    public bool OnDevice => !Offscreen || !Color.IsNull || !Depth.IsNull;
 
     /// <summary>The window, with its logical (screen) size and its render (framebuffer) size, as sampled this frame.</summary>
     public static RenderSurface Window(Window window) =>
@@ -480,10 +490,10 @@ internal readonly struct RenderSurface
         return new Backend.RectI(px, py, pw, ph);
     }
 
-    /// <summary>A camera projection for this surface: Y flipped off-screen (row 0 at the top).</summary>
+    /// <summary>A camera projection for this surface: Y flipped where it draws flipped (<see cref="FlipY"/>: row 0 at the top).</summary>
     public Matrix4x4 Projection(in Matrix4x4 projection)
     {
-        if (!Offscreen) return projection;
+        if (!FlipY) return projection;
         var p = projection;
         p.M12 = -p.M12;
         p.M22 = -p.M22;
@@ -499,7 +509,7 @@ internal readonly struct RenderSurface
         return new Vector4(px, py, pw, ph);
     }
 
-    /// <summary>A logical rectangle (top-left origin) in GL framebuffer pixels (bottom-left origin, or top-left off-screen).</summary>
+    /// <summary>A logical rectangle (top-left origin) in GL framebuffer pixels (bottom-left origin, or top-left where the surface flips).</summary>
     private void Pixels(int x, int y, int width, int height, out int px, out int py, out int pw, out int ph)
     {
         var s = Scale;
@@ -507,6 +517,7 @@ internal readonly struct RenderSurface
         pw = (int)(width * s);
         ph = (int)(height * s);
         py = Offscreen ? (int)(y * s) : PixelHeight - (int)((y + height) * s);
+        if (!Offscreen && FlipY) py = PixelHeight - py - ph; // the window drawn like a target (A6b): GL's rows, counted from the top
     }
 
     /// <summary>

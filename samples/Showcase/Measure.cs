@@ -28,7 +28,7 @@ internal static class Measure
     [
         ("taa", "TAA"), ("ssr", "SSR"), ("ao", "GTAO"), ("bloom", "Bloom"), ("dof", "Depth of field"), ("exposure", "Auto-exposure"),
         ("ibl", "IBL"), ("probe", "Refl. probe"), ("clustered", "Clustered lights"), ("gpu-foliage", "GPU foliage"), ("hiz", "Hi-Z culling"),
-        ("rain", "Rain"), ("pbr", "PBR"), ("fog", "Volumetric fog"),
+        ("rain", "Rain"), ("pbr", "PBR"), ("fog", "Volumetric fog"), ("meshlets", "GPU meshlets"),
     ];
 
     /// <summary>The index of a feature by its <c>--measure</c> name.</summary>
@@ -69,6 +69,7 @@ internal static class Measure
                 "hiz" => panel.HiZ,
                 "rain" => panel.Rain,
                 "fog" => panel.Fog,
+                "meshlets" => panel.Meshlets,
                 _ => panel.Pbr,
             }),
         };

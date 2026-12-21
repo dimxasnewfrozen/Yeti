@@ -1,4 +1,5 @@
 #version 330
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
 #include "yeti_brdf.glsl"
 
 // Yeti temporal anti-aliasing, the resolve (M22 S4, D-076; SDL3). Each pixel of the camera's viewport blends this
@@ -17,6 +18,9 @@
 // All in linear light: the scene is decoded first when decode is on (PBR cameras), as the rest of the post stack does.
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;     // this frame's scene colour
 uniform sampler2D historyTex;   // last frame's resolved history (linear)
 uniform sampler2D velocityTex;  // the motion vectors (rg, viewport uv)
@@ -30,6 +34,7 @@ uniform float gamma;            // the clip box's half size in standard deviatio
 uniform float motionReject;     // the motion (pixels per frame) at which the feedback reaches its minimum
 uniform int decode;
 uniform int historyValid;       // 0: the history was reset (first frame, cut, resize)
+#endif
 
 out vec4 finalColor;
 
@@ -82,7 +87,7 @@ void main()
             vec3 c = toYCoCg(x == 0 && y == 0 ? centre : current(at));
             m1 += c;
             m2 += c * c;
-            float d = textureLod(depthTex, at, 0.0).r;
+            float d = yetiDepth(textureLod(depthTex, at, 0.0).r);
             if (d < nearest)
             {
                 nearest = d;

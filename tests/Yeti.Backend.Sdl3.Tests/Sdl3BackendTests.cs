@@ -6,12 +6,11 @@ namespace Yeti.Backend.Sdl3.Tests;
 public class Sdl3BackendTests
 {
     [Fact]
-    public void Create_returns_a_non_raylib_backend_whose_gpu_device_needs_the_window_first()
+    public void Create_returns_the_sdl3_backend_whose_gpu_device_needs_the_window_first()
     {
         var backend = Sdl3Backend.Create();
 
         Assert.Equal("sdl3", backend.Name);
-        Assert.False(backend.IsRaylib);       // the client adds the neutral InputBackendPlugin
         using var platform = backend.CreatePlatform(); // P1: no SDL call until the window is created
         Assert.Equal("sdl3", platform.Name);
         Assert.True(platform.HasGpu);

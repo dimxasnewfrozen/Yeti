@@ -43,6 +43,12 @@ internal sealed class GpuSkinning(LitShader lit)
     /// <summary>Bone matrices in this frame's texture.</summary>
     public int Used => _used;
 
+    /// <summary>
+    /// The motion vectors (null: none). While they are <see cref="MotionVectors.Supported"/>, <see cref="Flush"/>
+    /// alternates two bone textures so <see cref="PreviousHandle"/> keeps last frame's palette.
+    /// </summary>
+    public MotionVectors? Motion { get; set; }
+
     /// <summary>Called once when the bone texture is full (with the capacity), to warn.</summary>
     public Action<int>? Full { get; set; }
 
@@ -94,8 +100,8 @@ internal sealed class GpuSkinning(LitShader lit)
         if (!_pending) return;
         _pending = false;
         var rows = BoneTextureLayout.RowsFor(_used);
-        // M22 S4: on devices with motion vectors (SDL3), alternate between two textures, so last frame's palette stays.
-        if (GpuInterop.HasDevice && GpuInterop.Device.Caps.Compute)
+        // M22 S4: where motion vectors can be drawn, alternate between two textures, so last frame's palette stays.
+        if (Motion is { Supported: true })
         {
             (_texture, _previous) = (_previous, _texture);
             (_rows, _previousRows) = (_previousRows, _rows);

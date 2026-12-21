@@ -102,9 +102,15 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         public int Find(string name) => Reflection.Find(name);
 
         public UniformWriter Begin() => new(Shader, Reflection, _block);
+
+        /// <summary>The uniform values as last written (M23 A6d: what the v2 twin's record copies).</summary>
+        public ReadOnlySpan<byte> Block => _block;
+
+        /// <summary>The kernel's v2 twin on the full tier (M23 A6d), or null.</summary>
+        public KernelTwin? V2 { get; set; }
     }
 
-    /// <summary>The ambient occlusion a camera asks for, from <see cref="AmbientOcclusion"/> or the legacy <see cref="Ssao"/>.</summary>
+    /// <summary>The ambient occlusion a camera asks for, from <see cref="AmbientOcclusion"/> or the deprecated <c>PostProcess.Ssao</c>.</summary>
     private struct AoParams
     {
         public AmbientOcclusionMethod Method;
@@ -147,9 +153,9 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     public void Load(ILogger log)
     {
         var vert = LitShader.ReadResource("post.vert");
-        _down = Compile(vert, "bloom_down.frag", out var downOk);
-        _up = Compile(vert, "bloom_up.frag", out var upOk);
-        _final = Compile(vert, "post_final.frag", out var finalOk);
+        _down = Compile(vert, "bloom_down.frag", out var downOk, log);
+        _up = Compile(vert, "bloom_up.frag", out var upOk, log);
+        _final = Compile(vert, "post_final.frag", out var finalOk, log);
         if (!downOk || !upOk || !finalOk)
         {
             log.LogWarning("The built-in post-processing shaders failed to compile; PostProcess is ignored.");
@@ -185,28 +191,34 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         _linearClamp = device.GetSampler(new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp));
         _pointClamp = device.GetSampler(new SamplerDesc(Filter.Nearest, Filter.Nearest, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp));
         LoadSsao(vert, log);
-        _gtao = Compile(vert, "gtao.frag", out _gtaoOk);
+        _gtao = Compile(vert, "gtao.frag", out _gtaoOk, log);
         _unitGtaoNoise = _gtao.FindTexture("noiseTex");
         if (!_gtaoOk) log.LogWarning("The built-in GTAO shader failed to compile; AmbientOcclusion with GTAO is ignored.");
-        _meterLum = Compile(vert, "exposure_lum.frag", out var lumOk);
-        _meterReduce = Compile(vert, "exposure_reduce.frag", out var reduceOk);
-        _meterAdapt = Compile(vert, "exposure_adapt.frag", out var adaptOk);
+        _meterLum = Compile(vert, "exposure_lum.frag", out var lumOk, log);
+        _meterReduce = Compile(vert, "exposure_reduce.frag", out var reduceOk, log);
+        _meterAdapt = Compile(vert, "exposure_adapt.frag", out var adaptOk, log);
         _meterOk = lumOk && reduceOk && adaptOk;
         if (!_meterOk) log.LogWarning("The built-in auto-exposure shaders failed to compile; AutoExposure is ignored.");
-        _dofPrepare = Compile(vert, "dof_prepare.frag", out var prepareOk);
-        _dofBokeh = Compile(vert, "dof_bokeh.frag", out var bokehOk);
+        _dofPrepare = Compile(vert, "dof_prepare.frag", out var prepareOk, log);
+        _dofBokeh = Compile(vert, "dof_bokeh.frag", out var bokehOk, log);
         _dofOk = prepareOk && bokehOk;
         if (!_dofOk) log.LogWarning("The built-in depth-of-field shaders failed to compile; DepthOfField is ignored.");
         LoadHistogram(device, log);
         LoadTemporal(device, log); // M22 S4
+        if (Motion != null) Motion.Supported = _taaOk || _ssrKernel != null; // GPU skinning keeps last frame's bones only then
         _loaded = true;
     }
 
-    /// <summary>A built-in screen shader over <paramref name="vert"/>; a fallback (and <paramref name="ok"/> false) if it fails.</summary>
-    private static GpuProgram Compile(string vert, string fragment, out bool ok)
+    /// <summary>
+    /// A built-in screen shader over <paramref name="vert"/> (post.vert); a fallback (and <paramref name="ok"/> false) if it
+    /// fails. M23 A6d: on the native device's full tier it also gets its v2 twin (<see cref="BatchInterface2"/>), which
+    /// <see cref="Batch2D"/> draws instead.
+    /// </summary>
+    private static GpuProgram Compile(string vert, string fragment, out bool ok, ILogger log)
     {
         var program = GpuProgram.Compile(vert, LitShader.ReadResource(fragment), "", fragment, out _);
         ok = program != null;
+        if (program != null) BatchInterface2.AttachTwin(program, BatchInterface2.PostVertex, fragment, fragment + " (v2)", log);
         return program ?? GpuProgram.Fallback(fragment);
     }
 
@@ -228,6 +240,8 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             kernels[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
         (_histogramKernel, _adaptKernel) = (kernels[0], kernels[1]);
+        // M23 A6d: on the native device's full tier both kernels dispatch through their v2 twins (KernelTwin).
+        for (var i = 0; i < kernels.Length; i++) kernels[i].V2 = KernelTwin.Create(device, KernelFiles[i], kernels[i].Reflection, log);
         // The bins start at zero (a load-time upload); the adaptation pass clears them after reading every frame.
         _histogram = device.CreateBuffer(new BufferDesc(HistogramBins * sizeof(uint), BufferUsage.Storage, Name: "exposure histogram"),
             new byte[HistogramBins * sizeof(uint)]);
@@ -239,8 +253,8 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
 
     private void LoadSsao(string vert, ILogger log)
     {
-        _ssao = Compile(vert, "ssao.frag", out var ssaoOk);
-        _ssaoBlur = Compile(vert, "ssao_blur.frag", out var blurOk);
+        _ssao = Compile(vert, "ssao.frag", out var ssaoOk, log);
+        _ssaoBlur = Compile(vert, "ssao_blur.frag", out var blurOk, log);
         _ssaoOk = ssaoOk && blurOk;
         if (!_ssaoOk)
         {
@@ -310,6 +324,8 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             var device = GpuInterop.Device;
             if (_histogramKernel != null) device.Destroy(_histogramKernel.Shader);
             if (_adaptKernel != null) device.Destroy(_adaptKernel.Shader);
+            _histogramKernel?.V2?.Release(device);
+            _adaptKernel?.V2?.Release(device);
             if (!_histogram.IsNull) device.Destroy(_histogram);
         }
         _histogramKernel = _adaptKernel = null;
@@ -408,7 +424,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     {
         var b = _current!;
         _current = null;
-        if (!GpuInterop.HasDevice || GpuInterop.Device.FrameCommands is not { } cmd) return; // no frame: nothing was drawn
+        if (!GpuInterop.HasDevice || GpuInterop.Commands(GpuInterop.Device) is not { } cmd) return; // no frame: nothing was drawn
         try
         {
             Run(cmd, p, b, output, view);
@@ -608,7 +624,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
 
     /// <summary>
     /// The occlusion a camera asks for: <see cref="PostProcess.AmbientOcclusion"/> when it is on (GTAO or SSAO), else the
-    /// legacy <see cref="PostProcess.Ssao"/>; false when neither runs (off, capped by the tier, or its shader failed).
+    /// deprecated <c>PostProcess.Ssao</c>; false when neither runs (off, capped by the tier, or its shader failed).
     /// </summary>
     private bool ResolveAo(in PostProcess p, out AoParams ao)
     {
@@ -628,7 +644,9 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             };
             return true;
         }
+#pragma warning disable CS0618 // the deprecated Ssao field still runs for existing scenes and code
         ref readonly var s = ref p.Ssao;
+#pragma warning restore CS0618
         if (!_ssaoOk || !s.Enabled || !(s.Intensity > 0) || !(s.Radius > 0) || !(Quality?.Ssao ?? true)) return false;
         ao = new AoParams
         {
@@ -694,7 +712,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         }
         if (!ao.Blur) return b.AoA.Texture;
 
-        var sharpness = float.IsFinite(ao.Sharpness) && ao.Sharpness > 0f ? ao.Sharpness : Ssao.DefaultBlurSharpness;
+        var sharpness = float.IsFinite(ao.Sharpness) && ao.Sharpness > 0f ? ao.Sharpness : AmbientOcclusion.DefaultBlurSharpness;
         var blur = _ssaoBlur.Begin();
         blur.Set(_locBlurInvProjection, Matrix4x4.Transpose(inverse));
         blur.Set(_locBlurViewRect, viewRect);
@@ -759,35 +777,52 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         if (histogram)
         {
             var rect = new Vector4((int)src.X, (int)src.Y, Math.Max(1, (int)src.Width), Math.Max(1, (int)src.Height));
+            // M23 A6d: on the full tier the kernels' v2 twins dispatch (one record each, everything through the heap). Each
+            // dependent dispatch keeps its own compute pass on both tiers: there they are graph passes, and the graph's
+            // barrier between them is the ordering.
+            var v2 = cmd is ICommandListV2 { DrawsV2: true } list && _histogramKernel!.V2 != null && _adaptKernel!.V2 != null ? list : null;
             var k = _histogramKernel!;
-            cmd.BeginComputePass([StorageBinding.Of(0, _histogram)], "exposure histogram");
+            ReadOnlySpan<StorageBinding> bins = [StorageBinding.Of(0, _histogram)];
+            cmd.BeginComputePass(bins, "exposure histogram");
             ComputePasses++;
-            cmd.BindComputePipeline(k.Pipeline);
             var unit = k.Reflection.FindTexture("sceneColor");
-            if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, _sceneColor, _pointClamp)]);
             var w = k.Begin();
             w.Set(k.Find("rect"), (int)rect.X, (int)rect.Y, (int)rect.Z, (int)rect.W);
             w.Set(k.Find("meterRange"), meterRange);
             w.Set(k.Find("metering"), e.Metering == MeteringMode.CentreWeighted ? 1 : 0);
             w.Set(k.Find("decode"), linear ? 1 : 0);
-            cmd.PushUniforms(w.Done());
-            cmd.Dispatch(((int)rect.Z + HistogramGroup - 1) / HistogramGroup, ((int)rect.W + HistogramGroup - 1) / HistogramGroup);
+            var (groupsX, groupsY) = (((int)rect.Z + HistogramGroup - 1) / HistogramGroup, ((int)rect.W + HistogramGroup - 1) / HistogramGroup);
+            if (v2 != null)
+                k.V2!.Dispatch(cmd, v2, k.Block, [new TextureBinding(unit, _sceneColor, _pointClamp)], bins, bins, groupsX, groupsY, 1, GpuInterop.Device.Frame);
+            else
+            {
+                cmd.BindComputePipeline(k.Pipeline);
+                if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, _sceneColor, _pointClamp)]);
+                cmd.PushUniforms(w.Done());
+                cmd.Dispatch(groupsX, groupsY);
+            }
             cmd.EndComputePass();
 
             var a = _adaptKernel!;
-            cmd.BeginComputePass([StorageBinding.Of(0, _histogram), StorageBinding.Of(1, next)], "exposure adapt");
+            ReadOnlySpan<StorageBinding> adaptWrites = [StorageBinding.Of(0, _histogram), StorageBinding.Of(1, next)];
+            cmd.BeginComputePass(adaptWrites, "exposure adapt");
             ComputePasses++;
-            cmd.BindComputePipeline(a.Pipeline);
             var prevUnit = a.Reflection.FindTexture("previous");
-            if (prevUnit >= 0) cmd.BindTextures([new TextureBinding(prevUnit, previous, _pointClamp)]);
             var aw = a.Begin();
             aw.Set(a.Find("meterRange"), meterRange);
             aw.Set(a.Find("evRange"), evRange);
             aw.Set(a.Find("keep"), keep);
             aw.Set(a.Find("speed"), speed);
             aw.Set(a.Find("snap"), snap ? 1 : 0);
-            cmd.PushUniforms(aw.Done());
-            cmd.Dispatch(1);
+            if (v2 != null)
+                a.V2!.Dispatch(cmd, v2, a.Block, [new TextureBinding(prevUnit, previous, _pointClamp)], adaptWrites, adaptWrites, 1, 1, 1, GpuInterop.Device.Frame);
+            else
+            {
+                cmd.BindComputePipeline(a.Pipeline);
+                if (prevUnit >= 0) cmd.BindTextures([new TextureBinding(prevUnit, previous, _pointClamp)]);
+                cmd.PushUniforms(aw.Done());
+                cmd.Dispatch(1);
+            }
             cmd.EndComputePass();
         }
         else

@@ -1,7 +1,7 @@
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Temporal anti-aliasing for a 3D camera (M22 S4, D-076; see <see cref="PostProcess"/>): each frame the projection is
+/// Temporal anti-aliasing for a 3D camera (see <see cref="PostProcess"/>): each frame the projection is
 /// shifted by a sub-pixel offset (a Halton(2,3) sequence), and a resolve pass blends the frame with the history of the
 /// frames before it, reprojected with the camera's motion and the motion vectors the surfaces write. Edges, thin grass
 /// and specular sparkle settle into a stable, anti-aliased image; a sharpening pass then restores the detail the blend
@@ -89,7 +89,7 @@ public enum SsrResolution
 }
 
 /// <summary>
-/// Screen-space reflections for a 3D camera (M22 S4, D-076; see <see cref="PostProcess"/>): each reflective pixel traces
+/// Screen-space reflections for a 3D camera (see <see cref="PostProcess"/>): each reflective pixel traces
 /// its mirror ray through a hierarchical depth pyramid of the frame (Hi-Z) and takes the colour where it hits. Where
 /// the ray finds nothing on screen, leaves it near an edge, or the surface is rough, the reflection fades to the
 /// reflection probes and the sky's image-based light, which the lit shader keeps.

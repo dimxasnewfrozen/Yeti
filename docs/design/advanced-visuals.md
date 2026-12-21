@@ -1,7 +1,7 @@
 # M22 design: advanced visuals
 
-Status: approved 2026-12-20 (D-076). The human chose the recommendation for D1, D2 and D5; the rest are the
-orchestrator's design.
+Status: **implemented** (D-076, PR #11, merged 2026-12-20). Approved 2026-12-20: the human chose the recommendation
+for D1, D2 and D5; the rest are the orchestrator's design.
 
 M22 adds the modern lighting and effects pass to Yeti, mostly on the SDL3 GPU backend (Vulkan, and Metal on macOS),
 and grows a showcase sample with it. The target is a dense outdoor forest at 60 fps, 1440p, on a mid-range GPU

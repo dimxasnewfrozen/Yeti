@@ -16,6 +16,7 @@ Because of the server requirement, `Yeti.Core` (and physics, net and game `*.Sha
 
 **D-005: Raylib-cs 8.1 with rlImGui-cs 3.2** (2026-12-16)
 rlImGui-cs declares a dependency on Raylib-cs 7.0.1. Running it on 8.1 was verified by a client smoke run with the overlay rendering. If an incompatibility shows up, fall back to Raylib-cs 7.0.2. (M1 note: Raylib-cs 8.1.0 bundles raylib **6.0**. Its `GetGamepadAxisMovement` applies no deadzone of its own; raylib 5.0 did. Recheck this whenever the Raylib-cs version changes.)
+*Superseded (rlImGui-cs) by D-073's S10 addendum: the editor draws ImGui with Yeti's own renderer, and rlImGui-cs was removed.*
 
 **D-006: Agent team** (2026-12-16)
 The work is done by an orchestrator, which runs as the main session, plus six specialists: core, client, physics, netcode, tools and qa. Their ownership is set in AGENTS.md. Agents running in parallel each use a git worktree. Milestone branches merge to `main` only after the human approves.
@@ -67,13 +68,14 @@ The human chose Box3D: Erin Catto's 3D engine, a fork of Box2D (MIT, C17), throu
 - **Risk:** Box3D is young (0.1.x) and its API may churn. It is hidden behind `Yeti.Physics3D` (`PrivateAssets="compile"`), so a later swap doesn't affect games.
 - **Native library:** unlike Box2D.NET it isn't pure C#. The Linux server container must have the linux-x64 native (shipped in the package's runtimes folder).
 - **3D conventions:** right-handed, **y-up**, meters. Gravity (0, -9.81, 0). A camera looks down its local -Z.
+*Superseded by D-020 (BepuPhysics v2); the 3D conventions still apply.*
 
 **D-019: 3D rendering conventions** (2026-12-16, M3)
 - 3D cameras use Yeti's own OpenGL-style view and projection matrices, overriding raylib's, so that picking (`ScreenRay`, `WorldToScreen`) matches what's drawn exactly.
 - 2D and 3D cameras sort together by `Order`.
 - Primitive meshes are centered on the origin. `OrthoSize` is the full visible height.
 - Record `Draw` world and 3D commands in `Update`; `RenderUI` is too late for them.
-- Box3D's Debug builds load the asserting native library (`box3dd`).
+- Box3D's Debug builds load the asserting native library (`box3dd`). *Superseded by D-020: Box3D is gone, so this no longer applies.*
 
 **D-020: BepuPhysics v2 for 3D physics, superseding D-018** (2026-12-16, M3)
 Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images, Ubuntu 24.04 and the CI runners, so it breaks D-004 (Linux servers). The human chose **BepuPhysics v2** (`2.5.0-beta.33`, Apache-2.0), following Stride's pattern.
@@ -974,6 +976,7 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
 
   The design spike pins the exact NuGet packages and native-binary sourcing; any package that isn't covered by these four needs approval again.
 - **Selection:** opt in with `WindowConfig.Backend = Sdl3Backend.Create()` (a direct `Yeti.Backend.Sdl3` reference). Raylib stays the default until the SDL3 backend matches the raylib goldens within a documented tolerance.
+  - *Note (M23a): raylib stayed the default after M20 reached that parity, and stays the default at M23a's merge (native Vulkan is opt-in). D-077 defers the flip to native to M23b B0a, once native is at or below SDL3 (D-077's "Default backend, corrected" note).*
 - **Carried from the D-073 addenda:**
   - SDL3 Y and depth conventions, through `yeti_platform.glsl` and a vertex z fix-up
   - atlases are never flipped, and `yetiNdcToUv` covers them
@@ -1059,7 +1062,7 @@ Design in `docs/design/shipping-essentials.md`.
   - **Scatter:** `ScatterPrototype.FadeDistance` fades instances out with the LOD dither.
   - **Entity builder:** `World.Build()` creates an entity with any number of components and tags.
   - **Change tracking:** `IChangeTracked` on `TileSet` bumps `Revision` after Inspector edits.
-  - **Idle cleanup:** `IGpuDevice.CollectIdle()` frees destroyed objects while minimised. It is implemented for GL; SDL3 still needs its override.
+  - **Idle cleanup:** `IGpuDevice.CollectIdle()` frees destroyed objects while minimised. It is implemented for GL; SDL3 still needs its override. *Superseded: SDL3 implements it since M21 (the compressed-textures addendum below), and since M23a it has no default body, so every device must.*
 - **Reverb send bus:** reverb zones now process only the sounds in them. Each voice sends by its own position, or by the listener's if it has none. `AudioPlayer.SetBusReverbSend` sets each bus's send: 1 for Master, Sfx and new buses, 0 for Music and UI. There is one shared reverb whose character follows the listener's zones. On raylib each sending voice gets a read-only tap (64 slots) feeding a sub-mix; past 64 sending voices, the extras stay dry.
 - **Addendum to D-074 (M21 performance and CI):**
   - **Present mode:** without vsync, SDL3 uses mailbox, falling back to immediate. Windowed immediate cost about 0.3 ms per frame on NVIDIA/Windows.
@@ -1149,7 +1152,7 @@ Design in `docs/design/advanced-visuals.md`.
   - **3D textures** can't be render targets, read back or copied.
   - The lavapipe job's `--device-selftest` runs the compute cases under validation layers.
 - **S2/S6 addendum (merged e7b5a0b):**
-  - **IBL:** octahedral 2D maps (the device has no cubemaps) in one Rgba16F atlas on texture unit 12, so custom renderables now have units 5–11.
+  - **IBL:** octahedral 2D maps (the device has no cubemaps) in one Rgba16F atlas on texture unit 12, so custom renderables now have units 5–11. *Superseded by the S4/S5 addendum: units 9–11 carry the motion data, last frame's bones and SSR, so custom renderables have 5–8.*
   - **PBR defaults:** roughness 0.8, and `Ibl.MatchAmbient` on, which scales the sky's diffuse light to `Lighting.Ambient` so existing scenes keep their brightness. Lighting is done in linear space inside the lit shader.
   - **Probes:** each camera uses its 4 nearest probes.
   - **GPU particles:** opt-in per emitter (`ParticleSimulation.Cpu` by default, so existing scenes don't change). Each dependent dispatch runs in its own compute pass, because SDL doesn't order dispatches within a pass. Live counts are estimates, with no readback.
@@ -1178,3 +1181,128 @@ Design in `docs/design/advanced-visuals.md`.
   - **Look:** Forest and Sandbox3D switched from ACES to AgX, the human's choice (ACES on linear light over-saturated browns). The engine default stays `ToneMapper.None`.
 - **CI addendum (PR #11):** SDL_gpu's Vulkan backend binds read-only storage textures as sampled images. Lavapipe's validation layers caught VUID-07990, which NVIDIA's driver tolerates. The SDL3 toolchain now rewrites `readonly image*` declarations into `texture*` + `texelFetch`/`textureSize` (ShaderAbi 5), so shader sources keep the `imageLoad` convention. The device self-test now checks this path.
 - **glTF colours under Classic (the human's choice, 2026-12-20):** the glTF colour fix applies everywhere, PBR and `Classic`. glTF colours are now correct per the specification in both models. This is the one way `Classic` differs from the pre-M22 look: glTF models are lighter there. Documented in the rendering guide.
+
+## D-077: Renderer v2 on native Vulkan (2026-12-20, M23)
+Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yeti over a new Vulkan-first project: about 110k of the 165k engine lines don't depend on the GPU API.
+- **Backends:**
+  - **Native Vulkan** (`Yeti.Backend.Vulkan`) is primary on Windows and Linux, at contract v2's full tier.
+  - **SDL3** is the portable path: macOS/Metal, and GPUs below the native baseline.
+  - **raylib/GL 3.3 is frozen.** It keeps working and its M22 paths stay, but it gets no new features. New features have no GL or SDL3 path; they fall back to the M22 behaviour.
+- **Contract v2 (internal):** Vulkan-native conventions with reverse-Z, a global bindless heap (classic descriptor indexing), buffer device addresses, one pipeline layout with 128 B of push constants, and per-draw data in storage. Graphics, compute, mesh and RT pipelines; direct recording; a timeline semaphore with 2 frames in flight, synchronization2 and dynamic rendering; GPU timestamps.
+- **Render graph** in `Yeti.Backend`: passes declare reads and writes; barriers, transients, compute-pass splitting and timestamps are derived.
+- **Migration:**
+  - The native device first runs today's renderer through a temporary v1 shim, to reach parity.
+  - A generic adapter runs v2's portable tier on the v1 devices.
+  - Features move one at a time, and their SDL_gpu workarounds are deleted on the full tier.
+  - The shim is removed at the end of M23b.
+- **Approvals (2026-12-20):**
+  - **Vortice.Vulkan 3.4.0** (MIT, managed only) and **Vortice.VulkanMemoryAllocator 1.9.0** (MIT, wraps VMA 3.4.0, small natives): the human chose Vortice over Silk.NET.Vulkan 2.23 (no net10 build; 2.x in maintenance, 3.x has no Vulkan package yet).
+  - **meshoptimizer v1.3:** not yet approved. It's needed at step A7, and asked for then.
+- **The human's answers:**
+  - **Q1:** split into M23a (native device and render graph, bindless, core renderer, meshlets/mesh shaders) and M23b (RT shadows, reflections and AO, RT GI, VRS, the rest of the migration, the Showcase).
+  - **Q4:** native Vulkan becomes the default on Windows/Linux from M23a's merge, once parity is proven. SDL3 is used on macOS and below the baseline; raylib only on request. (Deferred: native is opt-in at M23a's merge and the flip moves to M23b B0a; see "Default backend, corrected" below.)
+  - **Q5:** GLSL 330 custom shaders keep working through M23, are deprecated in M23b with a migration guide, and are removed no earlier than M24.
+- **Defaults taken (no objection):**
+  - **Baseline:** Vulkan 1.3 + descriptor indexing + buffer device address + `drawIndirectCount`; mesh, RT and VRS optional.
+  - **Goldens:** native goldens are re-baselined once, after the human looks.
+  - **Projects:** `Yeti.Backend.Vulkan` references `Yeti.Backend.Sdl3` (no split).
+  - **CI:** pinned to `ubuntu-26.04` (Mesa 26.2.4 lavapipe: Vulkan 1.4, mesh, AS, ray query, RT pipeline; no VRS), with validation and synchronization validation.
+  - **Tools:** lavapipe, the validation layers and the LunarG SDK are tools, not shipped dependencies.
+- **First, a tech-debt cleanup** on the same branch: dead code, deprecated shims and stale docs from earlier pivots.
+- **A3 addendum (v1 shim):**
+  - **Conventions:** `VulkanGpuDevice` wraps the native device and implements v1 with SDL3's conventions and SPIR-V unchanged (flipped viewports, inverted front face, the back buffer blitted to the swapchain). Reverse-Z waits for v2.
+  - **Binding:** SDL's set/binding layout, with texture units as per-draw sets and the uniform block in a dynamic-offset ring.
+  - **Barriers:** conservative resting-layout sync2 barriers. The A4 render graph replaces them.
+  - **Pipeline cache:** persistent, at `<shader cache>/vulkan-pipelines.bin`.
+  - **Parity:** 14 of 14 goldens are identical to SDL3 (max 0). The Showcase shots differ only by GPU-foliage run-to-run noise, which SDL3 also shows against itself. Forest `--smoke-flow` passes natively.
+  - **Performance:** the native backend is about 11 % slower than SDL3 on Forest overview (barriers and per-draw descriptor writes), with native GPU timestamps working.
+- **A4 addendum (contract v2, render graph, adapter):**
+  - **v2 contract and graph:** `IGpuDevice2`/`ICommandEncoder` and `GpuCaps2` (full and portable tiers) live in `Yeti.Backend/Gpu2`, the render graph in `Yeti.Backend/Graph`.
+    - The graph folds a clear into the next pass's load op, culls passes nobody reads, and pools transients across frames, sharing one texture when lifetimes don't overlap (VMA memory aliasing is phase 2).
+    - It derives sync2 barriers on the full tier, splits dependent dispatches on the portable tier, and records per-pass timestamps.
+    - A steady frame's compile allocates nothing.
+  - **Adapters:** `PortableGpuDevice` runs the portable tier on the SDL3, GL and shim v1 devices. Natively, the window's resolve and present run through the graph; the rest of the frame moves in A6.
+  - **v1 islands:**
+    - The graph imports textures in the shim's resting layout and returns them to it at island boundaries. Islands own whole targets, and a v2 load of an island-written target on the full tier is reported (`MixedRowOrder`).
+    - v2 uploads reuse the shim's per-slot ring and pre buffer.
+    - Timestamp capacity is the public `WindowConfig.GpuTimestampsPerFrame` (default 256).
+  - **Interim:** v2 passes bind like v1 until A5. v1 programs keep standard depth until A6.
+  - **Answers for A5:**
+    - The bindless heap replaces per-draw sets in v2 passes; the shim keeps its sets for v1 islands until the shim is removed (B5).
+    - `HeapIndex` comes from a device lookup, not from the handle.
+    - The transitional v1 bindings stay on the encoder until A6 has moved the frame.
+    - On the portable tier, push constants become members of the v1 uniform block (D4; ShaderAbi 6).
+    - Acceleration-structure usages wait for B1.
+- **A5 addendum (bindless, shader interface v2):**
+  - **The heap:** one update-after-bind set 0 with sampled images, samplers, storage images and storage buffers; a texture uses the same slot in the sampled and storage arrays.
+    - Freed slots are reused only after the timeline passes the frame that freed them; slot 0 of each array is a placeholder.
+    - Defaults: 16,384 textures, 256 samplers, 4,096 buffers. When full, the device warns once and v2 shaders read slot 0.
+    - `HeapIndexOf` is a device lookup, and storage buffers get device addresses.
+  - **Shader interface v2:** a generated per-tier `yeti.glsl`.
+    - Full tier: GLSL 460, SPIR-V 1.6, one layout (heap at set 0, frame constants at set 1, 128 B of push constants as 32 words with accessors), compiled by `NativeShaderCompiler`.
+    - Portable tier: push and frame constants become uniform-block members, and heap reads map to units 0–7 and 4 storage slots per draw. ShaderAbi 6.
+  - **Conventions:** `UseHeap` names resources by handle. Samplers are explicit heap indices. v2 pipelines invert the front face in Y-down passes, so `FrontCcw` keeps meaning counter-clockwise on screen.
+  - **Native baseline** also requires `descriptorBindingUpdateUnusedWhilePending` and non-uniform storage indexing.
+  - **Answers for A6:**
+    1. **Reverse-Z for v1 programs in v2 passes:** the shim's upright variants use an inverted viewport depth range plus a flipped compare, so v1 depth becomes reverse-Z without shader changes, and v1 and v2 draws can share depth targets.
+    2. **Per-draw data:** in storage, through a heap buffer index, on the full tier. On the portable tier (GL has no storage), the adapter writes per-draw data into the uniform block.
+    3. **Depth textures sampled during a read-only depth pass** rest in `DEPTH_STENCIL_READ_ONLY_OPTIMAL`, which serves both sampling and a read-only attachment; one heap slot.
+    4. **Settings and seed:** heap sizes become `WindowConfig` settings (rule 10). A native seed for full-tier engine programs arrives with A6 as engine shaders move to v2.
+- **A6 addendum (frame on the graph):**
+  - **Frame recorder:** `FrameRecorder` turns each frame's recorded device work into one render graph, declaring only resources written during the frame. On the full tier, off-screen and compute passes become real graph passes in v1 conventions, with barriers from the graph. On the portable tier every pass is an island, and the command stream is unchanged.
+  - **Destruction:** handles destroyed while a frame records are freed after the graph runs.
+  - **Settings:** heap sizes are public `WindowConfig` settings, and `native.shaderseed` holds the full-tier engine programs.
+  - **Measured:** on GPU-bound scenes native is about 13 % faster than SDL3 (Showcase meadow 9.1 vs 10.5 ms). CPU-bound Forest is about 15 % slower, due to the shim's per-draw descriptor writes; A6b's per-draw storage and bindless remove those.
+  - **Why A6b:** the core couldn't move feature by feature. Shared images (the shadow atlas, the IBL atlas, scene depth and HDR) would flip or break for v1 readers, so A6b switches a camera's whole chain at once.
+  - **Answers for A6b:**
+    1. The window and back buffer become graph resources, top-row-first on the full tier, presented without the flip.
+    2. Per-draw records live in a per-frame storage buffer carved from the frame ring. Its heap buffer index and a draw offset go in push constants (A5 answer 2).
+    3. v1 shaders that stay until B5 (foliage, particles, fog, decals, impostors and the rest) may get a small conventions define on the full tier (`YETI_V2_TARGET`: row order and reverse-Z), so they can read and write moved images.
+- **A6b addendum (chain switch):**
+  - **Native conventions:** v1 programs reach top-row-first memory through the renderer's flipped projection plus the shim's flipped viewport. v2 programs use upright viewports, and the shim picks per program, so both mix in one pass.
+  - **Window and depth:** the window is a graph resource, presented and read back without a flip. Every v1 program is drawn reverse-Z by the shim, while C#, engine shaders and custom user shaders keep standard depth. `yetiDepth` decodes stored depth (identity on GL/SDL3), and `yetiFragCoord` keeps its GL meaning on the native window.
+  - **Decided:**
+    1. **Finite far plane:** while v1 islands share depth targets (until B5), v2 programs use the same finite-far reverse-Z projection as the shim's v1 mapping (stored = 1 − standard), not `GpuConventions2.Perspective`'s infinite far. Infinite far comes with B5.
+    2. **Atlases:** shadow, IBL, probe and impostor atlases keep v1's unflipped layout and are read through `yetiNdcToUv`. When an atlas's writer moves to v2, `yetiNdcToUv` flips under `YETI_V2_TARGET` in the same commit.
+    3. **Goldens:** the window-drawn native scenes (`bounce`, `sandbox3d-ui`, `forest-editor`) differ by MSAA and half-pixel ties on mirrored rows. They go into the one planned native re-baseline at A8, after the human looks.
+    4. **Timestamps:** the `WindowConfig.GpuTimestampsPerFrame` default rises from 256 to 512 (Showcase rain exceeded 256).
+  - **Re-scoped:** A6 is split into A6b (chain switch, done), A6c (per-draw storage, mesh/lit and shadows on v2) and A6d (sky/IBL, terrain, 2D/text/UI, post core).
+- **A6c addendum (mesh/lit and shadows on v2):**
+  - **What moved:** on the native full tier, the built-in lit shader (static, instanced, GPU-skinned) and the shadow depth shaders (solid, cutout, skinned) are v2 programs. They read std430 per-draw records from a per-frame `RecordArena` (ring chunk heap index + record index in 2 push-constant words), with per-view lighting in set 1's std140 uniform block.
+  - **Portable tier:** keeps the v1 path, so SDL3 and GL output is unchanged.
+  - **Kept on v1:** custom user shaders, terrain, foliage, impostors and decals. `YETI_DEBUG_NO_V2_MESH=1` turns v2 off for A/B runs.
+  - **Depth:** v2 draws in v1-convention passes take their depth from the pass and store exactly v1's finite-far reverse-Z (bit-exact, tested).
+  - **Shader sources:** v1 compiles strip the `YETI_V2` branches, so v1 text and seeds are unchanged.
+  - **Atlas layout** (refines A6b decision 2): an atlas flips only when all its writers have moved. `yetiNdcToUv` also maps camera images (SSAO, SSR), so the flip then uses a separate atlas-UV helper. The shadow atlas keeps v1's layout for now (terrain, foliage and impostors still write it).
+  - **Measured:** Forest overview native 1.27 vs SDL3 1.18 ms (A6b: 1.51 vs 1.36). v2 replay saves 0.07 ms of CPU, but the v2 lit shader costs about 0.08 ms more GPU; tuning is left for later. Showcase is level (9.81 vs 9.76 ms).
+- **meshoptimizer v1.3 approved (the human, 2026-12-21, AGENTS rule 8):** MIT. Vendored C source built per RID by `build-natives.yml` (the ufbx route) and used at import time only, to build meshlets and cone bounds (A7).
+- **A6d addendum (terrain, sky/IBL, post core, 2D on v2):**
+  - **What moved:** on the native full tier, terrain (and its shadow casters), the camera sky, the IBL capture and filter, probe face resampling, the 13 post screen passes, the exposure and SSR kernels, and Batch2D's default shader (sprites, text, UI, shapes, lines) are v2 twins. The Hi-Z kernels stay v1 until B5 (shared with GPU foliage).
+  - **Record families:** terrain, sky and IBL families extend the mesh record and use MeshDraw's writer. Batch families are generated from each program's v1 declarations.
+  - **IBL atlas:** keeps v1's layout. All its writers are v2 twins, but they draw in v1-convention passes.
+  - **Bit-exactness exceptions:** twins that read loop bounds or constants from storage may differ by one rounding step (one fp16 step in the IBL bake, ±1 LSB on blooming particles); tests allow 1 step on ≤0.1 %.
+  - **A/B switches:** `YETI_DEBUG_NO_V2_{MESH,TERRAIN,SKY,POST,2D}`, or `YETI_DEBUG_NO_V2` for all.
+  - **Compute passes:** each dependent dispatch keeps its own graph pass on the full tier, since the graph's barriers do the ordering.
+  - **Measured:**
+    - Goldens: SDL3 and raylib identical. Native within 1 LSB on 4 Forest scenes (embers, fireflies).
+    - Forest overview: native about 0.1 ms slower on the CPU than A6c (batch v2 path, to tune later). SDL3 is 1.18 ms.
+    - Showcase is level.
+- **A7 addendum (meshlets):**
+  - **meshoptimizer:** v1.3 (commit `9e1f07b`), vendored with SHA-256 pins behind a checking C wrapper (`yeti_meshopt`) and built per RID by `build-natives.yml`. It ships only in `Yeti.Import`.
+  - **Import:** the meshlet stream is a GLB extension (`YETI_meshlets` v1, used but not required), with 64 vertices / 124 triangles, cone weight 0.25. FBX output carries it too (`FbxProcessor.Version` 2). Meshes without it get meshlets built at load on the native tier.
+  - **Drawing:** the task shader does frustum and cone culling. The mesh stage mirrors the vertex shader and reuses the lit and shadow fragment shaders, bit-exact. Eligible draws are static, opaque, ≥ 256 triangles, single or instanced.
+  - **Default:** `MeshletRendering.Mode` is `Off` (opt-in), a deviation from the design's `Auto`. On the Showcase meadow meshlets cost 0.3–1.9 ms of extra camera-pass GPU time without Hi-Z. The Showcase turns them on to compare.
+  - **Deferred to M23b B0:** two-pass Hi-Z occlusion (to avoid popping), the compute + `drawIndexedIndirectCount` fallback for GPUs without mesh shaders, then reconsidering the default.
+- **A7b addendum (validation and performance):**
+  - **Validation fixes:**
+    - Our glslang reuses a block's `ArrayStride`-decorated array type for local arrays of the same shape (`VUID-StandaloneSpirv-None-10684`). `SpirvLayout.Fix` moves those variables to undecorated copies (native compiler and module creation), and tests validate every native program.
+    - Fragment programs with G-buffer outputs get one module per attachment count, with unused outputs made private.
+    - lavapipe reads push constants as zero when no stage reads offset 0, so the self-test lays its words out to avoid that.
+    - The CI step now matches `Vulkan Validation:` and `Validation Warning`. Before, the native backend's messages went unnoticed since A6.
+  - **Measured** (interleaved, 720p, medians):
+    - Forest: native 1.58–1.71 vs SDL3 1.33–1.47 ms.
+    - Showcase meadow: on par within noise (9.77 vs 9.64 ms).
+    - Native is GPU-bound. With v2 off it matches SDL3; at 320×180 it beats SDL3 (0.97 vs 1.10 ms).
+    - The gap is the v2 twins' fragment stage: 77–88 storage-buffer loads per pixel where v1 reads uniforms, about +0.08 ms each for lit and terrain.
+  - **The human's rule applied:** native stays opt-in (`--backend vulkan`) at M23a's merge, and SDL3 stays the default. The fragment-path redesign (per-draw uniform data for the fragment stage, combined image-sampler heap slots, texel-fetch shadow taps) is M23b B0a. The default flips there, once native is at or below SDL3.
+- **Default backend, corrected (2026-12-21):** the default is still **raylib**. `ClientPlugin.DefaultBackend()` never flipped after M20, and the D-074 note says raylib stayed the default. The A7b addendum's "SDL3 stays the default" should read "the default stays raylib". Native Vulkan is opt-in at M23a's merge. B0a revisits the default for Windows/Linux once native is at or below SDL3 (D-077 Q4: native default there; SDL3 on macOS and below the baseline). The settings menu now labels the two Vulkan paths "Vulkan (SDL3)" and "Vulkan (native)".

@@ -33,6 +33,26 @@ public class ShaderContractTests
         Assert.Throws<NotSupportedException>(() => ShaderPreprocessor.PlatformSource(new GpuConventions(false, true, false, true)));
     }
 
+    [Fact]
+    public void The_native_conventions_get_the_v2_target_define_and_decode_reverse_z_depth()
+    {
+        // M23 A6b (D-077 A6 answer 3): the native backend's v1 programs read depth targets that hold reverse-Z; yetiDepth
+        // gives back the standard depth their math expects. The window is drawn like an off-screen target there, and
+        // yetiFragCoord keeps counting its rows from the bottom through a uniform the device fills. GL and SDL3 keep the
+        // identity and gl_FragCoord, so their output is unchanged.
+        var native = ShaderPreprocessor.PlatformSource(GpuConventions.Native);
+        Assert.Contains("#define YETI_V2_TARGET 1", native, StringComparison.Ordinal);
+        Assert.Contains("return 1.0 - stored;", native, StringComparison.Ordinal);
+        Assert.Contains("uniform vec2 yetiFragCoordFlip;", native, StringComparison.Ordinal);
+        Assert.Contains("gl_FragCoord.y * yetiFragCoordFlip.x + yetiFragCoordFlip.y, yetiDepth(gl_FragCoord.z)", native, StringComparison.Ordinal);
+        Assert.Contains("return ndc * 0.5 + 0.5;", native, StringComparison.Ordinal); // atlases are drawn unflipped everywhere
+        var gl = ShaderPreprocessor.PlatformSource(Gl);
+        Assert.DoesNotContain("YETI_V2_TARGET", gl, StringComparison.Ordinal);
+        Assert.DoesNotContain("yetiFragCoordFlip", gl, StringComparison.Ordinal);
+        Assert.Contains("return stored;", gl, StringComparison.Ordinal);
+        Assert.Contains("return gl_FragCoord;", gl, StringComparison.Ordinal);
+    }
+
     // ------------------------------------------------------------------ the main wrapper
 
     [Fact]

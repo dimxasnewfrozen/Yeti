@@ -53,7 +53,7 @@ namespace Yeti.Scenes;
 /// them); <see cref="SceneLink">linked instances</see> follow the new version (<see cref="RefreshLinks"/>, D-043).
 /// </para>
 /// <para>
-/// <b>Authoring (M12, D-044).</b> An editor opens a scene with <see cref="SpawnOptions.Authored"/>, places prefabs with
+/// <b>Authoring.</b> An editor opens a scene with <see cref="SpawnOptions.Authored"/>, places prefabs with
 /// <see cref="SpawnOptions.Linked"/> (or as flat copies), and saves with <see cref="SceneSaveOptions.Editor"/>: only
 /// <see cref="Authored"/> entities are written, with stable ids, so entities game code made at run time stay out of the
 /// file and re-saving an unchanged scene gives identical bytes.

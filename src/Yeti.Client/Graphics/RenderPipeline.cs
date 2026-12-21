@@ -317,7 +317,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
     /// <summary>M22 S4: after the 3D gather (which adds the moved draws' last matrices), uploads the frame's motion data, outside any pass.</summary>
     private void UploadMotion()
     {
-        if (post.Motion is { Active: true } motion && GpuInterop.HasDevice && GpuInterop.Device.FrameCommands is { } cmd)
+        if (post.Motion is { Active: true } motion && GpuInterop.HasDevice && GpuInterop.Commands(GpuInterop.Device) is { } cmd)
             motion.Upload(cmd, GpuInterop.Device);
     }
 

@@ -165,9 +165,6 @@ internal sealed class ServerReplicator
     /// <summary>The largest state one entity may encode to (its slots and their length prefixes) and still be replicated.</summary>
     public int MaxEntityBytes { get; }
 
-    /// <summary>NetIds currently left out of snapshots for being too large (for tests).</summary>
-    internal int OversizedCount => _oversized.Count;
-
     public List<ByteBuffer> Parts => _parts;
 
     public uint Seq => _seq;

@@ -1,0 +1,137 @@
+// Yeti GPU-driven meshlets (M23 A7, D-077), mesh stage: one workgroup emits one meshlet the task stage kept. Each
+// vertex is lit.vert's (or, with YETI_MESHLET_DEPTH, shadow.vert's) for a static mesh: the same attributes (fetched from the
+// mesh's meshlet buffer, with the values a missing stream reads on the classic path), the same matrices from the draw
+// record, the same clip position with v1's 0..1 depth fix-up (yeti_vertex.glsl's yetiClipPosition), so the lit and depth
+// fragment stages run unchanged and the depth is bit-exact with the vertex path's. Full tier only.
+#include "yeti_v2_draw.glsl"
+#include "yeti_meshlet.glsl"
+
+layout(local_size_x = YETI_MESHLET_GROUP) in;
+layout(triangles, max_vertices = YETI_MESHLET_MAX_VERTICES, max_primitives = YETI_MESHLET_MAX_TRIANGLES) out;
+
+struct YetiMeshletPayload
+{
+    uint instance;
+    uint meshlets[YETI_MESHLET_GROUP];
+};
+taskPayloadSharedEXT YetiMeshletPayload yetiPayload;
+
+// The outputs in the fragment stages' declaration order (lit.frag; shadow_cutout.frag reads only fragTexCoord): the
+// toolchain gives each stage's interface locations in that order (MeshletToolchainTests checks they match).
+#ifdef YETI_MESHLET_DEPTH
+out vec2 fragTexCoord[];
+#else
+out vec3 fragPosition[];
+out vec2 fragTexCoord[];
+out vec4 fragColor[];
+out vec3 fragNormal[];
+out float fragFade[];
+out vec4 fragTangent[];
+#ifdef YETI_GBUFFER
+out vec3 yetiPrevObjectClip[];
+out vec3 yetiPrevCameraClip[];
+flat out vec4 yetiSsrView[];
+flat out vec2 yetiSsrMode[];
+
+vec4 yetiMotionTexel(int i)
+{
+    return texelFetch(yetiMotionData, ivec2(i & 255, i >> 8), 0);
+}
+
+mat4 yetiMotionMatrix(int i)
+{
+    return mat4(yetiMotionTexel(i), yetiMotionTexel(i + 1), yetiMotionTexel(i + 2), yetiMotionTexel(i + 3));
+}
+#endif
+#endif
+
+vec3 yetiFetch3(uint b, uint stream, uint v, vec3 none)
+{
+    if (stream == YETI_MESHLET_NONE) return none;
+    uint at = stream + v * 3u;
+    return vec3(yetiLoadFloat(b, at), yetiLoadFloat(b, at + 1u), yetiLoadFloat(b, at + 2u));
+}
+
+void main()
+{
+    uint flags = yetiMeshletFlags();
+    bool instanced = (flags & YETI_MESHLET_INSTANCED) != 0u;
+    uint instance = yetiPayload.instance;
+    YetiMeshlet m = yetiLoadMeshlet(yetiPayload.meshlets[gl_WorkGroupID.x]);
+    uint vertexCount = m.ranges.z;
+    uint triangleCount = m.ranges.w;
+    SetMeshOutputsEXT(vertexCount, triangleCount);
+
+    uint b = yetiMeshletBuffer();
+    uint vertexIndices = yetiMeshletHeader(2u);
+    uint triangles = yetiMeshletHeader(3u);
+    uint positions = yetiMeshletHeader(4u);
+    uint texcoords = yetiMeshletHeader(6u);
+    mat4 model = instanced ? yetiMeshletInstanceMatrix(instance) : matModel;
+#ifndef YETI_MESHLET_DEPTH
+    uint normals = yetiMeshletHeader(5u);
+    uint colors = yetiMeshletHeader(7u);
+    uint tangents = yetiMeshletHeader(8u);
+    vec4 tint = instanced ? yetiMeshletInstanceColor(instance) : vec4(1.0);
+    float fade = -1.0;
+    if (lodFade != 0)
+    {
+        fade = tint.a;
+        tint.a = 1.0;
+    }
+    mat3 normalMatrix = instanced ? transpose(inverse(mat3(model))) : mat3(matNormal);
+#endif
+
+    for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += uint(YETI_MESHLET_GROUP))
+    {
+        uint v = yetiLoad(b, vertexIndices + m.ranges.x + i);
+        vec3 position = yetiFetch3(b, positions, v, vec3(0.0));
+        vec4 world = model * vec4(position, 1.0);
+        fragTexCoord[i] = texcoords == YETI_MESHLET_NONE ? vec2(0.0) : vec2(yetiLoadFloat(b, texcoords + v * 2u), yetiLoadFloat(b, texcoords + v * 2u + 1u));
+#ifndef YETI_MESHLET_DEPTH
+        vec3 normal = yetiFetch3(b, normals, v, vec3(0.0));
+        vec4 tangent = vec4(0.0, 0.0, 0.0, 1.0);
+        if (tangents != YETI_MESHLET_NONE)
+            tangent = vec4(yetiLoadFloat(b, tangents + v * 4u), yetiLoadFloat(b, tangents + v * 4u + 1u), yetiLoadFloat(b, tangents + v * 4u + 2u),
+                yetiLoadFloat(b, tangents + v * 4u + 3u));
+        vec4 color = colors == YETI_MESHLET_NONE ? vec4(1.0) : unpackUnorm4x8(yetiLoad(b, colors + v));
+        fragFade[i] = fade;
+        fragPosition[i] = world.xyz;
+        fragColor[i] = color * tint;
+        fragNormal[i] = normalize(normalMatrix * normal);
+        vec3 t = mat3(model) * tangent.xyz;
+        fragTangent[i] = dot(t, t) > 1e-12 ? vec4(normalize(t), tangent.w < 0.0 ? -1.0 : 1.0) : vec4(0.0);
+#endif
+        // yeti_vertex.glsl's yetiClipPosition: mvp for a single draw, through the world position for instances; v1's
+        // 0..1 depth fix-up, so the pass's reversed range stores exactly what the vertex path stores.
+        vec4 p = instanced ? matProjection * (matView * vec4(world.xyz, 1.0)) : mvp * vec4(position, 1.0);
+        p.z = (p.z + p.w) * 0.5;
+        gl_MeshVerticesEXT[i].gl_Position = p;
+#if !defined(YETI_MESHLET_DEPTH) && defined(YETI_GBUFFER)
+        // yeti_vertex.glsl's yetiWriteMotion for a static mesh: last frame's model matrix (instances: this frame's).
+        if (yetiMotion.x < 0)
+        {
+            yetiPrevObjectClip[i] = vec3(0.0);
+            yetiPrevCameraClip[i] = vec3(0.0);
+            yetiSsrView[i] = vec4(0.0);
+            yetiSsrMode[i] = vec2(0.0);
+        }
+        else
+        {
+            mat4 previousModel = instanced || yetiMotion.y < 0 ? model : yetiMotionMatrix(yetiMotion.y);
+            mat4 viewProjection = yetiMotionMatrix(yetiMotion.x);
+            vec4 a = viewProjection * vec4((previousModel * vec4(position, 1.0)).xyz, 1.0);
+            vec4 c = viewProjection * vec4(world.xyz, 1.0);
+            yetiPrevObjectClip[i] = a.xyw;
+            yetiPrevCameraClip[i] = c.xyw;
+            yetiSsrMode[i] = yetiMotionTexel(yetiMotion.x + 4).xy;
+            yetiSsrView[i] = yetiMotionTexel(yetiMotion.x + 5);
+        }
+#endif
+    }
+    for (uint t = gl_LocalInvocationIndex; t < triangleCount; t += uint(YETI_MESHLET_GROUP))
+    {
+        uint packed = yetiLoad(b, triangles + m.ranges.y + t);
+        gl_PrimitiveTriangleIndicesEXT[t] = uvec3(packed & 0xFFu, (packed >> 8) & 0xFFu, (packed >> 16) & 0xFFu);
+    }
+}

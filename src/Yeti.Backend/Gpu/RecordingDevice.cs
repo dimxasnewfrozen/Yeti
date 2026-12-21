@@ -236,9 +236,17 @@ internal enum GpuRule
 
     /// <summary>
     /// M22: compute, storage, indirect draws or 3D textures used on a device whose <see cref="GpuCaps"/> says it has none
-    /// (checked as it is recorded): features ask the caps first and fall back.
+    /// (checked as it is recorded): features ask the caps first and fall back. M23 A5: also contract v2's heap used past
+    /// what the portable tier can do (more heap textures in one draw than it has units, heap buffers without storage, a
+    /// compute pass reading a heap buffer it doesn't write).
     /// </summary>
     UnsupportedFeature,
+
+    /// <summary>
+    /// M23 A5 (D-077): a v2 draw or dispatch names a destroyed texture or buffer in <see cref="ICommandEncoder.UseHeap"/>,
+    /// so the heap index its push constants carry is stale (reported by the portable adapter as it records).
+    /// </summary>
+    StaleHeapIndex,
 }
 
 /// <summary>One broken rule.</summary>
@@ -254,7 +262,7 @@ internal readonly record struct GpuValidationError(GpuRule Rule, long Frame, int
 /// real device; shaders are "compiled" by reading their declarations (<see cref="GlslDeclarations"/>); readbacks return
 /// zeroed pixels. <see cref="Validate"/> checks the recorded stream against the rules the SDL3 backend relies on.
 /// </summary>
-internal sealed class RecordingDevice : IGpuDevice, ICommandList
+internal sealed class RecordingDevice : IGpuDevice, ICommandList, ITransientMemory
 {
     private readonly HandlePool<BufferDesc> _buffers = new();
     private readonly HandlePool<TextureDesc> _textures = new();
@@ -336,6 +344,12 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
 
     /// <summary>The transient ring.</summary>
     public TransientRing Ring => _ring;
+
+    /// <summary>
+    /// Records a broken rule found above the v1 contract (M23 A5: the portable adapter's v2 checks), at the current
+    /// position, so <see cref="Validate"/> lists it with the rest.
+    /// </summary>
+    public void Report(GpuRule rule, string message) => _recordErrors.Add(new(rule, Frame, _commands.Count, message));
 
     /// <summary>Forgets the recorded commands and errors (handles and resources stay).</summary>
     public void Clear()
@@ -648,6 +662,18 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
         var buffer = _ringChunks[chunk];
         Add(new(RecordedKind.Transient, Frame) { Handle = buffer.Value, Offset = offset, Size = bytes });
         return new BufferSlice(buffer, offset, bytes);
+    }
+
+    /// <summary>The GPU buffer of each ring chunk (tests: find the chunk a heap index or slice names).</summary>
+    public IReadOnlyList<GpuBuffer> RingBuffers => _ringChunks;
+
+    /// <inheritdoc />
+    /// <remarks>The ring chunk's CPU memory (M23 A6c: record arenas fill a slice over the frame).</remarks>
+    public Span<byte> TransientData(BufferSlice slice)
+    {
+        var chunk = _ringChunks.IndexOf(slice.Buffer);
+        if (chunk < 0) throw new ArgumentException("Not a transient slice of this frame.", nameof(slice));
+        return _ring.Chunk(chunk).AsSpan(slice.Offset, slice.Size);
     }
 
     /// <inheritdoc />

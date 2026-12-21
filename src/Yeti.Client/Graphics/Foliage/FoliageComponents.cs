@@ -4,7 +4,7 @@ using Yeti.Scatter;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Where a <see cref="FoliageLayer"/> places and culls its instances (M22 S7, D-076), named like
+/// Where a <see cref="FoliageLayer"/> places and culls its instances, named like
 /// <see cref="ParticleSimulation"/>.
 /// </summary>
 public enum FoliagePlacement
@@ -73,7 +73,7 @@ public struct FoliagePrototype
 }
 
 /// <summary>
-/// Procedural foliage on a terrain (M22 S7, D-076): grass, flowers, bushes or trees scattered in a ring around each 3D
+/// Procedural foliage on a terrain: grass, flowers, bushes or trees scattered in a ring around each 3D
 /// camera by the same rules as the scatter brush (<see cref="ScatterBrushSettings"/>: density, height and slope limits,
 /// yaw, scale, lean and offset), with a seeded, stratified jitter, so a scene places the same plants in the same spots
 /// on every machine and on the CPU and GPU paths alike. Instances aren't entities and aren't saved: they are rebuilt from
@@ -162,7 +162,7 @@ public struct FoliageLayer : IComponent
 }
 
 /// <summary>
-/// Something foliage bends away from (M22 S7): a player, an animal, a vehicle. Its position is the entity's transform;
+/// Something foliage bends away from: a player, an animal, a vehicle. Its position is the entity's transform;
 /// grass within <see cref="Radius"/> leans away from it, and springs back over
 /// <see cref="FoliageSettings.InteractionRecovery"/> after it has passed. At most
 /// <see cref="FoliageSettings.MaxInteractors"/> count each frame (the live ones first, then the freshest trails).
@@ -184,7 +184,7 @@ public struct FoliageInteractor : IComponent
 }
 
 /// <summary>
-/// A circle on XZ around the entity's position where foliage isn't placed (M22 S7): paths, buildings, a campfire. It
+/// A circle on XZ around the entity's position where foliage isn't placed: paths, buildings, a campfire. It
 /// may move. At most <see cref="FoliageSettings.MaxExclusions"/> count.
 /// </summary>
 public struct FoliageExclusion : IComponent
@@ -207,7 +207,7 @@ public struct FoliageExclusion : IComponent
 }
 
 /// <summary>
-/// A density map for <see cref="FoliageLayer.DensityMap"/> (M22 S7): a grid of values 0..1 stretched over a world XZ
+/// A density map for <see cref="FoliageLayer.DensityMap"/>: a grid of values 0..1 stretched over a world XZ
 /// rectangle, sampled bilinearly between texel centers (0 outside). Fill it with <see cref="Set"/>; changes reach the
 /// placement in the next frame (the CPU path re-places the tiles, the GPU path uploads the map once). Main thread only.
 /// </summary>

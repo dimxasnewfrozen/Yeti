@@ -390,7 +390,9 @@ public class RenderFixesTests
         var frag = LitShader.ReadResource("lit.frag");
         Assert.Contains("yetiDither", frag);
         Assert.DoesNotContain("yetiBayer", frag);
-        Assert.Contains("gl_FragCoord.yx", frag); // the occluder fade's pattern is decorrelated from the crossfade's
+        // The occluder fade's pattern is decorrelated from the crossfade's (transposed). Updated in M23 A6c: since A6b both read
+        // yetiFragCoord, which keeps the pattern on the native window.
+        Assert.Contains("yetiFragCoord().yx", frag);
     }
 
     // ---------------------------------------------------------------- 11. settings
@@ -398,8 +400,12 @@ public class RenderFixesTests
     [Fact]
     public void Ssao_blur_sharpness_and_decal_routing_are_settings()
     {
-        Assert.Equal(40f, new Ssao().BlurSharpness);
+        Assert.Equal(40f, AmbientOcclusion.DefaultBlurSharpness);
+        Assert.Equal(AmbientOcclusion.DefaultBlurSharpness, new PostProcess().AmbientOcclusion.BlurSharpness);
+#pragma warning disable CS0618 // testing the deprecated field
+        Assert.Equal(AmbientOcclusion.DefaultBlurSharpness, new Ssao().BlurSharpness);
         Assert.Equal(Ssao.DefaultBlurSharpness, new PostProcess().Ssao.BlurSharpness);
+#pragma warning restore CS0618
         var decals = new Decals();
         Assert.True(decals.WindowCamerasUsePostBuffer);
         decals.WindowCamerasUsePostBuffer = false;

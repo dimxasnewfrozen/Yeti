@@ -8,7 +8,7 @@
 //     vec3 yetiLightPbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n)
 //                                                         the same with the PBR inputs (Classic ignores them)
 //     vec3 yetiFog(vec3 color, vec3 position)
-// It includes yeti_platform.glsl (flipFacing, yetiFragCoord, yetiFrontFacing, yetiNdcToUv) and yeti_brdf.glsl (the
+// It includes yeti_platform.glsl (flipFacing, yetiFragCoord, yetiFrontFacing, yetiNdcToUv, yetiDepth) and yeti_brdf.glsl (the
 // GGX terms, yetiToLinear, yetiToDisplay). Don't redeclare these uniforms in a shader that includes it.
 // M22 S5: on devices with storage buffers (SDL3) it also includes yeti_clusters.glsl, and the point and spot lights come
 // from the view's light clusters while Lighting.Clustered is active (yetiClustered); directional lights, shadows and
@@ -44,6 +44,7 @@
 #include "yeti_clusters.glsl"
 #include "yeti_fog.glsl"
 
+#ifndef YETI_V2 // M23 A6c: the engine's v2 programs read these from the view's and the draw's records (yeti_v2_lit.glsl)
 uniform vec3 viewPos;
 uniform vec3 viewDir;               // the camera's forward axis, normalized
 uniform vec3 ambient;               // color * intensity: the light from above
@@ -113,6 +114,7 @@ uniform int yetiProbeCount;      // reflection probes affecting this view, small
 uniform vec4 yetiProbeMin[MAX_PROBES];    // box min (world), w: the probe's atlas row
 uniform vec4 yetiProbeMax[MAX_PROBES];    // box max (world), w: blend distance (m)
 uniform vec4 yetiProbeCenter[MAX_PROBES]; // capture position, w: intensity
+#endif
 
 // The roughness a surface without PBR inputs gets in yetiLight (terrain, impostors, decals, custom shaders).
 const float YETI_DEFAULT_ROUGHNESS = 0.8;
@@ -167,7 +169,7 @@ float yetiCascade(int k, vec3 position, vec3 n, float ndl)
         for (int x = -2; x <= 2; x++)
         {
             if (abs(x) > shadowKernel) continue;
-            float d = texture(shadowMap, clamp(uv + vec2(x, y) * shadowAtlasTexel, lo, hi)).r;
+            float d = yetiDepth(texture(shadowMap, clamp(uv + vec2(x, y) * shadowAtlasTexel, lo, hi)).r);
             lit += current <= d ? 1.0 : 0.0;
             taps += 1.0;
         }
@@ -230,7 +232,7 @@ float yetiLocalPcf(vec2 uv01, int tile, float current, float near, float far)
         for (int x = -2; x <= 2; x++)
         {
             if (abs(x) > kernel) continue;
-            float d = yetiLinearDepth(texture(localShadowMap, clamp(uv + vec2(x, y) * localShadowTexel, lo, hi)).r, near, far);
+            float d = yetiLinearDepth(yetiDepth(texture(localShadowMap, clamp(uv + vec2(x, y) * localShadowTexel, lo, hi)).r), near, far);
             lit += current <= d ? 1.0 : 0.0;
             taps += 1.0;
         }

@@ -84,13 +84,13 @@ public enum ToneMapper
     Aces,
 
     /// <summary>
-    /// M22: Stephen Hill's fit of the ACES reference rendering and sRGB output transforms, with the AP1 colour matrices:
+    /// Stephen Hill's fit of the ACES reference rendering and sRGB output transforms, with the AP1 colour matrices:
     /// truer hues than <see cref="Aces"/> (saturated lights desaturate towards white as they brighten).
     /// </summary>
     AcesFitted,
 
     /// <summary>
-    /// M22: Troy Sobotka's AgX (the common minimal fit): a gentle, wide-range curve that rolls very bright, saturated
+    /// Troy Sobotka's AgX (the common minimal fit): a gentle, wide-range curve that rolls very bright, saturated
     /// light smoothly to white without hue shifts. Suits HDR scenes with <see cref="AutoExposure"/>.
     /// </summary>
     AgX,
@@ -116,7 +116,7 @@ public struct Bloom
     public float SoftKnee;
 
     /// <summary>
-    /// M22: how the glow joins the image. False (the default, the pre-M22 bloom): the glow is added on top, scaled by
+    /// How the glow joins the image. False (the default, the original bloom): the glow is added on top, scaled by
     /// <see cref="Intensity"/>. True: the image blends towards the blurred image by <see cref="Intensity"/> (a fraction,
     /// typically 0.02..0.1), so no light is created (physically based bloom; pair it with <see cref="Threshold"/> 0 and
     /// <see cref="AutoExposure"/>).
@@ -124,7 +124,7 @@ public struct Bloom
     public bool EnergyConserving;
 
     /// <summary>
-    /// M22: an optional lens-dirt texture (smudges and dust, black where clean), stretched over the camera's viewport.
+    /// An optional lens-dirt texture (smudges and dust, black where clean), stretched over the camera's viewport.
     /// Where the glow is bright, the dirt lights up. Default none.
     /// </summary>
     public Texture LensDirt;
@@ -146,9 +146,9 @@ public struct Bloom
 /// <summary>Exposure and the HDR-to-display curve (see <see cref="PostProcess"/>).</summary>
 /// <remarks>
 /// <para>Create it with <c>new ToneMapping()</c> for the defaults: no curve, exposure 1.</para>
-/// <para>M22: on 3D cameras with <see cref="LightingModel.Pbr"/> lighting, exposure and the curve work on linear HDR
+/// <para>On 3D cameras with <see cref="LightingModel.Pbr"/> lighting, exposure and the curve work on linear HDR
 /// light (the scene is decoded at the start of the post stack and encoded for the display after the curve); Classic
-/// lighting and 2D cameras keep the pre-M22 behaviour, the curve applied to display values. <see cref="Exposure"/>
+/// lighting and 2D cameras keep the original behaviour, the curve applied to display values. <see cref="Exposure"/>
 /// multiplies <see cref="AutoExposure"/>'s exposure when both are on.</para>
 /// </remarks>
 public struct ToneMapping
@@ -216,9 +216,13 @@ public struct ColorGrading
 /// of it) and where the depth buffer can no longer resolve <see cref="Radius"/> (far away), so distant geometry
 /// doesn't come back through the fog as dark, striped shapes.</para>
 /// <para>Create it with <c>new Ssao()</c> for the defaults; it starts disabled.</para>
-/// <para>M22: <see cref="PostProcess.AmbientOcclusion"/> supersedes this field (it picks GTAO or SSAO). This one stays
-/// for existing scenes and code: it runs only while <see cref="PostProcess.AmbientOcclusion"/> is off.</para>
+/// <para>Deprecated: use <see cref="PostProcess.AmbientOcclusion"/> with
+/// <see cref="AmbientOcclusion.Method"/> = <see cref="AmbientOcclusionMethod.Ssao"/>, which runs the same SSAO. Set its
+/// <see cref="AmbientOcclusion.Radius"/> explicitly to keep a look tuned here, because the defaults differ (0.5 m here,
+/// 0.6 m there). This struct stays for existing scenes and code: it runs only while
+/// <see cref="PostProcess.AmbientOcclusion"/> is off.</para>
 /// </remarks>
+[Obsolete("Use PostProcess.AmbientOcclusion with Method = AmbientOcclusionMethod.Ssao.")]
 public struct Ssao
 {
     /// <summary>Whether SSAO runs (3D cameras only).</summary>
@@ -261,8 +265,8 @@ public struct Ssao
         BlurSharpness = DefaultBlurSharpness;
     }
 
-    /// <summary>The default <see cref="BlurSharpness"/>.</summary>
-    public const float DefaultBlurSharpness = 40f;
+    /// <summary>The default <see cref="BlurSharpness"/> (the same as <see cref="AmbientOcclusion.DefaultBlurSharpness"/>).</summary>
+    public const float DefaultBlurSharpness = AmbientOcclusion.DefaultBlurSharpness;
 }
 
 /// <summary>
@@ -286,22 +290,26 @@ public struct PostProcess : IComponent
     /// <summary>Glow around bright pixels.</summary>
     public Bloom Bloom;
 
-    /// <summary>Screen-space ambient occlusion (3D cameras), pre-M22; used only while <see cref="AmbientOcclusion"/> is off.</summary>
+    /// <summary>
+    /// Deprecated screen-space ambient occlusion (3D cameras); used only while <see cref="AmbientOcclusion"/> is off. Use
+    /// <see cref="AmbientOcclusion"/> with <see cref="AmbientOcclusionMethod.Ssao"/> instead.
+    /// </summary>
+    [Obsolete("Use PostProcess.AmbientOcclusion with Method = AmbientOcclusionMethod.Ssao.")]
     public Ssao Ssao;
 
-    /// <summary>M22: ambient occlusion, GTAO by default or SSAO (3D cameras). Takes precedence over <see cref="Ssao"/>.</summary>
+    /// <summary>Ambient occlusion, GTAO by default or SSAO (3D cameras). Takes precedence over <see cref="Ssao"/>.</summary>
     public AmbientOcclusion AmbientOcclusion;
 
-    /// <summary>M22: eye adaptation, an exposure that follows the scene's brightness.</summary>
+    /// <summary>Eye adaptation, an exposure that follows the scene's brightness.</summary>
     public AutoExposure AutoExposure;
 
-    /// <summary>M22: depth of field (3D cameras). Off by default.</summary>
+    /// <summary>Depth of field (3D cameras). Off by default.</summary>
     public DepthOfField DepthOfField;
 
-    /// <summary>M22 S4: temporal anti-aliasing (3D cameras, SDL3). Off by default; it runs first, in linear light.</summary>
+    /// <summary>Temporal anti-aliasing (3D cameras, SDL3). Off by default; it runs first, in linear light.</summary>
     public TemporalAntiAliasing TemporalAntiAliasing;
 
-    /// <summary>M22 S4: screen-space reflections (3D cameras with PBR lighting, SDL3). Off by default.</summary>
+    /// <summary>Screen-space reflections (3D cameras with PBR lighting, SDL3). Off by default.</summary>
     public ScreenSpaceReflections ScreenSpaceReflections;
 
     /// <summary>Exposure and tone-mapping curve.</summary>
@@ -324,7 +332,9 @@ public struct PostProcess : IComponent
     {
         Enabled = true;
         Bloom = new Bloom();
+#pragma warning disable CS0618 // the deprecated Ssao field keeps its defaults for existing scenes and code
         Ssao = new Ssao();
+#pragma warning restore CS0618
         AmbientOcclusion = new AmbientOcclusion();
         AutoExposure = new AutoExposure();
         DepthOfField = new DepthOfField();

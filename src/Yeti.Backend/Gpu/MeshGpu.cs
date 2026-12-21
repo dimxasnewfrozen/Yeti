@@ -53,6 +53,9 @@ internal sealed class MeshGpu
     /// <summary>Whether the streams are rewritten often (CPU skinning).</summary>
     public bool Dynamic;
 
+    /// <summary>The mesh's meshlet buffer on the native full tier (M23 A7, D-077), or null: it draws through the classic path only.</summary>
+    public MeshletGpu? Meshlets;
+
     /// <summary>The attribute format of raylib slot <paramref name="slot"/>.</summary>
     public static VertexFormat SlotFormat(int slot) => slot switch
     {

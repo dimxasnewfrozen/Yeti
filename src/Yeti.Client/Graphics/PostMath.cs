@@ -15,8 +15,6 @@ internal static class ExposureMath
     /// <summary>The reflected-light meter constant K (ISO 2720), 12.5.</summary>
     public const float MeterConstant = 12.5f;
 
-    /// <summary>Rec. 709 luminance weights of linear RGB.</summary>
-    public static readonly Vector3 LuminanceWeights = new(0.2126f, 0.7152f, 0.0722f);
 
     /// <summary>The EV100 reading of a luminance (non-positive luminance reads as <paramref name="floorEv"/>).</summary>
     public static float LuminanceToEv(float luminance, float floorEv = -16f) =>

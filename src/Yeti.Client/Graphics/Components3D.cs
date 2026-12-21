@@ -657,15 +657,16 @@ public struct Fog
 /// shadowed spots, 1 shadowed point) take 63. Each limit also has its own range; raising one past the budget throws, so
 /// lower the others first.</para>
 /// <para><b>Texture units.</b> OpenGL 3.3 guarantees 16 fragment texture units. Materials use 0 (the albedo
-/// texture) and 1..4 (<see cref="MaterialUniforms"/> textures; the built-in lit shader reads its PBR maps there and on
-/// 5: 1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission, raylib's material map numbers). The directional
+/// texture) and 1..4 (<see cref="MaterialUniforms"/> textures). The built-in lit shader reads its PBR maps on 1..5
+/// (1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission, raylib's material map numbers); a custom program gets
+/// units 5..8 for its own textures. The directional
 /// shadow atlas is on unit 14 and the spot/point shadow atlas on unit 15, whatever the number of shadowed lights: every
 /// shadow-casting light is a tile in one of the two atlases. GPU skinning's bone texture is on unit 13 (bound only while
-/// animated models draw). The image-based lighting atlas (<c>yetiIbl</c>) is on unit 12. Units 5..8 are free for a
-/// custom renderable's own textures (9..11 carry the motion data, last frame's bones and the reflections while TAA or SSR is on). On SDL3, <c>yeti_lighting.glsl</c> also reads storage buffers 13..15 (the light
-/// clusters, M22 S5) and, with 3D storage textures, storage buffer 12 and storage texture 12 (the volumetric fog's header
-/// and volume, M22 S8: no texture unit is used).</para>
-/// <para><b>Lighting model and image-based lighting (M22).</b> <c>int yetiLightModel</c> (1 PBR, 0 Classic: <see cref="Model"/>),
+/// animated models draw). The image-based lighting atlas (<c>yetiIbl</c>) is on unit 12. Units 9..11 carry the motion
+/// data, last frame's bones and the reflections while TAA or SSR is on. On SDL3, <c>yeti_lighting.glsl</c> also reads
+/// storage buffers 13..15 (the light clusters) and, with 3D storage textures, storage buffer 12 and storage texture 12
+/// (the volumetric fog's header and volume; no texture unit is used).</para>
+/// <para><b>Lighting model and image-based lighting.</b> <c>int yetiLightModel</c> (1 PBR, 0 Classic: <see cref="Model"/>),
 /// <c>sampler2D yetiIbl</c>, <c>vec4 yetiIblParams</c>, <c>int yetiProbeCount</c>, <c>vec4 yetiProbeMin[MAX_PROBES]</c>,
 /// <c>vec4 yetiProbeMax[]</c>, <c>vec4 yetiProbeCenter[]</c>. <c>yeti_lighting.glsl</c>'s <c>yetiLightPbr(albedo, metallic,
 /// roughness, occlusion, position, normal)</c> lights a surface with PBR inputs in the current model; <c>yetiLight</c> is
@@ -683,7 +684,7 @@ public struct Fog
 /// (<see cref="Material.Albedo"/> or the model color times the tint), <c>float emissive</c>, <c>int unlit</c>,
 /// <c>int receiveShadows</c>, plus the material's <see cref="MaterialUniforms"/>.</item>
 /// <item>Camera: <c>vec3 viewPos</c>, <c>float time</c> (scaled seconds, <see cref="Time.Elapsed"/>), <c>int flipFacing</c>
-/// (1 when drawing off-screen, where Y is flipped and <c>gl_FrontFacing</c> is reversed).</item>
+/// (1 when drawing off-screen, or on the native Vulkan backend's window, where Y is flipped and <c>gl_FrontFacing</c> is reversed).</item>
 /// <item>Lights: <c>vec3 ambient</c> (from above), <c>vec3 ambientGround</c> (from below: <see cref="GroundAmbient"/>, or
 /// <c>ambient</c> when unset); <c>int dirCount</c>, <c>vec3 dirDirection[MAX_DIRECTIONAL]</c> (the direction
 /// the light travels), <c>vec3 dirColor[]</c> (color times intensity); <c>int pointCount</c>, <c>vec3 pointPosition[MAX_POINT]</c>,
@@ -692,13 +693,14 @@ public struct Fog
 /// <c>vec2 spotCone[]</c> (cosines of the inner and outer half-angles).</item>
 /// <item>Fog: <c>int fogEnabled</c>, <c>vec3 fogColor</c>, <c>float fogStart</c>, <c>float fogEnd</c>.</item>
 /// <item>Directional shadows: <c>int shadowLight</c> (index into the directional arrays, -1 for none), <c>sampler2D
-/// shadowMap</c> (unit 14, depth in <c>.r</c>: an atlas of the cascades), <c>int shadowCascades</c>, <c>mat4
+/// shadowMap</c> (unit 14, depth in <c>.r</c>, read through <c>yetiDepth</c>: an atlas of the cascades), <c>int shadowCascades</c>, <c>mat4
 /// cascadeVP[MAX_CASCADES]</c>, <c>vec4 cascadeSplits</c> (each cascade's far view depth), <c>vec4 cascadeRect[]</c> (atlas
 /// uv offset and scale), <c>vec4 cascadeBias[]</c> (depth bias, normal bias in m), <c>vec2 shadowAtlasTexel</c>,
 /// <c>float shadowBlend</c>, <c>int shadowDebug</c>, <c>shadowStrength</c>, <c>shadowDistance</c>, <c>int shadowKernel</c>,
-/// <c>vec3 viewDir</c>. The pre-cascade single-map uniforms <c>mat4 lightVP</c>, <c>float shadowTexel</c>,
+/// <c>vec3 viewDir</c>. Deprecated: the pre-cascade single-map uniforms <c>mat4 lightVP</c>, <c>float shadowTexel</c>,
 /// <c>shadowDepthBias</c> and <c>shadowNormalBias</c> describe cascade 0 (mapped into its atlas tile), and are exact
-/// when <see cref="ShadowSettings.Cascades"/> is 1.</item>
+/// when <see cref="ShadowSettings.Cascades"/> is 1. No built-in shader reads them, and they go away with the next shader
+/// interface; use the cascade uniforms, or <c>yeti_lighting.glsl</c>'s <c>yetiDirectionalShadow</c>, instead.</item>
 /// <item>Spot and point shadows: the shadowed lights come first in their arrays. <c>sampler2D localShadowMap</c> (unit
 /// 15), <c>int spotShadowCount</c>, <c>mat4 spotShadowVP[MAX_SHADOW_SPOT]</c>, <c>vec4 spotShadowParams[]</c>, <c>int
 /// pointShadowCount</c>, <c>vec4 pointShadowParams[MAX_SHADOW_POINT]</c>, <c>vec4 localShadowGrid</c>, <c>vec2
@@ -716,7 +718,9 @@ public struct Fog
 /// uniforms above plus <c>yetiLight</c>, <c>yetiFog</c> and <c>yetiFacingNormal</c>; it includes
 /// <c>yeti_platform.glsl</c>, which declares <c>flipFacing</c> and gives <c>vec4 yetiFragCoord()</c>, the fragment's
 /// window position with a lower-left origin on every backend (use it instead of <c>gl_FragCoord</c>),
-/// <c>bool yetiFrontFacing()</c> (corrected off-screen) and <c>vec2 yetiNdcToUv(vec2)</c>), and its <c>.vert</c> can
+/// <c>bool yetiFrontFacing()</c> (corrected off-screen), <c>vec2 yetiNdcToUv(vec2)</c> and <c>float yetiDepth(float)</c>,
+/// which turns a value read from a depth texture into standard depth (near 0, far 1): depth targets hold reverse-Z on
+/// the native Vulkan backend, where the window is also drawn flipped like an off-screen target), and its <c>.vert</c> can
 /// <c>#include "yeti_vertex.glsl"</c> (instancing, the model and normal matrices and the skinning hook, which must be
 /// called on the object-space position and normal before the model matrix). A <c>.vert</c> without
 /// <c>instanceTransform</c> still works: its draws just aren't instanced. The shadow passes compile a surface
@@ -762,8 +766,8 @@ public sealed class Lighting
     public Shader Shader { get; set; }
 
     /// <summary>
-    /// How the built-in 3D shaders light surfaces: <see cref="LightingModel.Pbr"/> (the default since M22: metallic-
-    /// roughness materials and image-based lighting) or <see cref="LightingModel.Classic"/> (the pre-M22 look). Can change
+    /// How the built-in 3D shaders light surfaces: <see cref="LightingModel.Pbr"/> (the default: metallic-
+    /// roughness materials and image-based lighting) or <see cref="LightingModel.Classic"/> (the original look). Can change
     /// at any time; every built-in and <c>yeti_lighting.glsl</c> surface follows it.
     /// </summary>
     public LightingModel Model { get; set; } = LightingModel.Pbr;
@@ -775,7 +779,7 @@ public sealed class Lighting
     public ImageBasedLighting Ibl { get; set; } = new();
 
     /// <summary>
-    /// Clustered forward lighting (M22 S5, see <see cref="ClusteredLighting"/>): on the SDL3 backend, from the High
+    /// Clustered forward lighting (see <see cref="ClusteredLighting"/>): on the SDL3 backend, from the High
     /// quality tier up, every lit surface takes the point and spot lights of its own cluster of the view, up to about a
     /// thousand lights in all, instead of the camera's strongest <see cref="MaxPointLights"/> and <see cref="MaxSpotLights"/>.
     /// <see cref="ClusteredLightingMode.Auto"/> by default. Can change at any time.
@@ -783,7 +787,7 @@ public sealed class Lighting
     public ClusteredLighting Clustered { get; set; } = new();
 
     /// <summary>
-    /// Volumetric fog and light shafts (M22 S8, see <see cref="Graphics.VolumetricFog"/>): on the SDL3 backend, a froxel
+    /// Volumetric fog and light shafts (see <see cref="Graphics.VolumetricFog"/>): on the SDL3 backend, a froxel
     /// volume of height fog and <see cref="FogVolume"/>s lit by the sun through its shadows, the sky and the clustered
     /// lights, which every lit surface and the sky see through. <see cref="VolumetricFogMode.Off"/> by default; while it
     /// runs it replaces <see cref="Fog"/>, which stays the fallback elsewhere. Can change at any time.

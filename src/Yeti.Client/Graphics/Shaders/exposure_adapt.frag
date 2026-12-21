@@ -5,11 +5,15 @@
 // Writes the new adapted EV100 in red.
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;   // the metered mean, 1x1
 uniform sampler2D previous;   // the camera's adapted EV last frame, 1x1
 uniform vec2 evRange;         // the exposure's EV range (min, max)
 uniform vec3 speed;           // x: up, y: down (per second), z: the frame's seconds
 uniform int snap;             // 1: no history (the camera's first metered frame): take the target
+#endif
 
 out vec4 finalColor;
 

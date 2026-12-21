@@ -17,6 +17,8 @@ internal static class MslExport
         Directory.CreateDirectory(directory);
         var programs = Yeti.Backend.Sdl3.Sdl3ShaderSeed.ToMsl(EnginePrograms.All(), EnginePrograms.Include);
         programs.Add(Yeti.Backend.Sdl3.Sdl3ShaderSeed.StorageToMsl()); // M22: storage read in a fragment stage
+        var v2 = Yeti.Backend.Sdl3.Sdl3ShaderSeed.V2ToMsl(); // M23 A5: contract v2's portable yeti.glsl
+        programs.AddRange(v2.Programs);
         var failed = 0;
         foreach (var (name, program, log) in programs)
         {
@@ -33,6 +35,7 @@ internal static class MslExport
                 + $"{file}.frag.metal ({program.Fragment.NumSamplers} samplers, {program.Fragment.UniformBytes} uniform bytes)");
         }
         var computes = Yeti.Backend.Sdl3.Sdl3ShaderSeed.ComputeToMsl(EnginePrograms.Kernels(), EnginePrograms.Include);
+        computes.AddRange(v2.Kernels);
         foreach (var (name, shader, log) in computes)
         {
             if (shader == null)

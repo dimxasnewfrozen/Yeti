@@ -302,7 +302,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     private ClusterView _clusterView;
     private readonly int[] _spotShadowLights = new int[16], _pointShadowLights = new int[8];
 
-    /// <summary>Whether the view being drawn lights from its light clusters (tests).</summary>
+    /// <summary>Whether the view being drawn lights from its light clusters (GPU particles light from them too).</summary>
     internal bool ViewClustered => _viewClustered;
 
     /// <summary>
@@ -623,7 +623,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     {
         _viewClustered = false;
         var clusters = Clusters;
-        if (!_clusteredFrame || _bakingProbe || clusters == null || !view.Is3D || clusters.DeviceSource()?.FrameCommands is not { } cmd) return;
+        if (!_clusteredFrame || _bakingProbe || clusters == null || !view.Is3D || GpuInterop.Commands(clusters.DeviceSource()) is not { } cmd) return;
         var settings = lighting.Clustered;
         if (!_clustersUploaded)
         {
@@ -654,7 +654,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var fog = Fog;
         if (fog == null) return;
         fog.Bindings(active: false); // the placeholders, created outside any pass
-        if (!_fogFrame || _bakingProbe || !view.Is3D || fog.DeviceSource()?.FrameCommands is not { } cmd) return;
+        if (!_fogFrame || _bakingProbe || !view.Is3D || GpuInterop.Commands(fog.DeviceSource()) is not { } cmd) return;
         var settings = lighting.VolumetricFog;
         if (!_fogUploaded)
         {
@@ -866,7 +866,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         bool shadowed, bool localShadowed, in GBufferTargets gbuffer, out ViewState state)
     {
         var device = GpuInterop.Device;
-        state = ViewState.Create(view.View, view.Projection, surface.Offscreen, device.Conventions, pixels, view.FullWindow ? null : pixels);
+        state = ViewState.Create(view.View, view.Projection, surface.FlipY, device.Conventions, pixels, view.FullWindow ? null : pixels);
         var meshes = shader.MeshDraw;
         var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor,
             surface.Clear, color.IsNull ? default : gbuffer);
@@ -909,7 +909,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     {
         _frame++;
         var ibl = Ibl;
-        if (ibl == null || !ibl.Ok || Sky == null || !GpuInterop.HasDevice || GpuInterop.Device.FrameCommands is not { } cmd)
+        if (ibl == null || !ibl.Ok || Sky == null || !GpuInterop.HasDevice || GpuInterop.Commands(GpuInterop.Device) is not { } cmd)
         {
             shader.MeshDraw.SetIbl(default);
             return;
@@ -1151,9 +1151,6 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     }
 
     private static float Positive(float v) => float.IsFinite(v) && v > 0f ? v : 0f;
-
-    /// <summary>The view's probes as the lit shaders get them (for tests): box min with row, box max with blend, centre with intensity.</summary>
-    internal (Vector4 Params, int Count) ViewEnvironment => (_iblParams, _probeCount);
 
     /// <summary>Draws the camera entity's <see cref="Graphics.Sky"/>, its sun from the shadow-casting (else first) directional light.</summary>
     private void DrawSky(in CameraView view, in Matrix4x4 viewMatrix, in Matrix4x4 projection)

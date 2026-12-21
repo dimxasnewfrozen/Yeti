@@ -188,7 +188,7 @@ internal sealed class DecalRenderer(Decals decals, Lighting lighting, LitShader 
     /// </summary>
     internal static bool CopyDepth(IGpuDevice device, MeshDraw camera, GpuTexture copy, int width, int height)
     {
-        if (!HasSceneDepth(camera) || device.FrameCommands is not { } cmd) return false;
+        if (!HasSceneDepth(camera) || GpuInterop.Commands(device) is not { } cmd) return false;
         camera.EndSection();
         cmd.CopyTexture(new TextureCopy(camera.Pass.Depth.Texture, copy, new RectI(0, 0, width, height)));
         return true;

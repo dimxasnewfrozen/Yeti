@@ -134,7 +134,15 @@ public class AdvancedVisualsGuideExampleTests
         // sky-and-atmosphere.md: ambient occlusion.
         var post = Occlusion.WithOcclusion();
         Assert.Equal(AmbientOcclusionMethod.Gtao, post.AmbientOcclusion.Method);
-        Assert.False(post.Ssao.Enabled);
+        Assert.Equal(0.8f, post.AmbientOcclusion.Radius);
+        // The deprecated Ssao field's port: the same SSAO with the old 0.5 m radius and otherwise the same defaults.
+        var ported = OlderSsao.Ported();
+        Assert.Equal(AmbientOcclusionMethod.Ssao, ported.Method);
+#pragma warning disable CS0618 // comparing against the deprecated struct's defaults
+        var legacy = new Ssao();
+#pragma warning restore CS0618
+        Assert.Equal((legacy.Radius, legacy.Intensity, legacy.Samples, legacy.Bias, legacy.HalfResolution, legacy.Blur, legacy.BlurSharpness),
+            (ported.Radius, ported.Intensity, ported.Samples, ported.Bias, ported.HalfResolution, ported.Blur, ported.BlurSharpness));
         Assert.True(camera.Get<PostProcess>().TemporalAntiAliasing.Enabled);
     }
 
@@ -253,6 +261,17 @@ public class AdvancedVisualsGuideExampleTests
         {
             AmbientOcclusion = new AmbientOcclusion { Enabled = true, Radius = 0.8f, Intensity = 1.2f },
             ToneMapping = new ToneMapping { Mode = ToneMapper.AgX },
+        };
+    }
+
+    private static class OlderSsao
+    {
+        // Was: post.Ssao = new Ssao { Enabled = true };
+        public static AmbientOcclusion Ported() => new()
+        {
+            Enabled = true,
+            Method = AmbientOcclusionMethod.Ssao,
+            Radius = 0.5f, // the old Ssao default; the other defaults (intensity, samples, bias, blur) are the same
         };
     }
 

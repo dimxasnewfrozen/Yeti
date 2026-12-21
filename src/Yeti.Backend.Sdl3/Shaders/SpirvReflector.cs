@@ -18,6 +18,16 @@ internal readonly record struct SpirvSampler(string Name, int SetWord, int Bindi
 /// </summary>
 internal readonly record struct SpirvStorage(string Name, int Binding, bool Texture, bool Writable, int SetWord, int BindingWord);
 
+/// <summary>
+/// A descriptor a stage statically uses, with its set and binding as the source declared them (M23 A5: the native
+/// toolchain checks contract v2's fixed layout with these; the SDL3 toolchain patches its own).
+/// </summary>
+/// <param name="Name">The variable's name (a block's instance or type name).</param>
+/// <param name="Kind">What it is.</param>
+/// <param name="Set">Its <c>DescriptorSet</c>.</param>
+/// <param name="Binding">Its <c>Binding</c>.</param>
+internal readonly record struct SpirvBinding(string Name, ResourceType Kind, int Set, int Binding);
+
 /// <summary>A stage input or output and its location.</summary>
 internal readonly record struct SpirvVariable(string Name, int Location);
 
@@ -60,6 +70,12 @@ internal sealed class SpirvStageInfo
 
     /// <summary>The samplers, in SPIR-V order.</summary>
     public List<SpirvSampler> Samplers { get; } = [];
+
+    /// <summary>Every descriptor the stage statically uses, with its declared set and binding (M23 A5).</summary>
+    public List<SpirvBinding> Bindings { get; } = [];
+
+    /// <summary>The bytes of the push-constant block the stage declares (its declared size), 0 without one (M23 A5).</summary>
+    public int PushConstantBytes { get; set; }
 
     /// <summary>The stage inputs.</summary>
     public List<SpirvVariable> Inputs { get; } = [];
@@ -129,6 +145,16 @@ internal static unsafe class SpirvReflector
                 else
                     info.UnsupportedResources.Add(r.GetName() + " (a read-only storage image SDL binds as a sampled image: declare it "
                         + "'layout(format, binding = N) readonly uniform image2D/image3D name;' on one line and read it with imageLoad/imageSize)");
+            }
+            foreach (var kind in (ReadOnlySpan<ResourceType>)[ResourceType.UniformBuffer, ResourceType.StorageBuffer, ResourceType.SampledImage,
+                ResourceType.SeparateImage, ResourceType.SeparateSamplers, ResourceType.StorageImage, ResourceType.AccelerationStructure])
+                foreach (var r in spvc_resources_get_resource_list_for_type(resources, kind))
+                    info.Bindings.Add(new SpirvBinding(r.GetName(), kind, Decoration(compiler, r.id, SpvDecoration.DescriptorSet), Decoration(compiler, r.id, SpvDecoration.Binding)));
+            foreach (var r in spvc_resources_get_resource_list_for_type(resources, ResourceType.PushConstant))
+            {
+                nuint size;
+                if (spvc_compiler_get_declared_struct_size(compiler, spvc_compiler_get_type_handle(compiler, r.base_type_id), &size) == Result.Success)
+                    info.PushConstantBytes = Math.Max(info.PushConstantBytes, (int)size);
             }
             if (spvc_compiler_get_execution_model(compiler) == SpvExecutionModel.GLCompute)
                 info.WorkgroupSize = ((int)spvc_compiler_get_execution_mode_argument_by_index(compiler, SpvExecutionMode.LocalSize, 0),
@@ -230,6 +256,9 @@ internal static unsafe class SpirvReflector
                 return null;
         }
     }
+
+    private static int Decoration(spvc_compiler compiler, uint id, SpvDecoration decoration) =>
+        spvc_compiler_has_decoration(compiler, id, decoration) ? (int)spvc_compiler_get_decoration(compiler, id, decoration) : -1;
 
     private static int Location(spvc_compiler compiler, uint id) =>
         spvc_compiler_has_decoration(compiler, id, SpvDecoration.Location) ? (int)spvc_compiler_get_decoration(compiler, id, SpvDecoration.Location) : -1;

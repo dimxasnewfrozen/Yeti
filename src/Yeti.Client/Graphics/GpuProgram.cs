@@ -42,6 +42,22 @@ internal sealed class GpuProgram
     /// <summary>Whether this is a compiled program (not a fallback, not released).</summary>
     public bool Ok => !Handle.IsNull;
 
+    /// <summary>
+    /// The program's v2 twin on the full tier (M23 A6c): the same engine shader compiled against shader interface v2, which
+    /// <see cref="MeshDraw"/> draws instead, its records filled from this program's block. Null for every other program
+    /// (custom user shaders keep the v1 path).
+    /// </summary>
+    public V2Twin? V2 { get; set; }
+
+    /// <summary>
+    /// Bumped when the per-view uniforms in the block change (<see cref="LitShader"/>'s upload), so a v2 twin writes its
+    /// view record again (M23 A6c).
+    /// </summary>
+    public int ViewVersion { get; set; }
+
+    /// <summary>The block's current values: every member as last written (what a v2 twin copies into its records).</summary>
+    public ReadOnlySpan<byte> Block => _block;
+
     /// <summary>The member index of a uniform, or -1.</summary>
     public int Find(string name) => Reflection.Find(name);
 
@@ -74,7 +90,7 @@ internal sealed class GpuProgram
     public UniformWriter Begin()
     {
         var writer = new UniformWriter(Handle, Reflection, _block);
-        if ((_deferred != 0 || _deferredHigh) && GpuInterop.HasDevice && GpuInterop.Device.FrameCommands != null)
+        if ((_deferred != 0 || _deferredHigh) && GpuInterop.HasDevice && GpuInterop.Commands(GpuInterop.Device) != null)
         {
             writer.Include(_deferred, _deferredHigh);
             _deferred = 0;
@@ -242,5 +258,11 @@ internal sealed class GpuProgram
     {
         if (!Handle.IsNull && GpuInterop.HasDevice) GpuInterop.Device.Destroy(Handle);
         Handle = default;
+        if (V2 is { } twin && GpuInterop.HasDevice)
+        {
+            GpuInterop.Device.Destroy(twin.Shader);
+            if (twin.Meshlet is { } meshlet) GpuInterop.Device.Destroy(meshlet); // M23 A7
+        }
+        V2 = null;
     }
 }

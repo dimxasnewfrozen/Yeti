@@ -386,7 +386,7 @@ The human set this scope on 2026-12-19: finish hardening M20, fix the known roug
 - [x] **macOS (experimental):** Metal through SDL3, MSL from SPIRV-Cross, `.app` bundles and signing, and a CI build. A human check on a real Mac is still to do.
 - [x] Review, then a PR merged on green CI (PR #10). The first macOS run needed fixes: ad-hoc signing strips existing signatures first, Arm64 maths tolerances, and the import tool restored at publish.
 
-## M22: Advanced visuals (in progress)
+## M22: Advanced visuals ✅ (D-076; PR #11, merged 2026-12-20)
 This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a dense outdoor forest. A design spike first decides what the raylib/GL 3.3 backend gets: fallbacks, or basic visuals only.
 
 1. [x] **Compute in the device layer:** compute passes, storage buffers and textures, indirect draws, recording-device validation, and the GL path if kept. Done in S1 (913ffde); GL reports no compute caps (D-076).
@@ -407,38 +407,45 @@ This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a
    - an on-screen panel that toggles each feature and shows its GPU cost
 
    It doubles as the pitch demo and the deck's video. The design spike decides whether it also runs on raylib/GL, with fallbacks.
-10. [ ] Docs, goldens, review, then a PR merged on green CI.
+10. [x] Docs, goldens, review, then a PR merged on green CI (PR #11, `[look-change]`).
 
 **Out of scope (M23):** hardware ray tracing, mesh shaders, bindless resources and variable-rate shading. SDL_gpu doesn't expose them.
 
-## M23: Native Vulkan and next-gen rendering (planned)
-SDL_gpu has no ray tracing, mesh shaders, bindless resources or variable-rate shading, so this milestone adds a third backend that talks to Vulkan directly. It targets Windows and Linux only, because macOS has no native Vulkan. Every feature is opt-in and checks the hardware at startup, and when a GPU lacks a feature the game falls back to the M22 path instead of failing. The SDL3 backend stays the default.
+## M23a: Renderer v2 on native Vulkan (in progress; D-077)
+Native Vulkan becomes the primary backend on Windows and Linux. It uses a device contract designed for modern Vulkan: bindless resources, a render graph, timeline sync and GPU timestamps. raylib/GL is frozen, and SDL3 is the portable path for macOS. Design: `docs/design/native-vulkan.md`.
 
-1. [ ] **Design spike:**
-   - Choose the Vulkan binding. It's a new dependency, so it needs the human's approval; candidates are Vortice.Vulkan and Silk.NET.Vulkan.
-   - Decide the memory allocator: VMA or Yeti's own.
-   - Decide whether to keep SDL3 for the window and input and only replace SDL_gpu with native Vulkan.
-   - Settle the device-contract additions: capability queries, acceleration structures, descriptor heaps, task and mesh pipelines.
-   - Decide how the CI job, which has no ray tracing hardware, stays meaningful.
-   - Record the outcome as a decision entry.
-2. [ ] **`Yeti.Backend.Vulkan` device:**
-   - Vulkan 1.3 with dynamic rendering, synchronization2 and timeline semaphores.
-   - Runs every existing sample and golden at parity with SDL3, and passes the device self-test, including under validation layers on lavapipe.
-3. [ ] **Bindless resources:** descriptor indexing, a single global texture and buffer heap, and materials that refer to textures by index. Draw calls get cheaper and GPU-driven rendering becomes possible.
-4. [ ] **GPU-driven rendering:**
-   - Meshlets built at import time in `Yeti.Import`.
-   - Mesh and task shaders that cull meshlets by frustum, cone and Hi-Z occlusion.
-   - A compute plus multi-draw-indirect fallback for GPUs without mesh shaders.
-5. [ ] **Hardware ray tracing:**
-   - Acceleration structures (BLAS per mesh, TLAS per frame with refits for skinned and moving objects).
-   - Ray-traced shadows and reflections, and ray-traced ambient occlusion.
-   - The M22 shadow maps, screen-space reflections and GTAO stay as the fallbacks.
-6. [ ] **Ray-traced global illumination:** one-bounce diffuse with a probe or radiance cache, temporally denoised. The goal is a real-time GI demo of the forest at dawn.
-7. [ ] **Variable-rate shading:** coarser shading in fog, motion and the screen edges, driven by an image the game can control.
-8. [ ] **Showcase:** each feature switches on and off live in the M22 showcase sample, with a GPU cost readout that compares it with its fallback. Mark this release as a pitch-deck update.
-9. [ ] Docs (backends guide, capability matrix by GPU), goldens, review, then a PR merged on green CI. Human check on an RT-capable GPU (RTX 20-series or RDNA2 and newer).
+0. [x] **Tech-debt cleanup:** dead code, deprecated shims and stale docs from earlier pivots.
+1. [x] Design spike (D-077; Vortice.Vulkan and its VMA binding approved).
+2. [x] **A1:** pins and the `Yeti.Backend.Vulkan` skeleton.
+3. [x] **A2:** native device core (instance, device, VMA, queues, timeline semaphore, swapchain, timestamps).
+4. [x] **A3:** the v1 shim at parity: goldens, self-test and validation on lavapipe.
+5. [x] **A4:** contract v2, the render graph and the portable adapter.
+6. [x] **A5:** bindless and shader interface v2.
+7. [x] **A6:** the frame runs as one render graph on every backend (`FrameRecorder`); reverse-Z for v1 programs in v2 passes; heap-size settings; the native seed.
+7b. [x] **A6b (chain switch):** on native, the whole chain (shadows, scene, post, the window) runs as upright graph passes: a top-row-first window that is part of the graph, reverse-Z for every v1 program (custom user shaders unchanged), `yetiDepth` and `YETI_V2_TARGET` in the shader platform layer, and the native seed covers all engine programs.
+7c. [x] **A6c:** per-draw storage (a per-frame buffer carved from the frame ring, with its heap index and draw offset in push constants), and the mesh/lit path (instancing, skinned, IBL/probes, clustered lights, G-buffer outputs) and the shadow atlas on v2 programs. This closes the CPU gap from per-draw descriptor writes.
+7d. [x] **A6d:** sky and IBL bake, terrain, 2D batch/text/UI and the post core on v2 programs; these features' SDL_gpu workarounds are deleted on the full tier.
+8. [x] **A7:** meshoptimizer v1.3 is vendored and runs only at import. Meshlets go into the GLB (`YETI_meshlets` v1); meshes without them get meshlets built at load on native. The mesh-shader path does frustum and cone culling in the task shader and gives pixels identical to the classic path. `MeshletRendering` is opt-in (`Off` by default) because it measured slower on dense scenes without Hi-Z. Hi-Z occlusion and the compute + `drawIndexedIndirectCount` fallback move to M23b.
+8b. [x] **A7b:** validation fixes (explicit layout on local arrays rewritten by `SpirvLayout.Fix`; per-attachment-count fragment modules; lavapipe's push-constant quirk; CI now catches the native backend's `Vulkan Validation:` messages), plus a performance investigation. Native is GPU-bound on the v2 twins' fragment cost (Forest about 16 % slower; on par with v2 off), so **native stays opt-in at M23a's merge** (the human's rule: flip only at parity; the default stays raylib).
+9. [x] **A8:** docs, goldens (native re-baseline after the human looks), review, then a PR merged on green CI. Native Vulkan is available with `--backend vulkan`; the default backend stays as it is (raylib).
+
+## M23b: Ray tracing and the rest of the migration (planned; D-077)
+0a. [ ] **B0a: v2 fragment path:** per-draw records as uniform data for the fragment stage (dynamic-offset UBO at set 1, binding 1), combined image-sampler heap slots for a texture's own sampler, and texel-fetch shadow taps. Re-measure, and **make native the default backend once it is at or below SDL3**.
+0. [ ] **B0: meshlet tuning:** two-pass Hi-Z occlusion (no popping), the compute + `drawIndexedIndirectCount` fallback for GPUs without mesh shaders, imported meshlets in Debug assets, and a cheaper instanced normal matrix. Then reconsider `MeshletRendering`'s default.
+1. [ ] **B1:** acceleration structures.
+2. [ ] **B2:** ray-traced shadows, reflections and AO, with the M22 fallbacks.
+3. [ ] **B3:** ray-traced GI: one bounce into a probe or radiance cache, denoised.
+4. [ ] **B4:** variable-rate shading.
+5. [ ] **B5:** the rest of the migration (foliage, particles, fog, decals, impostors, LOD, trails, scatter, editor). The SDL_gpu workarounds go away on the native path, the v1 shim is removed, and GLSL 330 custom shaders are deprecated with a migration guide.
+6. [ ] **B6:** Showcase: each feature toggles live and shows its GPU time.
+7. [ ] **B7:** docs, review, then a PR merged on green CI. Human check on the RTX 4060.
 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
+
+## M22 follow-ups
+- [ ] **Grass shimmer:** thin blades alias in motion, and TAA only partly resolves them (found in the Showcase tour recording, 2026-12-20). Fade blades to coverage with distance (alpha-to-coverage or blade-width LOD), and give TAA a stronger history for foliage.
+- [ ] **Showcase tour:** around 43 s the camera passes through a tree. Move that waypoint.
+- [x] **Showcase `--record DIR`:** saves the tour as a frame sequence for the pitch video.
 
 ## Later

@@ -2,41 +2,47 @@
 
 Yeti draws, reads input and opens its window through a **client backend**. Your game code is the same on each one: the
 renderers, UI, editor, audio and input actions all go through Yeti's own layer (D-073), so picking a backend is one
-setting, not a port. There are two:
+setting, not a port. There are three:
 
-| | **raylib** (default) | **SDL3** (opt in, M20) |
-|---|---|---|
-| Window and input | raylib (GLFW) | SDL3 |
-| Graphics | OpenGL 3.3 | SDL's GPU API on **Vulkan**; **Metal** on macOS ([experimental](#macos-experimental)) |
-| Platforms | Windows, Linux (also a browser and mobile path) | Windows and Linux, with a Vulkan driver; macOS 12+, experimental |
-| Shaders | GLSL 330, compiled by the driver | the same GLSL 330, compiled to SPIR-V by Yeti (and translated to MSL on macOS; cached) |
-| Audio, image and font decoding | raylib | raylib (the same code, so it sounds and decodes the same) |
-| GPU timings in the profiler | yes | "GPU n/a" (SDL3 has no timestamp queries; use the [frame-time probe](rendering-and-shadows.md#measuring-what-a-feature-costs)) |
-| Model formats | glTF/GLB, OBJ, IQM, VOX, M3D | glTF/GLB, OBJ |
-| Compute, storage buffers, indirect draws (M22) | no | yes: clustered lighting, TAA, SSR, volumetric fog, GPU particles and foliage |
+| | **raylib** (default) | **SDL3** (opt in, M20) | **Native Vulkan** (opt in, M23) |
+|---|---|---|---|
+| Window and input | raylib (GLFW) | SDL3 | SDL3 |
+| Graphics | OpenGL 3.3 | SDL's GPU API on **Vulkan**; **Metal** on macOS ([experimental](#macos-experimental)) | Yeti's own Vulkan 1.3 device: bindless resources, a render graph, GPU timestamps ([below](#the-native-vulkan-backend)) |
+| Platforms | Windows, Linux (also a browser and mobile path) | Windows and Linux, with a Vulkan driver; macOS 12+, experimental | Windows and Linux (x64), on a GPU that meets the [baseline](#requirements-and-fallback); otherwise it runs SDL3's device |
+| Shaders | GLSL 330, compiled by the driver | the same GLSL 330, compiled to SPIR-V by Yeti (and translated to MSL on macOS; cached) | your GLSL 330 as on SDL3; the engine's own shaders are GLSL 460 |
+| Audio, image and font decoding | raylib | raylib (the same code, so it sounds and decodes the same) | raylib, as on SDL3 |
+| GPU timings in the profiler | yes | "GPU n/a" (SDL3 has no timestamp queries; use the [frame-time probe](rendering-and-shadows.md#measuring-what-a-feature-costs)) | yes, and per render-graph pass |
+| Model formats | glTF/GLB, OBJ, IQM, VOX, M3D | glTF/GLB, OBJ | glTF/GLB, OBJ |
+| Compute, storage buffers, indirect draws (M22) | no | yes: clustered lighting, TAA, SSR, volumetric fog, GPU particles and foliage | yes, the same features |
+| Meshlets with mesh shaders (M23) | no | no | yes, opt-in, on GPUs with mesh shaders ([Large scenes](large-scenes.md#gpu-driven-meshlets-native-vulkan)) |
 
 **Which one?** raylib is the default and runs anywhere OpenGL 3.3 does. Move to SDL3 for the
 [advanced visuals](#advanced-visuals-need-sdl3) (clustered lighting, TAA and SSR, volumetric fog, GPU particles and
 foliage), for SDL's input and window handling (gamepads, IME placement, high-DPI rules), or to check that your game is
-backend-independent. Both draw the
-same picture to the eye; side by side, the differences are in anti-aliased edges, 1-pixel lines and small shading
-details (see [Known differences](#known-differences)).
+backend-independent. The native Vulkan backend draws the same picture as SDL3 and adds real GPU timings and meshlets;
+it is **opt-in in this release**, because it is still a little slower than SDL3 on some scenes
+([Status](#status-and-performance)). Both raylib and SDL3 draw the same picture to the eye; side by side, the
+differences are in anti-aliased edges, 1-pixel lines and small shading details (see
+[Known differences](#known-differences)).
 
-## Trying SDL3 on the samples
+## Trying the backends on the samples
 
-Every sample client takes `--backend raylib|sdl3`:
+Every sample client takes `--backend raylib|sdl3|vulkan`:
 
 ```sh
 cd samples/Sandbox3D.Client && dotnet run -- --backend sdl3
+cd samples/Sandbox3D.Client && dotnet run -- --backend vulkan                 # the native Vulkan backend
 cd samples/Forest/Forest.Client && dotnet run -- --backend sdl3 --editor   # the in-game editor on SDL3
-dotnet run --project src/Yeti.EditorApp -- --backend sdl3                 # YetiEditor's own window on SDL3
+dotnet run --project src/Yeti.EditorApp -- --backend vulkan               # YetiEditor's own window on native Vulkan
 dotnet run --project samples/Showcase                                     # the M22 showcase: SDL3 by default
+dotnet run --project samples/Showcase -- --backend vulkan                 # the showcase on native Vulkan
 ```
 
 ## Advanced visuals need SDL3
 
 M22 added features that need compute shaders, storage buffers and indirect draws. SDL's GPU API has them; OpenGL 3.3
-doesn't (and macOS caps OpenGL at 4.1, which doesn't either). So the work is split by what each feature needs (D-076):
+doesn't (and macOS caps OpenGL at 4.1, which doesn't either). So the work is split by what each feature needs (D-076).
+The [native Vulkan backend](#the-native-vulkan-backend) runs everything in the SDL3 column too:
 
 | Runs on both backends | SDL3 only (Vulkan; Metal experimental) | On raylib instead |
 |---|---|---|
@@ -135,6 +141,189 @@ new WindowConfig
 ```
 
 Hot reload works as on raylib: save the file and it recompiles.
+
+## The native Vulkan backend
+
+`Yeti.Backend.Vulkan` (M23, D-077) is Yeti's own Vulkan device on SDL3's window and input. Where SDL3 runs Yeti's
+renderer through SDL's portable GPU API, the native backend talks to Vulkan directly, with a device contract made for
+modern GPUs:
+
+- **A render graph.** Each frame is recorded as passes that declare what they read and write. The graph derives the
+  barriers between them (synchronization2), folds clears into the next pass, drops passes nobody reads and reuses
+  transient textures across frames.
+- **Bindless resources.** One global descriptor heap holds every texture, sampler and storage buffer; the engine's
+  shaders index it, so a draw binds nothing. Per-draw data lives in storage buffers, addressed through push constants.
+- **Real GPU timings.** Every graph pass is timed with GPU timestamps, and the profiler shows GPU times as it does on
+  raylib ([Measuring what a feature costs](rendering-and-shadows.md#measuring-what-a-feature-costs)).
+- **Mesh shaders**, where the GPU has them, for [GPU-driven meshlets](large-scenes.md#gpu-driven-meshlets-native-vulkan)
+  (opt-in).
+
+The engine's lit, shadow, terrain, sky and IBL, post-processing and 2D shaders run as GLSL 460 programs on the heap
+there. Everything else (foliage, particles, fog, decals, impostors, your own GLSL 330 shaders) still runs through a
+compatibility layer that gives it the same conventions as SDL3; those move over in M23b. The picture is SDL3's: see
+[Known differences](#known-differences).
+
+### Choosing it
+
+Reference `Yeti.Backend.Vulkan` (in a game made from the templates, `<YetiReference Include="Yeti.Backend.Vulkan" />`)
+and set the backend:
+
+```csharp
+using Yeti.Backend.Vulkan;
+
+app.AddPlugin(new ClientPlugin(new WindowConfig
+{
+    Width = 1280,
+    Height = 720,
+    Backend = VulkanBackend.Create(), // native Vulkan; falls back to SDL3's device below the baseline
+}));
+```
+
+The samples and `YetiEditor` take `--backend vulkan`. To let players choose it in the settings menu, register it with
+`GraphicsSettingsPlugin` like any backend (`Backends = { ["vulkan"] = VulkanBackend.Create }`). The menu shows it as
+"Vulkan (native)" and the SDL3 backend as "Vulkan (SDL3)"; the `settings.backend.vulkan` localization key overrides
+the name ([Settings](settings-and-rebinding.md#choosing-the-backend)).
+
+### Requirements and fallback
+
+The native backend needs a GPU and driver with:
+
+- **Vulkan 1.3** (dynamic rendering, synchronization2, timeline semaphores, maintenance4);
+- **descriptor indexing** for the bindless heap, including update-after-bind, `descriptorBindingUpdateUnusedWhilePending`
+  and non-uniform indexing of storage buffers;
+- **buffer device addresses**;
+- **`drawIndirectCount`**.
+
+Roughly: NVIDIA Turing (GTX 16xx, RTX 20xx) and newer, AMD RDNA1 and newer, Intel Xe and newer, with a current driver;
+Mesa's lavapipe also qualifies. The Vulkan loader comes with the GPU driver and isn't shipped with the game.
+
+**Below the baseline, or with no Vulkan driver, the game still runs.** The backend logs one line saying why ("Native
+Vulkan is not supported here (...); the vulkan backend falls back to SDL3's SDL_gpu device.") and uses SDL3's device on
+the same window, so the player gets the SDL3 backend. A device that fails to start for another reason falls back the
+same way, logged as an error. At startup the log names the device, why it was chosen, its capabilities and whether
+validation is on ("Native Vulkan device: ...").
+
+**Platforms:** Windows and Linux, x64. macOS has no native Vulkan path (MoltenVK lacks mesh shaders and ray tracing);
+it stays on SDL3 with Metal. `VulkanBackend.Create()` finds no Vulkan loader there and falls back to SDL3 like any
+machine below the baseline (not yet tried on a Mac).
+
+### Status and performance
+
+The native backend is **opt-in in this release** (M23a). Leaving `WindowConfig.Backend` out still gives raylib, and
+nothing changes for a game that doesn't ask for native Vulkan. The plan (D-077) is to make native Vulkan the default
+on Windows and Linux once it is at least on par with SDL3; that is M23b's first step (B0a).
+
+What the reference machine measured at M23a (interleaved runs, 720p, medians):
+
+| Scene | Native Vulkan | SDL3 |
+|---|---|---|
+| Forest overview | 1.58–1.71 ms | 1.33–1.47 ms |
+| Showcase meadow | 9.77 ms | 9.64 ms (on par within noise) |
+
+The native backend is GPU-bound where it is slower. The engine shaders that moved to the bindless heap read their
+per-draw data from storage buffers in the fragment stage, where the older shaders read uniforms: about 0.08 ms more
+each for the lit and terrain shaders on Forest. With those shaders switched back (`YETI_DEBUG_NO_V2=1`) native matches
+SDL3, and at 320×180, where the fragment cost is small, it is faster (0.97 vs 1.10 ms). M23b B0a redesigns that
+fragment path.
+
+### Capabilities
+
+Internally the renderer works against one contract with two **tiers**. The native backend is the full tier; SDL3 and
+raylib run the portable tier through an adapter, so they keep their M22 behaviour unchanged:
+
+| | **Full tier** (native Vulkan) | **Portable tier** (SDL3, raylib) |
+|---|---|---|
+| Synchronization | barriers derived by the render graph | the device orders its own work |
+| Resource binding | one bindless heap (see the settings below) | texture units per draw (the [unit table](rendering-and-shadows.md#texture-units)) |
+| GPU timestamps | every graph pass, plus the profiler's passes | raylib: the profiler's passes; SDL3: none |
+| Depth | reverse-Z (hidden from your shaders by `yetiDepth`) | standard |
+| Engine shaders | GLSL 460 / SPIR-V 1.6 for the core renderer | GLSL 330 (450 for compute) |
+| M22 advanced visuals | yes | SDL3 yes; raylib keeps the older paths |
+| Meshlets | with mesh shaders, opt-in | no |
+
+Beyond the baseline, the native backend detects optional GPU features and reports them in the startup log:
+
+| GPU feature | Used for | In M23a |
+|---|---|---|
+| Mesh and task shaders (`VK_EXT_mesh_shader`) | meshlets | used, when `MeshletRendering` is turned on |
+| Ray queries, acceleration structures, ray-tracing pipelines | ray-traced shadows, reflections, AO and GI | reported only; used from M23b |
+| Variable-rate shading | cheaper shading where detail isn't needed | reported only; used from M23b |
+
+Features without the GPU support (or on SDL3 and raylib) keep their existing paths, as the M22 features do.
+
+### Settings
+
+Every limit is a `WindowConfig` setting with a default. Other backends ignore them.
+
+| Setting | Default | What |
+|---|---|---|
+| `GpuTimestampsPerFrame` | 512 | GPU timestamps one frame may record: two per timed pass, so 512 times 256 passes. Past it, later passes go untimed (logged once). Raise it if a large frame logs that |
+| `GpuHeapTextures` | 16,384 | textures in the bindless heap (render targets and fonts count). Past it the backend warns once and further textures read as white in engine shaders. The GPU's own limit caps it |
+| `GpuHeapSamplers` | 256 | samplers in the heap: one per distinct filter and wrap combination |
+| `GpuHeapBuffers` | 4,096 | storage buffers in the heap: per-draw data, lights, particle and foliage state |
+
+```csharp
+new WindowConfig
+{
+    Backend = VulkanBackend.Create(),
+    GpuTimestampsPerFrame = 1024,  // a frame with more than 256 timed passes
+    GpuHeapTextures = 32768,       // a very large open world
+}
+```
+
+The backend also keeps a pipeline cache next to the shader cache (`vulkan-pipelines.bin` in
+`WindowConfig.ShaderCacheDirectory`), so later runs create pipelines faster. A cache written by another GPU or driver
+is ignored.
+
+### Shaders on native Vulkan
+
+Your GLSL 330 shaders (surface shaders, post effects, custom passes) keep working unchanged, compiled as on SDL3, so
+[SDL3's rules](#shaders-on-sdl3) apply. Two conventions differ underneath: the native backend draws the window like an
+off-screen target (top row first) and stores depth reversed (reverse-Z). Your shaders still see standard depth and GL's
+conventions as long as they use `yeti_platform.glsl`'s helpers: `yetiFragCoord()` rather than raw `gl_FragCoord`, and
+`yetiDepth(d)` for a value read from a depth texture ([Custom surface shaders](rendering-and-shadows.md#custom-surface-shaders)).
+On raylib and SDL3 the helpers are exactly the raw values, so using them costs nothing.
+
+GLSL 330 custom shaders keep working through M23. They are planned to be deprecated in M23b, with a migration guide to
+the new shader interface, and removed no earlier than M24 (D-077).
+
+### Debug switches
+
+Environment variables for checking and comparing; none is a game setting.
+
+| Variable | What it does |
+|---|---|
+| `YETI_GPU=<index or name>` | picks the GPU: an index into Vulkan's device list, or part of a device's name (it must meet the baseline). By default a discrete GPU is chosen first |
+| `YETI_VK_SYNC_VALIDATION=1` | adds synchronization validation to the validation layers (slow; CI turns it on) |
+| `YETI_DEBUG_FRAME_GRAPH=N` | at the N-th frame, logs the frame's render graph (passes, barriers) and the GPU time of each pass (on OpenGL and SDL3 the graph labels and times its passes only while this is set) |
+| `YETI_DEBUG_NO_FRAME_GRAPH=1` | records the frame straight to the device, without the render graph (A/B comparisons) |
+| `YETI_DEBUG_NO_V2=1` | keeps every engine shader on the older path; `YETI_DEBUG_NO_V2_MESH`, `_TERRAIN`, `_SKY`, `_POST` and `_2D` do it for one family |
+| `YETI_DEBUG_NO_MESHLETS=1` | draws every mesh through the classic path |
+| `YETI_DEBUG_MESHLET_STATS=1` | counts culled meshlets on the CPU into `RenderStats` (with `YETI_DEBUG_FRAME_GRAPH=N`, also logged) |
+
+The samples' `--device-selftest` runs the native device's own self-test before the usual one and logs PASS or FAIL.
+
+### Validation
+
+Debug builds turn on Khronos's validation layer when it is installed, and route its messages to the app log as
+`Vulkan Validation: ...` errors and warnings. On Windows, install the LunarG Vulkan SDK; on Linux, the
+`vulkan-validationlayers` package. Without them the log says so once and everything else works. Add
+`YETI_VK_SYNC_VALIDATION=1` to also check synchronization (missing or wrong barriers). CI runs the native backend on
+lavapipe with both, and fails on any validation message from it.
+
+### Packaging
+
+`Yeti.Backend.Vulkan` brings Vortice.Vulkan (managed only) and VMA's small native library, and references
+`Yeti.Backend.Sdl3`, so a game with it also has the SDL3 backend. Its `buildTransitive` target keeps only the
+**win-x64** and **linux-x64** VMA natives in `bin/`; `YetiVulkanPruneNatives` (`false` keeps all) and
+`YetiVulkanNativeRids` override it, as for [SDL3](#packaging-and-rids). A game built against the engine's source imports
+`src/Yeti.Backend.Vulkan/buildTransitive/Yeti.Backend.Vulkan.targets` by hand, next to SDL3's.
+
+## The frozen raylib backend
+
+Since M23 the raylib backend (OpenGL 3.3) is **frozen** (D-077). It keeps working, stays the default when no backend
+is set, and keeps every M22 path it has, but it gets no new features. New rendering features are built for the native
+backend and fall back to the M22 behaviour on raylib and SDL3, as the M22 features already do on raylib.
 
 ## Packaging and RIDs
 
@@ -260,3 +449,17 @@ Other limits on SDL3 today:
 - Text input is always on (as raylib's character queue is), so on some platforms an input method's candidate window
   or an on-screen keyboard can appear while no text field has focus. The editor places the candidate window next to
   its focused field; turning text input off between fields is a later improvement.
+
+**Native Vulkan against SDL3.** Both run the same shaders through the same compiler, so the difference is smaller than
+SDL3's against raylib. The native backend draws the window top row first where SDL3 flips it, so the scenes drawn
+straight to the window (2D, the UI, the editor) differ in MSAA edge samples and in half-pixel ties on mirrored rows. A
+few shaders that read their loop bounds or constants from storage on native round one step differently (an fp16 step
+in the IBL bake, 1 level on some blooming particles).
+
+Other limits on native Vulkan today:
+
+- Windows and Linux x64 only; macOS stays on SDL3.
+- Ray tracing and variable-rate shading are detected but not used yet (M23b).
+- Meshlets have no occlusion culling yet and are off by default ([Large scenes](large-scenes.md#gpu-driven-meshlets-native-vulkan)).
+- `FrameTimeProbe` still measures the frame time delta; a GPU-time mode built on the pass timings is planned.
+- It is up to about 16 % slower than SDL3 on some scenes ([Status and performance](#status-and-performance)).

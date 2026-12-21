@@ -30,6 +30,7 @@ internal sealed class UiRenderSystem(
         // One 2D section on the window (M19 S6: Batch2D on the device).
         var surface = RenderSurface.Window(window);
         _fboHeight = surface.PixelHeight;
+        _flipY = surface.FlipY;
         _b.Begin(Batch2D.ForSurface(surface));
         try
         {
@@ -42,6 +43,7 @@ internal sealed class UiRenderSystem(
     }
 
     private int _fboHeight;
+    private bool _flipY;
 
     private void DrawAll()
     {
@@ -107,7 +109,7 @@ internal sealed class UiRenderSystem(
         if (_scissor.Width >= 0) _b.SetScissor(null); // EndScissorMode
         _scissor = clip;
         if (clip.Width >= 0) // BeginScissorMode
-            _b.SetScissor(Batch2D.ScissorMode((int)clip.X, (int)clip.Y, (int)MathF.Ceiling(clip.Width), (int)MathF.Ceiling(clip.Height), _fboHeight));
+            _b.SetScissor(Batch2D.ScissorMode((int)clip.X, (int)clip.Y, (int)MathF.Ceiling(clip.Width), (int)MathF.Ceiling(clip.Height), _fboHeight, _flipY));
     }
 
     private void DrawNode(in UiNode n)

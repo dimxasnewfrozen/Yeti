@@ -279,7 +279,8 @@ public class SettingsMenuTests
         Assert.Equal("OpenGL", h.Text(Harness.Named(backend, "value"))); // the graphics API, not the id
         h.Click(Harness.Named(backend, "next"));
         Assert.Equal("sdl3", h.App.Resources.Get<Settings<GraphicsSettings>>().Value.Backend);
-        Assert.Equal(OperatingSystem.IsMacOS() ? "Metal" : "Vulkan", h.Text(Harness.Named(backend, "value")));
+        Assert.Equal(OperatingSystem.IsMacOS() ? "Metal" : "Vulkan (SDL3)", h.Text(Harness.Named(backend, "value")));
+        Assert.Equal("Vulkan (native)", SettingsMenuOptions.DefaultBackendName("vulkan")); // M23: two Vulkan paths, told apart
         Assert.Equal("Some changes apply after a restart.", h.Text(Harness.Named(root, "status")));
     }
 

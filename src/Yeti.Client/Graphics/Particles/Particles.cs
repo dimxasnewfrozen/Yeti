@@ -214,7 +214,7 @@ public sealed class Particles
     private bool _warnedFallback, _warnedKind, _warnedSlots;
 
     /// <summary>
-    /// The GPU simulation's settings (M22 S6): capacity, emitter slots, sorting. Emitters opt in with
+    /// The GPU simulation's settings: capacity, emitter slots, sorting. Emitters opt in with
     /// <see cref="ParticleEmitter.Simulation"/>.
     /// </summary>
     public GpuParticleSettings Gpu { get; } = new();

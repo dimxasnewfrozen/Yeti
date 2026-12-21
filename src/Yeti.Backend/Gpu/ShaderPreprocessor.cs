@@ -132,6 +132,87 @@ internal static partial class ShaderPreprocessor
         + sourceString.ToString(CultureInfo.InvariantCulture) + "\n";
 
     /// <summary>
+    /// The v1 text of an engine shader that also compiles against shader interface v2 (M23 A6c): every
+    /// <c>#ifdef YETI_V2</c> / <c>#ifndef YETI_V2</c> conditional resolved for a v1 compile, keeping its v1 branch and
+    /// dropping the directive lines and the v2 branch. A v1 program then gets exactly the text it got before the v2 guards
+    /// were added (GL's driver input is pinned to M19's bytes, and the recording device reflects declarations without a
+    /// preprocessor). Other conditionals are kept as written. Pure.
+    /// </summary>
+    /// <exception cref="InvalidDataException">An <c>#elif</c> in a <c>YETI_V2</c> conditional, or one left open.</exception>
+    public static string StripV2(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (!source.Contains(V2Define, StringComparison.Ordinal)) return source;
+        var output = new StringBuilder(source.Length);
+        var stack = new List<(bool V2, bool Keep)>();
+        var dropping = 0; // v2 conditionals on the stack whose current branch is dropped
+        var start = 0;
+        while (start < source.Length)
+        {
+            var end = source.IndexOf('\n', start);
+            var next = end < 0 ? source.Length : end + 1;
+            var line = source.AsSpan(start, next - start);
+            var directive = Directive(line, out var argument);
+            switch (directive)
+            {
+                case "ifdef" or "ifndef" when IsV2(argument):
+                    var keep = directive == "ifndef";
+                    stack.Add((true, keep));
+                    if (!keep) dropping++;
+                    break;
+                case "if" or "ifdef" or "ifndef":
+                    stack.Add((false, true));
+                    if (dropping == 0) output.Append(line);
+                    break;
+                case "else" when stack.Count > 0 && stack[^1].V2:
+                    var top = stack[^1];
+                    dropping += top.Keep ? 1 : -1;
+                    stack[^1] = (true, !top.Keep);
+                    break;
+                case "elif" when stack.Count > 0 && stack[^1].V2:
+                    throw new InvalidDataException("#elif in a YETI_V2 conditional: write #else.");
+                case "endif" when stack.Count > 0:
+                    var popped = stack[^1];
+                    stack.RemoveAt(stack.Count - 1);
+                    if (popped.V2)
+                    {
+                        if (!popped.Keep) dropping--;
+                    }
+                    else if (dropping == 0) output.Append(line);
+                    break;
+                default:
+                    if (dropping == 0) output.Append(line);
+                    break;
+            }
+            start = next;
+        }
+        if (stack.Exists(f => f.V2)) throw new InvalidDataException("A YETI_V2 conditional isn't closed.");
+        return output.ToString();
+    }
+
+    /// <summary>The define shader interface v2 sets (<c>yeti.glsl</c>); <see cref="StripV2"/> resolves conditionals on it.</summary>
+    public const string V2Define = "YETI_V2";
+
+    /// <summary>The preprocessor directive of a line (<c>ifdef</c>, <c>endif</c>, ...) and its first argument, or null.</summary>
+    private static string? Directive(ReadOnlySpan<char> line, out string argument)
+    {
+        argument = "";
+        var t = line.Trim();
+        if (t.Length < 2 || t[0] != '#') return null;
+        t = t[1..].TrimStart();
+        var nameEnd = 0;
+        while (nameEnd < t.Length && char.IsAsciiLetter(t[nameEnd])) nameEnd++;
+        var name = t[..nameEnd].ToString();
+        var rest = t[nameEnd..].TrimStart();
+        var argEnd = 0;
+        while (argEnd < rest.Length && (char.IsAsciiLetterOrDigit(rest[argEnd]) || rest[argEnd] == '_')) argEnd++;
+        argument = rest[..argEnd].ToString();
+        return name;
+    }
+
+    private static bool IsV2(string argument) => argument == V2Define;
+
+    /// <summary>
     /// Replaces each <c>#include "name"</c> line that <paramref name="resolve"/> knows with its text, expanded the same
     /// way, the first time the name appears (later ones become empty lines). Only real directive lines count: the
     /// trimmed line starts with <c>#include</c>, and it is outside a <c>/* */</c> block comment. With
@@ -290,35 +371,69 @@ internal static partial class ShaderPreprocessor
 
     /// <summary>
     /// <c>yeti_platform.glsl</c> for a device's conventions (docs/design/backend-abstraction.md 2.5). Every stage gets
-    /// <c>yetiNdcToUv</c>; the fragment stage also <c>flipFacing</c> (1 while drawing off-screen on a backend that
-    /// flips Y there), <c>yetiFragCoord()</c> and <c>yetiFrontFacing()</c>. The GL definitions are exactly the
+    /// <c>yetiNdcToUv</c> and <c>yetiDepth</c>; the fragment stage also <c>flipFacing</c> (1 while drawing off-screen on a
+    /// backend that flips Y there), <c>yetiFragCoord()</c> and <c>yetiFrontFacing()</c>. The GL definitions are exactly the
     /// expressions the engine's shaders used before M19. SDL3 keeps GL's framebuffer layout (D-074), so it gets the same
     /// text: any conventions that flip off-screen Y and keep <c>gl_FragCoord</c>'s origin at the lower left.
     /// </summary>
+    /// <remarks>
+    /// M23 A6b (D-077 A6 answer 3): with <see cref="GpuConventions.ReverseZ"/> (the native backend's full tier) the text
+    /// also defines <c>YETI_V2_TARGET</c>, and <c>yetiDepth</c> decodes the reverse-Z its depth targets hold back into the
+    /// standard depth (near 0, far 1) every v1 shader's math expects. The window is drawn like an off-screen target there
+    /// (<see cref="GpuConventions.WindowFlipY"/>), which <c>flipFacing</c> already covers; <c>yetiFragCoord</c> keeps its
+    /// meaning through <c>yetiFragCoordFlip</c>, a uniform the device fills (the window's rows counted from its bottom, its
+    /// depth as standard depth). <c>yetiNdcToUv</c> keeps GL's text: atlases are drawn unflipped on every backend.
+    /// </remarks>
     /// <exception cref="NotSupportedException">Conventions with no off-screen Y flip or a top-left <c>gl_FragCoord</c> (no backend has them).</exception>
     public static string PlatformSource(in GpuConventions conventions)
     {
         if (!conventions.OffscreenFlipY || conventions.FragCoordOriginTopLeft)
             throw new NotSupportedException($"No {PlatformInclude} for the conventions {conventions}: only GL's framebuffer layout is supported.");
-        return """
+        var target = conventions.ReverseZ
+            ? """
+                // YETI_V2_TARGET: the native backend's full tier (M23): reverse-Z depth targets, every camera image top row first.
+                #define YETI_V2_TARGET 1
+
+                """
+            : "";
+        var depth = conventions.ReverseZ ? "1.0 - stored" : "stored";
+        // The native backend draws the window like an off-screen target (WindowFlipY): the device fills yetiFragCoordFlip
+        // (scale and offset of y: the window's rows counted from its bottom, as on GL; identity off-screen).
+        var fragCoord = conventions.WindowFlipY
+            ? """
+                uniform vec2 yetiFragCoordFlip;
+                vec4 yetiFragCoord()
+                {
+                    return vec4(gl_FragCoord.x, gl_FragCoord.y * yetiFragCoordFlip.x + yetiFragCoordFlip.y, yetiDepth(gl_FragCoord.z), gl_FragCoord.w);
+                }
+                """
+            : """
+                vec4 yetiFragCoord()
+                {
+                    return gl_FragCoord;
+                }
+                """;
+        return $$"""
             // yeti_platform.glsl: the coordinate conventions of the GPU backend this shader runs on, generated by Yeti.
             //     vec2 yetiNdcToUv(vec2 ndc)   normalized device coordinates (-1..1) to the texture coordinates (0..1) of an
             //                                  image the engine rendered (shadow atlases, the scene depth)
+            //     float yetiDepth(float d)     a value read from a depth texture the engine rendered, as standard depth (near 0, far 1)
             //     vec4 yetiFragCoord()         fragment stage: gl_FragCoord with the origin at the lower left, on every backend
             //     bool yetiFrontFacing()       fragment stage: gl_FrontFacing, corrected for off-screen passes
             //     uniform int flipFacing       fragment stage: 1 while drawing off-screen where Y is flipped
             #ifndef YETI_PLATFORM_GLSL
             #define YETI_PLATFORM_GLSL
-            vec2 yetiNdcToUv(vec2 ndc)
+            {{target}}vec2 yetiNdcToUv(vec2 ndc)
             {
                 return ndc * 0.5 + 0.5;
             }
+            float yetiDepth(float stored)
+            {
+                return {{depth}};
+            }
             #ifdef YETI_FRAGMENT
             uniform int flipFacing;
-            vec4 yetiFragCoord()
-            {
-                return gl_FragCoord;
-            }
+            {{fragCoord}}
             bool yetiFrontFacing()
             {
                 return gl_FrontFacing != (flipFacing != 0);

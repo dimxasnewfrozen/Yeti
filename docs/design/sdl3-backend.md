@@ -1,6 +1,6 @@
 # M20 design: the SDL3 GPU backend
 
-Status: **proposal** (design spike for M20, D-074). Author: client-engineer. Date: 2026-12-19.
+Status: **implemented** (D-074, PR #9, merged 2026-12-20). Originally the M20 design spike; kept as the design record. Author: client-engineer. Date: 2026-12-19.
 
 **Goal.** Add `Yeti.Backend.Sdl3`, a second implementation of the M19 contracts (`IPlatform`, `IGpuDevice`/`ICommandList`, `IAssetImporters`), using SDL3's window, input and GPU API over **Vulkan on Windows and Linux**. Games opt in with `WindowConfig.Backend = Sdl3Backend.Create()`. Raylib stays the default until the SDL3 goldens match within the tolerance in 7.2.
 
@@ -198,7 +198,7 @@ The contract is record-then-submit (D-073). SDL3 has no CPU-visible vertex memor
   - `enable_depth_clip = true`
   - target formats and sample count from `TargetFormats`/`SampleCount`
 - **Points.** No engine code draws points today. A user pipeline with points needs `gl_PointSize` written; the preprocessor adds `gl_PointSize = 1.0;` to the wrapper when the vertex source doesn't write it.
-- **Cache and warm-up.** Pipelines are cached by value, as in `PipelineCache<T>`. Creation cost 70 ms cold, so `Sdl3GpuDevice` **pre-warms** the pipelines that the first frames of each sample create: the recording backend's command-stream snapshots list them. Drivers keep their own disk cache (0.7 ms on a later run). SDL's own pipeline-cache properties, if any, are a later optimisation.
+- **Cache and warm-up.** Pipelines are cached by value, as in `PipelineCache<T>`, and created when the renderer first asks for them (`GetPipeline`). They are **not** pre-warmed: creation costs about 70 ms cold, so a pipeline's first use can hitch. Drivers keep their own disk cache (0.7 ms on a later run). The native Vulkan backend's persistent pipeline cache (D-077) addresses first-use hitches; SDL3 gets no warm-up of its own.
 
 ### 2.6 Samplers and binding slots
 
@@ -363,7 +363,7 @@ With 2.1, it is **the GL text, unchanged**:
 | Clipboard | `SDL_SetClipboardText`/`SDL_GetClipboardText` (main thread; see the empty read-back in 1) |
 | Cursor | `SDL_CreateSystemCursor` per `CursorShape`, cached, then `SDL_SetCursor`. Mapping: Arrow→DEFAULT, IBeam→TEXT, Crosshair→CROSSHAIR, PointingHand→POINTER, ResizeEW→EW_RESIZE, ResizeNS→NS_RESIZE, ResizeNWSE→NWSE_RESIZE, ResizeNESW→NESW_RESIZE, ResizeAll→MOVE, NotAllowed→NOT_ALLOWED |
 
-`ClientBackend.IsRaylib` stays false, so the client adds the neutral `InputBackendPlugin` (D-073).
+The client adds the neutral `InputBackendPlugin` on every backend (D-073; `RaylibInputPlugin` and `ClientBackend.IsRaylib` were removed in M23a).
 
 ### 4.3 Audio: keep raylib's raudio (recommended)
 

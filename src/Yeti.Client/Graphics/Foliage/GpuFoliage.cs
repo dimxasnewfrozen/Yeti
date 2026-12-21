@@ -518,9 +518,6 @@ internal sealed class GpuFoliage
         _depthHeight = desc.Height;
     }
 
-    /// <summary>Whether a camera's depth was captured last frame (tests).</summary>
-    internal bool HasDepthFor(int camera, long frame) => _depthCamera == camera && _depthFrame == frame - 1 && !_depth.IsNull;
-
     private bool BuildHiZ(ICommandList cmd)
     {
         var device = _device!;

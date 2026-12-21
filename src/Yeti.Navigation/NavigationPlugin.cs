@@ -46,7 +46,7 @@ public sealed class NavigationConfig
 
     /// <summary>
     /// Whether <see cref="NavigationPlugin"/> adds a <see cref="TerrainNavGeometrySource"/> to <see cref="NavMesh3D.Sources"/>,
-    /// so bakes include every <c>Terrain</c> (M18). Defaults to true; false to leave terrains out or add your own source.
+    /// so bakes include every <c>Terrain</c>. Defaults to true; false to leave terrains out or add your own source.
     /// </summary>
     public bool IncludeTerrain { get; set; } = true;
 

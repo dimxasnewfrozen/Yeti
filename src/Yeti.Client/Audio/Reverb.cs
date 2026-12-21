@@ -70,7 +70,7 @@ public struct ReverbZone : IComponent
 /// resource added with audio (<see cref="Client.ClientFeatures.Audio"/>).
 /// </summary>
 /// <remarks>
-/// <para><b>What is reverberated (M21).</b> Each voice sends to the reverb by where it is: an <see cref="AudioSource"/>
+/// <para><b>What is reverberated.</b> Each voice sends to the reverb by where it is: an <see cref="AudioSource"/>
 /// with <see cref="AudioSource.Spatial"/> by its own position, any other voice (<see cref="AudioPlayer.Play"/>, ambience)
 /// by the listener's, since it is heard where the listener is. Its send level is the blended
 /// <see cref="ReverbSettings.Wet"/> of the zones at that position (0 outside every zone), times its bus's reverb send

@@ -387,7 +387,10 @@ public class ShaderPipelineTests
     /// empty on GL, in yeti_lighting.glsl and sky.frag, yetiFog's and the sky's volume lookups behind <c>#ifdef
     /// YETI_FOG_VOLUME</c>, which GL never defines, and sky.frag including yeti_brdf.glsl in both variants), and M22 S9 (normal maps
     /// rebuild Z from X and Y in lit.frag, terrain.frag and decal.frag, for two-channel BC5 maps), which change the sources,
-    /// not the preprocessing.
+    /// not the preprocessing. Updated deliberately for M23 A6b (D-077): <c>yeti_platform.glsl</c> gained <c>yetiDepth</c>
+    /// (the identity on GL and SDL3; reverse-Z decoding on the native backend), every depth-texture read goes through it,
+    /// and the post shaders that read depth include <c>yeti_platform.glsl</c>; lit.frag's and impostor.frag's dithers read
+    /// <c>yetiFragCoord()</c> (GL: <c>gl_FragCoord</c>): GL's text changes, its output doesn't.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -412,7 +415,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "191F7DFFFC6FE3425064E60927046214CB8D8E1AB0FEB503A1FFE02865CF8636";
+    private const string GlEngineShadersHash = "0C6F43A1B5D5F1AE10AB72CC37E961BDD00F439EF5502456B0BF984846FF6F0B";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()
@@ -426,6 +429,29 @@ public class ShaderPipelineTests
         var decal = LitShader.ReadResource("decal.frag");
         Assert.Equal(2, Count(decal, "yetiFragCoord()"));
         Assert.DoesNotContain("gl_FragCoord", decal, StringComparison.Ordinal);
+        // M23 A6b: the dithers that can draw on the window read yetiFragCoord, so the native window (drawn flipped) keeps them.
+        Assert.DoesNotContain("gl_FragCoord", LitShader.ReadResource("lit.frag"), StringComparison.Ordinal);
+        Assert.DoesNotContain("gl_FragCoord", LitShader.ReadResource("impostor.frag"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Every_depth_texture_read_decodes_through_yeti_depth()
+    {
+        // M23 A6b (D-077 A6 answer 3): depth targets hold reverse-Z on the native backend; each read of one (shadow atlases,
+        // the scene depth and its copies) goes through yetiDepth, the identity elsewhere.
+        (string File, int Reads)[] sites =
+        [
+            ("yeti_lighting.glsl", 2), ("decal.frag", 1), ("dof_prepare.frag", 1), ("gtao.frag", 2), ("ssao.frag", 2), ("ssao_blur.frag", 1),
+            ("post_final.frag", 1), ("taa_resolve.frag", 1), ("fog_scatter.comp", 1), ("particles_simulate.comp", 2), ("ssr_trace.comp", 1),
+            ("foliage_hiz_depth.comp", 1),
+        ];
+        foreach (var (file, reads) in sites)
+        {
+            var source = LitShader.ReadResource(file);
+            Assert.True(reads == Count(source, "yetiDepth("), $"{file}: {Count(source, "yetiDepth(")} yetiDepth reads, expected {reads}");
+            var include = file == "decal.frag" ? "#include \"yeti_lighting.glsl\"" : "#include \"yeti_platform.glsl\""; // the decal gets it through yeti_lighting
+            Assert.True(source.Contains(include, StringComparison.Ordinal), $"{file} has {include}");
+        }
     }
 
     [Theory]

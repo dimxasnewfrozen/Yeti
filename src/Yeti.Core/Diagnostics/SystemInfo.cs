@@ -111,6 +111,4 @@ internal static class Privacy
             result = result.Replace(home.Replace('\\', '/'), "~", comparison);
         return result;
     }
-
-    public static string? ShortenOrNull(string? text) => text == null ? null : Shorten(text);
 }

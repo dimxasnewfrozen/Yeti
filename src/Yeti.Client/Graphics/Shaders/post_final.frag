@@ -1,4 +1,5 @@
 #version 330
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
 #include "yeti_brdf.glsl"
 
 // Yeti post-processing composite: ambient occlusion, depth of field, bloom (with lens dirt), exposure (manual and
@@ -9,6 +10,9 @@
 // 2D cameras) the curve is applied to display values, as before M22.
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;
 uniform sampler2D bloomTex;
 uniform sampler2D aoTex;       // the occlusion's visibility in red (M18)
@@ -39,6 +43,7 @@ uniform int dofEnabled;
 uniform vec4 dofLens;          // x: focus distance (m; < 0 auto focus), y: focus range, z: aperture · projection y · height / 4, w: max radius (px)
 uniform mat4 invProjection;    // for the depth of field's view distance
 uniform vec2 depthTexel;
+#endif
 
 out vec4 finalColor;
 
@@ -93,7 +98,7 @@ vec3 toneMap(vec3 c)
 float viewDistance(vec2 uv)
 {
     ivec2 t = clamp(ivec2(floor(uv / depthTexel)), ivec2(0), textureSize(depthTex, 0) - 1);
-    float d = texelFetch(depthTex, t, 0).r;
+    float d = yetiDepth(texelFetch(depthTex, t, 0).r);
     vec2 ndc = ((vec2(t) + 0.5) * depthTexel - viewRect.xy) / viewRect.zw * 2.0 - 1.0;
     vec4 p = invProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
     return -p.z / p.w;

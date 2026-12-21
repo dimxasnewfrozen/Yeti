@@ -151,8 +151,8 @@ internal sealed partial class PostProcessor
         _temporalLoaded = true;
         if (!device.Caps.Compute || !device.Caps.StorageBuffers) return; // D-076 D1: SDL3 only
         var vert = LitShader.ReadResource("post.vert");
-        _taaResolve = Compile(vert, "taa_resolve.frag", out var resolveOk);
-        _taaSharpen = Compile(vert, "taa_sharpen.frag", out var sharpenOk);
+        _taaResolve = Compile(vert, "taa_resolve.frag", out var resolveOk, log);
+        _taaSharpen = Compile(vert, "taa_sharpen.frag", out var sharpenOk, log);
         _taaOk = resolveOk && sharpenOk;
         if (!_taaOk) log.LogWarning("The temporal anti-aliasing shaders failed to compile; TemporalAntiAliasing is ignored.");
         var kernels = new Kernel[TemporalKernelFiles.Length];
@@ -169,6 +169,9 @@ internal sealed partial class PostProcessor
             kernels[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
         (_hizDepthKernel, _hizReduceKernel, _ssrKernel) = (kernels[0], kernels[1], kernels[2]);
+        // M23 A6d: on the native device's full tier the trace dispatches through its v2 twin (KernelTwin). The Hi-Z kernels
+        // are shared with the GPU foliage, which stays on v1 until B5; the trace reads their levels through the heap.
+        _ssrKernel.V2 = KernelTwin.Create(device, TemporalKernelFiles[2], _ssrKernel.Reflection, log);
     }
 
     private void UnloadTemporal()
@@ -184,9 +187,13 @@ internal sealed partial class PostProcessor
         _taaOk = false;
         if (GpuInterop.HasDevice)
             foreach (var k in (ReadOnlySpan<Kernel?>)[_hizDepthKernel, _hizReduceKernel, _ssrKernel])
+            {
                 if (k != null) GpuInterop.Device.Destroy(k.Shader);
+                k?.V2?.Release(GpuInterop.Device);
+            }
         _hizDepthKernel = _hizReduceKernel = _ssrKernel = null;
         Motion?.Unload(GpuInterop.HasDevice ? GpuInterop.Device : null);
+        if (Motion != null) Motion.Supported = false;
         _temporalLoaded = false;
     }
 
@@ -301,7 +308,7 @@ internal sealed partial class PostProcessor
         var jitter = taa ? TemporalMath.Jitter(state.Frame, t.JitterSamples, t.JitterScale) : Vector2.Zero;
         if (jitter != Vector2.Zero) view.Projection = TemporalMath.Jittered(view.Projection, jitter, width, height);
         state.JitteredViewProjection = view.View * _sceneSurface.Projection(view.Projection);
-        state.JitterUv = new Vector2(jitter.X / width, (_sceneSurface.Offscreen ? -jitter.Y : jitter.Y) / height);
+        state.JitterUv = new Vector2(jitter.X / width, (_sceneSurface.FlipY ? -jitter.Y : jitter.Y) / height);
         state.Frame++;
         _temporalNow = state;
         temporal = new TemporalFrame(new GBufferTargets(b.Velocity, b.Surface, state.MotionView, motion.Texture),
@@ -428,17 +435,20 @@ internal sealed partial class PostProcessor
         tw = Math.Min(tw, state.SsrWidth - tx);
         th = Math.Min(th, state.SsrHeight - ty);
         var next = state.SsrNext;
-        cmd.BeginComputePass([StorageBinding.Of(0, next)], "ssr trace");
+        ReadOnlySpan<StorageBinding> traceWrites = [StorageBinding.Of(0, next)];
+        cmd.BeginComputePass(traceWrites, "ssr trace");
         TemporalPasses++;
-        cmd.BindComputePipeline(kernel.Pipeline);
+        var v2 = kernel.V2 != null && cmd is ICommandListV2 { DrawsV2: true } list ? list : null; // M23 A6d
+        if (v2 == null) cmd.BindComputePipeline(kernel.Pipeline);
         var n = 0;
         n = Bind(n, kernel.Reflection.FindTexture("sceneDepth"), b.SceneDepth, _pointClamp);
         n = Bind(n, kernel.Reflection.FindTexture("surfaceTex"), b.Surface, _pointClamp);
         n = Bind(n, kernel.Reflection.FindTexture("sceneColor"), _sceneColor, _linearClamp);
-        cmd.BindTextures(_ssrTextures.AsSpan(0, n));
-        Span<StorageBinding> levels = stackalloc StorageBinding[SsrHiZLevels];
+        if (v2 == null) cmd.BindTextures(_ssrTextures.AsSpan(0, n));
+        Span<StorageBinding> levels = stackalloc StorageBinding[SsrHiZLevels + 1];
+        levels[SsrHiZLevels] = traceWrites[0];
         for (var k = 0; k < SsrHiZLevels; k++) levels[k] = StorageBinding.Of(1 + k, state.HiZ[k]);
-        cmd.BindStorage(levels);
+        if (v2 == null) cmd.BindStorage(levels[..SsrHiZLevels]);
         var t = kernel.Begin();
         t.Set(kernel.Find("source"), x, y, w, h);
         t.Set(kernel.Find("target"), tx, ty, tw, th);
@@ -454,8 +464,13 @@ internal sealed partial class PostProcessor
         t.Set(kernel.Find("near"), MathF.Max(view.Near, 1e-3f));
         t.Set(kernel.Find("shading"), new Vector2(float.IsFinite(r.Scatter) ? Math.Clamp(r.Scatter, 0f, 2f) : 0.35f, Positive(r.MaxBrightness, 4f)));
         t.Set(kernel.Find("decode"), linear ? 1 : 0);
-        cmd.PushUniforms(t.Done());
-        cmd.Dispatch((tw + 7) / 8, (th + 7) / 8);
+        if (v2 != null)
+            kernel.V2!.Dispatch(cmd, v2, kernel.Block, _ssrTextures.AsSpan(0, n), levels, traceWrites, (tw + 7) / 8, (th + 7) / 8, 1, GpuInterop.Device.Frame);
+        else
+        {
+            cmd.PushUniforms(t.Done());
+            cmd.Dispatch((tw + 7) / 8, (th + 7) / 8);
+        }
         cmd.EndComputePass();
         state.SsrValid = true;
         state.SsrRect = new Vector4((float)tx / state.SsrWidth, (float)ty / state.SsrHeight, (float)w / scale / state.SsrWidth, (float)h / scale / state.SsrHeight);

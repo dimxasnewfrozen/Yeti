@@ -10,6 +10,12 @@ internal enum Sdl3ShaderTarget
 
     /// <summary>Metal Shading Language source for SDL's Metal driver (macOS, M21 MO1), translated from the SPIR-V by SPIRV-Cross.</summary>
     Msl = 1,
+
+    /// <summary>
+    /// M23 A5 (D-077): SPIR-V 1.6 for the native Vulkan device's full tier (<see cref="NativeShaderCompiler"/>): contract
+    /// v2's fixed layout (the heap at set 0, the frame constants at set 1, push constants), nothing patched, no slot tables.
+    /// </summary>
+    Vulkan = 2,
 }
 
 /// <summary>
@@ -163,7 +169,7 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
             if (!r.ReadBytes(4).AsSpan().SequenceEqual(Magic) || r.ReadInt32() != FormatVersion)
                 throw new InvalidDataException("Not a compiled SDL3 program, or an older format.");
             var target = (Sdl3ShaderTarget)r.ReadInt32();
-            if (target is not (Sdl3ShaderTarget.Spirv or Sdl3ShaderTarget.Msl)) throw new InvalidDataException($"An unknown shader target ({(int)target}).");
+            if (target is not (Sdl3ShaderTarget.Spirv or Sdl3ShaderTarget.Msl or Sdl3ShaderTarget.Vulkan)) throw new InvalidDataException($"An unknown shader target ({(int)target}).");
             var vertex = ReadStage(r);
             var fragment = ReadStage(r);
             var reflection = ReadReflection(r);
@@ -191,7 +197,7 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
     /// <summary>The code is SPIR-V with its header and entry point <c>main</c>, or MSL with its entry point.</summary>
     internal static void ValidateCode(byte[] code, string entryPoint, Sdl3ShaderTarget target, string name)
     {
-        if (target == Sdl3ShaderTarget.Spirv)
+        if (target is Sdl3ShaderTarget.Spirv or Sdl3ShaderTarget.Vulkan)
         {
             if (code.Length < 20 || code.Length % 4 != 0 || BitConverter.ToUInt32(code, 0) != 0x07230203u)
                 throw new InvalidDataException($"The {name} stage's SPIR-V has no SPIR-V header.");
@@ -337,7 +343,7 @@ internal sealed record Sdl3CompiledCompute(byte[] Code, string EntryPoint, int[]
             if (!r.ReadBytes(4).AsSpan().SequenceEqual(Magic) || r.ReadInt32() != Sdl3CompiledProgram.FormatVersion)
                 throw new InvalidDataException("Not a compiled SDL3 compute shader, or an older format.");
             var target = (Sdl3ShaderTarget)r.ReadInt32();
-            if (target is not (Sdl3ShaderTarget.Spirv or Sdl3ShaderTarget.Msl)) throw new InvalidDataException($"An unknown shader target ({(int)target}).");
+            if (target is not (Sdl3ShaderTarget.Spirv or Sdl3ShaderTarget.Msl or Sdl3ShaderTarget.Vulkan)) throw new InvalidDataException($"An unknown shader target ({(int)target}).");
             var code = Sdl3CompiledProgram.ReadCode(r);
             var entry = r.ReadString();
             var units = Sdl3CompiledProgram.ReadInts(r);

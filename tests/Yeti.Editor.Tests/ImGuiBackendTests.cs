@@ -39,6 +39,30 @@ public class ImGuiBackendTests
     }
 
     [Fact]
+    public void OnAWindowDrawnFlippedTheProjectionAndScissorsCountRowsFromTheTop()
+    {
+        // M23 A6b: the native backend draws the window like an off-screen target (row 0 at the top).
+        var p = Matrix4x4.Transpose(ImGuiRenderer.Projection(Vector2.Zero, new Vector2(1280, 720), flipY: true));
+        Assert.Equal(new Vector4(-1, -1, 0, 1), Vector4.Transform(new Vector4(0, 0, 0, 1), p));
+        Assert.Equal(new Vector4(1, 1, 0, 1), Vector4.Transform(new Vector4(1280, 720, 0, 1), p));
+
+        var device = new RecordingDevice { Conventions = GpuConventions.Native };
+        using var renderer = new ImGuiRenderer(device);
+        var atlas = ImGuiRenderer.TextureOf(renderer.SetFontAtlas(4, 2, new byte[4 * 2 * 4]));
+        var data = new FakeDrawData(new Vector2(400, 300), new Vector2(2, 2),
+            new FakeList(4, [0, 1, 2], new ImGuiDrawCommand(new Vector4(10, 20, 110, 70), ImGuiRenderer.TextureId(atlas), 0, 0, 3)));
+        var cmd = device.BeginFrame(800, 600)!;
+        var pass = RenderPassDesc.Swapchain();
+        cmd.BeginRenderPass(pass);
+        renderer.Render(data, cmd, pass, new RectI(0, 0, 800, 600));
+        cmd.EndRenderPass();
+        device.EndFrame(cmd);
+
+        var scissors = device.Commands.Where(c => c.Kind == RecordedKind.Scissor && c.Size != 0).Select(c => c.Rect).ToList();
+        Assert.Equal([new RectI(20, 40, 200, 100)], scissors); // GL's rows 460..560 from the bottom are rows 40..140 from the top
+    }
+
+    [Fact]
     public void DrawListsBecomeOneTransientUploadAndIndexedDrawsWithOffsetsScissorsAndTextureSwitches()
     {
         var device = new RecordingDevice();

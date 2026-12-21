@@ -1,4 +1,5 @@
 #version 450
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
 #include "yeti_brdf.glsl"
 
 // Yeti screen-space reflections (M22 S4, D-076; SDL3): for each texel of the reflection texture (half or full
@@ -11,6 +12,20 @@
 // reflection probes' and the sky's light there (it reads this texture the next frame, at where each surface was).
 layout(local_size_x = 8, local_size_y = 8) in;
 
+#ifdef YETI_V2
+// M23 A6d: the engine's v2 kernel reads its values from its draw record, the result and the Hi-Z levels through the heap (KernelTwin).
+#include "yeti_v2_draw.glsl"
+layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D yetiSsrResultHeap[];
+layout(set = 0, binding = 2, r32f) uniform readonly image2D yetiSsrHiZHeap[];
+#define result (yetiSsrResultHeap[yetiDraw.yetiImages[0]])
+#define hiz0 (yetiSsrHiZHeap[yetiDraw.yetiImages[1]])
+#define hiz1 (yetiSsrHiZHeap[yetiDraw.yetiImages[2]])
+#define hiz2 (yetiSsrHiZHeap[yetiDraw.yetiImages[3]])
+#define hiz3 (yetiSsrHiZHeap[yetiDraw.yetiImages[4]])
+#define hiz4 (yetiSsrHiZHeap[yetiDraw.yetiImages[5]])
+#define hiz5 (yetiSsrHiZHeap[yetiDraw.yetiImages[6]])
+#define hiz6 (yetiSsrHiZHeap[yetiDraw.yetiImages[7]])
+#else
 layout(rgba16f, binding = 0) writeonly uniform image2D result;
 layout(r32f, binding = 1) readonly uniform image2D hiz0;
 layout(r32f, binding = 2) readonly uniform image2D hiz1;
@@ -37,6 +52,7 @@ uniform float jitter;           // 0..1, changes every frame with temporal anti-
 uniform float near;             // the near plane (m)
 uniform vec2 shading;           // x: ray scatter on rough surfaces (times roughness squared), y: the brightest reflected luminance
 uniform int decode;
+#endif
 
 float hizAt(int level, ivec2 p)
 {
@@ -85,7 +101,7 @@ void main()
         return;
     }
     vec4 surface = texelFetch(surfaceTex, pixel, 0);
-    float d = texelFetch(sceneDepth, pixel, 0).r;
+    float d = yetiDepth(texelFetch(sceneDepth, pixel, 0).r);
     float roughness = surface.z;
     float maxRoughness = max(params.z, 1e-3);
     if (surface.w < 0.5 || d >= 1.0 || roughness >= maxRoughness)

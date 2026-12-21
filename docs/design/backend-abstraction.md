@@ -1,6 +1,6 @@
 # M19 design: render and platform backend abstraction
 
-Status: **proposal** (design spike for M19, to be recorded as D-073). Author: client-engineer. Date: 2026-12-19.
+Status: **implemented** (D-073, PR #8, merged 2026-12-19). Originally the M19 design spike; kept as the design record. Author: client-engineer. Date: 2026-12-19.
 
 **Goal.** Move every raylib/rlgl/OpenGL call in `Yeti.Client` and `Yeti.Editor` behind internal interfaces, so that M20 can add an SDL3 GPU backend (Vulkan first) without forking the renderers. Two hard constraints:
 
@@ -186,7 +186,7 @@ internal readonly record struct PipelineDesc(
     GpuShader Shader, VertexLayout Layout, Primitive Primitive,      // Triangles | Lines | Points
     BlendState Blend, DepthState Depth, CullMode Cull, bool FrontCcw, ColorMask ColorWrite,
     TargetFormats Targets, int SampleCount);
-// BlendState: None | Alpha | Additive | Multiply | Premultiplied | custom (src/dst per RGB and per alpha)
+// BlendState: None | Alpha | Additive | Multiply | custom (src/dst per RGB and per alpha)
 // DepthState: test on/off, write on/off, compare (Less, LessEqual, Always)
 // VertexLayout: up to 8 streams (non-interleaved like raylib's Mesh, or interleaved) × (location, format, offset), per-vertex or per-instance
 ```

@@ -8,10 +8,12 @@
 
 in vec3 vertexPosition;          // (column, 0, row) of the vertex inside its chunk, in samples
 
+#ifndef YETI_V2 // M23 A6d: the engine's v2 program reads these from the draw's record and push constants (yeti_v2_draw.glsl)
 uniform sampler2D terrainHeight; // R32F, heights in meters
 uniform vec2 terrainChunk;       // the chunk's first sample (x, z)
 uniform vec3 terrainOrigin;      // the world position of sample (0, 0)
 uniform vec2 terrainCell;        // meters between samples (x, z)
+#endif
 
 #ifndef SHADOW_PASS
 out vec3 fragPosition;
@@ -28,4 +30,8 @@ void main()
     fragSample = vec2(s);
 #endif
     gl_Position = matProjection * (matView * vec4(world, 1.0));
+#ifdef YETI_V2
+    // M23 A6d: v1's 0..1 depth fix-up (as yetiClipPosition): the pass stores it reversed, exactly as for the v1 program.
+    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+#endif
 }

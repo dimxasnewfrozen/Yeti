@@ -21,14 +21,11 @@ internal static class EnginePrograms
     /// <summary>The define of the depth-only variants.</summary>
     public const string ShadowPass = "#define SHADOW_PASS 1\n";
 
-    /// <summary>An embedded engine shader file.</summary>
-    public static string Read(string file)
-    {
-        var name = "Yeti.Graphics.Shaders." + file;
-        using var stream = Client.GetManifestResourceStream(name) ?? throw new InvalidOperationException($"Missing embedded shader '{name}'.");
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    }
+    /// <summary>
+    /// An embedded engine shader file as v1 programs compile it (M23 A6c: its <c>YETI_V2</c> conditionals resolved for v1,
+    /// <c>LitShader.ReadResource</c>); the v2 twins read theirs as written (<c>LitInterface2.Programs</c>).
+    /// </summary>
+    public static string Read(string file) => LitShader.ReadResource(file);
 
     /// <summary>
     /// The engine's includes as an SDL3 device with 3D storage textures resolves them
@@ -132,4 +129,21 @@ internal static class EnginePrograms
         (string?)(Client.GetType(type, throwOnError: true)!.GetField(field, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException($"{type}.{field} not found.")).GetRawConstantValue()
         ?? throw new InvalidOperationException($"{type}.{field} is null.");
+
+    /// <summary>
+    /// The full tier's engine programs (M23 A6, D-077 A5 answer 4): every contract v2 program the engine creates on the
+    /// native device with <c>CreateShader2</c>, with the defines it uses there: the device self-test's (the bindless heap's
+    /// stripes and reverse-Z depth draws), and since A6c the mesh programs' v2 twins (<c>LitInterface2.AllPrograms</c>, the lit
+    /// and shadow shaders at the default light limits, and since A6d the terrain's, each with its include resolver). Each
+    /// feature that moves adds its programs here.
+    /// </summary>
+    public static IEnumerable<NativeSeedProgram> Native()
+    {
+        foreach (var p in Yeti.Backend.Sdl3.Sdl3ShaderSeed.NativePrograms()) yield return p;
+        foreach (var (name, vertex, fragment, defines, include) in LitInterface2.AllPrograms(LightDefines()))
+            yield return new NativeSeedProgram(name, vertex, fragment, defines, include);
+        // M23 A7: the lit and shadow twins' mesh-shader variants (GPU-driven meshlets).
+        foreach (var (name, task, mesh, fragment, defines) in LitInterface2.MeshletPrograms(LightDefines()))
+            yield return new NativeSeedProgram(name, "", fragment, defines, LitInterface2.Include, mesh, task);
+    }
 }

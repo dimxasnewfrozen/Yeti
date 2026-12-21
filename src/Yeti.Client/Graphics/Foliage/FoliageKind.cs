@@ -261,7 +261,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
 
         var anyGpu = false;
         foreach (var l in _active) anyGpu |= l.OnGpu;
-        if (anyGpu && Gpu != null && Gpu.DeviceSource()?.FrameCommands is { } cmd)
+        if (anyGpu && Gpu != null && GpuInterop.Commands(Gpu.DeviceSource()) is { } cmd)
             _gpuPrepared = Gpu.Prepare(cmd, _active, _impostors.QuadGpu, _meshes, _models);
         if (anyGpu && !_gpuPrepared)
             foreach (var l in _active) l.OnGpu = false; // this frame on the CPU
@@ -475,7 +475,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
     public override void PrepareView(in CameraView view)
     {
         Begin(view);
-        if (_gpuPrepared && Gpu != null && Gpu.DeviceSource()?.FrameCommands is { } cmd)
+        if (_gpuPrepared && Gpu != null && GpuInterop.Commands(Gpu.DeviceSource()) is { } cmd)
         {
             var v = new GpuFoliage.View
             {

@@ -65,7 +65,7 @@ internal readonly record struct Batch2DTarget(
 /// viewport, matrices) and <see cref="End"/>. The device pass is opened at the first flush and stays open until
 /// <see cref="End"/>, so a section is one pass however often it flushes.</para>
 /// </remarks>
-internal sealed class Batch2D
+internal sealed partial class Batch2D
 {
     /// <summary>rlgl's primitive modes.</summary>
     public const int Lines = 0x0001, Triangles = 0x0004, Quads = 0x0007;
@@ -113,6 +113,44 @@ internal sealed class Batch2D
             finalColor = texelColor*colDiffuse*fragColor;
         }
         """;
+
+    /// <summary>The default shader's name (logs, the seed).</summary>
+    internal const string DefaultProgramName = "batch2d";
+
+    // M23 A6d: the default shader's v2 twin, the same program against shader interface v2 (BatchInterface2): its uniforms
+    // from the draw record, v1's 0..1 depth fix-up (2D in a 3D camera tests depth). DefaultFamily is generated from the v1 text.
+    internal const string DefaultVertex2 = """
+        #version 330
+        #include "yeti_v2_draw.glsl"
+        in vec3 vertexPosition;
+        in vec2 vertexTexCoord;
+        in vec4 vertexColor;
+        out vec2 fragTexCoord;
+        out vec4 fragColor;
+        void main()
+        {
+            fragTexCoord = vertexTexCoord;
+            fragColor = vertexColor;
+            gl_Position = mvp*vec4(vertexPosition, 1.0);
+            gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+        }
+        """;
+
+    internal const string DefaultFragment2 = """
+        #version 330
+        #include "yeti_v2_draw.glsl"
+        in vec2 fragTexCoord;
+        in vec4 fragColor;
+        out vec4 finalColor;
+        void main()
+        {
+            vec4 texelColor = texture(texture0, fragTexCoord);
+            finalColor = texelColor*colDiffuse*fragColor;
+        }
+        """;
+
+    /// <summary>The default shader's record family (generated from its v1 text).</summary>
+    internal static V2DrawInterface DefaultFamily => BatchInterface2.FamilyOfSource(DefaultProgramName, DefaultVertex, DefaultFragment);
 
     private static readonly VertexLayout Layout = new(new VertexStream(Vertex2D.Size, false,
         new VertexAttribute(AttributeLocations.Position, VertexFormat.Float3, 0),
@@ -205,11 +243,13 @@ internal sealed class Batch2D
     /// </summary>
     public static Batch2DTarget ForSurface(in RenderSurface surface)
     {
+        // The window drawn like a target (A6b): raylib's window ortho with its bottom and top swapped (row 0 at the top).
         var projection = surface.Offscreen
             ? RlMath.Multiply(RlMatrix.FromFloats(RenderSurface.FlippedOrtho(surface.Width, surface.Height)), RlMatrix.Identity)
+            : surface.FlipY ? RlMath.Multiply(RlMatrix.Identity, RlMath.Ortho(0, surface.PixelWidth, 0, surface.PixelHeight, 0.0f, 1.0f))
             : RlMath.Multiply(RlMatrix.Identity, RlMath.Ortho(0, surface.PixelWidth, surface.PixelHeight, 0, 0.0f, 1.0f));
         var whole = new RectI(0, 0, surface.PixelWidth, surface.PixelHeight);
-        var cull = surface.Offscreen ? CullMode.None : CullMode.Back;
+        var cull = surface.FlipY ? CullMode.None : CullMode.Back;
         // raylib's 2D state on the surface: its whole viewport, no scissor or depth test, that culling.
         return new Batch2DTarget(surface.Pass(clear: true), whole, projection, RlMatrix.Identity, cull, DepthState.None);
     }
@@ -230,7 +270,7 @@ internal sealed class Batch2D
         return new Batch2DTarget(cameraPass ?? surface.Pass(),
             surface.GlRect((int)viewport.X, (int)viewport.Y, (int)viewport.Width, (int)viewport.Height),
             RlMath.Multiply(RlMatrix.FromFloats(p), RlMatrix.Identity), RlMath.Multiply(RlMatrix.FromFloats(v), RlMatrix.Identity),
-            surface.Offscreen ? CullMode.Front : CullMode.Back, DepthState.Default, CloseAfterFlush: cameraPass == null, ExternalPass: cameraPass != null);
+            surface.FlipY ? CullMode.Front : CullMode.Back, DepthState.Default, CloseAfterFlush: cameraPass == null, ExternalPass: cameraPass != null);
     }
 
     /// <summary>Opens a section on <paramref name="target"/> (ending one that is open), with raylib's default state.</summary>
@@ -258,7 +298,7 @@ internal sealed class Batch2D
         if (!_active) return;
         Flush();
         // A section that was to clear its surface but drew nothing still clears it (M19 S8).
-        if (!_passOpen && !_target.ExternalPass && Clears(_target.Pass) && Device is { FrameCommands: { } cmd } device && _default != null)
+        if (!_passOpen && !_target.ExternalPass && Clears(_target.Pass) && Device is { } device && GpuInterop.Commands(device) is { } cmd && _default != null)
             OpenPass(device, cmd);
         ClosePass();
         _active = false;
@@ -288,9 +328,13 @@ internal sealed class Batch2D
     /// <summary>The scissor rectangle in effect.</summary>
     public RectI? Scissor => _scissor;
 
-    /// <summary>The scissor of raylib's <c>BeginScissorMode</c> on a framebuffer <paramref name="framebufferHeight"/> pixels high (no high-DPI scaling).</summary>
-    public static RectI ScissorMode(int x, int y, int width, int height, int framebufferHeight) =>
-        new(x, framebufferHeight - (y + height), width, height);
+    /// <summary>
+    /// The scissor of raylib's <c>BeginScissorMode</c> on a framebuffer <paramref name="framebufferHeight"/> pixels high (no
+    /// high-DPI scaling); <paramref name="flipY"/>: on a surface drawn flipped (<see cref="RenderSurface.FlipY"/>, the
+    /// native backend's window since A6b), the same rows counted from the top.
+    /// </summary>
+    public static RectI ScissorMode(int x, int y, int width, int height, int framebufferHeight, bool flipY = false) =>
+        new(x, flipY ? y : framebufferHeight - (y + height), width, height);
 
     /// <summary>Sets the blend state (rlSetBlendMode: flushes when it changes).</summary>
     public void SetBlend(in BlendState blend)
@@ -339,7 +383,7 @@ internal sealed class Batch2D
     /// <summary>Applies uniform values to their program for the draws that follow (on the frame's command list).</summary>
     public void PushUniforms(UniformBlock block)
     {
-        if (Device?.FrameCommands is { } commands) commands.PushUniforms(block);
+        if (GpuInterop.Commands(Device) is { } commands) commands.PushUniforms(block);
     }
 
     // ------------------------------------------------------------------ rlgl: matrices
@@ -549,7 +593,7 @@ internal sealed class Batch2D
     private void Submit()
     {
         var device = Device;
-        if (device?.FrameCommands is not { } cmd || _default == null) return; // no frame (a minimized window) or no device: nothing to draw on
+        if (device == null || GpuInterop.Commands(device) is not { } cmd || _default == null) return; // no frame (a minimized window) or no device: nothing to draw on
         var program = _shader ?? _default!;
         if (!_passOpen && !_target.ExternalPass) OpenPass(device, cmd);
         cmd.SetViewport(_target.Viewport);
@@ -560,6 +604,13 @@ internal sealed class Batch2D
         MemoryMarshal.AsBytes(_vertices.AsSpan(0, _vertexCounter)).CopyTo(data);
         cmd.BindVertexBuffers(0, _vertexSlice);
         cmd.BindIndexBuffer(new BufferSlice(_indices, 0, BufferElements * 6 * sizeof(uint)), IndexFormat.UInt32);
+        if (UsesV2(program, cmd, out var twin, out var list))
+        {
+            SubmitV2(device, cmd, list, program, twin); // M23 A6d: the program's v2 twin, one draw record per draw call
+            Flushes++;
+            if (_target.CloseAfterFlush) ClosePass();
+            return;
+        }
 
         PushMatrices(cmd, program);
         if (_extraCount > 0)
@@ -623,7 +674,10 @@ internal sealed class Batch2D
     }
 
     /// <summary>The uniforms rlDrawRenderBatch sets: mvp, the matrices the shader declares, colDiffuse.</summary>
-    private void PushMatrices(ICommandList cmd, GpuProgram program, RlMatrix? mvpOverride = null)
+    private void PushMatrices(ICommandList cmd, GpuProgram program, RlMatrix? mvpOverride = null) => cmd.PushUniforms(WriteMatrices(program, mvpOverride).Done());
+
+    /// <summary>Writes the uniforms rlDrawRenderBatch sets into <paramref name="program"/>'s block and returns the writer (M23 A6d: a v2 record copies them from there).</summary>
+    private UniformWriter WriteMatrices(GpuProgram program, RlMatrix? mvpOverride = null)
     {
         if (!_slots.TryGetValue(program.Handle, out var s))
         {
@@ -640,7 +694,7 @@ internal sealed class Batch2D
         if (s.Model >= 0) w.Set(s.Model, _transform.ToNumerics());
         if (s.Normal >= 0) w.Set(s.Normal, RlMath.Transpose(RlMath.Invert(_transform)).ToNumerics());
         w.Set(s.ColDiffuse, new Vector4(1.0f, 1.0f, 1.0f, 1.0f));
-        cmd.PushUniforms(w.Done());
+        return w;
     }
 
     private void BuildPipelines(IGpuDevice device, GpuProgram program)
@@ -709,7 +763,7 @@ internal sealed class Batch2D
     {
         if (!_passOpen) return;
         _passOpen = false;
-        if (Device?.FrameCommands is { } cmd) cmd.EndRenderPass();
+        if (GpuInterop.Commands(Device) is { } cmd) cmd.EndRenderPass();
     }
 
     // ------------------------------------------------------------------ device
@@ -724,8 +778,9 @@ internal sealed class Batch2D
         _device = device;
         _slots.Clear();
         _pipelinesValid = false;
-        _default = GpuProgram.Compile(device, DefaultVertex, DefaultFragment, "", "batch2d", out var log)
+        _default = GpuProgram.Compile(device, DefaultVertex, DefaultFragment, "", DefaultProgramName, out var log)
             ?? throw new InvalidOperationException("raylib's default shader failed to compile: " + log);
+        AttachDefaultTwin(device, _default);
         // The quad indices exist before any pass (M20 E1: SDL3 can't upload inside one): this batch's own for a fixed
         // device, made in the constructor; the window's, made when the device was attached.
         _indices = ReferenceEquals(device, _fixedDevice) ? _ownIndices

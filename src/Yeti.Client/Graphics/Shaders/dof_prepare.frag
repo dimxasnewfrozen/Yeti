@@ -1,4 +1,5 @@
 #version 330
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
 #include "yeti_brdf.glsl"
 
 // Yeti depth of field, pass 1 (M22 S3): the scene at half resolution (the bilinear tap averages each 2x2 block),
@@ -7,6 +8,9 @@
 // keep their blur.
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;   // the scene colour
 uniform sampler2D depthTex;   // the scene depth
 uniform mat4 invProjection;
@@ -14,13 +18,14 @@ uniform vec4 viewRect;        // the camera's viewport in the buffer: uv min, uv
 uniform vec2 depthTexel;      // 1 / full size
 uniform vec4 dofLens;         // x: focus distance (< 0 auto focus), y: focus range, z: aperture · projection y · height / 4, w: max radius (full px)
 uniform int decode;
+#endif
 
 out vec4 finalColor;
 
 float viewDistanceAt(ivec2 t)
 {
     t = clamp(t, ivec2(0), textureSize(depthTex, 0) - 1);
-    float d = texelFetch(depthTex, t, 0).r;
+    float d = yetiDepth(texelFetch(depthTex, t, 0).r);
     vec2 ndc = ((vec2(t) + 0.5) * depthTexel - viewRect.xy) / viewRect.zw * 2.0 - 1.0;
     vec4 p = invProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
     return -p.z / p.w;

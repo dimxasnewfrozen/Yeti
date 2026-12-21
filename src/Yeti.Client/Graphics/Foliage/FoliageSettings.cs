@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Foliage settings (M22 S7, D-076), a resource added by <see cref="Client.ClientPlugin"/>: the wind, interaction, the
+/// Foliage settings, a resource added by <see cref="Client.ClientPlugin"/>: the wind, interaction, the
 /// GPU budget and culling, and global density and distance scales for every <see cref="FoliageLayer"/>. Change them at
 /// any time from the main thread.
 /// </summary>
