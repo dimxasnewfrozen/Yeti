@@ -291,6 +291,24 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>The ray-tracing debug view (M23b B1, <c>YETI_DEBUG_RT_VIEW=1</c>); null without the switch.</summary>
     internal RayTracingDebugView? RayTracingDebug { get; set; }
 
+    /// <summary>The frame's ray-traced effects (M23b B2): shadows here, occlusion and reflections in the post-processor; null for none.</summary>
+    internal RayTracedFrame? RayTraced { get; set; }
+
+    /// <summary>
+    /// What a ray-traced reflection's hit is lit by (M23b B2): the shadow-casting directional light (else the first),
+    /// towards it, and the ambient from above and below, all linear (the lit shaders' display values decoded).
+    /// </summary>
+    internal RayTracedFrame.HitLighting ReflectionLighting()
+    {
+        var sun = _shadowLight >= 0 ? _shadowLight : _dirCount > 0 ? 0 : -1;
+        var ambient = lighting.Ambient;
+        var ground = lighting.GroundAmbient ?? ambient;
+        return new RayTracedFrame.HitLighting(sun >= 0 ? -_dirDirection[sun] : Vector3.UnitY, sun >= 0 ? ToLinear(_dirColor[sun]) : Vector3.Zero,
+            ToLinear(LitShader.ToVector(ambient.Color, ambient.Intensity)), ToLinear(LitShader.ToVector(ground.Color, ground.Intensity)));
+
+        static Vector3 ToLinear(Vector3 c) => new(MathF.Pow(MathF.Max(c.X, 0f), 2.2f), MathF.Pow(MathF.Max(c.Y, 0f), 2.2f), MathF.Pow(MathF.Max(c.Z, 0f), 2.2f));
+    }
+
     /// <summary>Draws the ray-tracing debug view of <paramref name="view"/> over <paramref name="output"/> (after the camera, outside any pass).</summary>
     internal void DrawRayTracingDebug(in CameraView view, in RenderSurface output, Batch2D batch)
     {
@@ -301,7 +319,11 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// Updates the ray-tracing scene from this frame's queue (M23b B1): after <see cref="Gather"/>, outside any pass, before
     /// the cameras (their ray-traced passes trace it). Does nothing without a scene or while it is off.
     /// </summary>
-    public void UpdateRayTracing() => RayTracing?.Update(_queue.Items, _kinds);
+    public void UpdateRayTracing()
+    {
+        RayTracing?.Update(_queue.Items, _kinds);
+        RayTraced?.BeginFrame(); // M23b B2: which ray-traced effects run this frame
+    }
 
     /// <summary>The 3D batch for the sky, debug shapes, billboards and ribbons on the device (M19 S7d); null: they aren't drawn.</summary>
     internal Batch3D? Batch3D { get; set; }
@@ -504,6 +526,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     {
         RayTracing?.Release();
         RayTracingDebug?.Unload();
+        RayTraced?.Release();
         Ibl?.Unload();
         Clusters?.Unload();
         Fog?.Unload();
@@ -857,6 +880,13 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var shadowed = _shadows.Active;
         var localShadowed = _local.SpotCount + _local.PointCount > 0;
         if (!BeginDevicePass(view, surface, pixels, color, depth, shadowed, localShadowed, temporal.GBuffer, out var viewState)) return;
+        if (RayTraced is { Shadows: true } traced && !_bakingProbe)
+        {
+            // M23b B2: the lit and terrain twins trace their shadows (the directional light where its cascades are on).
+            var shadowSettings = Quality != null ? Quality.Cap(lighting.Shadows) : lighting.Shadows;
+            var local = view.Shadows && shadowSettings.Enabled && shadowSettings.Strength > 0;
+            meshes.SetRayTracedShadows(traced.ShadowView(shadowed, local, shadowSettings.Strength));
+        }
 
         var projection = surface.Projection(view.Projection);
         var viewMatrix = view.View;

@@ -82,6 +82,7 @@ internal sealed class RayTracingScene(RayTracing settings)
     public Action<string>? Report { get; set; }
 
     private long _frames;
+    private bool _casting = true; // whether the render item being collected casts shadows (M23b B2)
 
     /// <summary>The settings.</summary>
     public RayTracing Settings => settings;
@@ -143,7 +144,12 @@ internal sealed class RayTracingScene(RayTracing settings)
         Compact(device2);
 
         _pendingCount = 0;
-        foreach (ref readonly var item in items) kinds[item.Kind].CollectRayTracing(item.Payload, this);
+        foreach (ref readonly var item in items)
+        {
+            _casting = item.CastShadows; // M23b B2: the instances it adds cast ray-traced shadows (RayTracingMask.CastsShadows)
+            kinds[item.Kind].CollectRayTracing(item.Payload, this);
+        }
+        _casting = true;
 
         BuildBottomLevels(cmd, list, device2, stats);
         WriteInstances(device2);
@@ -225,11 +231,9 @@ internal sealed class RayTracingScene(RayTracing settings)
             _queue.Add(geometry);
         }
         if (_pendingCount == _pending.Length) Array.Resize(ref _pending, _pending.Length * 2);
-        _pending[_pendingCount++] = new Pending
-        {
-            Geometry = geometry, World = world, Surface = surface, Kind = kind,
-            Mask = mask != 0 ? mask : surface.Transparent ? RayTracingMask.Transparent : surface.AlphaCutoff > 0 ? RayTracingMask.AlphaTested : RayTracingMask.Opaque,
-        };
+        var bits = mask != 0 ? mask : surface.Transparent ? RayTracingMask.Transparent : surface.AlphaCutoff > 0 ? RayTracingMask.AlphaTested : RayTracingMask.Opaque;
+        if (_casting && !surface.Transparent) bits |= RayTracingMask.CastsShadows;
+        _pending[_pendingCount++] = new Pending { Geometry = geometry, World = world, Surface = surface, Kind = kind, Mask = bits };
     }
 
     /// <summary>

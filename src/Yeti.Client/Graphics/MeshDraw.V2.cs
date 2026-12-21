@@ -27,7 +27,7 @@ internal sealed partial class MeshDraw
     private readonly int[] _cameraBuffers = new int[LitInterface2.Buffers];
     private int _cameraFog, _cameraWins;
     private Vector4 _fragCoordFlip = new(1, 0, 0, 0);
-    private readonly HeapUse[] _heapUses = new HeapUse[12];
+    private readonly HeapUse[] _heapUses = new HeapUse[16];
     private int _heapUseCount;
     private readonly byte[] _record = new byte[LitInterface2.DrawLayout.Size]; // built here, copied into the ring at once
     private V2Twin? _passView; // the twin whose view constants the open pass has, and their version
@@ -94,7 +94,7 @@ internal sealed partial class MeshDraw
     private GpuPipeline Pipeline2(V2Twin twin, in PipelineDesc v1) =>
         _v2!.Device2.GetPipeline2(v1 with
         {
-            Shader = twin.Shader,
+            Shader = ShaderFor(twin, meshlet: false), // M23b B2: the ray-traced shadows variant while the camera traces
             FrontCcw = !v1.FrontCcw,
             Depth = v1.Depth with { Compare = GpuConventions2.Full.DepthCompare(v1.Depth.Compare) },
         });
@@ -123,6 +123,7 @@ internal sealed partial class MeshDraw
                 CameraTexture(device, TextureUnits.MotionData, _motionData);
             }
             CameraTexture(device, TextureUnits.Ssr, _ssr);
+            DeclareRayTraced(); // M23b B2
         }
         Array.Clear(_cameraBuffers);
         _cameraFog = 0;
@@ -582,7 +583,7 @@ internal sealed partial class MeshDraw
         var instanced = instanceCount > 0;
         var pipeline = list.Device2.GetPipeline2(v1 with
         {
-            Shader = twin.Meshlet!.Value,
+            Shader = ShaderFor(twin, meshlet: true),
             Layout = VertexLayout.Empty,
             FrontCcw = !v1.FrontCcw,
             Depth = v1.Depth with { Compare = GpuConventions2.Full.DepthCompare(v1.Depth.Compare) },
@@ -661,18 +662,21 @@ internal sealed partial class MeshDraw
     /// </summary>
     private void ViewConstants(V2Twin twin, GpuProgram program, ICommandListV2 list)
     {
-        if (twin.ViewVersion != program.ViewVersion)
+        if (twin.ViewVersion != program.ViewVersion || twin.RtStamp != _rtStamp)
         {
             var layout = twin.ViewLayout!;
             if (twin.ViewBytes.Length != layout.Size) twin.ViewBytes = new byte[layout.Size];
             else Array.Clear(twin.ViewBytes);
             twin.View!.Copy(program.Block, twin.ViewBytes);
+            if (_rtShadows) WriteRayTraced(layout, twin.ViewBytes, list.Device2); // M23b B2: no v1 uniform carries them
             twin.ViewVersion = program.ViewVersion;
+            twin.RtStamp = _rtStamp;
         }
-        if (ReferenceEquals(_passView, twin) && _passViewVersion == twin.ViewVersion) return;
+        if (ReferenceEquals(_passView, twin) && _passViewVersion == twin.ViewVersion && _passRtStamp == _rtStamp) return;
         list.SetViewConstants(twin.ViewBytes);
         _passView = twin;
         _passViewVersion = twin.ViewVersion;
+        _passRtStamp = _rtStamp;
     }
 
     private static void Matrix(Span<byte> data, int offset, in Matrix4x4 raylib)

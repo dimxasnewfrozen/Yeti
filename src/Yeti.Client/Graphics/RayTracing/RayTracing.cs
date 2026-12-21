@@ -133,6 +133,40 @@ public sealed class RayTracing
     /// <summary>What the scene holds and what it cost, updated every frame it is on.</summary>
     public RayTracingStats Stats { get; } = new();
 
+    /// <summary>
+    /// Whether this device can trace rays (M23b B2): the native Vulkan backend on a GPU with ray queries. Known once the
+    /// window is open (from the client plugin's startup on); a game can hide ray-tracing options where it is false.
+    /// </summary>
+    public bool Supported { get; internal set; }
+
+    /// <summary>Ray-traced shadows (M23b B2): the shadow maps' replacement in the built-in lit and terrain shaders while the scene is on.</summary>
+    public RayTracedShadows Shadows { get; } = new();
+
+    /// <summary>Ray-traced ambient occlusion (M23b B2): GTAO's replacement for cameras with ambient occlusion while the scene is on.</summary>
+    public RayTracedAmbientOcclusion AmbientOcclusion { get; } = new();
+
+    /// <summary>Ray-traced reflections (M23b B2): the screen-space reflections' replacement for cameras with them while the scene is on.</summary>
+    public RayTracedReflections Reflections { get; } = new();
+
+    /// <summary>
+    /// An A/B switch's environment variable (M23b B2): <c>YETI_DEBUG_RT_EFFECTS=shadows,ao,reflections</c> (any subset, or
+    /// <c>all</c>, or <c>none</c>) turns the scene on and sets those effects' modes to <see cref="RayTracedEffectMode.On"/> and
+    /// the others to <see cref="RayTracedEffectMode.Off"/> at startup, for screenshots and measurements of a game that leaves them off.
+    /// </summary>
+    public const string EffectsVariable = "YETI_DEBUG_RT_EFFECTS";
+
+    /// <summary>Applies <see cref="EffectsVariable"/>'s value (null or empty: nothing) to these settings.</summary>
+    internal void ApplyEffectsSwitch(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return;
+        var all = value.Contains("all", StringComparison.OrdinalIgnoreCase);
+        bool Has(string name) => all || value.Contains(name, StringComparison.OrdinalIgnoreCase);
+        Mode = RayTracingMode.Auto;
+        Shadows.Mode = Has("shadow") ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
+        AmbientOcclusion.Mode = Has("ao") || Has("occlusion") ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
+        Reflections.Mode = Has("reflection") ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
+    }
+
     /// <summary>The debug switch's environment variable: <c>YETI_DEBUG_RT_VIEW=1</c> turns the scene on and draws each 3D camera as ray queries see it.</summary>
     public const string DebugViewVariable = "YETI_DEBUG_RT_VIEW";
 

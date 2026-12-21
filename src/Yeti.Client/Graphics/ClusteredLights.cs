@@ -184,6 +184,7 @@ internal sealed class ClusteredLights
         f.Clear();
         f[0] = light.Position.X; f[1] = light.Position.Y; f[2] = light.Position.Z; f[3] = light.Range;
         f[4] = light.Color.X; f[5] = light.Color.Y; f[6] = light.Color.Z; f[7] = spot ? 1f : 0f;
+        f[13] = light.CastShadows ? 1f : 0f; // M23b B2: ray-traced shadows trace every light that casts (extra.y)
         if (!spot) return;
         f[8] = light.Direction.X; f[9] = light.Direction.Y; f[10] = light.Direction.Z; f[11] = light.Cone.X;
         f[12] = light.Cone.Y;

@@ -109,6 +109,7 @@ internal sealed partial class PostProcessor
     private sealed class TemporalState
     {
         public GpuTexture HistoryA, HistoryB, SsrA, SsrB;
+        public GpuTexture RtRaw; // M23b B2: the ray-traced reflections' trace, before the denoiser
         public readonly GpuTexture[] HiZ = new GpuTexture[SsrHiZLevels];
         public int SsrWidth, SsrHeight, HiZWidth, HiZHeight, SsrScale;
         public bool Flip, HistoryValid, SsrValid, HasPrevious;
@@ -390,9 +391,13 @@ internal sealed partial class PostProcessor
     private void RunSsr(ICommandList cmd, in ScreenSpaceReflections r, Buffers b, TemporalState state, in CameraView view, Rect src,
         in Matrix4x4 projection, in Matrix4x4 inverse, bool linear)
     {
-        var full = r.Resolution == SsrResolution.Full || (r.Resolution == SsrResolution.Auto && (Quality?.SsrFullResolution ?? false));
+        var traced = RayTraced is { Reflections: true }; // M23b B2: ray-traced reflections in place of the screen-space trace
+        var full = traced
+            ? RayTracedEffectPolicy.FullResolution(RayTraced!.Settings.Reflections.Resolution, Quality?.RayTracingFullResolution ?? false)
+            : r.Resolution == SsrResolution.Full || (r.Resolution == SsrResolution.Auto && (Quality?.SsrFullResolution ?? false));
         var scale = full ? 1 : 2;
         int x = (int)src.X, y = (int)src.Y, w = Math.Max(1, (int)src.Width), h = Math.Max(1, (int)src.Height);
+        if (traced && EnsureSsr(state, b, scale) && EnsureRtRaw(state) && TraceRayReflections(cmd, b, state, view, x, y, w, h, scale)) return;
         if (!EnsureSsr(state, b, scale) || !EnsureHiZ(state, w, h)) return;
 
         // The pyramid: level 0 the nearest linear depth of each pixel, then 2x2 reductions.
@@ -476,6 +481,38 @@ internal sealed partial class PostProcessor
         state.SsrRect = new Vector4((float)tx / state.SsrWidth, (float)ty / state.SsrHeight, (float)w / scale / state.SsrWidth, (float)h / scale / state.SsrHeight);
 
         static float Positive(float v, float fallback) => float.IsFinite(v) && v > 0f ? v : fallback;
+    }
+
+    /// <summary>
+    /// M23b B2: the camera's ray-traced reflections into its next reflection texture (trace, then the denoiser with last
+    /// frame's as the history); false when they can't run, and the screen-space trace runs instead.
+    /// </summary>
+    private bool TraceRayReflections(ICommandList cmd, Buffers b, TemporalState state, in CameraView view, int x, int y, int w, int h, int scale)
+    {
+        int tx = x / scale, ty = y / scale, tw = Math.Min((w + scale - 1) / scale, state.SsrWidth - tx), th = Math.Min((h + scale - 1) / scale, state.SsrHeight - ty);
+        var previous = state.Reset ? state.ViewProjection : state.PreviousViewProjection;
+        var lighting = HitLighting?.Invoke() ?? new RayTracedFrame.HitLighting(Vector3.UnitY, Vector3.Zero, new Vector3(0.2f), new Vector3(0.1f));
+        if (!RayTraced!.TraceReflections(cmd, view, state.JitteredViewProjection, previous, b.SceneDepth, b.Surface, state.RtRaw, state.SsrPrevious, state.SsrNext,
+                state.Reset || !state.SsrValid, state.SsrRect, new RectI(x, y, w, h), new RectI(tx, ty, tw, th), scale, lighting))
+            return false;
+        TemporalPasses += 2;
+        state.SsrValid = true;
+        state.SsrRect = new Vector4((float)tx / state.SsrWidth, (float)ty / state.SsrHeight, (float)w / scale / state.SsrWidth, (float)h / scale / state.SsrHeight);
+        return true;
+    }
+
+    /// <summary>The ray-traced reflections' trace texture at the reflections' size (M23b B2).</summary>
+    private static bool EnsureRtRaw(TemporalState state)
+    {
+        if (!state.RtRaw.IsNull)
+        {
+            var desc = GpuInterop.Device.Describe(state.RtRaw);
+            if (desc.Width == state.SsrWidth && desc.Height == state.SsrHeight) return true;
+            GpuInterop.Destroy(state.RtRaw);
+        }
+        state.RtRaw = GpuInterop.Device.CreateTexture(new TextureDesc(state.SsrWidth, state.SsrHeight, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.Storage,
+            Name: "rt reflections trace"));
+        return !state.RtRaw.IsNull;
     }
 
     private int Bind(int n, int unit, GpuTexture texture, GpuSampler sampler)
@@ -582,7 +619,8 @@ internal sealed partial class PostProcessor
         GpuInterop.Destroy(state.HistoryB);
         GpuInterop.Destroy(state.SsrA);
         GpuInterop.Destroy(state.SsrB);
-        state.HistoryA = state.HistoryB = state.SsrA = state.SsrB = default;
+        GpuInterop.Destroy(state.RtRaw);
+        state.HistoryA = state.HistoryB = state.SsrA = state.SsrB = state.RtRaw = default;
         FreeHiZ(state);
     }
 

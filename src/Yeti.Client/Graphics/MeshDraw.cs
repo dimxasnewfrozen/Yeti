@@ -450,6 +450,9 @@ internal sealed partial class MeshDraw
         _motionView = -1;
         _ssr = _motionData = default;
         _shadowMap = _localShadowMap = default;
+        _rtShadows = false; // M23b B2: each camera sets its own
+        _rt = default;
+        _rtStamp = 0;
     }
 
     /// <summary>Whether the open camera writes motion vectors and the reflections' surface (M22 S4).</summary>

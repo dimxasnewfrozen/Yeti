@@ -197,6 +197,13 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             Report = message => rayTracingLog.LogInformation("{Message}", message),
         };
         if (RayTracing.DebugView) renderer3D.RayTracingDebug = new RayTracingDebugView { Log = rayTracingLog };
+        // M23b B2: ray-traced shadows, occlusion and reflections (each falls back to its M22 feature where it can't run).
+        rayTracing.ApplyEffectsSwitch(Environment.GetEnvironmentVariable(RayTracing.EffectsVariable)); // an A/B switch
+        var rayTraced = new RayTracedFrame(rayTracing, renderer3D.RayTracing) { Quality = quality, Log = rayTracingLog };
+        renderer3D.RayTraced = rayTraced;
+        post.RayTraced = rayTraced;
+        post.HitLighting = renderer3D.ReflectionLighting;
+        lit.MeshDraw.Log = rayTracingLog;
         // M22 S5 (D-076): clustered lighting on devices with compute and storage buffers (SDL3); the uniform arrays elsewhere.
         var lightingLog = app.CreateLogger<Lighting>();
         Action<string> lightingWarning = message => lightingLog.LogWarning("{Message}", message);
@@ -236,6 +243,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             if (win.IsOpen)
             {
                 post.Load(a.Log);
+                rayTracing.Supported = RayTracedFrame.DeviceSupports(GpuInterop.HasDevice ? GpuInterop.Device : null); // M23b B2
                 sky.Load(a.Log);
                 ibl.Load(a.Log);
                 decalRenderer.Attach(a, a.Log);

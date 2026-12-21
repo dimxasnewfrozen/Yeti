@@ -65,6 +65,79 @@ internal static class RayTracingMask
 
     /// <summary>Terrains.</summary>
     public const byte Terrain = 1 << 3;
+
+    /// <summary>
+    /// M23b B2: the instance's renderer casts shadows (<c>CastShadows</c>): shadow rays see only these, so a lantern's glass
+    /// or a firefly's glow doesn't shadow its own light.
+    /// </summary>
+    public const byte CastsShadows = 1 << 4;
+
+    /// <summary>What shadow rays trace: shadow casters, opaque or alpha-tested (transparent surfaces don't cast).</summary>
+    public const byte ShadowRays = CastsShadows;
+
+    /// <summary>What occlusion and reflection rays trace: every opaque, alpha-tested and terrain surface.</summary>
+    public const byte SurfaceRays = Opaque | AlphaTested | Terrain;
+}
+
+/// <summary>
+/// Whether each ray-traced effect runs this frame (M23b B2), pure so the tests drive it: the scene's mode, the effect's
+/// mode, the quality tier's cap and whether the device can trace. An effect that is wanted where it can't run falls back
+/// quietly, with one log line.
+/// </summary>
+internal static class RayTracedEffectPolicy
+{
+    /// <summary>
+    /// Whether an effect runs: the scene is on (<paramref name="scene"/>), the effect is <see cref="RayTracedEffectMode.On"/>,
+    /// or <see cref="RayTracedEffectMode.Auto"/> with <paramref name="tierAllows"/>, and the device can trace
+    /// (<paramref name="supported"/>). Wanted but unsupported: logs <paramref name="fallback"/> once through
+    /// <paramref name="warning"/> (<paramref name="warned"/> remembers it) and returns false.
+    /// </summary>
+    public static bool Decide(bool scene, RayTracedEffectMode mode, bool tierAllows, bool supported, ref bool warned, Action<string>? warning, string fallback)
+    {
+        var wanted = scene && mode switch
+        {
+            RayTracedEffectMode.On => true,
+            RayTracedEffectMode.Auto => tierAllows,
+            _ => false,
+        };
+        if (!wanted) return false;
+        if (supported) return true;
+        if (!warned)
+        {
+            warned = true;
+            warning?.Invoke(fallback);
+        }
+        return false;
+    }
+
+    /// <summary>Whether an effect at <paramref name="resolution"/> traces at full resolution (<see cref="RayTracingResolution.Auto"/>: the tier's <paramref name="tierFull"/>).</summary>
+    public static bool FullResolution(RayTracingResolution resolution, bool tierFull) => resolution switch
+    {
+        RayTracingResolution.Full => true,
+        RayTracingResolution.Half => false,
+        _ => tierFull,
+    };
+
+    /// <summary>
+    /// The history weight of a temporal accumulation that has averaged <paramref name="frames"/> frames so far, capped at
+    /// <paramref name="maxFrames"/>: the running mean's 1 - 1/n, so the first frame keeps nothing and the history settles
+    /// into an exponential average of about <paramref name="maxFrames"/> frames.
+    /// </summary>
+    public static float HistoryWeight(float frames, int maxFrames)
+    {
+        var n = Math.Min(Math.Max(frames, 0f) + 1f, Math.Max(1, maxFrames));
+        return 1f - 1f / n;
+    }
+
+    /// <summary>
+    /// Whether a camera's ray-traced history starts again this frame: none yet, its size changed, a cut (further than
+    /// <paramref name="cutDistance"/> or turned more than <paramref name="cutAngle"/> degrees; 10 m and 45 degrees when
+    /// those aren't positive), or a reset asked for (<see cref="MotionVectors.ResetHistory"/>).
+    /// </summary>
+    public static bool ResetHistory(bool hasHistory, bool resized, bool resetAsked, System.Numerics.Vector3 lastPosition, System.Numerics.Vector3 lastForward,
+        System.Numerics.Vector3 position, System.Numerics.Vector3 forward, float cutDistance, float cutAngle) =>
+        !hasHistory || resized || resetAsked
+        || TemporalMath.IsCut(lastPosition, lastForward, position, forward, cutDistance > 0f ? cutDistance : 10f, cutAngle > 0f ? cutAngle : 45f);
 }
 
 /// <summary>

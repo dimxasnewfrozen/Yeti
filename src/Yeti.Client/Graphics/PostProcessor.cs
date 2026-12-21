@@ -455,7 +455,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         if (_temporalNow != null) RunTemporal(cmd, p, b, view, src, viewRect, projection, inverse, linear); // M22 S4: may replace _sceneColor
         var scene = new TextureView(_sceneColor, b.Width, b.Height);
 
-        var ao = view.Is3D && ResolveAo(p, out var aoParams) ? RunAo(cmd, aoParams, b, inverse, projection, viewRect) : default;
+        var ao = view.Is3D && ResolveAo(p, out var aoParams) ? RunAo(cmd, aoParams, b, inverse, projection, viewRect, view, src) : default;
         var exposure = ExposureActive(p.AutoExposure) ? RunExposure(cmd, p.AutoExposure, b, view, src, viewRect, linear) : default;
         var dofLens = Vector4.Zero;
         var dof = view.Is3D && DofActive(p.DepthOfField) && !b.SceneDepth.IsNull
@@ -622,6 +622,12 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     /// <summary>The quality caps (M21): occlusion, bloom, the exposure histogram and depth of field run only where they allow.</summary>
     internal RenderQuality? Quality { get; set; }
 
+    /// <summary>The frame's ray-traced effects (M23b B2): occlusion and reflections in place of GTAO/SSAO and SSR; null for none.</summary>
+    internal RayTracedFrame? RayTraced { get; set; }
+
+    /// <summary>What a ray-traced reflection's hit is lit by (M23b B2; the renderer's lights); null: no directional light, a grey ambient.</summary>
+    internal Func<RayTracedFrame.HitLighting>? HitLighting { get; set; }
+
     /// <summary>
     /// The occlusion a camera asks for: <see cref="PostProcess.AmbientOcclusion"/> when it is on (GTAO or SSAO), else the
     /// deprecated <c>PostProcess.Ssao</c>; false when neither runs (off, capped by the tier, or its shader failed).
@@ -660,14 +666,24 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     /// Ambient occlusion for the camera drawn into <paramref name="b"/>: GTAO or SSAO from the scene depth (full or half
     /// size), then the bilateral blur both ways. Returns the occlusion texture, or none if the buffers can't be made.
     /// </summary>
-    private GpuTexture RunAo(ICommandList cmd, in AoParams ao, Buffers b, in Matrix4x4 inverse, in Matrix4x4 projection, Vector4 viewRect)
+    private GpuTexture RunAo(ICommandList cmd, in AoParams ao, Buffers b, in Matrix4x4 inverse, in Matrix4x4 projection, Vector4 viewRect, in CameraView view, Rect src)
     {
-        if (b.SceneDepth.IsNull || !EnsureAo(b, ao.Half)) return default;
+        // M23b B2: ray-traced occlusion in place of GTAO and SSAO, at its own resolution, then the same blur.
+        var traced = RayTraced is { Occlusion: true } rt;
+        var half = traced ? !RayTracedEffectPolicy.FullResolution(RayTraced!.Settings.AmbientOcclusion.Resolution, Quality?.RayTracingFullResolution ?? false) : ao.Half;
+        if (b.SceneDepth.IsNull || !EnsureAo(b, half)) return default;
         var depth = new TextureView(b.SceneDepth, b.Width, b.Height);
         var radius = Math.Clamp(ao.Radius, 0.01f, 100f);
         var intensity = Math.Clamp(ao.Intensity, 0f, 4f);
         int aoWidth = b.AoA.Width, aoHeight = b.AoA.Height;
         var texel = new Vector2(1f / b.Width, 1f / b.Height);
+        if (traced)
+        {
+            var source = new RectI((int)src.X, (int)src.Y, Math.Max(1, (int)src.Width), Math.Max(1, (int)src.Height));
+            var occlusion = RayTraced!.TraceOcclusion(cmd, view.Entity.IsAlive ? view.Entity.Id : -1, view, view.View * projection, b.SceneDepth, source,
+                aoWidth, aoHeight, half ? 2 : 1, radius, intensity, lighting?.Fog is { } fogs ? new Vector2(fogs.Start, fogs.End) : Vector2.Zero);
+            if (!occlusion.IsNull) return BlurAo(cmd, ao, b, new TextureView(occlusion, aoWidth, aoHeight), inverse, viewRect, texel, aoWidth, aoHeight);
+        }
         var noiseScale = new Vector2(aoWidth / (float)SsaoKernel.NoiseSize, aoHeight / (float)SsaoKernel.NoiseSize);
         var fog = lighting?.Fog is { } f ? new Vector3(1f, f.Start, f.End) : Vector3.Zero;
 
@@ -710,7 +726,14 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             _ssao.Stage(w);
             Draw(cmd, _ssao, depth, b.AoA, _unitNoise, _noise, _pointClamp); // the depth is the source (texture0)
         }
-        if (!ao.Blur) return b.AoA.Texture;
+        return BlurAo(cmd, ao, b, b.AoA.View, inverse, viewRect, texel, aoWidth, aoHeight);
+    }
+
+    /// <summary>The occlusion's bilateral blur both ways (when the camera asks for it): <paramref name="source"/> into AoB, then into AoA, which it returns.</summary>
+    private GpuTexture BlurAo(ICommandList cmd, in AoParams ao, Buffers b, in TextureView source, in Matrix4x4 inverse, Vector4 viewRect, Vector2 texel,
+        int aoWidth, int aoHeight)
+    {
+        if (!ao.Blur) return source.Handle;
 
         var sharpness = float.IsFinite(ao.Sharpness) && ao.Sharpness > 0f ? ao.Sharpness : AmbientOcclusion.DefaultBlurSharpness;
         var blur = _ssaoBlur.Begin();
@@ -720,7 +743,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         blur.Set(_locBlurDepthTexel, texel);
         blur.Set(_locBlurDirection, new Vector2(1f / aoWidth, 0f));
         _ssaoBlur.Stage(blur);
-        Draw(cmd, _ssaoBlur, b.AoA.View, b.AoB, _unitBlurDepth, b.SceneDepth);
+        Draw(cmd, _ssaoBlur, source, b.AoB, _unitBlurDepth, b.SceneDepth);
         blur = _ssaoBlur.Begin();
         blur.Set(_locBlurDirection, new Vector2(0f, 1f / aoHeight));
         _ssaoBlur.Stage(blur);

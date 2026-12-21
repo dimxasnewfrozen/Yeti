@@ -321,7 +321,7 @@ internal static class GpuInterop
         if (mesh.Indices != null)
         {
             var count = mesh.TriangleCount * 3;
-            gpu.Indices = device.CreateBuffer(new BufferDesc(count * sizeof(ushort), BufferUsage.Index, dynamic, "mesh indices"),
+            gpu.Indices = device.CreateBuffer(new BufferDesc(IndexBufferBytes(count, sizeof(ushort)), BufferUsage.Index, dynamic, "mesh indices"),
                 MemoryMarshal.AsBytes(mesh.Indices.AsSpan(0, count)));
             gpu.IndexCount = count;
         }
@@ -329,6 +329,12 @@ internal static class GpuInterop
         mesh.Gpu = gpu;
         return gpu;
     }
+
+    /// <summary>
+    /// The bytes of an index buffer of <paramref name="count"/> indices of <paramref name="indexSize"/> bytes, rounded up to
+    /// a whole 4-byte word (M23b B2): ray queries fetch 16-bit indices two per word, so an odd count would read past the end.
+    /// </summary>
+    internal static int IndexBufferBytes(int count, int indexSize) => (count * indexSize + 3) & ~3;
 
     /// <summary>
     /// The meshlet rendering settings the uploads follow (M23 A7; the client plugin sets them): null, or a mode of Off, makes

@@ -269,12 +269,63 @@ internal sealed class V2Twin
     /// <summary>The v1 program's <see cref="GpuProgram.ViewVersion"/> <see cref="ViewBytes"/> hold; -1: not copied yet.</summary>
     public int ViewVersion = -1;
 
+    /// <summary>The camera's ray-traced shadows stamp <see cref="ViewBytes"/> hold (M23b B2; 0: none).</summary>
+    public int RtStamp;
+
     /// <summary>
     /// The twin's mesh-shader variant (M23 A7, <see cref="MeshletRendering"/>): the same fragment stage after the meshlet
     /// task and mesh stages, reading the same draw records; null where the device has no mesh shaders, meshlets are off, or
     /// for skinned and non-mesh twins.
     /// </summary>
     public GpuShader? Meshlet;
+
+    /// <summary>
+    /// How a lit twin compiles (M23b B2): its vertex and fragment files, its defines and include resolver, and its name;
+    /// what <see cref="RayTraced"/> compiles again with <see cref="LitInterface2.RayTracedShadowsDefines"/>. Null for other twins.
+    /// </summary>
+    public (string Vertex, string Fragment, string Defines, Func<string, string?> Include, string Name)? Source;
+
+    private GpuShader _rayTraced, _rayTracedMeshlet;
+    private int _rayTracedState, _rayTracedMeshletState; // 0 not compiled yet, 1 compiled, -1 failed
+
+    /// <summary>
+    /// The twin's ray-traced shadows variant (M23b B2; <paramref name="meshlet"/>: of its <see cref="Meshlet"/> variant),
+    /// compiled on first use on <paramref name="device"/> (a device with ray queries); null for twins without a
+    /// <see cref="Source"/>, or when it fails (logged once through <paramref name="log"/>: the twin keeps its shadow maps).
+    /// </summary>
+    public GpuShader? RayTraced(IGpuDevice2 device, bool meshlet, Microsoft.Extensions.Logging.ILogger? log)
+    {
+        if (Source is not { } s || (meshlet && Meshlet == null)) return null;
+        ref var state = ref meshlet ? ref _rayTracedMeshletState : ref _rayTracedState;
+        if (state == 1) return meshlet ? _rayTracedMeshlet : _rayTraced;
+        if (state < 0) return null;
+        var defines = s.Defines + LitInterface2.RayTracedShadowsDefines;
+        var desc = meshlet
+            ? new ShaderDesc2("", LitShader.ReadResourceRaw(s.Fragment), s.Name + " (meshlets, ray-traced shadows)", defines, s.Include,
+                MeshSource: LitShader.ReadResourceRaw("meshlet.mesh"), TaskSource: LitShader.ReadResourceRaw("meshlet.task"))
+            : new ShaderDesc2(LitShader.ReadResourceRaw(s.Vertex), LitShader.ReadResourceRaw(s.Fragment), s.Name + " (ray-traced shadows)", defines, s.Include);
+        var result = device.CreateShader2(desc);
+        if (!result.Ok)
+        {
+            state = -1;
+            if (log != null)
+                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(log, "The ray-traced shadows variant of the {Name} shader failed to compile; it keeps its shadow maps. {Log}", s.Name, result.Log);
+            return null;
+        }
+        state = 1;
+        if (meshlet) _rayTracedMeshlet = result.Shader;
+        else _rayTraced = result.Shader;
+        return result.Shader;
+    }
+
+    /// <summary>Destroys the ray-traced variants (with the twin).</summary>
+    public void DestroyRayTraced(IGpuDevice device)
+    {
+        if (_rayTracedState == 1) device.Destroy(_rayTraced);
+        if (_rayTracedMeshletState == 1) device.Destroy(_rayTracedMeshlet);
+        _rayTraced = _rayTracedMeshlet = default;
+        _rayTracedState = _rayTracedMeshletState = 0;
+    }
 }
 
 /// <summary>
@@ -464,7 +515,8 @@ internal static class LitInterface2
         DrawInclude => DrawGlsl,
         LitInclude => LitGlsl,
         ShaderPreprocessor.PlatformInclude => Platform,
-        "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or ClusteredLights.IncludeFile or FroxelFog.IncludeFile or MeshletInclude => LitShader.ReadResourceRaw(name),
+        "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or ClusteredLights.IncludeFile or FroxelFog.IncludeFile or MeshletInclude
+            or RayTracedFrame.IncludeFile => LitShader.ReadResourceRaw(name),
         _ => null,
     };
 
@@ -809,6 +861,7 @@ internal static class LitInterface2
             return false;
         }
         program.V2 = new V2Twin(result.Shader, kind, skinned, program, lightDefines, draw);
+        if (kind == V2ProgramKind.Lit) program.V2.Source = (vertexFile, fragmentFile, Defines(lightDefines, skinned) + extraDefines, draw.Include, name);
         return true;
     }
 
@@ -943,5 +996,21 @@ internal static class LitInterface2
         new("yetiProbeMin", UniformType.Vec4, 4, "MAX_PROBES"),
         new("yetiProbeMax", UniformType.Vec4, 4, "MAX_PROBES"),
         new("yetiProbeCenter", UniformType.Vec4, 4, "MAX_PROBES"),
+        // M23b B2: ray-traced shadows (yeti_lighting.glsl's YETI_RT_SHADOWS variant); no v1 uniform, written by MeshDraw.
+        new(RtScene, UniformType.IVec4),
+        new(RtSun, UniformType.Vec4),
+        new(RtLocal, UniformType.Vec4),
+        new(RtFrame, UniformType.Vec4),
+        new(RtFlags, UniformType.IVec4),
     ];
+
+    /// <summary>
+    /// The view constants of ray-traced shadows (M23b B2; yeti_lighting.glsl): the top level's and the records' addresses;
+    /// the sun's cone, rays, distance and filter; the local lights' radius, rays and strength; the frame's noise offset; the
+    /// blue-noise slot and which lights trace. No v1 program has them: <see cref="MeshDraw"/> writes them after the copy.
+    /// </summary>
+    public const string RtScene = "yetiRtScene", RtSun = "yetiRtSun", RtLocal = "yetiRtLocal", RtFrame = "yetiRtFrame", RtFlags = "yetiRtFlags";
+
+    /// <summary>The defines of a lit twin's ray-traced shadows variant (M23b B2).</summary>
+    public const string RayTracedShadowsDefines = "#define YETI_RAY_QUERY 1\n#define YETI_RT_SHADOWS 1\n";
 }
