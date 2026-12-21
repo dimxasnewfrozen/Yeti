@@ -1320,3 +1320,8 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
     - `Yeti.Client` references all three backends (compile-private), so games ship their natives. SDL3 still uses raylib for audio and decoding (audit E1).
     - Showcase meshlets are opt-in (`--meshlets on`) until B0's Hi-Z.
   - **Goldens:** the machine's display scaling changed after the M22/M23a references, which shifts the UI size in the 7 `sandbox3d-*`/`forest-editor` scenes on every backend. The unchanged pre-B0a build captured today matches B0a's captures, so `m23b-b0a-{raylib,sdl3,vulkan,showcase-vulkan}` are the references from here.
+- **Default backend chain (B0a fix, 2026-12-21):** this replaces the B0a addendum's "SDL3 is used below the baseline, without a driver, and on macOS".
+  - **The chain:** the default is decided once per process, before the window opens. Native Vulkan when a GPU meets the baseline; else SDL3 when SDL's own device check passes (below the baseline, and on macOS with Metal); else raylib (no Vulkan driver: VMs, remote desktop, old GPUs, CI's software GL). One log line says which and why.
+  - **The checks are the gate:** native failing on the window still falls back to SDL3 on the same window; SDL3 failing after its check passed stops with SDL's error, since raylib needs its own window.
+  - **Explicit backends are never switched.** A settings-menu choice goes through the crash-loop guard, which falls back to this chain. `ClientBackends.Default` names the chosen backend.
+  - **Found by CI:** after the flip, GL-only runners crashed at startup.
