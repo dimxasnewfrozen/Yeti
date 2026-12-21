@@ -433,13 +433,8 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 0a. [x] **B0a: v2 fragment path:** per-draw records as uniform blocks (set 2, 256-byte aligned; task, mesh and compute read them by address), combined image-sampler heap slots, texel-fetch shadow taps. Native now matches or beats SDL3 (Forest 1.55 vs 1.61 ms, 1080p 2.52 vs 2.73 ms; Showcase 11.84 vs 12.25 ms), so **native Vulkan is the default on Windows/Linux** (SDL3 below the baseline and on macOS; raylib on request).
 0. [x] **B0: meshlet tuning:** two-pass Hi-Z occlusion per camera (no popping), a compute + `drawIndexedIndirectCount` fallback for GPUs without mesh shaders, a cofactor normal matrix on v2. Re-measured: 66 % of meshlets occluded in the Showcase meadow, but no scene clearly faster (meadow +0.4 ms, huts about -1 ms with overlapping ranges, Forest on par), so `MeshletRendering.Mode` **stays `Off`**. Debug runs keep load-time meshlets: import runs only at publish, and most measured meshes are generated in code.
 1. [x] **B1:** acceleration structures in contract v2 and the graph. Per-mesh bottom levels are built within a per-frame triangle budget and compacted; the top level is refitted or rebuilt each frame from the render queue, with 64-byte instance records. The `RayTracing` resource is off by default. Ray queries reach the top level by its address in push constants, and there is a debug view. Measured: build 1.2–1.6 ms once at load, about 0.03 ms refit per frame, memory −60 % after compaction. Skinned meshes are excluded for now.
-2. [ ] **B2 (mostly built, paused 2026-12-21):** ray-query shadows (soft sun with blue noise and a 2×2 quad filter; point and spot lights as small spheres; faded occluders still cast), RT AO (replaces GTAO; history with cut reset), RT reflections (replace SSR; simplified hit shading), `RayTracing.Shadows/AmbientOcclusion/Reflections` (Off/Auto/On, by tier), the 16-bit index-buffer fix, Showcase `--rt` and toggles. **To finish:**
-   - compare `m23b-b2-vulkan` (forest-overview, sandbox3d-default, bounce) with `m23b-b1-vulkan` using `--tolerance`
-   - one interleaved GPU-cost round per feature (`YETI_DEBUG_GPU_PASSES`)
-   - the native `--device-selftest`, plus one run each of `Yeti.Client.Tests` and `Yeti.Backend.Sdl3.Tests`
-   - the D-077 B2 addendum and DocFX guides
-   
-   **Open look questions:** RT AO misses grass (meadows brighter than GTAO; maybe combine with screen-space AO); AO blobs under culled or faded objects; scratchy alpha-tested tree shadows. **Proposals:** a depth prepass for a real shadow denoiser; skip sun cascades when every receiver traces.
+2. [x] **B2:** ray-query shadows (soft sun with blue noise and a 2×2 quad filter; point and spot lights as small spheres; faded occluders still cast), RT AO (replaces GTAO; history with cut reset), RT reflections (replace SSR; simplified hit shading), `RayTracing.Shadows/AmbientOcclusion/Reflections` (Off/Auto/On, by tier), the 16-bit index-buffer fix, Showcase `--rt` and toggles, the [Ray tracing guide](guides/ray-tracing.md). Costs and goldens in D-077's B2 addendum.
+   - **Open look questions (the human):** RT AO misses grass (meadows brighter than GTAO; maybe combine with screen-space AO); AO blobs under culled or faded objects; scratchy alpha-tested tree shadows. **Proposals:** a depth prepass for a real shadow denoiser; skip sun cascades when every receiver traces.
 3. [ ] **B3:** ray-traced GI: one bounce into a probe or radiance cache, denoised.
 4. [ ] **B4:** variable-rate shading.
 5. [ ] **B5:** the rest of the migration (foliage, particles, fog, decals, impostors, LOD, trails, scatter, editor). The SDL_gpu workarounds go away on the native path, the v1 shim is removed, and GLSL 330 custom shaders are deprecated with a migration guide.
@@ -462,6 +457,7 @@ Rework the Forest sample so it models a real team's workflow on Yeti. Engineers 
 
 ## M22 follow-ups
 - [ ] **Grass shimmer:** thin blades alias in motion, and TAA only partly resolves them (found in the Showcase tour recording, 2026-12-20). Fade blades to coverage with distance (alpha-to-coverage or blade-width LOD), and give TAA a stronger history for foliage.
+- [ ] **Intel iGPU on OpenGL (found 2026-12-21):** with raylib on Intel UHD (Raptor Lake, driver 31.0.101.5187) every 3D scene is black (2D is fine), and the GL render-graph self-test's timestamps arrive too late. Not caused by M23b (B1's code too). Windows picked the iGPU for GL after a restart; the B2 checks used a temporary per-app GPU preference.
 - [ ] **Showcase tour:** around 43 s the camera passes through a tree. Move that waypoint.
 - [x] **Showcase `--record DIR`:** saves the tour as a frame sequence for the pitch video.
 

@@ -222,7 +222,7 @@ Other flags: `--hour H`, `--view huts|valley|meadow|spheres`, `--classic`, `--do
 - No GPU simulation for 2D or mesh particles, and no readback of the GPU's live particle count.
 - GPU particles collide with the screen's depth only: what no camera sees isn't solid, and there are no collision planes or signed distance fields.
 - Foliage layers need a Yeti terrain to stand on, and their instances can't be picked, removed one by one or given colliders (use a scatter set for that).
-- No ray tracing yet. The native Vulkan backend (M23a; the default on Windows and Linux since M23b) has bindless resources and mesh-shader meshlets; ray tracing comes in M23b.
+- Particles and foliage aren't in the ray-tracing scene: they keep their raster shadows and don't block traced rays ([Ray tracing](ray-tracing.md)).
 
 ## See also
 

@@ -1353,3 +1353,25 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
     - Memory after compaction: 9.0 → 3.7 MB and 10.9 → 4.4 MB.
     - Top-level refit 0.02–0.05 ms per frame; rebuild 0.15–0.32 ms.
   - **Known issue:** a 16-bit index fetch reads whole words, so an odd index count reads 2 bytes past the buffer. Index buffers get rounded up to 4 bytes in B2.
+- **B2 addendum (ray-traced shadows, occlusion and reflections, 2026-12-21):**
+  - **Settings:** `RayTracing.Shadows`, `.AmbientOcclusion` and `.Reflections`, each with a mode (`Off`, `Auto`, `On`). `Auto` follows the quality tier: shadows and occlusion at High and Ultra, reflections at Ultra. Nothing traces unless `RayTracing.Mode` is `Auto`, and that defaults to `Off`. Each effect falls back to its M22 version with one log line where the device can't trace rays.
+  - **Shadows** are a variant of the built-in lit and terrain shaders (`YETI_RT_SHADOWS`):
+    - the sun is a disc and point and spot lights are spheres, sampled with blue noise that changes every frame;
+    - the sun's visibility is shared across the 2×2 quad by fine derivatives;
+    - cut-out pixels `demote` instead of `discard`, so the quad's derivatives stay defined (the device enables `shaderDemoteToHelperInvocation`; elsewhere `YETI_DISCARD` is `discard`);
+    - the shadow maps still render for the shaders that keep them (custom shaders, grass, impostors, fog).
+  - **Occlusion** replaces GTAO and SSAO in a compute pass at half resolution, with a 16-frame history that resets on camera cuts, then GTAO's bilateral blur.
+  - **Reflections** replace SSR, also in compute. Hit shading is simplified: base colour, the sun with a shadow ray, and the ambient.
+  - **Index buffers** are rounded up to whole words (the B1 known issue).
+  - **Measured** (RTX 4060 Laptop, Showcase at dawn, 1600×900, one interleaved round of `YETI_DEBUG_GPU_PASSES=300`):
+    - shadows: no measurable change in the camera pass;
+    - occlusion: 0.12 ms, and GTAO no longer runs;
+    - reflections: 0.09 ms, and SSR's 0.12 ms no longer runs;
+    - all three: +0.6 ms frame total (13.82 → 14.42 ms).
+  - **Goldens:** with ray tracing off, native captures match B1 (13/14 identical; `forest-editor` differs only in the FPS readout). `lit.frag`'s discards now go through `YETI_DISCARD`, so GL's shader text (and the preprocessing hash test) changed, but GL's captures are identical to B1's.
+  - **Open look questions (for the human):**
+    - Ray-traced occlusion doesn't see grass, so meadows are brighter than with GTAO. Proposal: combine it with screen-space occlusion.
+    - Culled or faded objects can leave occlusion blobs.
+    - Alpha-tested tree shadows are scratchy without TAA.
+    - Proposals: a depth prepass for a real shadow denoiser, and skipping sun cascades when every receiver traces.
+  - **Found while checking (not B2):** after a restart, Windows ran raylib's OpenGL on the Intel UHD iGPU (driver 31.0.101.5187). There every 3D scene is black, with B1's code too, and GL timestamps are read too late for the graph self-test. The B2 checks set a temporary per-app GPU preference (removed afterwards). Logged as a follow-up.

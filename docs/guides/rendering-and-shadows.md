@@ -662,7 +662,7 @@ The Showcase sample's panel has a Measure row built on it, and `--measure <featu
 - Only one directional light casts shadows. Shadows are filtered with PCF; there are no contact or soft area shadows.
 - CPU billboard particles and trails don't cast or receive shadows, and lit ones can't bloom. Mesh particles are lit and can cast shadows.
 - Clustered lighting, TAA, SSR, volumetric fog, GPU particles and GPU foliage need the SDL3 or native Vulkan backend; on raylib (OpenGL 3.3) they keep the older behaviour. There is no reactive mask for TAA, so fast transparent effects can ghost a little.
-- No ray tracing or variable-rate shading yet: the native Vulkan backend (M23a, opt-in) has bindless resources, a render graph and mesh-shader meshlets, and detects ray tracing and VRS, which M23b uses. No Direct3D backend. See [Choosing a backend](backends.md#the-native-vulkan-backend).
+- Ray-traced shadows, ambient occlusion and reflections are opt-in, on the native Vulkan backend only ([Ray tracing](ray-tracing.md)). No ray-traced global illumination or variable-rate shading yet (M23b). No Direct3D backend. See [Choosing a backend](backends.md#the-native-vulkan-backend).
 
 ## See also
 

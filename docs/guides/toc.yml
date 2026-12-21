@@ -32,6 +32,8 @@
     href: large-scenes.md
   - name: GPU particles and foliage (what runs where)
     href: gpu-effects.md
+  - name: Ray tracing
+    href: ray-tracing.md
   - name: Animation
     href: animation.md
   - name: Cameras
