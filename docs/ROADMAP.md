@@ -425,7 +425,7 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 7b. [x] **A6b (chain switch):** on native, the whole chain (shadows, scene, post, the window) runs as upright graph passes: a top-row-first window that is part of the graph, reverse-Z for every v1 program (custom user shaders unchanged), `yetiDepth` and `YETI_V2_TARGET` in the shader platform layer, and the native seed covers all engine programs.
 7c. [x] **A6c:** per-draw storage (a per-frame buffer carved from the frame ring, with its heap index and draw offset in push constants), and the mesh/lit path (instancing, skinned, IBL/probes, clustered lights, G-buffer outputs) and the shadow atlas on v2 programs. This closes the CPU gap from per-draw descriptor writes.
 7d. [ ] **A6d:** sky and IBL bake, terrain, 2D batch/text/UI and the post core on v2 programs; these features' SDL_gpu workarounds are deleted on the full tier.
-8. [ ] **A7:** GPU-driven meshlets and mesh/task shaders (meshoptimizer needs the human's approval first).
+8. [ ] **A7:** GPU-driven meshlets and mesh/task shaders (meshoptimizer approved 2026-12-21).
 9. [ ] **A8:** docs, goldens, review, then a PR merged on green CI. Native Vulkan becomes the default backend.
 
 ## M23b: Ray tracing and the rest of the migration (planned; D-077)

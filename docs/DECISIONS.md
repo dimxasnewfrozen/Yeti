@@ -1275,3 +1275,4 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **Shader sources:** v1 compiles strip the `YETI_V2` branches, so v1 text and seeds are unchanged.
   - **Atlas layout** (refines A6b decision 2): an atlas flips only when all its writers have moved. `yetiNdcToUv` also maps camera images (SSAO, SSR), so the flip then uses a separate atlas-UV helper. The shadow atlas keeps v1's layout for now (terrain, foliage and impostors still write it).
   - **Measured:** Forest overview native 1.27 vs SDL3 1.18 ms (A6b: 1.51 vs 1.36). v2 replay saves 0.07 ms of CPU, but the v2 lit shader costs about 0.08 ms more GPU; tuning is left for later. Showcase is level (9.81 vs 9.76 ms).
+- **meshoptimizer v1.3 approved (the human, 2026-12-21, AGENTS rule 8):** MIT. Vendored C source built per RID by `build-natives.yml` (the ufbx route) and used at import time only, to build meshlets and cone bounds (A7).
