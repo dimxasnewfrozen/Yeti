@@ -439,7 +439,10 @@ public class RenderGraphCompileTests
         var output = g.Import(OutHandle, Target("out"));
         var values = g.Import(BufferHandle, new BufferDesc(256, BufferUsage.Storage), "values");
         g.AddComputePass("attachment in compute", Nothing).Color(output, LoadOp.Clear);
-        g.AddRenderPass("storage write in render", Nothing).Color(output, LoadOp.Clear).Write(values, 0);
+        var image = g.Import(new GpuTexture(GpuHandle.Pack(9, 1)), new TextureDesc(64, 64, TextureFormat.R32F, TextureUsage.Storage), "image");
+        g.AddRenderPass("storage write in render", Nothing).Color(output, LoadOp.Clear).Write(image, 0);
+        // M23b B0: a render pass's shaders may write a storage buffer (the meshlet task stage's visibility).
+        g.AddRenderPass("buffer write in render", Nothing).Color(output, LoadOp.Load).Write(values, 0);
         g.AddRenderPass("vertex texture", Nothing).Color(output, LoadOp.Clear).Read(output, GraphUsage.Vertex);
 
         Assert.False(g.Compile(Full));
