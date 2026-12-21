@@ -18,6 +18,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     private readonly VkAttachmentStoreOp[] _passStore = new VkAttachmentStoreOp[4];
     private readonly VkClearValue[] _passClear = new VkClearValue[4];
     private ShimTexture? _passDepth;
+    private bool _passOnWindow; // the pass draws on the back buffer (a v1 window pass, or a graph pass on it: A6b)
     private VkAttachmentLoadOp _depthLoad;
     private VkAttachmentStoreOp _depthStore;
     private float _depthClear;
@@ -177,6 +178,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         }
         _inPass = true;
         _begun = false;
+        _passOnWindow = _passWindow;
         _viewport = new RectI(0, 0, _passWidth, _passHeight);
         (_minDepth, _maxDepth) = (0, 1);
         _scissor = null;
@@ -198,7 +200,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         _passDepth = texture;
         _depthLoad = ShimFormats.Load(d.Load);
         _depthStore = d.Store == StoreOp.DontCare ? VkAttachmentStoreOp.DontCare : VkAttachmentStoreOp.Store;
-        _depthClear = d.ClearDepth;
+        _depthClear = Conventions.StoredDepth(d.ClearDepth); // v1's standard depth, stored reversed (A6b)
     }
 
     /// <summary>Begins the pass on the GPU: the attachments' barriers, <c>vkCmdBeginRendering</c>, the viewport and scissor.</summary>
@@ -307,11 +309,11 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     private void ApplyViewport()
     {
         // v2 graph passes are Y-down (D-077 A4): the viewport isn't flipped, so the SDL3 toolchain's SPIR-V (clip Y negated)
-        // comes out upright. There v1 programs also get reverse-Z (D-077 A5 answer 1): the depth range is inverted, so
-        // their standard depth lands on the v2 depth targets they share with v2 programs; their upright pipeline variants
-        // flip the compare to match.
-        _viewportReversed = _upright && _pipeline is { Program.V2: false };
-        var viewport = !_upright ? ShimFormats.Viewport(_viewport, _minDepth, _maxDepth)
+        // comes out upright. v1 programs get reverse-Z everywhere (A6b; D-077 A5 answer 1): the depth range is inverted, so
+        // their standard depth lands reversed on the depth targets they share with v2 programs, and their pipelines flip
+        // the compare to match. In v1 passes (flipped viewports, only v1 programs) that holds before a pipeline is bound.
+        _viewportReversed = Conventions.ReverseZ && (!_upright || _pipeline is { Program.V2: false });
+        var viewport = !_upright ? ShimFormats.Viewport(_viewport, _minDepth, _maxDepth, _viewportReversed)
             : _viewportReversed ? ShimFormats.ReverseZViewport(_viewport, _minDepth, _maxDepth)
             : ShimFormats.UprightViewport(_viewport, _minDepth, _maxDepth);
         _api.vkCmdSetViewport(_cmd, 0, 1, &viewport);
@@ -335,6 +337,8 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         var clearColor = color.HasValue && _passColors > 0;
         var clearDepth = depth.HasValue && _passDepth != null;
         if (!clearColor && !clearDepth) return;
+        // A v1 pass's depth values are v1's standard depth, stored reversed (A6b); a v2 pass's are already the full tier's.
+        if (clearDepth && !_upright) depth = Conventions.StoredDepth(depth!.Value);
         if (!_begun && rect.X <= 0 && rect.Y <= 0 && rect.X + rect.Width >= _passWidth && rect.Y + rect.Height >= _passHeight)
         {
             if (clearColor)
@@ -531,11 +535,27 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
             BindReadSet(VkPipelineBindPoint.Graphics, program, 2, compiled.Fragment.SamplerUnits, compiled.Fragment.StorageTextureSlots, compiled.Fragment.StorageBufferSlots);
             _fragmentSetBound = version;
         }
+        if (program.FragCoordFlipOffset >= 0) FillFragCoordFlip(program);
         if (program.UniformBytes > 0 && (program.Dirty || !ReferenceEquals(_uniformsBound, program)))
         {
             BindUniforms(VkPipelineBindPoint.Graphics, program, 1, 3);
             _uniformsBound = program;
         }
+    }
+
+    /// <summary>
+    /// M23 A6b: <c>yetiFragCoordFlip</c> for the pass (<c>yeti_platform.glsl</c> on the native conventions): on the window,
+    /// drawn like an off-screen target, <c>yetiFragCoord</c> counts rows from its bottom as on GL ((-1, height)); elsewhere
+    /// it is <c>gl_FragCoord</c> ((1, 0)).
+    /// </summary>
+    private void FillFragCoordFlip(ShimProgram program)
+    {
+        var value = _passOnWindow ? new System.Numerics.Vector2(-1f, _passHeight) : new System.Numerics.Vector2(1f, 0f);
+        var slot = program.Shadow.AsSpan(program.FragCoordFlipOffset, 8);
+        var current = System.Runtime.InteropServices.MemoryMarshal.Read<System.Numerics.Vector2>(slot);
+        if (current == value) return;
+        System.Runtime.InteropServices.MemoryMarshal.Write(slot, in value);
+        program.Dirty = true;
     }
 
     /// <summary>

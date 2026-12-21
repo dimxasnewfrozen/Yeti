@@ -26,6 +26,8 @@ internal sealed unsafe partial class VulkanGpuDevice
             Shadow = new byte[Math.Max(16, compiled.Reflection.BlockSize)],
             Shapes = ShimLayouts.Graphics(compiled),
         };
+        var flip = compiled.Reflection.Find("yetiFragCoordFlip");
+        if (flip >= 0) program.FragCoordFlipOffset = compiled.Reflection.Members[flip].Offset;
         program.Vertex = CreateModule(compiled.Vertex.Code);
         program.Fragment = CreateModule(compiled.Fragment.Code);
         CreateLayouts(program);
@@ -255,9 +257,9 @@ internal sealed unsafe partial class VulkanGpuDevice
         {
             depthTestEnable = desc.Depth.Test,
             depthWriteEnable = desc.Depth.Test && desc.Depth.Write, // GL writes depth only while the test is on
-            // v1 programs in v2 graph passes get reverse-Z (D-077 A5 answer 1): the compare flips with the inverted depth
+            // v1 programs get reverse-Z in every pass (A6b; D-077 A5 answer 1): the compare flips with the inverted depth
             // range; v2 programs' compares are already in the full tier's conventions (GetPipeline2's callers).
-            depthCompareOp = desc.Depth.Test ? ShimFormats.DepthCompare(desc.Depth.Compare, reverseZ: upright && !program.V2) : VkCompareOp.Always,
+            depthCompareOp = desc.Depth.Test ? ShimFormats.DepthCompare(desc.Depth.Compare, reverseZ: Conventions.ReverseZ && !program.V2) : VkCompareOp.Always,
         };
         var blend = new VkPipelineColorBlendStateCreateInfo { attachmentCount = colorCount, pAttachments = blends };
         var dynamicStates = stackalloc VkDynamicState[2] { VkDynamicState.Viewport, VkDynamicState.Scissor };

@@ -98,7 +98,7 @@ internal sealed unsafe partial class VulkanGpuDevice
 
     /// <inheritdoc />
     /// <remarks>
-    /// Resolves the window (MSAA) unless the last window pass did, blits it to the swapchain flipped, closes the pre
+    /// Resolves the window (MSAA) unless the last window pass did, blits it to the swapchain (unflipped since A6b), closes the pre
     /// command buffer, flushes the ring and submits (pre first); with readbacks it waits for the frame and delivers them.
     /// Then it hands objects destroyed up to this frame to the timeline's deferred destruction.
     /// </remarks>
@@ -185,17 +185,25 @@ internal sealed unsafe partial class VulkanGpuDevice
             var size = r.Width * r.Height * ShimFormats.BytesPerTexel(r.NativeFormat);
             VulkanDevice.Check(vmaInvalidateAllocation(_device.Allocator, r.Buffer.Allocation, 0, (ulong)size), "vmaInvalidateAllocation");
             var source = new ReadOnlySpan<byte>((void*)r.Buffer.Mapped, size);
+            var reverse = Conventions.ReverseZ;
             if (r.NativeFormat == VkFormat.X8D24UnormPack32)
             {
-                // X8_D24 read as floats, as GL reads Depth24 (SDL3 converts the same way).
+                // X8_D24 read as floats, as GL reads Depth24 (SDL3 converts the same way); reverse-Z back to v1's standard depth.
                 for (var i = 0; i < r.Width * r.Height; i++)
                 {
                     var bits = BinaryPrimitives.ReadUInt32LittleEndian(source.Slice(i * 4)) & 0xFFFFFF;
-                    BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(i * 4), bits / 16777215f);
+                    BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(i * 4), reverse ? (16777215 - bits) / 16777215f : bits / 16777215f);
                 }
             }
-            else source[..pixels.Length].CopyTo(pixels);
-            if (r.Window) FlipRows(pixels, rowBytes, r.Height); // the window's row 0 is its bottom (GL's layout): top-down for the contract
+            else
+            {
+                source[..pixels.Length].CopyTo(pixels);
+                if (reverse && r.NativeFormat == VkFormat.D32Sfloat)
+                    for (var i = 0; i < r.Width * r.Height; i++)
+                        BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(i * 4), 1f - BinaryPrimitives.ReadSingleLittleEndian(pixels.AsSpan(i * 4)));
+            }
+            // The window's row 0 is its top since A6b (drawn like an off-screen target): already top-down for the contract.
+            if (r.Window && !Conventions.TopRowFirst) FlipRows(pixels, rowBytes, r.Height);
             r.Done(new ImageData(r.Width, r.Height, r.Format, pixels));
         }
     }

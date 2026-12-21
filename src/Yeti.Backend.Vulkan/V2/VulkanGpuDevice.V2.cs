@@ -19,7 +19,8 @@ namespace Yeti.Backend.Vulkan;
 /// inverted depth range and a flipped compare in their upright variants).</para>
 /// <para><b>The window (A4's frame wiring):</b> the frame's end runs a small graph: the MSAA resolve (when the last window
 /// pass didn't resolve) and the present blit into the swapchain image, with derived barriers, the swapchain image
-/// imported from undefined and handed to presentation. The rest of the renderer still runs through the v1 shim until A6.</para>
+/// imported from undefined and handed to presentation. Since A6b the frame recorder draws the window's passes on the back
+/// buffer as graph passes too (<see cref="TryGetWindowTargets"/>), and the back buffer is top row first (no flip).</para>
 /// </remarks>
 internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2
 {
@@ -119,6 +120,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2
                 continue;
             }
             var t = _textures.Get(c.Texture.Value);
+            if (c.Texture == _backColor) _windowResolved = false; // the window's pass on the graph (A6b): the present resolves it again
             var resolve = c.Resolve.IsNull ? null : _textures.Get(c.Resolve.Value);
             _passColor[i] = t;
             _passResolve[i] = resolve;
@@ -144,13 +146,15 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2
             _depthLoad = pass.Depth.ReadOnly ? VkAttachmentLoadOp.Load : ShimFormats.Load(pass.Depth.Load);
             // A read-only depth attachment stores nothing (STORE would be a write in a read-only layout).
             _depthStore = pass.Depth.ReadOnly ? VkAttachmentStoreOp.None : pass.Depth.Store == StoreOp.DontCare ? VkAttachmentStoreOp.DontCare : VkAttachmentStoreOp.Store;
-            _depthClear = pass.Depth.Clear;
+            // A v1-conventions pass (the frame recorder's v1 work) clears to v1's standard depth: stored reversed (A6b).
+            _depthClear = pass.V1Conventions ? Conventions.StoredDepth(pass.Depth.Clear) : pass.Depth.Clear;
             depth = new VkRenderingAttachmentInfo
             {
                 imageView = d.Attachment, imageLayout = d.Layout, loadOp = _depthLoad, storeOp = _depthStore, clearValue = new VkClearValue(_depthClear, 0),
             };
         }
         _passColors = pass.ColorCount;
+        _passOnWindow = pass.ColorCount > 0 && pass.Color0.Texture == _backColor; // the window's pass on the graph (A6b)
         (_passWidth, _passHeight, _passSamples) = (pass.Width, pass.Height, Math.Max(1, pass.Samples));
         var rendering = new VkRenderingInfo
         {
@@ -219,6 +223,15 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2
     public void EndCopy() => _graphCopy = false;
 
     /// <inheritdoc />
+    /// <remarks>The shim's back buffer (A6b): top row first like every camera image, presented without a flip.</remarks>
+    public bool TryGetWindowTargets(out GpuTexture color, out GpuTexture depth)
+    {
+        color = _backColor;
+        depth = _backDepth;
+        return !color.IsNull;
+    }
+
+    /// <inheritdoc />
     /// <remarks>The shim itself: the graph returned every resource to rest before it, and the island's v1 calls bracket themselves.</remarks>
     public ICommandList BeginIsland(string? name)
     {
@@ -270,8 +283,9 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2
 
     /// <summary>
     /// Presents the back buffer through a graph: the MSAA resolve when the last window pass didn't resolve, then the blit
-    /// into the swapchain image (flipped: the back buffer holds v1's row order), with derived barriers. The swapchain image
-    /// enters from undefined and leaves in the present layout; the acquire semaphore is waited for at the transfer stage.
+    /// into the swapchain image (not flipped since A6b: the back buffer is top row first, as the graph's row order
+    /// tracks), with derived barriers. The swapchain image enters from undefined and leaves in the present layout; the
+    /// acquire semaphore is waited for at the transfer stage.
     /// </summary>
     private void PresentThroughGraph()
     {

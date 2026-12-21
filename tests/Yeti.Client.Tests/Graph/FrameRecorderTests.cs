@@ -12,7 +12,9 @@ namespace Yeti.Client.Tests.Graph;
 /// a pass reading the compute pass's buffer, the scene composited on the window, then UI) is recorded by the
 /// <see cref="FrameRecorder"/> through the real renderers and run as one graph: on the portable tier as v1 islands whose
 /// stream is exactly the one the device got before; on the full tier as graph render and compute passes in v1's
-/// conventions with derived barriers, the window's passes and the work outside passes as islands.
+/// conventions with derived barriers, the window's passes and the work outside passes as islands. M23 A6b: on a device that
+/// hands the graph its back buffer (the native one), the window's passes are graph passes too, and the renderer draws the
+/// window flipped like an off-screen target, so the back buffer is top row first.
 /// </summary>
 [Collection(GpuInteropCollection.Name)]
 public class FrameRecorderTests
@@ -83,9 +85,9 @@ public class FrameRecorderTests
         public required GpuBuffer Input { get; init; }
     }
 
-    private static Scene Make()
+    private static Scene Make(GpuConventions? conventions = null)
     {
-        var device = new RecordingDevice { Caps = Sdl3Like };
+        var device = new RecordingDevice { Caps = Sdl3Like, Conventions = conventions ?? GpuConventions.OpenGl };
         var program = GpuProgram.Compile(device, Vertex, Fragment, "", "lit", out var log) ?? throw new InvalidOperationException(log);
         var mesh = new MeshGpu { VertexCount = 24, IndexCount = 36 };
         mesh.Streams[0] = device.CreateBuffer(new BufferDesc(24 * 12, BufferUsage.Vertex, Name: "positions"));
@@ -303,6 +305,78 @@ public class FrameRecorderTests
         Assert.Contains("compute simulate writes 1 dependent True", v2.Log);
         Assert.Contains("draw indexed", v2.Log);
         Assert.Empty(s.Device.Validate());
+    }
+
+    [Fact]
+    public void On_the_full_tier_with_the_devices_back_buffer_the_whole_chain_is_graph_passes_and_the_window_is_drawn_flipped()
+    {
+        // M23 A6b (D-077 A6 answer 1): the native device's v1 conventions, and its back buffer handed to the graph.
+        var s = Make(GpuConventions.Native);
+        var back = s.Device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "back buffer"));
+        var backDepth = s.Device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Depth24, TextureUsage.RenderTarget, Name: "back depth"));
+        var v2 = new RecordingDevice2(s.Device) { Window = (back, backDepth) };
+        var recorder = new FrameRecorder(v2);
+        GpuInterop.Attach(s.Device);
+        try
+        {
+            // The window is drawn like an off-screen target there: Y flipped (row 0 at the top), rectangles from the top.
+            var window = Window();
+            Assert.True(window.FlipY && !window.Offscreen);
+            Assert.Equal(new RectI(10, 20, 100, 50), window.GlRect(10, 20, 100, 50));
+            var target = Batch2D.ForSurface(window);
+            Assert.Equal(CullMode.None, target.Cull);
+            var top = Vector4.Transform(new Vector4(0, 0, 0, 1), Matrix4x4.Transpose(target.Projection.ToNumerics())); // raylib order: rows as declared
+            Assert.Equal(-1f, top.Y, 5); // y = 0 (the top) is clip -1, which the device puts on memory row 0
+            Assert.Equal(-1f, window.Projection(Matrix4x4.Identity).M22); // camera projections flip like a target's
+
+            Frame(s, recorder);
+        }
+        finally
+        {
+            GpuInterop.Detach(s.Device);
+        }
+
+        Assert.True(recorder.LastFrameUsedGraph, string.Join("; ", recorder.Graph.Errors));
+        // (Buffers have no names: #3 is the third resource imported, after the back buffer's two.) Every pass that draws is a graph pass now, the window's included (on the back buffer, a graph resource); only the
+        // work outside passes (the decal's depth copy) stays an island.
+        Assert.Equal(
+        [
+            "Render window clear [v1]: ColorAttachment:back buffer, DepthAttachment:back depth",
+            "Compute simulate: StorageWrite:#3",
+            "Render particles [v1]: ColorAttachment:scene, DepthAttachment:scene depth, StorageRead:#3",
+            "Render shadow atlas [v1]: DepthAttachment:atlas",
+            "Render camera [v1]: ColorAttachment:scene, DepthAttachment:scene depth, Sampled:atlas",
+            "Island commands: IslandRead:scene depth, IslandWrite:depth copy",
+            "Render swapchain [v1]: ColorAttachment:back buffer, DepthAttachment:back depth, Sampled:scene",
+            "Render swapchain [v1]: ColorAttachment:back buffer, DepthAttachment:back depth",
+        ], Passes(recorder.Graph));
+        // The back buffer gets graph barriers like any target: after the island (which left everything at rest) it goes back
+        // to its attachment layout for the composite; the window passes begin as graph passes.
+        var graph = recorder.Graph;
+        var backBuffer = graph.PhysicalOf(new GraphTexture(IdOf(graph, "back buffer")));
+        Assert.Contains(graph.BarriersBefore(6).ToArray(), b => b.Resource == backBuffer && b.To == GraphLayout.ColorAttachment);
+        Assert.Contains(v2.Log, l => l.StartsWith("render swapchain 1 Load depth Load 640x480", StringComparison.Ordinal));
+        Assert.DoesNotContain(v2.Log, l => l.StartsWith("island swapchain", StringComparison.Ordinal));
+        Assert.Empty(s.Device.Validate());
+    }
+
+    [Fact]
+    public void A_window_readback_reads_the_back_buffer_the_graph_wrote()
+    {
+        var s = Make(GpuConventions.Native);
+        var back = s.Device.CreateTexture(new TextureDesc(64, 64, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "back buffer"));
+        var v2 = new RecordingDevice2(s.Device) { Window = (back, default) };
+        var recorder = new FrameRecorder(v2);
+        var cmd = s.Device.BeginFrame(64, 64)!;
+        recorder.Begin(cmd);
+        recorder.BeginRenderPass(RenderPassDesc.Swapchain(LoadOp.Clear, new Color(1, 2, 3)));
+        recorder.EndRenderPass();
+        recorder.Readback(default, _ => { });
+        recorder.Execute();
+        s.Device.EndFrame(cmd);
+
+        Assert.True(recorder.LastFrameUsedGraph, string.Join("; ", recorder.Graph.Errors));
+        Assert.Equal(["Render swapchain [v1]: ColorAttachment:back buffer", "Island commands: IslandRead:back buffer"], Passes(recorder.Graph));
     }
 
     /// <summary>The graph id of the resource named <paramref name="name"/> in the last frame's graph.</summary>

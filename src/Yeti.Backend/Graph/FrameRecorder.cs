@@ -12,11 +12,13 @@ namespace Yeti.Backend;
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item><b>Full tier (native Vulkan):</b> off-screen render passes become graph render passes in v1's conventions
-/// (<see cref="GraphPassBuilder.V1Conventions"/>: the v1 shim's viewports, faces and depth) and compute passes graph
-/// compute passes, so their barriers and layouts come from the graph, not from the shim's conservative brackets; the
-/// passes on the window and the work outside passes (mipmaps, copies, readbacks) are v1 islands with derived
-/// declarations.</item>
+/// <item><b>Full tier (native Vulkan):</b> render passes become graph render passes in v1's conventions
+/// (<see cref="GraphPassBuilder.V1Conventions"/>: the v1 shim's viewports, faces, rectangles and standard depth values,
+/// which the device stores reverse-Z) and compute passes graph compute passes, so their barriers and layouts come from
+/// the graph, not from the shim's conservative brackets. Since A6b that includes the window's passes: they draw on the
+/// device's back buffer (<see cref="IGpuDevice2.TryGetWindowTargets"/>), a graph resource, top row first like every
+/// camera image there (<see cref="GpuConventions.Native"/>). The work outside passes (mipmaps, copies, readbacks) stays
+/// v1 islands with derived declarations.</item>
 /// <item><b>Portable tier (SDL3, GL, the recording device):</b> every recorded pass is a v1 island, so the v1 device
 /// receives exactly the stream it received before; the graph orders, labels and times them.</item>
 /// <item><b>Uploads</b> (<see cref="UpdateBuffer"/>, <see cref="UpdateTexture"/>) and transient allocations go straight
@@ -111,6 +113,7 @@ internal sealed class FrameRecorder : ICommandList
     private ICommandList? _frame;
     private bool _recording, _inPass, _inCompute, _warned;
     private bool _dropGroups; // the full tier's graph labels its passes; v1 groups could straddle them
+    private GpuTexture _windowColor, _windowDepth; // the device's back buffer (full tier, A6b); null: window passes are islands
 
     private Cmd[] _cmds = new Cmd[1024];
     private int _cmdCount;
@@ -283,8 +286,9 @@ internal sealed class FrameRecorder : ICommandList
         _graph.Reset();
         _graphTextures.Clear();
         _graphBuffers.Clear();
-        FindWrites();
         var full = _device.Caps2.IsFull;
+        if (!full || !_device.TryGetWindowTargets(out _windowColor, out _windowDepth)) _windowColor = _windowDepth = default;
+        FindWrites();
         var cmds = _cmds;
         var i = 0;
         var gapStart = 0;
@@ -300,7 +304,7 @@ internal sealed class FrameRecorder : ICommandList
                 if (heavy) AddSegment(SegmentKind.Commands, gapStart, i, i, i, island: true);
                 var prologue = heavy ? i : gapStart;
                 var window = render && _passes[cmds[i].A].IsSwapchain;
-                AddSegment(render ? SegmentKind.Render : SegmentKind.Compute, i, end + 1, prologue, i, island: !full || window);
+                AddSegment(render ? SegmentKind.Render : SegmentKind.Compute, i, end + 1, prologue, i, island: !full || (window && _windowColor.IsNull));
                 i = end + 1;
                 gapStart = i;
                 heavy = false;
@@ -331,6 +335,12 @@ internal sealed class FrameRecorder : ICommandList
                 case Op.BeginRender:
                 {
                     var pass = _passes[cmd.A];
+                    if (pass.IsSwapchain && !_windowColor.IsNull)
+                    {
+                        _writtenTextures.Add(_windowColor.Value);
+                        if (!_windowDepth.IsNull) _writtenTextures.Add(_windowDepth.Value);
+                        break;
+                    }
                     for (var k = 0; k < pass.ColorCount; k++)
                     {
                         var color = pass.Color(k);
@@ -406,7 +416,16 @@ internal sealed class FrameRecorder : ICommandList
 
     private void DeclareAttachments(GraphPassBuilder b, in RenderPassDesc pass, bool island)
     {
-        if (pass.IsSwapchain) return; // the window isn't a graph resource: its passes are islands the device brackets
+        if (pass.IsSwapchain)
+        {
+            // The full tier (A6b, D-077 A6 answer 1): the device's back buffer, a graph resource; elsewhere the window isn't
+            // one, and its passes are islands the device brackets.
+            if (island || _windowColor.IsNull) return;
+            var c0 = pass.Color0;
+            b.Color(new GraphTexture(Texture(_windowColor)), c0.Load, StoreOp.Store, c0.ClearColor);
+            if (!_windowDepth.IsNull) b.Depth(new GraphTexture(Texture(_windowDepth)), pass.Depth.Load, pass.Depth.Store, pass.Depth.ClearDepth);
+            return;
+        }
         for (var k = 0; k < pass.ColorCount; k++)
         {
             var c = pass.Color(k);
@@ -466,6 +485,9 @@ internal sealed class FrameRecorder : ICommandList
             case Op.CopyTexture:
                 if (Dynamic(_copies[c.A].Source)) Declare(b, Texture(_copies[c.A].Source), GraphUsage.IslandRead);
                 Declare(b, Texture(_copies[c.A].Destination), GraphUsage.IslandWrite);
+                break;
+            case Op.Readback when c.Handle == 0 && !_windowColor.IsNull: // the window's (A6b: the back buffer is a graph resource)
+                Declare(b, Texture(_windowColor), GraphUsage.IslandRead);
                 break;
             case Op.Readback when Dynamic(new GpuTexture(c.Handle)):
                 Declare(b, Texture(new GpuTexture(c.Handle)), GraphUsage.IslandRead);

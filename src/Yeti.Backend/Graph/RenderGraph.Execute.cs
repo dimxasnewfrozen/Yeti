@@ -235,14 +235,14 @@ internal sealed partial class RenderGraph
     private void InitRowOrder(IGpuDevice2 device)
     {
         if (_topRowFirst.Length < _resources.Count) _topRowFirst = new bool[Math.Max(_resources.Count, _topRowFirst.Length * 2)];
-        var v1 = !device.V1.Conventions.OffscreenFlipY;
+        var v1 = device.V1.Conventions.TopRowFirst;
         for (var i = 0; i < _resources.Count; i++) _topRowFirst[i] = v1;
     }
 
     /// <summary>The row order of a pass's writes: v2 passes write in the device's v2 convention, islands in v1's; a copy keeps its source's.</summary>
     private void AfterPass(IGpuDevice2 device, in PassEntry p)
     {
-        var order = p.Kind == GraphPassKind.Island || p.V1Conventions ? !device.V1.Conventions.OffscreenFlipY : device.Conventions2.TopRowFirst;
+        var order = p.Kind == GraphPassKind.Island || p.V1Conventions ? device.V1.Conventions.TopRowFirst : device.Conventions2.TopRowFirst;
         var copied = order;
         for (var u = p.UseStart; u < p.UseStart + p.UseCount; u++)
             if (_uses[u].Usage == GraphUsage.CopySource) copied = _topRowFirst[_uses[u].Resource];
@@ -257,7 +257,7 @@ internal sealed partial class RenderGraph
     /// <summary>A v2 render pass that loads an attachment whose rows are in the other order (an island's target on the full tier) breaks <see cref="GraphRule.MixedRowOrder"/>.</summary>
     private void CheckRowOrder(IGpuDevice2 device, in PassEntry p)
     {
-        var order = p.V1Conventions ? !device.V1.Conventions.OffscreenFlipY : device.Conventions2.TopRowFirst;
+        var order = p.V1Conventions ? device.V1.Conventions.TopRowFirst : device.Conventions2.TopRowFirst;
         for (var u = p.UseStart; u < p.UseStart + p.UseCount; u++)
         {
             var use = _uses[u];

@@ -96,6 +96,14 @@ internal interface IGpuDevice2
     /// <summary>Ends the copy pass.</summary>
     void EndCopy();
 
+    /// <summary>
+    /// The window's back buffer as graph resources (M23 A6b, D-077 A6 answer 1): its colour target (multisampled when the
+    /// window is, resolved at present) and depth target, which a v1 pass on the swapchain draws into, so the window's
+    /// passes become graph passes with derived barriers. False where the window isn't a texture the graph can name (the
+    /// portable tier: v1 devices own their swapchain passes, which stay islands).
+    /// </summary>
+    bool TryGetWindowTargets(out GpuTexture color, out GpuTexture depth);
+
     /// <summary>Hands the frame's v1 command list to a v1 island (every resource is in its v1 resting state).</summary>
     ICommandList BeginIsland(string? name);
 

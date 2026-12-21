@@ -203,14 +203,18 @@ internal static class ShimFormats
     /// (negative height, from its top edge), which together with the vertex wrapper's negated clip Y puts NDC -1 on row
     /// <see cref="RectI.Y"/>, as on GL.
     /// </summary>
-    public static VkViewport Viewport(in RectI viewport, float minDepth, float maxDepth) => new()
+    /// <remarks>
+    /// <paramref name="reverseZ"/> (M23 A6b: the native backend's v1 conventions, <see cref="GpuConventions.ReverseZ"/>):
+    /// the depth range is inverted as in <see cref="ReverseZViewport"/>, so v1 programs' standard depth is stored reversed.
+    /// </remarks>
+    public static VkViewport Viewport(in RectI viewport, float minDepth, float maxDepth, bool reverseZ = false) => new()
     {
         x = viewport.X,
         y = viewport.Y + viewport.Height,
         width = viewport.Width,
         height = -viewport.Height,
-        minDepth = minDepth,
-        maxDepth = maxDepth,
+        minDepth = reverseZ ? 1f - minDepth : minDepth,
+        maxDepth = reverseZ ? 1f - maxDepth : maxDepth,
     };
 
     /// <summary>A viewport that isn't flipped: v2's Y-down convention (D-077 A4), where row 0 of the rectangle is the target's top row.</summary>

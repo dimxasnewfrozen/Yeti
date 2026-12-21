@@ -436,13 +436,42 @@ internal readonly record struct GpuCaps(
 /// <param name="ClipDepthZeroToOne">Clip-space depth is 0..1 (SDL3) instead of -1..1 (GL); the vertex wrapper maps GL's range onto it.</param>
 /// <param name="FragCoordOriginTopLeft"><c>gl_FragCoord</c>'s origin is the top-left instead of the bottom-left (GL and SDL3: false).</param>
 /// <param name="FlipClipY">The vertex wrapper negates <c>gl_Position.y</c> (SDL3: true), so NDC -1 lands on memory row 0 as on GL.</param>
-internal readonly record struct GpuConventions(bool OffscreenFlipY, bool ClipDepthZeroToOne, bool FragCoordOriginTopLeft, bool FlipClipY = false)
+/// <param name="WindowFlipY">
+/// M23 A6b (D-077): the window is drawn like an off-screen target (Y flipped, rectangles from its top row), so the back
+/// buffer is top-row-first and is presented without a flip (the native Vulkan backend). GL and SDL3: false, the window
+/// keeps GL's layout.
+/// </param>
+/// <param name="ReverseZ">
+/// M23 A6b (D-077): depth targets hold reverse-Z (near 1, far 0) although v1 programs and C# keep writing standard depth
+/// tests and clear values: the device inverts the depth range, flips the compares and converts depth clear values and
+/// readbacks. Shaders that read a depth texture decode it with <c>yetiDepth</c> (<c>yeti_platform.glsl</c>, which also
+/// defines <c>YETI_V2_TARGET</c>). The native Vulkan backend: true.
+/// </param>
+internal readonly record struct GpuConventions(
+    bool OffscreenFlipY, bool ClipDepthZeroToOne, bool FragCoordOriginTopLeft, bool FlipClipY = false, bool WindowFlipY = false, bool ReverseZ = false)
 {
     /// <summary>OpenGL's conventions.</summary>
     public static GpuConventions OpenGl => new(true, false, false);
 
     /// <summary>The SDL3 GPU backend's conventions: GL's layout, with 0..1 clip depth and clip Y negated in the vertex wrapper.</summary>
     public static GpuConventions Sdl3 => new(true, true, false, FlipClipY: true);
+
+    /// <summary>
+    /// The native Vulkan backend's v1 conventions on the full tier (M23 A6b, D-077 A6 answers): SDL3's toolchain and
+    /// off-screen layout, with the window drawn like an off-screen target (every camera image is top-row-first, the window
+    /// presented without a flip) and reverse-Z depth.
+    /// </summary>
+    public static GpuConventions Native => new(true, true, false, FlipClipY: true, WindowFlipY: true, ReverseZ: true);
+
+    /// <summary>
+    /// Whether every image a camera draws (off-screen targets and the window) has its top row first in memory: with
+    /// <see cref="WindowFlipY"/>, or without an off-screen flip. GL and SDL3: false (the window keeps GL's layout). Atlases
+    /// (shadow, IBL, impostor tiles) are drawn unflipped on every backend and read through <c>yetiNdcToUv</c>.
+    /// </summary>
+    public bool TopRowFirst => WindowFlipY || !OffscreenFlipY;
+
+    /// <summary>A v1 depth value (standard: near 0, far 1) as a depth target holds it: 1 − <paramref name="depth"/> with <see cref="ReverseZ"/>.</summary>
+    public float StoredDepth(float depth) => ReverseZ ? 1f - depth : depth;
 }
 
 /// <summary>How the device is created.</summary>

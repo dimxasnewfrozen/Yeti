@@ -254,7 +254,21 @@ public class VulkanShimLogicTests
         Assert.Equal(VkCompareOp.Less, ShimFormats.DepthCompare(CompareOp.Greater, reverseZ: true));
         Assert.Equal(VkCompareOp.Equal, ShimFormats.DepthCompare(CompareOp.Equal, reverseZ: true));
         Assert.Equal(VkCompareOp.Always, ShimFormats.DepthCompare(CompareOp.Always, reverseZ: true));
-        Assert.Equal(VkCompareOp.Less, ShimFormats.DepthCompare(CompareOp.Less, reverseZ: false)); // v1 passes keep standard depth
+        Assert.Equal(VkCompareOp.Less, ShimFormats.DepthCompare(CompareOp.Less, reverseZ: false)); // a device with standard depth
+    }
+
+    [Fact]
+    public void V1_passes_on_the_native_conventions_store_reverse_z_with_flipped_viewports()
+    {
+        // M23 A6b: v1 passes keep SDL_gpu's flipped viewport (the renderer flips the projection, so row 0 is the top) and
+        // invert the depth range; depth clear values and readbacks convert between v1's standard depth and the stored one.
+        var v = ShimFormats.Viewport(new RectI(10, 20, 300, 200), 0f, 1f, reverseZ: true);
+        Assert.Equal((10f, 220f, 300f, -200f, 1f, 0f), (v.x, v.y, v.width, v.height, v.minDepth, v.maxDepth));
+        var native = GpuConventions.Native;
+        Assert.True(native.ReverseZ && native.WindowFlipY && native.TopRowFirst && native.OffscreenFlipY && native.FlipClipY);
+        Assert.Equal((0f, 0.75f), (native.StoredDepth(1f), native.StoredDepth(0.25f)));
+        Assert.False(GpuConventions.Sdl3.TopRowFirst || GpuConventions.Sdl3.ReverseZ || GpuConventions.OpenGl.TopRowFirst);
+        Assert.Equal(0.25f, GpuConventions.Sdl3.StoredDepth(0.25f));
     }
 
     [Fact]

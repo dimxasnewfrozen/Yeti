@@ -210,6 +210,14 @@ internal sealed class PortableGpuDevice : IGpuDevice2
     }
 
     /// <inheritdoc />
+    /// <remarks>None: v1 devices own their swapchain passes, which stay islands.</remarks>
+    public bool TryGetWindowTargets(out GpuTexture color, out GpuTexture depth)
+    {
+        color = depth = default;
+        return false;
+    }
+
+    /// <inheritdoc />
     public ICommandList BeginIsland(string? name) => _commands = V1.FrameCommands ?? throw new InvalidOperationException("The portable adapter needs an open v1 frame.");
 
     /// <inheritdoc />

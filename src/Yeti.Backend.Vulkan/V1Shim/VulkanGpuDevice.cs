@@ -12,12 +12,13 @@ namespace Yeti.Backend.Vulkan;
 /// destruction) and is deleted when the last feature has moved to contract v2 (M23b).
 /// </summary>
 /// <remarks>
-/// <para><b>Shaders and conventions:</b> the SDL3 toolchain's SPIR-V, unchanged: the same compiler, embedded seed and disk
-/// cache (<see cref="Sdl3ShaderCompiler"/>), and SDL3's conventions (<see cref="GpuConventions.Sdl3"/>): the vertex
-/// wrapper negates clip Y and fixes depth to 0..1, viewports are flipped as SDL_gpu flips them, pipelines invert the
-/// front face, and the window renders into a back buffer that is blitted to the swapchain flipped. So viewports,
-/// scissors, copies and memory rows mean what they mean on GL and SDL3, and the pixels match SDL3's. Reverse-Z and
-/// Vulkan-native conventions are contract v2's (A5), not the shim's.</para>
+/// <para><b>Shaders and conventions:</b> the SDL3 toolchain (<see cref="Sdl3ShaderCompiler"/>, its disk cache, and the
+/// native seed's v1 programs) and, since M23 A6b, the native conventions (<see cref="GpuConventions.Native"/>): the
+/// vertex wrapper negates clip Y and fixes depth to 0..1, viewports are flipped as SDL_gpu flips them and pipelines
+/// invert the front face, as on SDL3; but the renderer draws the window like an off-screen target, so the back buffer is
+/// top row first and is blitted to the swapchain without a flip (D-077 A6 answer 1), and depth is reverse-Z: the depth
+/// range is inverted, compares flip, and depth clear values and readbacks are converted, so v1 code keeps writing
+/// standard depth (shaders decode what they sample with <c>yetiDepth</c>).</para>
 /// <para><b>Binding:</b> the descriptor sets match SDL's SPIR-V layout (<see cref="ShimLayouts"/>). Texture units and
 /// storage slots are tables, as on SDL3; each stage's read set is written from them, from the frame's descriptor pool,
 /// when they changed since its last draw. The uniform block is copied into the frame ring and bound as a dynamic uniform
@@ -79,7 +80,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         _loadBatchBytes = Math.Max(1 << 20, options.LoadBatchBytes);
         _ringBytes = Math.Max(1 << 16, options.TransientRingBytes);
         _uniformAlignment = (long)Math.Max(256UL, device.Limits.minUniformBufferOffsetAlignment);
-        _compiler = new Sdl3ShaderCompiler(new Sdl3ShaderCache(ShaderCacheDirectory(options)), Sdl3ShaderTarget.Spirv);
+        // The native seed (A6b): the engine's v1 programs as the native conventions prepare them, and the full tier's v2 programs.
+        _compiler = new Sdl3ShaderCompiler(new Sdl3ShaderCache(ShaderCacheDirectory(options), Sdl3ShaderSeed.Native), Sdl3ShaderTarget.Spirv);
         _buffers = new HandlePool<ShimBuffer>(ReleaseBuffer);
         _textures = new HandlePool<ShimTexture>(ReleaseTexture);
         _shaders = new HandlePool<ShimProgram>(ReleaseProgram);
@@ -142,8 +144,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     public GpuCaps Caps { get; }
 
     /// <inheritdoc />
-    /// <remarks>SDL3's (D-074): the shim runs the SDL3 toolchain's SPIR-V unchanged.</remarks>
-    public GpuConventions Conventions => GpuConventions.Sdl3;
+    /// <remarks>The native conventions (M23 A6b): SDL3's toolchain, the window drawn like an off-screen target, reverse-Z.</remarks>
+    public GpuConventions Conventions => GpuConventions.Native;
 
     /// <inheritdoc />
     public GpuTexture White { get; }
@@ -564,6 +566,12 @@ internal sealed class ShimProgram
 
     /// <summary>The reflection.</summary>
     public ShaderReflection Reflection = ShaderReflection.Empty;
+
+    /// <summary>
+    /// M23 A6b: the block offset of <c>yeti_platform.glsl</c>'s <c>yetiFragCoordFlip</c> (the device fills it per draw:
+    /// the window's rows counted from its bottom), or -1 when the program doesn't read it.
+    /// </summary>
+    public int FragCoordFlipOffset = -1;
 
     /// <summary>The bytes of the block the stages read (the largest stage's), 0 for none.</summary>
     public int UniformBytes;

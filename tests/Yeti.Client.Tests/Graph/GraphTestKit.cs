@@ -102,6 +102,15 @@ internal sealed class RecordingDevice2 : IGpuDevice2
 
     public void EndCopy() => Log.Add("end copy");
 
+    /// <summary>The window's back buffer the device hands the graph (M23 A6b); none by default (the window's passes stay islands).</summary>
+    public (GpuTexture Color, GpuTexture Depth) Window { get; set; }
+
+    public bool TryGetWindowTargets(out GpuTexture color, out GpuTexture depth)
+    {
+        (color, depth) = Window;
+        return !color.IsNull;
+    }
+
     public ICommandList BeginIsland(string? name)
     {
         Log.Add($"island {name}");
