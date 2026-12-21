@@ -60,6 +60,12 @@ internal sealed class MeshData
     /// <summary>The device side once uploaded (a client's <see cref="MeshGpu"/>), else null.</summary>
     public MeshGpu? Gpu;
 
+    /// <summary>
+    /// The mesh's meshlets (D-077 A7): from the model's <c>YETI_meshlets</c> stream, or built at load by the renderer
+    /// on the native full tier; null for none (the classic path draws it). Shared with CPU-skinned copies.
+    /// </summary>
+    public MeshletData? Meshlets;
+
     /// <summary>A shallow copy: the same arrays, no device side.</summary>
     public MeshData Copy()
     {
@@ -149,6 +155,9 @@ internal sealed class ModelData
 {
     /// <summary>The meshes.</summary>
     public MeshData[] Meshes = [];
+
+    /// <summary>Problems the importer worked around (a meshlet stream it ignored); the client logs them. Null for none.</summary>
+    public List<string>? Warnings;
 
     /// <summary>The materials (index 0 is the importer's default material).</summary>
     public MaterialData[] Materials = [];

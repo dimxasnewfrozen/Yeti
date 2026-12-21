@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using SharpGLTF.Schema2;
@@ -56,15 +57,19 @@ internal static class GltfImporter
         // Meshes: one per triangle primitive of every node with a mesh, in node order.
         var meshes = new List<MeshData>();
         var meshMaterial = new List<int>();
+        var meshSources = new List<(int Mesh, int Primitive, float[] World)>();
         var materialCount = doc.Array("materials").Count;
         foreach (var node in nodes)
         {
             if (node.Mesh < 0) continue;
             var world = doc.WorldMatrix(node.Index);
             var normalMatrix = RlMath.InverseTranspose(world);
+            var primitiveIndex = -1;
             foreach (var primitive in doc.Primitives(node.Mesh))
             {
+                primitiveIndex++;
                 if (Mode(primitive) != 4) continue;
+                meshSources.Add((node.Mesh, primitiveIndex, world));
                 var mesh = new MeshData();
                 LoadAttributes(doc, primitive, mesh, world, normalMatrix);
                 FitStreams(mesh);
@@ -89,6 +94,7 @@ internal static class GltfImporter
             }
         }
         if (meshes.Count == 0) throw new InvalidDataException($"'{name}' has no triangle meshes.");
+        AttachMeshlets(doc, name, meshes, meshSources, model);
 
         // Materials: the default one, then each glTF material.
         model.Materials = new MaterialData[materialCount + 1];
@@ -155,6 +161,63 @@ internal static class GltfImporter
         foreach (var bone in mesh.BoneIndices)
             if (bone >= mesh.BoneCount) throw new InvalidDataException($"'{name}': mesh {meshIndex} uses joint {bone}, but skin 0 has {mesh.BoneCount}.");
     }
+
+    /// <summary>
+    /// The model's meshlet stream (D-077 A7: the <c>YETI_meshlets</c> extension <c>Yeti.Import</c>'s meshlet processor
+    /// writes; its format is documented there, <c>GlbMeshlets</c>): each entry's meshlets go to every mesh made from its
+    /// glTF mesh and primitive, their bounds moved by the node's world matrix that raylib's import bakes into the
+    /// positions. An entry that doesn't match the loaded primitive (vertex or index count), an unknown version, or data
+    /// that fails <see cref="MeshletData.Validate"/> is skipped with a warning: the mesh draws through the classic path.
+    /// </summary>
+    private static void AttachMeshlets(Document doc, string name, List<MeshData> meshes, List<(int Mesh, int Primitive, float[] World)> sources, ModelData model)
+    {
+        if (!doc.TryGetRootExtension(MeshletsExtension, out var ext)) return;
+        if (!ext.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number || version.GetInt32() != 1)
+        {
+            (model.Warnings ??= []).Add($"'{name}': {MeshletsExtension} has an unknown version; its meshlets are ignored.");
+            return;
+        }
+        var maxVertices = ext.TryGetProperty("maxVertices", out var mv) && mv.TryGetInt32(out var v) ? v : 0;
+        var maxTriangles = ext.TryGetProperty("maxTriangles", out var mt) && mt.TryGetInt32(out var t) ? t : 0;
+        if (!ext.TryGetProperty("primitives", out var primitives) || primitives.ValueKind != JsonValueKind.Array) return;
+        foreach (var entry in primitives.EnumerateArray())
+        {
+            try
+            {
+                var mesh = Document.Int(entry.GetProperty("mesh"), "meshlet entry's mesh");
+                var primitive = Document.Int(entry.GetProperty("primitive"), "meshlet entry's primitive");
+                var vertexCount = Document.Int(entry.GetProperty("vertexCount"), "meshlet entry's vertexCount");
+                var indexCount = Document.Int(entry.GetProperty("indexCount"), "meshlet entry's indexCount");
+                var count = Document.Int(entry.GetProperty("meshletCount"), "meshlet entry's meshletCount");
+                var records = doc.ViewBytes(Document.Int(entry.GetProperty("meshlets"), "meshlet entry's meshlets"));
+                var vertices = doc.ViewBytes(Document.Int(entry.GetProperty("vertices"), "meshlet entry's vertices"));
+                var triangles = doc.ViewBytes(Document.Int(entry.GetProperty("triangles"), "meshlet entry's triangles"));
+                if (count <= 0 || records.Length != count * MeshletRecord.Size || vertices.Length % 4 != 0 || triangles.Length % 4 != 0)
+                    throw new InvalidDataException("its buffer views don't match its meshlet count");
+                var data = new MeshletData(
+                    MemoryMarshal.Cast<byte, MeshletRecord>(records).ToArray(), MemoryMarshal.Cast<byte, uint>(vertices).ToArray(),
+                    MemoryMarshal.Cast<byte, uint>(triangles).ToArray(), maxVertices, maxTriangles, imported: true);
+                for (var i = 0; i < meshes.Count; i++)
+                {
+                    if (sources[i].Mesh != mesh || sources[i].Primitive != primitive) continue;
+                    var target = meshes[i];
+                    var targetIndices = target.Indices?.Length ?? target.VertexCount;
+                    if (target.VertexCount != vertexCount || targetIndices != indexCount)
+                        throw new InvalidDataException($"it was built for {vertexCount} vertices and {indexCount} indices, the mesh has {target.VertexCount} and {targetIndices}");
+                    if (!data.Validate(vertexCount, out var problem)) throw new InvalidDataException(problem);
+                    var w = sources[i].World;
+                    target.Meshlets = data.Transformed(new Matrix4x4(w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12], w[13], w[14], w[15]));
+                }
+            }
+            catch (Exception e) when (e is InvalidDataException or KeyNotFoundException or InvalidOperationException or FormatException)
+            {
+                (model.Warnings ??= []).Add($"'{name}': a {MeshletsExtension} entry is ignored ({e.Message}); its mesh draws without meshlets.");
+            }
+        }
+    }
+
+    /// <summary>The meshlet stream's extension name.</summary>
+    public const string MeshletsExtension = "YETI_meshlets";
 
     /// <summary>Imports a glTF/GLB file's skeletal animations (empty without a skin, as raylib).</summary>
     /// <exception cref="InvalidDataException">The file isn't valid glTF or a buffer is missing.</exception>
@@ -882,6 +945,22 @@ internal static class GltfImporter
 
         private static bool IsImage(string asset) =>
             Path.GetExtension(asset).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".tga" or ".gif" or ".qoi" or ".hdr" or ".psd" or ".webp" or ".ktx2" or ".dds";
+
+        /// <summary>A root extension's object (<c>extensions.&lt;name&gt;</c>).</summary>
+        public bool TryGetRootExtension(string name, out JsonElement extension)
+        {
+            extension = default;
+            return _root.TryGetProperty("extensions", out var extensions) && extensions.ValueKind == JsonValueKind.Object
+                && extensions.TryGetProperty(name, out extension) && extension.ValueKind == JsonValueKind.Object;
+        }
+
+        /// <summary>A buffer view's bytes.</summary>
+        public ReadOnlySpan<byte> ViewBytes(int view)
+        {
+            if ((uint)view >= (uint)_gltf.LogicalBufferViews.Count) throw new InvalidDataException($"buffer view {view} doesn't exist");
+            var content = _gltf.LogicalBufferViews[view].Content;
+            return content.Array == null ? throw new InvalidDataException($"buffer view {view} has no data") : content.AsSpan();
+        }
 
         /// <summary>A top-level array of the document (parsed once, then cached).</summary>
         public List<JsonElement> Array(string name)

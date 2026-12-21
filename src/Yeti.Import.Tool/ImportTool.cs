@@ -1,5 +1,6 @@
 using System.Globalization;
 using Yeti.Import.Fbx;
+using Yeti.Import.Meshlets;
 
 namespace Yeti.Import.Tool;
 
@@ -11,7 +12,8 @@ internal static class ImportTool
 {
     public const string Usage = """
         yeti-import <assets folder> [options]
-          Imports a published asset folder in place: textures become BC-compressed KTX2, FBX models GLB; each product
+          Imports a published asset folder in place: textures become BC-compressed KTX2, FBX models GLB, GLB models gain
+          meshlets (YETI_meshlets, for the native Vulkan backend's mesh shaders); each product
           replaces its source, sidecars (*.import.json) are removed, and .yeti/imports.json maps sources to products.
         Options:
           --cache <folder>        the import cache (default: ./.yeti/import-cache)
@@ -19,6 +21,7 @@ internal static class ImportTool
           --min-size <px>         auto textures smaller than this on a side stay uncompressed (default 64)
           --overrides <file>      per-asset settings from <YetiTexture> items: <path>TAB<key>=<value>;...
           --no-fbx                leave .fbx files as they are
+          --no-meshlets           leave .glb files as they are (no meshlet stream)
           --parallel <n>          sources imported at once (default: the processor count)
           --verbose               list every asset
         Exit codes: 0 done, 1 an asset failed to import, 2 bad arguments.
@@ -27,7 +30,7 @@ internal static class ImportTool
     public static int Run(string[] args, TextWriter output, TextWriter error)
     {
         string? assets = null, cache = null, overrides = null;
-        bool compress = false, fbx = true, verbose = false;
+        bool compress = false, fbx = true, meshlets = true, verbose = false;
         int minSize = 64, parallel = Environment.ProcessorCount;
         for (var i = 0; i < args.Length; i++)
         {
@@ -40,6 +43,7 @@ internal static class ImportTool
                     case "--cache": cache = Next(); break;
                     case "--overrides": overrides = Next(); break;
                     case "--no-fbx": fbx = false; break;
+                    case "--no-meshlets": meshlets = false; break;
                     case "--verbose": verbose = true; break;
                     case "--compression":
                         var c = Next().Trim().ToLowerInvariant();
@@ -81,6 +85,7 @@ internal static class ImportTool
             .Add(new ExtensionFilter(new TextureProcessor(new TextureProcessorOptions { Compress = compress, MinSize = minSize, Decoder = new RaylibTextureDecoder() }),
                 RaylibTextureDecoder.Unsupported));
         if (fbx) pipeline.Add(new FbxProcessor());
+        if (meshlets) pipeline.Add(new MeshletProcessor());
         var publisher = new ImportPublisher(pipeline) { Parallelism = parallel };
         if (overrides != null)
         {
