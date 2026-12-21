@@ -13,7 +13,8 @@ namespace Yeti.Graphics;
 /// <param name="AlphaCutoff">The alpha cutoff (0: opaque).</param>
 /// <param name="TwoSided">Both faces are surfaces.</param>
 /// <param name="Transparent">Blended.</param>
-internal readonly record struct RayTracingSurface(GpuTexture BaseColor, Color Tint, float AlphaCutoff, bool TwoSided, bool Transparent)
+/// <param name="Emission">The emitted colour, linear (M23b B3b: the GI probes' rays add it; default none).</param>
+internal readonly record struct RayTracingSurface(GpuTexture BaseColor, Color Tint, float AlphaCutoff, bool TwoSided, bool Transparent, Vector3 Emission = default)
 {
     /// <summary>An opaque white surface.</summary>
     public static RayTracingSurface Opaque => new(default, Color.White, 0f, false, false);
@@ -250,7 +251,7 @@ internal sealed class RayTracingScene(RayTracing settings)
             var index = ModelRendererKind.MaterialIndex(model, i);
             ref readonly var albedo = ref material.Maps[DrawMaterial.Albedo];
             var surface = new RayTracingSurface(albedo.Texture, Multiply(albedo.Color, tint), cutoff > 0 ? cutoff : asset.Cutoff(index),
-                twoSided || asset.TwoSided(index), transparent);
+                twoSided || asset.TwoSided(index), transparent, material.Pbr.Emissive);
             Add(model.Meshes[i], world, surface, kind);
         }
     }
@@ -258,7 +259,7 @@ internal sealed class RayTracingScene(RayTracing settings)
     /// <summary>The surface of a <see cref="Material"/> (its texture resolved through <paramref name="textures"/>).</summary>
     public static RayTracingSurface SurfaceOf(in Material material, Textures textures) =>
         new(material.Texture.IsValid ? textures.Resolve(material.Texture.Id).Handle : default, material.Albedo, material.AlphaCutoff, material.TwoSided,
-            material.IsTransparent);
+            material.IsTransparent, PbrSurface.Of(material, 0).Emission.AsVector3());
 
     private static Color Multiply(Color a, Color b) => new((byte)(a.R * b.R / 255), (byte)(a.G * b.G / 255), (byte)(a.B * b.B / 255), (byte)(a.A * b.A / 255));
 
@@ -392,8 +393,14 @@ internal sealed class RayTracingScene(RayTracing settings)
             AlphaCutoff = s.AlphaCutoff,
             VertexCount = (uint)geometry.VertexCount,
             Kind = (uint)kind,
+            Emission0 = Half2(s.Emission.X, s.Emission.Y),
+            Emission1 = Half2(s.Emission.Z, 0f),
         };
     }
+
+    /// <summary>Two floats as GLSL's <c>packHalf2x16</c> packs them (the first in the low half).</summary>
+    internal static uint Half2(float low, float high) =>
+        BitConverter.HalfToUInt16Bits((Half)low) | ((uint)BitConverter.HalfToUInt16Bits((Half)high) << 16);
 
     private void BuildTopLevel(ICommandList cmd, ICommandListV2 list, IGpuDevice2 device, RayTracingStats stats)
     {

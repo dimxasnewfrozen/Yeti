@@ -189,6 +189,6 @@ internal struct RayTracingRecord
     /// <summary>The render queue kind the instance came from (debugging).</summary>
     public uint Kind;
 
-    /// <summary>Padding to 64 bytes.</summary>
-    public uint Reserved0, Reserved1;
+    /// <summary>The emitted colour (linear) as half floats (M23b B3b): red and green, then blue in the low half.</summary>
+    public uint Emission0, Emission1;
 }

@@ -422,11 +422,11 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
         if (GpuInterop.HasDevice)
         {
             var device = GpuInterop.Device;
-            foreach (var k in (ReadOnlySpan<Kernel>)[_occlusion, _reflect, _resolve, _giTrace, _giBlend])
+            foreach (var k in (ReadOnlySpan<Kernel>)[_occlusion, _reflect, _resolve, _giTrace, _giStates, _giBlend])
                 if (k.State == 1) device.Destroy(k.Shader);
             if (!_noise.IsNull) device.Destroy(_noise);
         }
-        foreach (var k in (ReadOnlySpan<Kernel>)[_occlusion, _reflect, _resolve, _giTrace, _giBlend]) k.State = 0;
+        foreach (var k in (ReadOnlySpan<Kernel>)[_occlusion, _reflect, _resolve, _giTrace, _giStates, _giBlend]) k.State = 0;
         _noise = default;
         _device = null;
     }

@@ -131,6 +131,96 @@ internal static class ProbeVolume
         return Quaternion.Normalize(new Quaternion(a * MathF.Sin(t2), a * MathF.Cos(t2), b * MathF.Sin(t3), b * MathF.Cos(t3)));
     }
 
+    /// <summary>
+    /// How many of a probe's <paramref name="rays"/> are fixed (M23b B3b): the same directions every frame (an unrotated
+    /// spherical Fibonacci set), so relocation and classification see a steady answer. They don't feed the probe's light
+    /// (they would alias). A quarter of the rays, at least 4 (or half when that is fewer) and at most 32; none when
+    /// neither relocation nor classification is on.
+    /// </summary>
+    public static int FixedRays(int rays, bool relocationOrClassification) =>
+        relocationOrClassification ? Math.Min(32, Math.Max(rays / 4, Math.Min(4, rays / 2))) : 0;
+
+    /// <summary>Ray <paramref name="i"/>'s direction, before the frame's rotation for blended rays: fixed rays (i &lt; <paramref name="fixedRays"/>) are their own set, the rest another.</summary>
+    public static Vector3 RayDirection(int i, int rays, int fixedRays, Quaternion rotation) =>
+        i < fixedRays ? SphericalFibonacci(i, fixedRays) : Vector3.Transform(SphericalFibonacci(i - fixedRays, rays - fixedRays), rotation);
+
+    /// <summary>Whether slot <paramref name="linear"/> updates on frame <paramref name="frame"/> with <see cref="RayTracedGlobalIllumination.UpdatePeriod"/> <paramref name="period"/> (an interleaved 1/period of the slots per frame).</summary>
+    public static bool InSubset(int linear, long frame, int period) => period <= 1 || Mod(linear, period) == (int)(frame % period);
+
+    /// <summary>How many of <paramref name="probes"/> slots are in subset <paramref name="subset"/> of <paramref name="period"/> (<see cref="InSubset"/>): the slots subset, subset + period, ...</summary>
+    public static int SubsetCount(int probes, int period, int subset) => period <= 1 ? probes : Math.Max(0, (probes - subset + period - 1) / period);
+
+    /// <summary>
+    /// A probe's new offset from its grid point, in meters, after relocation (M23b B3b; DDGI, Majercik et al. 2021), from
+    /// its fixed rays this frame (<paramref name="directions"/> and <paramref name="distances"/>: negative for a back face,
+    /// its magnitude the distance): mostly back faces (more than <paramref name="backfaceThreshold"/>), it moves past the
+    /// nearest one by half the clearance; a front face closer than <paramref name="clearance"/>, it moves towards the
+    /// farthest front face if that is the other way; otherwise it eases back to its grid point. A move that would take it
+    /// further than <paramref name="maxOffset"/> (meters) is refused. Mirrors rt_gi_blend.comp.
+    /// </summary>
+    public static Vector3 Relocate(Vector3 offset, ReadOnlySpan<Vector3> directions, ReadOnlySpan<float> distances, float clearance, float maxOffset,
+        float backfaceThreshold)
+    {
+        var (backfaces, closestBack, closestFront, farthestFront) = Survey(distances);
+        var full = offset;
+        if (closestBack >= 0 && backfaces > backfaceThreshold * distances.Length)
+            full = offset + directions[closestBack] * (-distances[closestBack] + clearance * 0.5f);
+        else if (closestFront >= 0 && distances[closestFront] < clearance)
+        {
+            if (farthestFront >= 0 && Vector3.Dot(directions[closestFront], directions[farthestFront]) <= 0f)
+                full = offset + directions[farthestFront] * Math.Min(distances[farthestFront], clearance - distances[closestFront]);
+        }
+        else
+        {
+            // Clear of everything: ease back towards the grid point (never closer to the nearest face than the clearance).
+            var length = offset.Length();
+            if (length > 0f)
+            {
+                var room = closestFront >= 0 ? distances[closestFront] - clearance : length;
+                full = offset - offset / length * Math.Min(room, length);
+            }
+        }
+        return full.LengthSquared() <= maxOffset * maxOffset ? full : offset;
+    }
+
+    /// <summary>
+    /// Whether a probe stays on (M23b B3b, classification): not inside geometry (back faces at most
+    /// <paramref name="backfaceThreshold"/> of its fixed rays), and some fixed ray hits a front face within its cell (each
+    /// axis of the hit's offset within <paramref name="spacing"/>), so a surface near enough to sample it exists.
+    /// </summary>
+    public static bool Classify(ReadOnlySpan<Vector3> directions, ReadOnlySpan<float> distances, float spacing, float backfaceThreshold)
+    {
+        var (backfaces, _, _, _) = Survey(distances);
+        if (backfaces > backfaceThreshold * distances.Length) return false;
+        for (var i = 0; i < distances.Length; i++)
+        {
+            if (distances[i] < 0f) continue;
+            var hit = Vector3.Abs(directions[i] * distances[i]);
+            if (hit.X <= spacing && hit.Y <= spacing && hit.Z <= spacing) return true;
+        }
+        return false;
+    }
+
+    private static (int Backfaces, int ClosestBack, int ClosestFront, int FarthestFront) Survey(ReadOnlySpan<float> distances)
+    {
+        int backfaces = 0, closestBack = -1, closestFront = -1, farthestFront = -1;
+        for (var i = 0; i < distances.Length; i++)
+        {
+            var d = distances[i];
+            if (d < 0f)
+            {
+                backfaces++;
+                if (closestBack < 0 || -d < -distances[closestBack]) closestBack = i;
+            }
+            else
+            {
+                if (closestFront < 0 || d < distances[closestFront]) closestFront = i;
+                if (farthestFront < 0 || d > distances[farthestFront]) farthestFront = i;
+            }
+        }
+        return (backfaces, closestBack, closestFront, farthestFront);
+    }
+
     private static float Hash(long frame, uint salt)
     {
         var h = (ulong)frame * 0x9E3779B97F4A7C15UL + salt * 0xBF58476D1CE4E5B9UL;

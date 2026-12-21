@@ -98,6 +98,7 @@ internal sealed partial class MeshDraw
         {
             _heapUses[_heapUseCount++] = HeapUse.Sampled(_gi.Irradiance);
             _heapUses[_heapUseCount++] = HeapUse.Sampled(_gi.Visibility);
+            _heapUses[_heapUseCount++] = HeapUse.Sampled(_gi.ProbeData);
         }
         if (!_rtShadows) return;
         _heapUses[_heapUseCount++] = HeapUse.Traced(_rt.TopLevel);
@@ -115,7 +116,7 @@ internal sealed partial class MeshDraw
             MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiCounts)..], in counts);
             var cells = new Int4(gi.Cells.X, gi.Cells.Y, gi.Cells.Z, 1);
             MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiCells)..], in cells);
-            var atlas = new Int4(gi.IrradianceSlot, gi.VisibilitySlot, 0, 0);
+            var atlas = new Int4(gi.IrradianceSlot, gi.VisibilitySlot, gi.ProbeDataSlot, 0);
             MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiAtlas)..], in atlas);
             MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiBias)..], gi.Bias);
         }

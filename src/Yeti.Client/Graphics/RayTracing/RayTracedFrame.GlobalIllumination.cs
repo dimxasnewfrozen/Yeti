@@ -5,20 +5,22 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// What the open camera's lit draws need for ray-traced global illumination (M23b B3a,
+/// What the open camera's lit draws need for ray-traced global illumination (M23b B3a, B3b,
 /// <see cref="RayTracedGlobalIllumination"/>): the probe atlases and the values of the view constants' <c>yetiGi*</c> members.
 /// </summary>
 /// <param name="Irradiance">The irradiance atlas (sampled bilinearly through <paramref name="IrradianceSlot"/>).</param>
 /// <param name="Visibility">The visibility atlas (through <paramref name="VisibilitySlot"/>).</param>
+/// <param name="ProbeData">The probes' offsets and states, one texel per probe (M23b B3b; through <paramref name="ProbeDataSlot"/>).</param>
 /// <param name="Volume">The first probe's position (xyz) and the spacing (w).</param>
 /// <param name="Counts">Probes per axis.</param>
 /// <param name="TilesPerRow">Atlas tiles per row.</param>
 /// <param name="Cells">The first probe's world cell.</param>
 /// <param name="IrradianceSlot">The irradiance atlas's combined heap slot (bilinear, clamped).</param>
 /// <param name="VisibilitySlot">The visibility atlas's combined heap slot.</param>
+/// <param name="ProbeDataSlot">The probe data's combined heap slot (read with texel fetches).</param>
 /// <param name="Bias">The normal bias, the view bias (m), the intensity, the visibility's maximum distance (m).</param>
-internal readonly record struct RayTracedGiView(GpuTexture Irradiance, GpuTexture Visibility, Vector4 Volume, ProbeCell Counts, int TilesPerRow, ProbeCell Cells,
-    int IrradianceSlot, int VisibilitySlot, Vector4 Bias);
+internal readonly record struct RayTracedGiView(GpuTexture Irradiance, GpuTexture Visibility, GpuTexture ProbeData, Vector4 Volume, ProbeCell Counts, int TilesPerRow,
+    ProbeCell Cells, int IrradianceSlot, int VisibilitySlot, int ProbeDataSlot, Vector4 Bias);
 
 internal sealed partial class RayTracedFrame
 {
@@ -26,13 +28,13 @@ internal sealed partial class RayTracedFrame
     public const string GiIncludeFile = "yeti_gi.glsl";
 
     /// <summary>The probe kernels' files.</summary>
-    public const string GiTraceKernel = "rt_gi_trace.comp", GiBlendKernel = "rt_gi_blend.comp";
+    public const string GiTraceKernel = "rt_gi_trace.comp", GiProbesKernel = "rt_gi_probes.comp", GiBlendKernel = "rt_gi_blend.comp";
 
     /// <summary>The probe kernels' graph passes (their GPU times are the effect's cost).</summary>
-    public const string GiTracePass = "ray tracing: GI probe rays", GiBlendPass = "ray tracing: GI probe update";
+    public const string GiTracePass = "ray tracing: GI probe rays", GiProbesPass = "ray tracing: GI probe states", GiBlendPass = "ray tracing: GI probe update";
 
-    private readonly Kernel _giTrace = new(GiTraceKernel), _giBlend = new(GiBlendKernel);
-    private GpuTexture _giIrradiance, _giVisibility, _giRays;
+    private readonly Kernel _giTrace = new(GiTraceKernel), _giStates = new(GiProbesKernel), _giBlend = new(GiBlendKernel);
+    private GpuTexture _giIrradiance, _giVisibility, _giRays, _giProbes;
     private ProbeCell _giCounts, _giOrigin;
     private int _giRaysPerProbe;
     private bool _giHistory, _giUpdated;
@@ -54,6 +56,8 @@ internal sealed partial class RayTracedFrame
         public Vector4 Bias;
         public Int4 Previous;
         public UInt4 Images;
+        public Int4 Storage, Probes;
+        public Vector4 Relocation;
         public Vector4 ToSun, SunColor, AmbientUp, AmbientDown, Blend, Sky;
     }
 
@@ -72,7 +76,8 @@ internal sealed partial class RayTracedFrame
         if (_giUpdated) return !_giView.Irradiance.IsNull;
         _giUpdated = true;
         _giView = default;
-        if (cmd is not ICommandListV2 { DrawsV2: true } list || _device is not { } device || !Compile(device, _giTrace) || !Compile(device, _giBlend)) return false;
+        if (cmd is not ICommandListV2 { DrawsV2: true } list || _device is not { } device || !Compile(device, _giTrace) || !Compile(device, _giStates)
+            || !Compile(device, _giBlend)) return false;
         var g = settings.GlobalIllumination;
         var counts = new ProbeCell(g.ProbeCountX, g.ProbeCountY, g.ProbeCountZ);
         var probes = counts.X * counts.Y * counts.Z;
@@ -88,17 +93,28 @@ internal sealed partial class RayTracedFrame
         var tiles = ProbeVolume.TilesPerRow(probes);
         var linear = device.V1.GetSampler(SamplerDesc.ClampedLinear);
         int irradianceSlot = (int)device.CombinedHeapIndexOf(_giIrradiance, linear).Value, visibilitySlot = (int)device.CombinedHeapIndexOf(_giVisibility, linear).Value;
+        var probeSlot = (int)device.CombinedHeapIndexOf(_giProbes, linear).Value;
+        var fixedRays = ProbeVolume.FixedRays(g.RaysPerProbe, g.ProbeRelocation || g.ProbeClassification);
+        var flags = (g.ProbeRelocation ? 1 : 0) | (g.ProbeClassification ? 2 : 0) | (g.Emission ? 4 : 0);
+        // With subset updates and a volume that didn't move, only this frame's subset is dispatched (no probe starts again).
+        var subset = (int)(_frame % g.UpdatePeriod);
+        var compact = g.UpdatePeriod > 1 && !resetAll && previous == origin;
+        var dispatched = compact ? ProbeVolume.SubsetCount(probes, g.UpdatePeriod, subset) : probes;
         var iblOn = sky.Mode > 0 && !sky.Atlas.IsNull;
         var p = new GiParams
         {
             Rotation = Matrix4x4.CreateFromQuaternion(ProbeVolume.RayRotation(_frame)),
             Volume = new Vector4(origin.ToVector() * spacing, spacing),
             Counts = new Int4(counts.X, counts.Y, counts.Z, tiles),
-            Cells = new Int4(origin.X, origin.Y, origin.Z, 0),
-            Atlas = new Int4(irradianceSlot, visibilitySlot, (int)device.HeapIndexOf(_giIrradiance).Value, (int)device.HeapIndexOf(_giVisibility).Value),
+            Cells = new Int4(origin.X, origin.Y, origin.Z, subset),
+            Atlas = new Int4(irradianceSlot, visibilitySlot, probeSlot, 0),
             Bias = new Vector4(g.NormalBias, g.ViewBias, g.Intensity, VisibilityDistance(spacing)),
             Previous = new Int4(previous.X, previous.Y, previous.Z, resetAll ? 1 : 0),
             Images = new UInt4(device.HeapIndexOf(_giRays).Value, iblOn ? device.CombinedHeapIndexOf(sky.Atlas).Value : 0u, (uint)g.RaysPerProbe, _giHistory ? 1u : 0u),
+            Storage = new Int4((int)device.HeapIndexOf(_giIrradiance).Value, (int)device.HeapIndexOf(_giVisibility).Value, (int)device.HeapIndexOf(_giProbes).Value,
+                g.UpdatePeriod),
+            Probes = new Int4(fixedRays, flags, (int)device.HeapIndexOf(_giProbes).Value, compact ? 1 : 0),
+            Relocation = new Vector4(g.MaxProbeOffset * spacing, g.ProbeClearance * spacing, g.BackfaceThreshold, 0f),
             ToSun = new Vector4(lighting.ToSun, 1f),
             SunColor = new Vector4(lighting.SunColor, settings.Shadows.MaxDistance),
             AmbientUp = new Vector4(lighting.AmbientUp, iblOn ? sky.Mode : 0),
@@ -110,17 +126,28 @@ internal sealed partial class RayTracedFrame
         cmd.BeginComputePass([StorageBinding.Of(0, _giRays)], GiTracePass);
         try
         {
-            Span<HeapUse> uses = stackalloc HeapUse[4];
+            Span<HeapUse> uses = stackalloc HeapUse[5];
             var n = 0;
             if (!scene.TopLevel.IsNull) uses[n++] = HeapUse.Traced(scene.TopLevel);
             if (_giHistory)
             {
                 uses[n++] = HeapUse.Sampled(_giIrradiance);
                 uses[n++] = HeapUse.Sampled(_giVisibility);
+                uses[n++] = HeapUse.Sampled(_giProbes);
             }
             if (iblOn) uses[n++] = HeapUse.Sampled(sky.Atlas);
             list.UseHeap(uses[..n]);
-            Dispatch(cmd, list, device, _giTrace, parameters, g.RaysPerProbe, probes);
+            Dispatch(cmd, list, device, _giTrace, parameters, g.RaysPerProbe, dispatched);
+        }
+        finally
+        {
+            cmd.EndComputePass();
+        }
+        cmd.BeginComputePass([StorageBinding.Of(0, _giProbes)], GiProbesPass);
+        try
+        {
+            list.UseHeap([HeapUse.Sampled(_giRays)]);
+            DispatchGroups(cmd, list, device, _giStates, parameters, (dispatched + 63) / 64, 1);
         }
         finally
         {
@@ -129,9 +156,9 @@ internal sealed partial class RayTracedFrame
         cmd.BeginComputePass([StorageBinding.Of(0, _giIrradiance), StorageBinding.Of(1, _giVisibility)], GiBlendPass);
         try
         {
-            list.UseHeap([HeapUse.Sampled(_giRays)]);
-            var groupsX = Math.Min(probes, 1024);
-            DispatchGroups(cmd, list, device, _giBlend, parameters, groupsX, (probes + groupsX - 1) / groupsX);
+            list.UseHeap([HeapUse.Sampled(_giRays), HeapUse.Sampled(_giProbes)]);
+            var groupsX = Math.Min(dispatched, 1024);
+            DispatchGroups(cmd, list, device, _giBlend, parameters, groupsX, (dispatched + groupsX - 1) / groupsX);
         }
         finally
         {
@@ -139,7 +166,7 @@ internal sealed partial class RayTracedFrame
         }
         _giOrigin = origin;
         _giHistory = true;
-        _giView = new RayTracedGiView(_giIrradiance, _giVisibility, p.Volume, counts, tiles, origin, irradianceSlot, visibilitySlot, p.Bias);
+        _giView = new RayTracedGiView(_giIrradiance, _giVisibility, _giProbes, p.Volume, counts, tiles, origin, irradianceSlot, visibilitySlot, probeSlot, p.Bias);
         return true;
     }
 
@@ -170,11 +197,13 @@ internal sealed partial class RayTracedFrame
         var (iw, ih) = ProbeVolume.AtlasSize(probes, ProbeVolume.IrradianceTile);
         var (vw, vh) = ProbeVolume.AtlasSize(probes, ProbeVolume.VisibilityTile);
         var (rw, rh) = ProbeVolume.RayTextureSize(probes, rays);
+        var (pw, ph) = ProbeVolume.AtlasSize(probes, 1);
         const TextureUsage usage = TextureUsage.Storage | TextureUsage.Sampled;
         _giIrradiance = device.CreateTexture(new TextureDesc(iw, ih, TextureFormat.Rgba16F, usage, Name: "rt gi irradiance"));
         _giVisibility = device.CreateTexture(new TextureDesc(vw, vh, TextureFormat.Rgba16F, usage, Name: "rt gi visibility"));
         _giRays = device.CreateTexture(new TextureDesc(rw, rh, TextureFormat.Rgba16F, usage, Name: "rt gi rays"));
-        if (_giIrradiance.IsNull || _giVisibility.IsNull || _giRays.IsNull)
+        _giProbes = device.CreateTexture(new TextureDesc(pw, ph, TextureFormat.Rgba16F, usage, Name: "rt gi probes"));
+        if (_giIrradiance.IsNull || _giVisibility.IsNull || _giRays.IsNull || _giProbes.IsNull)
         {
             FreeGlobalIllumination();
             return false;
@@ -185,11 +214,12 @@ internal sealed partial class RayTracedFrame
 
     private void FreeGlobalIllumination()
     {
-        if (_giIrradiance.IsNull && _giVisibility.IsNull && _giRays.IsNull) return;
+        if (_giIrradiance.IsNull && _giVisibility.IsNull && _giRays.IsNull && _giProbes.IsNull) return;
         GpuInterop.Destroy(_giIrradiance);
         GpuInterop.Destroy(_giVisibility);
         GpuInterop.Destroy(_giRays);
-        _giIrradiance = _giVisibility = _giRays = default;
+        GpuInterop.Destroy(_giProbes);
+        _giIrradiance = _giVisibility = _giRays = _giProbes = default;
         (_giCounts, _giRaysPerProbe, _giHistory, _giView) = (default, 0, false, default);
     }
 }

@@ -317,9 +317,10 @@ public sealed class RayTracedReflections
 /// <remarks>
 /// <para><b>What a ray sees.</b> A hit is lit as the ray-traced reflections light theirs (base colour, the directional light
 /// shadowed by one more ray), plus the probes' own light at the hit (more bounces, through the feedback, scaled by
-/// <see cref="MultiBounce"/>); a ray that escapes brings back the sky (the image-based sky light where it is on, matched to
-/// the ambient as the lit shaders match it, else the hemispheric ambient). Point and spot lights, emission and anything not
-/// in the ray-tracing scene (grass, particles, skinned models) don't light the probes.</para>
+/// <see cref="MultiBounce"/>) and its material's emission (<see cref="Emission"/>); a ray that escapes brings back the sky
+/// (the image-based sky light where it is on, matched to the ambient as the lit shaders match it, else the hemispheric
+/// ambient). Point and spot lights and anything not in the ray-tracing scene (grass, particles, skinned models) don't
+/// light the probes.</para>
 /// <para><b>The volume</b> holds <see cref="ProbeCountX"/> × <see cref="ProbeCountY"/> × <see cref="ProbeCountZ"/> probes
 /// <see cref="ProbeSpacing"/> apart, centred on <see cref="Anchor"/> (default: the first 3D camera drawn each frame), and
 /// scrolls in whole cells as it moves: probes that wrap around to the other side start again from what they see.</para>
@@ -327,11 +328,17 @@ public sealed class RayTracedReflections
 /// down when that probe probably can't see it (a Chebyshev test) or lies behind it. Thin walls (thinner than about a
 /// tenth of <see cref="ProbeSpacing"/>) can still leak light; <see cref="NormalBias"/> and <see cref="ViewBias"/> trade
 /// leaks for contact darkening.</para>
+/// <para><b>Probes in geometry (M23b B3b).</b> A share of each probe's rays (its fixed rays: a
+/// quarter, 16 at the default 64) go the same way every frame and don't feed its light. From them,
+/// <see cref="ProbeRelocation"/> moves a probe out of walls and away from close surfaces, and
+/// <see cref="ProbeClassification"/> turns off the probes inside geometry or far from any surface; an off probe costs only
+/// its fixed rays. <see cref="UpdatePeriod"/> spreads the updates over frames.</para>
 /// </remarks>
 public sealed class RayTracedGlobalIllumination
 {
     private float _spacing = 2f, _hysteresis = 0.97f, _intensity = 1f, _multiBounce = 1f, _normalBias = 0.1f, _viewBias = 0.3f, _distance = 100f;
-    private int _x = 32, _y = 8, _z = 32, _rays = 64;
+    private float _maxOffset = 0.45f, _clearance = 0.25f, _backface = 0.25f;
+    private int _x = 32, _y = 8, _z = 32, _rays = 64, _period = 1;
 
     /// <summary>When the probes replace the image-based diffuse ambient (default <see cref="RayTracedEffectMode.Auto"/>: Ultra while the scene is on).</summary>
     public RayTracedEffectMode Mode { get; set; } = RayTracedEffectMode.Auto;
@@ -470,8 +477,84 @@ public sealed class RayTracedGlobalIllumination
     /// <summary>Where the volume is centred, in world space; null (the default): on the first 3D camera drawn each frame.</summary>
     public System.Numerics.Vector3? Anchor { get; set; }
 
+    /// <summary>
+    /// Whether probes move out of geometry (default true; M23b B3b): a probe whose fixed rays mostly see back faces moves
+    /// past the nearest one, and a probe closer to a surface than <see cref="ProbeClearance"/> moves away from it, within
+    /// <see cref="MaxProbeOffset"/> of its grid point. Probes stuck inside walls and rocks then stop darkening (and
+    /// tinting) the surfaces next to them.
+    /// </summary>
+    public bool ProbeRelocation { get; set; } = true;
+
+    /// <summary>
+    /// Whether probes inside geometry or with no surface within a cell of them turn off (default true; M23b B3b): an off
+    /// probe traces only its fixed rays (to notice when it is needed again), skips the update and doesn't light surfaces.
+    /// </summary>
+    public bool ProbeClassification { get; set; } = true;
+
+    /// <summary>How far relocation may move a probe from its grid point, as a fraction of <see cref="ProbeSpacing"/> (default 0.45), 0..0.5.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..0.5.</exception>
+    public float MaxProbeOffset
+    {
+        get => _maxOffset;
+        set => _maxOffset = Fraction(value, 0.5f);
+    }
+
+    /// <summary>
+    /// How close a surface may be to a probe before relocation pushes the probe away, as a fraction of
+    /// <see cref="ProbeSpacing"/> (default 0.25), 0..0.5.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..0.5.</exception>
+    public float ProbeClearance
+    {
+        get => _clearance;
+        set => _clearance = Fraction(value, 0.5f);
+    }
+
+    /// <summary>
+    /// The share of a probe's fixed rays that must hit back faces for it to count as inside geometry (default 0.25), 0..1:
+    /// relocation then moves it out, and classification turns it off if it is still inside.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..1.</exception>
+    public float BackfaceThreshold
+    {
+        get => _backface;
+        set => _backface = Fraction(value, 1f);
+    }
+
+    /// <summary>
+    /// Every how many frames each probe updates (default 1: all every frame), 1..8 (M23b B3b). At N, a different 1/N of
+    /// the probes (interleaved) traces and blends each frame, so the rays and the update cost about 1/N, and the light
+    /// follows changes N times slower (<see cref="Hysteresis"/> applies per update). Probes that wrap around as the volume
+    /// scrolls update at once.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 1..8.</exception>
+    public int UpdatePeriod
+    {
+        get => _period;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 8);
+            _period = value;
+        }
+    }
+
+    /// <summary>
+    /// Whether a probe ray's hit adds its material's emitted colour (<see cref="Material.EmissiveColor"/> times
+    /// <see cref="Material.EmissiveIntensity"/>, or a model material's emissive factor; default true; M23b B3b), so
+    /// glowing surfaces light their surroundings. Emission maps aren't read: the factor stands for the whole surface.
+    /// </summary>
+    public bool Emission { get; set; } = true;
+
     /// <summary>The number of probes in the volume.</summary>
     public int ProbeCount => _x * _y * _z;
+
+    private static float Fraction(float value, float max)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(value);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(value, max);
+        return value;
+    }
 
     private static int Count(int value)
     {
