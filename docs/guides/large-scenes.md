@@ -299,6 +299,9 @@ and scatter culling allocate nothing.
 
 ## GPU-driven meshlets (native Vulkan)
 
+Meshlets are **opt-in** for now: without Hi-Z occlusion culling they can cost more GPU time than the classic path on
+dense scenes (the Showcase meadow measured slower), so measure your scene with `FrameTimeProbe` before turning them on.
+
 On the native Vulkan backend, when the GPU has mesh shaders (`VK_EXT_mesh_shader`: NVIDIA Turing and newer, AMD RDNA2
 and newer, Intel Arc, lavapipe), static meshes are cut into **meshlets** of up to 64 vertices and 124 triangles. A task
 shader culls each meshlet against the view frustum and, where the material culls back faces, by its normal cone; a mesh
@@ -307,8 +310,8 @@ only how much of the mesh reaches the rasterizer. On SDL3, raylib and GPUs witho
 the classic path.
 
 ```csharp
-// Settings are read when meshes upload: insert your own before ClientPlugin to change the defaults.
-app.Resources.Insert(new MeshletRendering { MinTriangles = 512, ConeCulling = true });
+// Settings are read when meshes upload: insert your own before ClientPlugin to turn meshlets on.
+app.Resources.Insert(new MeshletRendering { Mode = MeshletRenderingMode.Auto, MinTriangles = 512, ConeCulling = true });
 
 // Later: off and on again at run time (meshes keep their meshlet buffers), and the counters.
 var meshlets = app.Resources.Get<MeshletRendering>();
@@ -319,7 +322,7 @@ Console.WriteLine($"{stats.MeshletDraws} meshlet draws, {stats.MeshletsSubmitted
 
 | Setting | Default | What it does |
 |---|---|---|
-| `Mode` | `Auto` | `Auto`: meshlets where the device has mesh shaders; `Off`: always the classic path |
+| `Mode` | `Off` | `Auto`: meshlets where the device has mesh shaders; `Off`: always the classic path |
 | `MinTriangles` | 256 | smaller meshes keep the classic path (read at upload) |
 | `FrustumCulling`, `ConeCulling` | `true` | the task shader's two tests |
 | `CpuStatistics` | `false` | also counts frustum- and cone-culled meshlets on the CPU into `RenderStats` (costs CPU time) |

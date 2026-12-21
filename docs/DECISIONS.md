@@ -1287,3 +1287,9 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
     - Goldens: SDL3 and raylib identical. Native within 1 LSB on 4 Forest scenes (embers, fireflies).
     - Forest overview: native about 0.1 ms slower on the CPU than A6c (batch v2 path, to tune later). SDL3 is 1.18 ms.
     - Showcase is level.
+- **A7 addendum (meshlets):**
+  - **meshoptimizer:** v1.3 (commit `9e1f07b`), vendored with SHA-256 pins behind a checking C wrapper (`yeti_meshopt`) and built per RID by `build-natives.yml`. It ships only in `Yeti.Import`.
+  - **Import:** the meshlet stream is a GLB extension (`YETI_meshlets` v1, used but not required), with 64 vertices / 124 triangles, cone weight 0.25. FBX output carries it too (`FbxProcessor.Version` 2). Meshes without it get meshlets built at load on the native tier.
+  - **Drawing:** the task shader does frustum and cone culling. The mesh stage mirrors the vertex shader and reuses the lit and shadow fragment shaders, bit-exact. Eligible draws are static, opaque, ≥ 256 triangles, single or instanced.
+  - **Default:** `MeshletRendering.Mode` is `Off` (opt-in), a deviation from the design's `Auto`. On the Showcase meadow meshlets cost 0.3–1.9 ms of extra camera-pass GPU time without Hi-Z. The Showcase turns them on to compare.
+  - **Deferred to M23b B0:** two-pass Hi-Z occlusion (to avoid popping), the compute + `drawIndexedIndirectCount` fallback for GPUs without mesh shaders, then reconsidering the default.

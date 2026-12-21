@@ -196,11 +196,11 @@ public class MeshletTests
         var device = new RecordingDevice(); // a v1 device: the portable tier
         Assert.False(GpuInterop.MeshletsSupported(device));
         var settings = new MeshletRendering();
-        Assert.Equal(MeshletRenderingMode.Auto, settings.Mode);
+        Assert.Equal(MeshletRenderingMode.Off, settings.Mode); // opt-in until Hi-Z culling lands (D-077 A7)
         Assert.Equal(256, settings.MinTriangles);
-        Assert.True(settings.Enabled || MeshletRendering.SwitchedOff);
-        settings.Mode = MeshletRenderingMode.Off;
         Assert.False(settings.Enabled);
+        settings.Mode = MeshletRenderingMode.Auto;
+        Assert.True(settings.Enabled || MeshletRendering.SwitchedOff);
         Assert.Throws<ArgumentOutOfRangeException>(() => settings.MinTriangles = -1);
     }
 }

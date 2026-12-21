@@ -58,6 +58,8 @@ var config = new WindowConfig { Width = 1280, Height = 720, Title = "Yeti: Showc
 if (options.FrameTimes > 0 || options.Measure != null) config = config with { VSync = false, TargetFps = 0 };
 if (Yeti.Samples.WindowArgs.ParseBackend(args) == null) config = config with { Backend = Yeti.Backend.Sdl3.Sdl3Backend.Create() }; // sdl3 by default
 if (options.Bench > 0) config = config with { VSync = false, TargetFps = 0 };
+// GPU meshlets (native Vulkan, opt-in in the engine): on here so the panel can compare them; read at mesh upload.
+app.Resources.Insert(new MeshletRendering { Mode = MeshletRenderingMode.Auto });
 app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(config, args)))
     .AddPlugin(new Yeti.UI.Settings.SettingsMenuPlugin());
 

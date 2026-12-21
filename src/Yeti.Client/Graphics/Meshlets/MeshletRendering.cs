@@ -3,13 +3,14 @@ namespace Yeti.Graphics;
 /// <summary>When the 3D renderer draws static meshes as GPU-culled meshlets (<see cref="MeshletRendering.Mode"/>).</summary>
 public enum MeshletRenderingMode
 {
-    /// <summary>Never: every mesh draws through the classic vertex path.</summary>
+    /// <summary>Never: every mesh draws through the classic vertex path. The default until meshlets are tuned (Hi-Z culling).</summary>
     Off,
 
     /// <summary>
     /// On the native Vulkan backend's full tier when the GPU has mesh shaders (D-077): static, opaque meshes of at least
     /// <see cref="MeshletRendering.MinTriangles"/> triangles drawn with the built-in lit and shadow shaders are culled per
-    /// meshlet on the GPU. Elsewhere (SDL3, raylib, GPUs without mesh shaders) quietly the classic path. The default.
+    /// meshlet on the GPU. Elsewhere (SDL3, raylib, GPUs without mesh shaders) quietly the classic path. Opt-in: set it
+    /// before meshes upload.
     /// </summary>
     Auto,
 }
@@ -34,8 +35,12 @@ public sealed class MeshletRendering
 {
     private int _minTriangles = 256;
 
-    /// <summary>When meshes draw as meshlets (default <see cref="MeshletRenderingMode.Auto"/>).</summary>
-    public MeshletRenderingMode Mode { get; set; } = MeshletRenderingMode.Auto;
+    /// <summary>
+    /// When meshes draw as meshlets (default <see cref="MeshletRenderingMode.Off"/>: without Hi-Z occlusion culling, meshlets
+    /// can cost more GPU time than the classic path on dense scenes). Read when meshes upload: set it before they load, then
+    /// <see cref="MeshletRenderingMode.Off"/> and back switch already uploaded meshes at run time.
+    /// </summary>
+    public MeshletRenderingMode Mode { get; set; } = MeshletRenderingMode.Off;
 
     /// <summary>
     /// Meshes with fewer triangles keep the classic path (default 256: a couple of meshlets gain nothing from culling and

@@ -105,7 +105,7 @@ public class VulkanMeshletDeviceTests
             new() { World = Matrix4x4.CreateScale(0.5f) * Matrix4x4.CreateTranslation(-0.8f, 0.3f, 0.5f), Color = InstanceData.Pack(new Color(120, 255, 180, 255)) },
         ];
 
-        var draws = new MeshDraw { Meshlets = new MeshletRendering() };
+        var draws = new MeshDraw { Meshlets = new MeshletRendering { Mode = MeshletRenderingMode.Auto } };
         var recorder = new FrameRecorder(device);
         ImageData? a = null, b = null;
         GpuInterop.Recorder = recorder;
