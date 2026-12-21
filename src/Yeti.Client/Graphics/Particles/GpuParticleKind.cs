@@ -66,6 +66,21 @@ internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableK
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
+        // M23b B4: particles shade at their own rate (VariableRateShading.ParticleRate; nothing unless the camera runs VRS).
+        var draws = _shader.MeshDraw;
+        draws.SetDrawShadingRate(draws.ParticleShadingRate);
+        try
+        {
+            DrawParticles(run);
+        }
+        finally
+        {
+            draws.ResetDrawShadingRate();
+        }
+    }
+
+    private void DrawParticles(ReadOnlySpan<RenderItem3D> run)
+    {
         var meshes = _shader.MeshDraw;
         if (!meshes.Active || _particles.GpuSim is not { } gpu || gpu.DeviceSource() is not { } device) return;
         // The camera's axes from its view (raylib order): rows are its right, up and back axes (see ParticleKind3D).

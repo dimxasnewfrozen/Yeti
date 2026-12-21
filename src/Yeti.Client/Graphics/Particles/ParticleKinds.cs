@@ -258,6 +258,21 @@ internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
+        // M23b B4: particles shade at their own rate (VariableRateShading.ParticleRate; nothing unless the camera runs VRS).
+        var draws = _shader.MeshDraw;
+        draws.SetDrawShadingRate(draws.ParticleShadingRate);
+        try
+        {
+            DrawParticles(run);
+        }
+        finally
+        {
+            draws.ResetDrawShadingRate();
+        }
+    }
+
+    private void DrawParticles(ReadOnlySpan<RenderItem3D> run)
+    {
         // The camera's view (raylib order), stored transposed relative to System.Numerics: its rows are the camera's
         // right, up and back axes in world space. Batch3D in the camera's pass, depth-tested, no depth write.
         var meshes = _shader.MeshDraw;

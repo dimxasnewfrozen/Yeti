@@ -308,6 +308,7 @@ internal sealed partial class MeshDraw
         _cmd = cmd;
         _view = view;
         _inCamera = true;
+        TakeCameraShadingRate(color.IsNull); // M23b B4: the camera's rate image on every section
         BeginV2(cmd, color.IsNull, target.Height); // M23 A6c
         BeginOcclusion(device, cmd, color.IsNull ? default : depth); // M23b B0 (not the window's own depth)
         if (targetClear is { } whole)
@@ -415,6 +416,7 @@ internal sealed partial class MeshDraw
             cmd.BindStorage(_clusterBindings);
         }
         if (!_depthOnly && !_fogHeader.IsNull) BindFog(cmd);
+        ReapplyDrawShadingRate(); // M23b B4
     }
 
     private void BindFog(ICommandList cmd)
@@ -454,6 +456,7 @@ internal sealed partial class MeshDraw
         _rt = default;
         _gi = default;
         _rtStamp = 0;
+        EndCameraShadingRate(); // M23b B4
     }
 
     /// <summary>Whether the open camera writes motion vectors and the reflections' surface (M22 S4).</summary>

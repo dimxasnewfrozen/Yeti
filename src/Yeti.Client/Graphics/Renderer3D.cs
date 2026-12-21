@@ -294,6 +294,12 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>The frame's ray-traced effects (M23b B2): shadows here, occlusion and reflections in the post-processor; null for none.</summary>
     internal RayTracedFrame? RayTraced { get; set; }
 
+    /// <summary>Variable-rate shading's rate images (M23b B4), built before each camera's pass; null for none.</summary>
+    internal ShadingRateImages? VariableRate { get; set; }
+
+    /// <summary>Draws the variable-rate shading debug view of <paramref name="view"/> over <paramref name="output"/> (after the camera, outside any pass).</summary>
+    internal void DrawVariableRateDebug(in CameraView view, in RenderSurface output, Batch2D batch) => VariableRate?.DrawDebug(view, output, batch);
+
     /// <summary>
     /// What a ray-traced reflection's hit is lit by (M23b B2): the shadow-casting directional light (else the first),
     /// towards it, and the ambient from above and below, all linear (the lit shaders' display values decoded).
@@ -323,6 +329,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     {
         RayTracing?.Update(_queue.Items, _kinds);
         RayTraced?.BeginFrame(); // M23b B2: which ray-traced effects run this frame
+        VariableRate?.BeginFrame(); // M23b B4: whether variable-rate shading runs this frame
     }
 
     /// <summary>The 3D batch for the sky, debug shapes, billboards and ribbons on the device (M19 S7d); null: they aren't drawn.</summary>
@@ -527,6 +534,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         RayTracing?.Release();
         RayTracingDebug?.Unload();
         RayTraced?.Release();
+        VariableRate?.Release();
         Ibl?.Unload();
         Clusters?.Unload();
         Fog?.Unload();
@@ -894,6 +902,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         if (!DeviceTarget(surface, out var color, out var depth)) return;
         var shadowed = _shadows.Active;
         var localShadowed = _local.SpotCount + _local.PointCount > 0;
+        PrepareVariableRate(view, surface, pixels, color, depth, temporal); // M23b B4: outside any pass
         if (!BeginDevicePass(view, surface, pixels, color, depth, shadowed, localShadowed, temporal.GBuffer, out var viewState)) return;
         if (RayTraced is { Shadows: true } traced && !_bakingProbe)
         {
@@ -907,7 +916,9 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
         var projection = surface.Projection(view.Projection);
         var viewMatrix = view.View;
+        meshes.SetDrawShadingRate(meshes.SkyShadingRate); // M23b B4: the sky's own rate (nothing unless the camera runs VRS)
         DrawSky(view, viewMatrix, projection); // M18: the background, before anything else
+        meshes.ResetDrawShadingRate();
 
         var frustum = Frustum.From(view.ViewProjection); // once per camera: lights and items cull against it
         BeginLights(view, frustum, viewState.FlipY);
@@ -920,7 +931,12 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades);
             foreach (var kind in _kinds) kind.BeginView(view);
             DrawItems(view, frustum, surface, viewMatrix * projection);
-            if (Batch3D != null) draw.Execute3D(view.LayerMask, Batch3D, meshes); // M19 S7d: in the camera's pass
+            if (Batch3D != null)
+            {
+                meshes.SetDrawShadingRate(ShadingRate.Rate1x1, ShadingRateCombiner.Keep); // M23b B4: debug shapes, billboards and text stay sharp
+                draw.Execute3D(view.LayerMask, Batch3D, meshes); // M19 S7d: in the camera's pass
+                meshes.ResetDrawShadingRate();
+            }
             pass.Stage = RenderStage.AfterScene;
             pipeline.RunPasses(RenderStage.AfterScene, pass);
         }
@@ -930,6 +946,29 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             pass.End();
             meshes.EndCamera();
         }
+    }
+
+    /// <summary>
+    /// M23b B4: builds the camera's shading-rate image (outside any pass) and hands it to the next camera on the device, for
+    /// off-screen 3D cameras while variable-rate shading runs (not probe bakes, not the window).
+    /// </summary>
+    private void PrepareVariableRate(in CameraView view, in RenderSurface surface, RectI pixels, GpuTexture color, GpuTexture depth, in TemporalFrame temporal)
+    {
+        var meshes = shader.MeshDraw;
+        var vrs = VariableRate;
+        if (vrs is not { Active: true } || _bakingProbe || color.IsNull || GpuInterop.Commands(GpuInterop.Device) is not { } cmd)
+        {
+            meshes.SetNextCameraShadingRate(default, false);
+            return;
+        }
+        var settings = vrs.Settings;
+        meshes.SkyShadingRate = VariableRateShading.RateOf(settings.SkyRate);
+        meshes.ParticleShadingRate = VariableRateShading.RateOf(settings.ParticleRate);
+        var (header, volume) = _viewFog && Fog != null ? Fog.Bindings(true) : default;
+        var inputs = new ShadingRateImages.Inputs(color, temporal.Active ? temporal.GBuffer.Velocity : default, depth, header, volume);
+        var drawn = view.View * surface.Projection(view.Projection);
+        var rates = vrs.Build(cmd, view, surface.PixelWidth, surface.PixelHeight, pixels, inputs, drawn);
+        meshes.SetNextCameraShadingRate(rates, true);
     }
 
     /// <summary>

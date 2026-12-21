@@ -181,6 +181,12 @@ public sealed record QualityTier(string Name)
     /// <summary>Whether ray-traced effects at <see cref="RayTracingResolution.Auto"/> trace at full resolution (Ultra); else half. Default false.</summary>
     public bool RayTracingFullResolution { get; init; }
 
+    /// <summary>
+    /// Whether variable-rate shading in <see cref="VariableRateShadingMode.Auto"/> may run (M23b B4; Low and Medium among
+    /// the default tiers, where frame time matters more than the last detail). Default true.
+    /// </summary>
+    public bool VariableRateShading { get; init; } = true;
+
     /// <summary>Multiplies <see cref="Lods.Bias"/>: below 1 drops detail sooner. Default 1.</summary>
     public float LodBias { get; init; } = 1;
 
@@ -278,12 +284,12 @@ public sealed class QualityTiers
             GpuFoliageInstances = 0, FoliageDensity = 0.7f, FoliageDistance = 0.8f,
             RayTracedShadows = false, RayTracedAmbientOcclusion = false, RayTracedReflections = false, RayTracedGlobalIllumination = false,
         },
-        new("High") { ShadowResolution = 2048, DepthOfField = false, RayTracedReflections = false, RayTracedGlobalIllumination = false },
+        new("High") { ShadowResolution = 2048, DepthOfField = false, RayTracedReflections = false, RayTracedGlobalIllumination = false, VariableRateShading = false },
         new("Ultra")
         {
             ShadowDistance = 1.25f, LodBias = 1.25f, CullDistanceScale = 1.25f, TextureBudgetBytes = 2L << 30, GpuParticleCapacity = 2_000_000,
             GpuFoliageInstances = 1_048_576, FoliageDensity = 1.25f, FoliageDistance = 1.25f, SsrFullResolution = true,
-            VolumetricFogFullResolution = true, RayTracingFullResolution = true,
+            VolumetricFogFullResolution = true, RayTracingFullResolution = true, VariableRateShading = false,
         },
     ];
 
@@ -408,6 +414,9 @@ public sealed class RenderQuality
     /// <summary>Whether ray-traced effects at <see cref="RayTracingResolution.Auto"/> trace at full resolution (the Ultra tier). Default false.</summary>
     public bool RayTracingFullResolution { get; set; }
 
+    /// <summary>Whether variable-rate shading in <see cref="VariableRateShadingMode.Auto"/> may run (M23b B4). Default true.</summary>
+    public bool VariableRateShading { get; set; } = true;
+
     /// <summary>Multiplies <see cref="Lods.Bias"/>. Default 1.</summary>
     public float LodBias { get; set; } = 1;
 
@@ -461,6 +470,7 @@ public sealed class RenderQuality
         RayTracedReflections = tier.RayTracedReflections;
         RayTracedGlobalIllumination = tier.RayTracedGlobalIllumination;
         RayTracingFullResolution = tier.RayTracingFullResolution;
+        VariableRateShading = tier.VariableRateShading;
         LodBias = tier.LodBias;
         ScatterDensity = tier.ScatterDensity;
         CullDistanceScale = tier.CullDistanceScale;
@@ -480,7 +490,7 @@ public sealed class RenderQuality
         ShadowDistanceScale = 1;
         Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = Gtao = ExposureHistogram = DepthOfField = ClusteredLighting = Taa = Ssr = VolumetricFog = true;
         SsrFullResolution = VolumetricFogFullResolution = RayTracingFullResolution = false;
-        RayTracedShadows = RayTracedAmbientOcclusion = RayTracedReflections = RayTracedGlobalIllumination = true;
+        RayTracedShadows = RayTracedAmbientOcclusion = RayTracedReflections = RayTracedGlobalIllumination = VariableRateShading = true;
         LodBias = ScatterDensity = CullDistanceScale = 1;
         MaxParticlesPerEmitter = int.MaxValue;
         MaxGpuParticles = int.MaxValue;

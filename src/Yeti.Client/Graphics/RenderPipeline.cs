@@ -277,12 +277,14 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                 profiling?.End(RenderPassTiming.Post);
                 if (pipeline.HasPasses(RenderStage.AfterPostProcess)) ScreenStage(RenderStage.AfterPostProcess, view, output);
                 if (view.Is3D) renderer3D!.DrawRayTracingDebug(view, output, _batch); // M23b B1: YETI_DEBUG_RT_VIEW
+                if (view.Is3D) renderer3D!.DrawVariableRateDebug(view, output, _batch); // M23b B4: YETI_DEBUG_VRS_VIEW
                 continue;
             }
             DrawAny(view, output.WithClear(firstClear));
             ScreenStage(RenderStage.BeforePostProcess, view, output);
             ScreenStage(RenderStage.AfterPostProcess, view, output);
             if (view.Is3D) renderer3D!.DrawRayTracingDebug(view, output, _batch);
+            if (view.Is3D) renderer3D!.DrawVariableRateDebug(view, output, _batch);
         }
     }
 

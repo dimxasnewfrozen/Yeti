@@ -204,6 +204,10 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         post.RayTraced = rayTraced;
         post.HitLighting = renderer3D.ReflectionLighting;
         lit.MeshDraw.Log = rayTracingLog;
+        // M23b B4: variable-rate shading (off by default; native Vulkan with VK_KHR_fragment_shading_rate).
+        var variableRate = app.Resources.GetOrInsert(() => new VariableRateShading());
+        variableRate.ApplySwitch(Environment.GetEnvironmentVariable(VariableRateShading.EnableVariable)); // an A/B switch
+        renderer3D.VariableRate = new ShadingRateImages(variableRate) { Quality = quality, Log = app.CreateLogger<VariableRateShading>() };
         // M22 S5 (D-076): clustered lighting on devices with compute and storage buffers (SDL3); the uniform arrays elsewhere.
         var lightingLog = app.CreateLogger<Lighting>();
         Action<string> lightingWarning = message => lightingLog.LogWarning("{Message}", message);
@@ -244,6 +248,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             {
                 post.Load(a.Log);
                 rayTracing.Supported = RayTracedFrame.DeviceSupports(GpuInterop.HasDevice ? GpuInterop.Device : null); // M23b B2
+                variableRate.Supported = ShadingRateImages.DeviceSupports(GpuInterop.HasDevice ? GpuInterop.Device : null); // M23b B4
                 sky.Load(a.Log);
                 ibl.Load(a.Log);
                 decalRenderer.Attach(a, a.Log);
