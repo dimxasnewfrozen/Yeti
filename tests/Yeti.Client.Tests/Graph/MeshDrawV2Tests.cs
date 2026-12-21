@@ -859,6 +859,41 @@ public class MeshDrawV2Tests
         Assert.Empty(s.Device.Validate());
     }
 
+    [Fact]
+    public void Kernel_families_come_from_the_v1_declarations_and_v2_dispatches_declare_their_reads_in_compute_passes()
+    {
+        var family = BatchInterface2.KernelFamily("exposure_adapt.comp");
+        foreach (var name in new[] { "meterRange", "evRange", "keep", "speed", "snap", "yetiBuffers", "yetiImages" })
+            Assert.True(family.Layout.IndexOf(name) >= 0, name);
+        Assert.Equal(["previous"], family.Samplers!);
+        Assert.Contains("#define previous yetiDrawTexture(0)", family.Glsl, StringComparison.Ordinal);
+        foreach (var file in BatchInterface2.PostKernels)
+        {
+            Assert.DoesNotContain("YETI_V2", LitShader.ReadResource(file), StringComparison.Ordinal);
+            Assert.Contains("YETI_V2", LitShader.ReadResourceRaw(file), StringComparison.Ordinal);
+        }
+
+        // The recorder takes push constants and heap uses in compute passes (M23 A6d) and declares the heap reads.
+        var s = Make();
+        var bins = s.Device.CreateBuffer(new BufferDesc(1024, BufferUsage.Storage, Name: "bins"));
+        var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
+        s.Recorder.Begin(frame);
+        s.Recorder.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(s.Color, LoadOp.Clear), default, Name: "camera"));
+        s.Recorder.EndRenderPass();
+        s.Recorder.BeginComputePass([StorageBinding.Of(0, bins)], "exposure histogram");
+        s.Recorder.UseHeap([HeapUse.Sampled(s.Color)]);
+        s.Recorder.PushConstants([7, 0, 0, 0, 3, 0, 0, 0]);
+        s.Recorder.Dispatch(4, 4);
+        s.Recorder.EndComputePass();
+        s.Recorder.Execute();
+        s.Device.EndFrame(frame);
+        Assert.True(s.Recorder.LastFrameUsedGraph, string.Join("; ", s.Recorder.Graph.Errors));
+        Assert.Contains(Enumerable.Range(0, s.Recorder.Graph.PassCount).Select(s.Recorder.Graph.DescribePass),
+            p => p.Contains("exposure histogram", StringComparison.Ordinal) && p.Contains("Sampled:scene", StringComparison.Ordinal));
+        Assert.Contains("push 0 8 0700000003000000", s.V2.Log);
+        Assert.Throws<InvalidOperationException>(() => s.Recorder.PushConstants([0, 0, 0, 0])); // outside any pass
+    }
+
     /// <summary>A value written as TerrainKind writes it in a v2 camera: into the block only (<see cref="GpuProgram.Stage"/>).</summary>
     private static void Stage(GpuProgram program, string member, Vector3 value)
     {

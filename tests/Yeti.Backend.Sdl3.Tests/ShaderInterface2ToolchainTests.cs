@@ -291,4 +291,20 @@ public class ShaderInterface2ToolchainTests
             Assert.Contains(result.Program!.Reflection.Inputs, i => i.Name == "vertexTexCoord" && i.Location == AttributeLocations.TexCoord);
         }
     }
+
+    /// <summary>
+    /// M23 A6d: the post stack's kernels (the exposure histogram and adaptation, the reflection trace) compile as v2 compute
+    /// programs for the full tier, against their generated kernel families.
+    /// </summary>
+    [Fact]
+    public void The_post_kernels_v2_twins_compile_for_the_full_tier()
+    {
+        foreach (var file in Yeti.Graphics.BatchInterface2.PostKernels)
+        {
+            var family = Yeti.Graphics.BatchInterface2.KernelFamily(file);
+            var source = ShaderInterface2.PrepareCompute(Yeti.Graphics.LitShader.ReadResourceRaw(file), "", family.Include, ShaderTarget2.Full);
+            var result = NativeShaderCompiler.CompileComputeUncached(new ComputeShaderDesc(source, file));
+            Assert.True(result.Shader != null, file + ": " + result.Log);
+        }
+    }
 }

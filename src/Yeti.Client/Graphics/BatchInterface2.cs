@@ -168,6 +168,57 @@ internal static class BatchInterface2
             Batch2D.DefaultFamily.Include);
     }
 
+    // ---------------------------------------------------------------- compute kernels
+
+    /// <summary>The heap buffers and storage images a kernel record names, by the v1 storage slot each one was bound to.</summary>
+    public const int KernelSlots = 8;
+
+    /// <summary>
+    /// The record family of the compute kernel <paramref name="file"/> (an embedded engine kernel), generated from its v1
+    /// declarations as a batch family is: its uniforms and samplers (by slot), plus <c>yetiBuffers</c> and
+    /// <c>yetiImages</c>, the heap indices of what the v1 kernel bound at each storage slot (its v2 branch declares the heap
+    /// aliases and reads them). Cached.
+    /// </summary>
+    public static V2DrawInterface KernelFamily(string file)
+    {
+        lock (Families)
+        {
+            var key = "kernel|" + file;
+            if (Families.TryGetValue(key, out var family)) return family;
+            var source = ShaderPreprocessor.PrepareCompute(LitShader.ReadResource(file), "", GpuProgram.EngineInclude, GpuConventions.Native);
+            var reflection = GlslDeclarations.ReflectCompute(source);
+            var members = new List<RecordMember>();
+            var fromBlock = new List<string>();
+            foreach (var u in reflection.Members)
+            {
+                _ = Std430Layout.SizeAlign(u.Type);
+                members.Add(new RecordMember(u.Name, u.Type, Math.Max(1, u.ArrayLength)));
+                fromBlock.Add(u.Name);
+            }
+            members.Add(new RecordMember("yetiTextures", UniformType.Int, LitInterface2.Units));
+            members.Add(new RecordMember("yetiSamplers", UniformType.Int, LitInterface2.Units));
+            members.Add(new RecordMember("yetiBuffers", UniformType.Int, KernelSlots));
+            members.Add(new RecordMember("yetiImages", UniformType.Int, KernelSlots));
+            var extra = new StringBuilder();
+            extra.Append("// The kernel's samplers by slot, each with the sampler its v1 unit gave it; its storage by v1 slot in yetiBuffers, yetiImages.\n");
+            extra.Append("#define yetiDrawTexture(slot) sampler2D(yetiHeapTextures[yetiDraw.yetiTextures[slot]], yetiHeapSamplers[yetiDraw.yetiSamplers[slot]])\n");
+            var names = new List<string>();
+            foreach (var t in reflection.Textures)
+            {
+                if (t.Count > 1) throw new NotSupportedException($"{file}: the sampler array {t.Name} has no v2 form.");
+                extra.Append("#define ").Append(t.Name).Append(" yetiDrawTexture(").Append(names.Count.ToString(CultureInfo.InvariantCulture)).Append(")\n");
+                names.Add(t.Name);
+            }
+            family = new V2DrawInterface(file, new Std430Layout("YetiDrawRecord", members), fromBlock, extra.ToString(),
+                ["yetiTextures", "yetiSamplers", "yetiBuffers", "yetiImages"], Platform, [.. names]);
+            Families[key] = family;
+            return family;
+        }
+    }
+
+    /// <summary>The post stack's kernels that dispatch through v2 twins on the full tier (the exposure histogram meter, the reflection trace).</summary>
+    public static readonly string[] PostKernels = ["exposure_histogram.comp", "exposure_adapt.comp", "ssr_trace.comp"];
+
     /// <summary><c>YETI_DEBUG_NO_V2_2D=1</c> keeps Batch2D's default shader (sprites, text, UI, shapes, billboards) on the v1 path (M23 A6d, A/B runs).</summary>
     public const string NoV2Batch2DVariable = "YETI_DEBUG_NO_V2_2D";
 }

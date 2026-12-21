@@ -693,6 +693,95 @@ public class VulkanMeshV2DeviceTests
         Assert.True(device.Native.Instance.ValidationErrors == 0, $"{device.Native.Instance.ValidationErrors} Vulkan validation errors (see the log)");
     }
 
+    /// <summary>
+    /// M23 A6d: the auto-exposure histogram meter's kernels on their v2 twins (one record each, the scene, the bins and the
+    /// adapted state through the heap, in the recorder's graph compute passes): the adapted EV is the v1 kernels' bit for bit.
+    /// </summary>
+    [Fact]
+    public void The_exposure_kernels_v2_twins_meter_the_same_ev_as_the_v1_kernels()
+    {
+        using var device = Make();
+        var log = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+        (GpuShader Shader, GpuComputePipeline Pipeline, ShaderReflection Reflection, KernelTwin Twin) Kernel(string file)
+        {
+            var v1 = device.CreateComputeShader(new ComputeShaderDesc(PostProcessor.PrepareKernel(file, device.Conventions), file));
+            Assert.True(v1.Ok, v1.Log);
+            var twin = KernelTwin.Create(device, file, v1.Reflection!, log);
+            Assert.NotNull(twin);
+            return (v1.Shader, device.GetComputePipeline(new ComputePipelineDesc(v1.Shader)), v1.Reflection!, twin);
+        }
+        var histogram = Kernel("exposure_histogram.comp");
+        var adapt = Kernel("exposure_adapt.comp");
+        var pixels = new Half[Size * Size * 4];
+        for (var i = 0; i < Size * Size; i++) (pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2], pixels[i * 4 + 3]) = ((Half)(i % 37 / 9f), (Half)(i % 11 / 4f), (Half)0.2f, Half.One);
+        var scene = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "scene"));
+        device.UploadTexture(scene, new TextureRegion(0, 0, Size, Size), MemoryMarshal.AsBytes(pixels.AsSpan()));
+        var previous = device.CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba32F, Name: "previous"));
+        device.UploadTexture(previous, new TextureRegion(0, 0, 1, 1), MemoryMarshal.AsBytes(new float[] { 1.5f, 0, 0, 1 }.AsSpan()));
+        var point = device.GetSampler(new SamplerDesc(Filter.Nearest, Filter.Nearest, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp));
+
+        float Meter(bool v2)
+        {
+            var bins = device.CreateBuffer(new BufferDesc(256 * 4, BufferUsage.Storage, Name: "bins"), new byte[256 * 4]);
+            var state = device.CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba32F, TextureUsage.Sampled | TextureUsage.Storage, Name: "state"));
+            var histogramBlock = new byte[Math.Max(16, histogram.Reflection.BlockSize)];
+            var adaptBlock = new byte[Math.Max(16, adapt.Reflection.BlockSize)];
+            var hw = new UniformWriter(histogram.Shader, histogram.Reflection, histogramBlock);
+            hw.Set(histogram.Reflection.Find("rect"), 0, 0, Size, Size);
+            hw.Set(histogram.Reflection.Find("meterRange"), new Vector2(-8f, 12f));
+            hw.Set(histogram.Reflection.Find("metering"), 1);
+            hw.Set(histogram.Reflection.Find("decode"), 1);
+            var aw = new UniformWriter(adapt.Shader, adapt.Reflection, adaptBlock);
+            aw.Set(adapt.Reflection.Find("meterRange"), new Vector2(-8f, 12f));
+            aw.Set(adapt.Reflection.Find("evRange"), new Vector2(-4f, 10f));
+            aw.Set(adapt.Reflection.Find("keep"), new Vector2(0.1f, 0.9f));
+            aw.Set(adapt.Reflection.Find("speed"), new Vector3(3f, 1f, 0.016f));
+            aw.Set(adapt.Reflection.Find("snap"), 0);
+            static void PushAll(ICommandList cmd, GpuShader shader, ShaderReflection reflection, byte[] block)
+            {
+                var all = new UniformWriter(shader, reflection, block);
+                all.Include(ulong.MaxValue, true);
+                cmd.PushUniforms(all.Done());
+            }
+            var sceneUnit = histogram.Reflection.FindTexture("sceneColor");
+            var previousUnit = adapt.Reflection.FindTexture("previous");
+            var image = Frame(device, cmd =>
+            {
+                var list = (ICommandListV2)cmd;
+                ReadOnlySpan<StorageBinding> writes = [StorageBinding.Of(0, bins)];
+                cmd.BeginComputePass(writes, "exposure histogram");
+                if (v2) histogram.Twin.Dispatch(cmd, list, histogramBlock, [new TextureBinding(sceneUnit, scene, point)], writes, writes, Size / 16, Size / 16, 1, device.Frame);
+                else
+                {
+                    cmd.BindComputePipeline(histogram.Pipeline);
+                    cmd.BindTextures([new TextureBinding(sceneUnit, scene, point)]);
+                    PushAll(cmd, histogram.Shader, histogram.Reflection, histogramBlock);
+                    cmd.Dispatch(Size / 16, Size / 16);
+                }
+                cmd.EndComputePass();
+                ReadOnlySpan<StorageBinding> adaptWrites = [StorageBinding.Of(0, bins), StorageBinding.Of(1, state)];
+                cmd.BeginComputePass(adaptWrites, "exposure adapt");
+                if (v2) adapt.Twin.Dispatch(cmd, list, adaptBlock, [new TextureBinding(previousUnit, previous, point)], adaptWrites, adaptWrites, 1, 1, 1, device.Frame);
+                else
+                {
+                    cmd.BindComputePipeline(adapt.Pipeline);
+                    cmd.BindTextures([new TextureBinding(previousUnit, previous, point)]);
+                    PushAll(cmd, adapt.Shader, adapt.Reflection, adaptBlock);
+                    cmd.Dispatch(1);
+                }
+                cmd.EndComputePass();
+            }, state);
+            return MemoryMarshal.Read<float>(image.Pixels);
+        }
+        var ev1 = Meter(v2: false);
+        var ev2 = Meter(v2: true);
+        Assert.NotEqual(1.5f, ev1); // it adapted towards the metered EV
+        Assert.Equal(BitConverter.SingleToInt32Bits(ev1), BitConverter.SingleToInt32Bits(ev2));
+        Assert.Equal(1, histogram.Twin.Dispatches);
+        device.Native.WaitIdle();
+        Assert.True(device.Native.Instance.ValidationErrors == 0, $"{device.Native.Instance.ValidationErrors} Vulkan validation errors (see the log)");
+    }
+
     /// <summary>One frame through a frame recorder (as the renderer records it), then <paramref name="readback"/>'s pixels (an empty image for none).</summary>
     private static ImageData Frame(VulkanGpuDevice device, Action<ICommandList> record, GpuTexture? readback)
     {

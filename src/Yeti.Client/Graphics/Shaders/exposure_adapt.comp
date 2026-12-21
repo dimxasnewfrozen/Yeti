@@ -4,6 +4,14 @@
 // exponentially (ExposureMath.Adapt) into the new state, and the bins are cleared for the next frame.
 layout(local_size_x = 256) in;
 
+#ifdef YETI_V2
+// M23 A6d: the engine's v2 kernel reads its values from its draw record, the bins and the state through the heap (KernelTwin).
+#include "yeti_v2_draw.glsl"
+layout(set = 0, binding = 3, std430) buffer YetiHistogramHeap { uint bins[256]; } yetiHistogramHeap[];
+layout(set = 0, binding = 2, rgba32f) uniform writeonly image2D yetiStateHeap[];
+#define bins (yetiHistogramHeap[yetiDraw.yetiBuffers[0]].bins)
+#define state (yetiStateHeap[yetiDraw.yetiImages[1]])
+#else
 layout(std430, binding = 0) buffer Histogram { uint bins[256]; };
 layout(rgba32f, binding = 1) writeonly uniform image2D state;
 
@@ -13,6 +21,7 @@ uniform vec2 evRange;         // the exposure's EV range
 uniform vec2 keep;            // the kept part of the weight: low, high (0..1)
 uniform vec3 speed;           // x: up, y: down (per second), z: the frame's seconds
 uniform int snap;             // 1: no history: take the target
+#endif
 
 shared uint counts[256];
 

@@ -102,6 +102,12 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         public int Find(string name) => Reflection.Find(name);
 
         public UniformWriter Begin() => new(Shader, Reflection, _block);
+
+        /// <summary>The uniform values as last written (M23 A6d: what the v2 twin's record copies).</summary>
+        public ReadOnlySpan<byte> Block => _block;
+
+        /// <summary>The kernel's v2 twin on the full tier (M23 A6d), or null.</summary>
+        public KernelTwin? V2 { get; set; }
     }
 
     /// <summary>The ambient occlusion a camera asks for, from <see cref="AmbientOcclusion"/> or the deprecated <c>PostProcess.Ssao</c>.</summary>
@@ -234,6 +240,8 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             kernels[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
         (_histogramKernel, _adaptKernel) = (kernels[0], kernels[1]);
+        // M23 A6d: on the native device's full tier both kernels dispatch through their v2 twins (KernelTwin).
+        for (var i = 0; i < kernels.Length; i++) kernels[i].V2 = KernelTwin.Create(device, KernelFiles[i], kernels[i].Reflection, log);
         // The bins start at zero (a load-time upload); the adaptation pass clears them after reading every frame.
         _histogram = device.CreateBuffer(new BufferDesc(HistogramBins * sizeof(uint), BufferUsage.Storage, Name: "exposure histogram"),
             new byte[HistogramBins * sizeof(uint)]);
@@ -316,6 +324,8 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             var device = GpuInterop.Device;
             if (_histogramKernel != null) device.Destroy(_histogramKernel.Shader);
             if (_adaptKernel != null) device.Destroy(_adaptKernel.Shader);
+            _histogramKernel?.V2?.Release(device);
+            _adaptKernel?.V2?.Release(device);
             if (!_histogram.IsNull) device.Destroy(_histogram);
         }
         _histogramKernel = _adaptKernel = null;
@@ -767,35 +777,52 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         if (histogram)
         {
             var rect = new Vector4((int)src.X, (int)src.Y, Math.Max(1, (int)src.Width), Math.Max(1, (int)src.Height));
+            // M23 A6d: on the full tier the kernels' v2 twins dispatch (one record each, everything through the heap). Each
+            // dependent dispatch keeps its own compute pass on both tiers: there they are graph passes, and the graph's
+            // barrier between them is the ordering.
+            var v2 = cmd is ICommandListV2 { DrawsV2: true } list && _histogramKernel!.V2 != null && _adaptKernel!.V2 != null ? list : null;
             var k = _histogramKernel!;
-            cmd.BeginComputePass([StorageBinding.Of(0, _histogram)], "exposure histogram");
+            ReadOnlySpan<StorageBinding> bins = [StorageBinding.Of(0, _histogram)];
+            cmd.BeginComputePass(bins, "exposure histogram");
             ComputePasses++;
-            cmd.BindComputePipeline(k.Pipeline);
             var unit = k.Reflection.FindTexture("sceneColor");
-            if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, _sceneColor, _pointClamp)]);
             var w = k.Begin();
             w.Set(k.Find("rect"), (int)rect.X, (int)rect.Y, (int)rect.Z, (int)rect.W);
             w.Set(k.Find("meterRange"), meterRange);
             w.Set(k.Find("metering"), e.Metering == MeteringMode.CentreWeighted ? 1 : 0);
             w.Set(k.Find("decode"), linear ? 1 : 0);
-            cmd.PushUniforms(w.Done());
-            cmd.Dispatch(((int)rect.Z + HistogramGroup - 1) / HistogramGroup, ((int)rect.W + HistogramGroup - 1) / HistogramGroup);
+            var (groupsX, groupsY) = (((int)rect.Z + HistogramGroup - 1) / HistogramGroup, ((int)rect.W + HistogramGroup - 1) / HistogramGroup);
+            if (v2 != null)
+                k.V2!.Dispatch(cmd, v2, k.Block, [new TextureBinding(unit, _sceneColor, _pointClamp)], bins, bins, groupsX, groupsY, 1, GpuInterop.Device.Frame);
+            else
+            {
+                cmd.BindComputePipeline(k.Pipeline);
+                if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, _sceneColor, _pointClamp)]);
+                cmd.PushUniforms(w.Done());
+                cmd.Dispatch(groupsX, groupsY);
+            }
             cmd.EndComputePass();
 
             var a = _adaptKernel!;
-            cmd.BeginComputePass([StorageBinding.Of(0, _histogram), StorageBinding.Of(1, next)], "exposure adapt");
+            ReadOnlySpan<StorageBinding> adaptWrites = [StorageBinding.Of(0, _histogram), StorageBinding.Of(1, next)];
+            cmd.BeginComputePass(adaptWrites, "exposure adapt");
             ComputePasses++;
-            cmd.BindComputePipeline(a.Pipeline);
             var prevUnit = a.Reflection.FindTexture("previous");
-            if (prevUnit >= 0) cmd.BindTextures([new TextureBinding(prevUnit, previous, _pointClamp)]);
             var aw = a.Begin();
             aw.Set(a.Find("meterRange"), meterRange);
             aw.Set(a.Find("evRange"), evRange);
             aw.Set(a.Find("keep"), keep);
             aw.Set(a.Find("speed"), speed);
             aw.Set(a.Find("snap"), snap ? 1 : 0);
-            cmd.PushUniforms(aw.Done());
-            cmd.Dispatch(1);
+            if (v2 != null)
+                a.V2!.Dispatch(cmd, v2, a.Block, [new TextureBinding(prevUnit, previous, _pointClamp)], adaptWrites, adaptWrites, 1, 1, 1, GpuInterop.Device.Frame);
+            else
+            {
+                cmd.BindComputePipeline(a.Pipeline);
+                if (prevUnit >= 0) cmd.BindTextures([new TextureBinding(prevUnit, previous, _pointClamp)]);
+                cmd.PushUniforms(aw.Done());
+                cmd.Dispatch(1);
+            }
             cmd.EndComputePass();
         }
         else
