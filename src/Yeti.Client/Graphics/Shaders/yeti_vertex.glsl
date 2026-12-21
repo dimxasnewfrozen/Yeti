@@ -34,10 +34,26 @@ mat4 yetiModelMatrix()
     return instancing != 0 ? instanceTransform : matModel;
 }
 
+#ifdef YETI_V2
+// M23b B0: an instance's normal matrix without a per-vertex inverse: transpose(inverse(m)) is the cofactor matrix over the
+// determinant, and the normals are normalized afterwards, so the cofactors signed by the determinant serve (the meshlet
+// mesh stage uses the same function, so its normals stay bit-identical to these).
+mat3 yetiCofactorNormalMatrix(mat3 m)
+{
+    mat3 c = mat3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
+    return dot(m[0], c[0]) < 0.0 ? -c : c;
+}
+
+mat3 yetiNormalMatrix()
+{
+    return instancing != 0 ? yetiCofactorNormalMatrix(mat3(instanceTransform)) : mat3(matNormal);
+}
+#else
 mat3 yetiNormalMatrix()
 {
     return instancing != 0 ? transpose(inverse(mat3(instanceTransform))) : mat3(matNormal);
 }
+#endif
 
 vec4 yetiInstanceColor()
 {
