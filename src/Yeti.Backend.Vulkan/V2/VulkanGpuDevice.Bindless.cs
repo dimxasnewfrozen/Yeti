@@ -49,7 +49,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         VkPipelineLayout layout;
         VulkanDevice.Check(_api.vkCreatePipelineLayout(&info, &layout), "vkCreatePipelineLayout (contract v2)");
         _layout2 = layout;
-        _native = new NativeShaderCompiler(_compiler.Cache);
+        _native = new NativeShaderCompiler(_compiler.Cache, Sdl3ShaderSeed.Native); // M23 A6: the full tier's engine programs, seeded
     }
 
     /// <summary>The heap's placeholders at slot 0 of each array: the white texture, a storage image, the nearest sampler, a zeroed buffer.</summary>

@@ -157,4 +157,34 @@ public class ShaderInterface2ToolchainTests
         Assert.Contains("0:4:", full.Log, StringComparison.Ordinal);
         Assert.Contains("0:4:", portable.Log, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// M23 A6 (D-077 A5 answer 4): the native seed holds the full tier's engine programs as the native toolchain compiles
+    /// them (what <c>sdl3-shader-seed --verify</c> checks), and the native compiler serves them from it with no disk, so
+    /// the device's first frames don't compile; a program outside it still compiles.
+    /// </summary>
+    [Fact]
+    public void The_native_seed_is_up_to_date_and_serves_the_full_tiers_engine_programs()
+    {
+        var embedded = Sdl3ShaderSeed.Native;
+        Assert.True(embedded != null, $"No native seed embedded; run tools/sdl3-shader-seed to write {Sdl3ShaderSeed.NativeRepoPath}.");
+        var errors = new List<string>();
+        var built = Sdl3ShaderSeed.BuildNative(Sdl3ShaderSeed.NativePrograms(), errors);
+        Assert.Empty(errors);
+        var differences = Sdl3ShaderSeed.Compare(embedded!, built);
+        Assert.True(differences.Count == 0, "The native seed is stale; run tools/sdl3-shader-seed:\n" + string.Join("\n", differences));
+        Assert.NotEqual(0, built.Count);
+
+        var compiler = new NativeShaderCompiler(cache: null, seed: embedded);
+        foreach (var program in Sdl3ShaderSeed.NativePrograms())
+        {
+            var result = compiler.Compile(Sdl3ShaderSeed.PrepareNative(program));
+            Assert.True(result.Program != null, result.Log);
+            Assert.Equal(Sdl3ShaderOrigin.Seed, result.Origin);
+            Assert.Equal(Sdl3ShaderTarget.Vulkan, result.Program!.Target);
+        }
+        var other = compiler.Compile(Full("in vec2 vertexPosition; void main() { gl_Position = vec4(vertexPosition, 0.0, 1.0); }",
+            "out vec4 finalColor; void main() { finalColor = yetiPushVec4(0); }"));
+        Assert.Equal(Sdl3ShaderOrigin.Compiled, other.Origin);
+    }
 }

@@ -227,7 +227,7 @@ jobs:
           # raylib's natives belong to the raylib backend and are never pruned (macOS and win-x86 included).
           test -n "$(find "$bin" -path '*osx*' -name 'libraylib*' -print -quit)"
           ldd "$bin/linux-x64/native/libSDL3.so"
-      - name: Shader seed on Linux (sdl3-shader-seed --verify)
+      - name: Shader seeds on Linux (sdl3-shader-seed --verify; SDL3's and, since M23 A6, the native full tier's)
         run: dotnet run --project tools/sdl3-shader-seed -c Release -- --verify
       - name: Device self-test on SDL3 (lavapipe, validation)
         shell: bash
@@ -269,6 +269,8 @@ jobs:
         shell: bash
         env:
           YETI_VK_SYNC_VALIDATION: "1"
+          # M23 A6: the frame runs as one render graph (graph barriers, under synchronization validation); log it at frame 10.
+          YETI_DEBUG_FRAME_GRAPH: "10"
         run: |
           mkdir -p artifacts/sdl3/native
           cd artifacts/sdl3/native
@@ -277,12 +279,17 @@ jobs:
             echo "::error::The vulkan backend fell back to SDL3 instead of running natively."; exit 1
           fi
           grep -q "validation on with synchronization" ../native-smoke.log # the device's start-up line
+          grep -q "Frame graph at frame 10 .*through the graph.*Full tier" ../native-smoke.log
+          if grep -q "Frame recorder:" ../native-smoke.log; then
+            echo "::error::The frame's render graph reported a problem (above)."; exit 1
+          fi
           test -f sandbox3d-smoke.png
       - name: Sandbox3D smoke on SDL3 (lavapipe, validation)
         shell: bash
         run: |
           cd artifacts/sdl3
-          timeout 900 ../../samples/Sandbox3D.Client/bin/Debug/net10.0/Sandbox3D.Client --backend sdl3 --window 640x360 --smoke-frames 60 2>&1 | tee smoke.log
+          YETI_DEBUG_FRAME_GRAPH=10 timeout 900 ../../samples/Sandbox3D.Client/bin/Debug/net10.0/Sandbox3D.Client --backend sdl3 --window 640x360 --smoke-frames 60 2>&1 | tee smoke.log
+          grep -q "Frame graph at frame 10 .*through the graph.*Portable tier" smoke.log # M23 A6: islands through the portable adapter
           test -f sandbox3d-smoke.png
       - name: No validation errors
         shell: bash

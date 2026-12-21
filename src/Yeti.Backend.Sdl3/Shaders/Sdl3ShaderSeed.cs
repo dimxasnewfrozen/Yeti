@@ -12,6 +12,16 @@ namespace Yeti.Backend.Sdl3;
 internal sealed record Sdl3SeedProgram(string Name, string Vertex, string Fragment, string Defines, string VertexDefines = "");
 
 /// <summary>
+/// One full-tier engine program in the native seed (M23 A6, D-077 A5 answer 4): a contract v2 program's sources, written
+/// against <c>yeti.glsl</c> (<see cref="ShaderInterface2"/>), and the defines it is created with.
+/// </summary>
+/// <param name="Name">A unique name (the seed's key for diffs).</param>
+/// <param name="Vertex">The vertex stage, as <see cref="ShaderDesc2.VertexSource"/>.</param>
+/// <param name="Fragment">The fragment stage.</param>
+/// <param name="Defines">Defines both stages get.</param>
+internal sealed record NativeSeedProgram(string Name, string Vertex, string Fragment, string Defines = "");
+
+/// <summary>
 /// The cache seed (docs/design/sdl3-backend.md 3.3): the engine's default programs compiled ahead of time, embedded in
 /// this assembly as <see cref="ResourceName"/> so a first launch doesn't compile them. Built and checked by
 /// <c>tools/sdl3-shader-seed</c> (<c>--verify</c> in CI). A miss only costs a run-time compile.
@@ -24,9 +34,17 @@ internal sealed class Sdl3ShaderSeed
     /// <summary>The seed file's path under the repository root.</summary>
     public const string RepoPath = "src/Yeti.Backend.Sdl3/Shaders/engine.shaderseed";
 
+    /// <summary>The native seed's resource name (M23 A6): the full tier's engine programs, compiled by <see cref="NativeShaderCompiler"/>.</summary>
+    public const string NativeResourceName = "Yeti.Backend.Sdl3.Shaders.native.shaderseed";
+
+    /// <summary>The native seed's path in the repository (the seed tool writes it).</summary>
+    public const string NativeRepoPath = "src/Yeti.Backend.Sdl3/Shaders/native.shaderseed";
+
+    private static readonly Lazy<Sdl3ShaderSeed?> LazyNative = new(() => LoadEmbedded(NativeResourceName));
+
     private static ReadOnlySpan<byte> Magic => "YSEED1"u8;
 
-    private static readonly Lazy<Sdl3ShaderSeed?> LazyEmbedded = new(LoadEmbedded);
+    private static readonly Lazy<Sdl3ShaderSeed?> LazyEmbedded = new(() => LoadEmbedded(ResourceName));
 
     private readonly SortedDictionary<string, (string Key, byte[] Value)> _byName;
     private readonly Dictionary<string, byte[]> _byKey;
@@ -41,6 +59,13 @@ internal sealed class Sdl3ShaderSeed
 
     /// <summary>The seed embedded in this assembly, or null if there is none or it can't be read.</summary>
     public static Sdl3ShaderSeed? Embedded => LazyEmbedded.Value;
+
+    /// <summary>
+    /// The native seed embedded in this assembly (M23 A6, D-077 A5 answer 4): the full tier's engine programs as
+    /// <see cref="NativeShaderCompiler"/> compiles them, so the native device's first frames don't compile; null when the
+    /// build has none.
+    /// </summary>
+    public static Sdl3ShaderSeed? Native => LazyNative.Value;
 
     /// <summary>The <see cref="Sdl3ShaderCompiler.CompilerVersion"/> the seed was built with.</summary>
     public string CompilerVersion { get; }
@@ -93,6 +118,40 @@ internal sealed class Sdl3ShaderSeed
             var result = Sdl3ShaderCompiler.CompileUncached(desc);
             if (result.Program == null) errors.Add(result.Log);
             else if (!byName.TryAdd(p.Name, (Sdl3ShaderCache.Key(desc), result.Program.Serialize()))) errors.Add($"Two seed programs are called '{p.Name}'.");
+        }
+        return new Sdl3ShaderSeed(Sdl3ShaderCompiler.CompilerVersion, byName);
+    }
+
+    /// <summary>
+    /// A full-tier program as the native device creates it: <see cref="ShaderInterface2.Prepare"/> for
+    /// <see cref="ShaderTarget2.Full"/>, each stage, as <c>CreateShader2</c> does.
+    /// </summary>
+    public static ShaderDesc PrepareNative(NativeSeedProgram program) => new(
+        ShaderInterface2.Prepare(program.Vertex, ShaderStage.Vertex, program.Defines, null, ShaderTarget2.Full),
+        ShaderInterface2.Prepare(program.Fragment, ShaderStage.Fragment, program.Defines, null, ShaderTarget2.Full), program.Name);
+
+    /// <summary>
+    /// The full tier's engine programs (M23 A6, D-077 A5 answer 4): every contract v2 program the engine creates on the
+    /// native device with <c>CreateShader2</c>, with the defines it uses there. Until features move to v2 these are the
+    /// device self-test's (the bindless heap's stripes and reverse-Z depth draws); each feature that moves adds its
+    /// programs here. <c>tools/sdl3-shader-seed</c> compiles them into the native seed.
+    /// </summary>
+    public static IEnumerable<NativeSeedProgram> NativePrograms()
+    {
+        yield return new NativeSeedProgram("bindless self-test stripes", BindlessSelfTest.StripesVertex, BindlessSelfTest.StripesFragment, "#define STRIPES 16\n");
+        yield return new NativeSeedProgram("bindless self-test depth", BindlessSelfTest.DepthVertex, BindlessSelfTest.DepthFragment);
+    }
+
+    /// <summary>Compiles the full tier's engine programs with <see cref="NativeShaderCompiler"/> into a native seed; failures go to <paramref name="errors"/>.</summary>
+    public static Sdl3ShaderSeed BuildNative(IEnumerable<NativeSeedProgram> programs, List<string> errors)
+    {
+        var byName = new SortedDictionary<string, (string, byte[])>(StringComparer.Ordinal);
+        foreach (var p in programs)
+        {
+            var desc = PrepareNative(p);
+            var result = NativeShaderCompiler.CompileUncached(desc);
+            if (result.Program == null) errors.Add(result.Log);
+            else if (!byName.TryAdd(p.Name, (NativeShaderCompiler.Key(desc), result.Program.Serialize()))) errors.Add($"Two native seed programs are called '{p.Name}'.");
         }
         return new Sdl3ShaderSeed(Sdl3ShaderCompiler.CompilerVersion, byName);
     }
@@ -240,9 +299,9 @@ internal sealed class Sdl3ShaderSeed
         }
     }
 
-    private static Sdl3ShaderSeed? LoadEmbedded()
+    private static Sdl3ShaderSeed? LoadEmbedded(string resource)
     {
-        using var stream = typeof(Sdl3ShaderSeed).Assembly.GetManifestResourceStream(ResourceName);
+        using var stream = typeof(Sdl3ShaderSeed).Assembly.GetManifestResourceStream(resource);
         if (stream == null) return null;
         using var copy = new MemoryStream();
         stream.CopyTo(copy);

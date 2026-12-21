@@ -39,5 +39,6 @@
   <ItemGroup>
     <!-- The engine's default programs, compiled ahead of time by tools/sdl3-shader-seed (design 3.3). -->
     <EmbeddedResource Include="Shaders/engine.shaderseed" LogicalName="Yeti.Backend.Sdl3.Shaders.engine.shaderseed" Condition="Exists('Shaders/engine.shaderseed')" />
+    <EmbeddedResource Include="Shaders/native.shaderseed" LogicalName="Yeti.Backend.Sdl3.Shaders.native.shaderseed" Condition="Exists('Shaders/native.shaderseed')" />
   </ItemGroup>
 </Project>

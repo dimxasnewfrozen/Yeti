@@ -17,7 +17,7 @@ namespace Yeti.Backend.Sdl3;
 /// or storage slots. The disk cache keys these with the <see cref="Sdl3ShaderTarget.Vulkan"/> target (ShaderAbi 6); the
 /// seed has none yet (no engine program is on v2 before A6). One instance per device; not thread-safe.
 /// </summary>
-internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null)
+internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3ShaderSeed? seed = null)
 {
     /// <summary>The graphics compiler options, as they enter the cache key.</summary>
     public const string Options = "glsl460;vulkan1.3;spv1.6;AutoMapLocations;SpvRules|VulkanRules;link+MapIO;opt;contract-v2";
@@ -33,11 +33,19 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null)
     /// <summary>The cache in use, if any.</summary>
     public Sdl3ShaderCache? Cache { get; } = cache;
 
-    /// <summary>Compiles a prepared v2 program: from the disk cache when it has it, else with glslang (and stored).</summary>
+    /// <summary>
+    /// The native seed looked up first (M23 A6, D-077 A5 answer 4: <see cref="Sdl3ShaderSeed.Native"/>, the full tier's
+    /// engine programs compiled ahead of time), if any.
+    /// </summary>
+    public Sdl3ShaderSeed? Seed { get; } = seed;
+
+    /// <summary>Compiles a prepared v2 program: from the native seed or the disk cache when they have it, else with glslang (and stored).</summary>
     public Sdl3ShaderResult Compile(in ShaderDesc desc)
     {
-        if (Cache == null) return CompileUncached(desc);
+        if (Seed == null && Cache == null) return CompileUncached(desc);
         var key = Key(desc);
+        if (Seed != null && Seed.TryGet(key, out var seeded) && seeded.Target == Sdl3ShaderTarget.Vulkan) return new Sdl3ShaderResult(seeded, "", Sdl3ShaderOrigin.Seed);
+        if (Cache == null) return CompileUncached(desc);
         if (Cache.TryGet(key, out var cached, out var origin) && cached.Target == Sdl3ShaderTarget.Vulkan) return new Sdl3ShaderResult(cached, "", origin);
         var result = CompileUncached(desc);
         if (result.Program != null) Cache.Put(key, result.Program);

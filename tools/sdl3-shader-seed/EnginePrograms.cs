@@ -132,4 +132,12 @@ internal static class EnginePrograms
         (string?)(Client.GetType(type, throwOnError: true)!.GetField(field, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException($"{type}.{field} not found.")).GetRawConstantValue()
         ?? throw new InvalidOperationException($"{type}.{field} is null.");
+
+    /// <summary>
+    /// The full tier's engine programs (M23 A6, D-077 A5 answer 4): every contract v2 program the engine creates on the
+    /// native device with <c>CreateShader2</c>, with the defines it uses there. Until features move to v2 these are the
+    /// device self-test's (the bindless heap's stripes and reverse-Z depth draws), so <c>--device-selftest</c> compiles
+    /// nothing on its first run; each feature that moves adds its programs here.
+    /// </summary>
+    public static IEnumerable<NativeSeedProgram> Native() => Yeti.Backend.Sdl3.Sdl3ShaderSeed.NativePrograms();
 }
