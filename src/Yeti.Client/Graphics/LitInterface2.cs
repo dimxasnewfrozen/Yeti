@@ -16,7 +16,10 @@ internal readonly record struct RecordMember(string Name, UniformType Type, int 
 /// writers use, and the declaration, generated from the same member list so the two never disagree. Scalars align to 4,
 /// <c>vec2</c> to 8, <c>vec3</c>, <c>vec4</c> and <c>mat4</c> to 16; an array's stride is its element's size rounded up to
 /// its alignment under std430 (so <c>vec3[]</c> has 16, <c>float[]</c> 4) and to 16 under std140 (<c>float[]</c> 16 too);
-/// the size is rounded up to 16. Pure.
+/// the size is rounded up to 16. Under std430 a struct aligns only to its largest member's alignment, so the stride of an
+/// array of it (<c>records[]</c>) would be shorter than that size when no member aligns to 16 (a family of scalars and
+/// <c>vec2</c>s): the declaration then ends with explicit padding words, so the GLSL stride is <see cref="Size"/> too
+/// (record arenas need a multiple of 16). Pure.
 /// </summary>
 internal sealed class Std430Layout
 {
@@ -31,12 +34,14 @@ internal sealed class Std430Layout
         Offsets = new int[members.Count];
         Strides = new int[members.Count];
         var offset = 0;
+        var structAlign = 1;
         for (var i = 0; i < members.Count; i++)
         {
             var m = members[i];
             var (size, align) = SizeAlign(m.Type);
             var array = IsArray(m);
             if (array && std140) align = 16;
+            structAlign = Math.Max(structAlign, align);
             var stride = array ? Align(size, align) : size;
             offset = Align(offset, align);
             Offsets[i] = offset;
@@ -45,7 +50,22 @@ internal sealed class Std430Layout
             _byName.Add(m.Name, i);
         }
         Size = Align(offset, 16);
+        Alignment = std140 ? 16 : structAlign;
+        // std430's own stride would be Align(offset, Alignment): pad the declaration up to Size when that is shorter.
+        PaddingWords = std140 || Align(offset, Alignment) == Size ? 0 : (Size - offset) / 4;
     }
+
+    /// <summary>The GLSL name of the padding array (<see cref="PaddingWords"/>).</summary>
+    public const string PaddingName = "yetiPad";
+
+    /// <summary>The struct's alignment: its largest member's under std430 (16 under std140).</summary>
+    public int Alignment { get; }
+
+    /// <summary>
+    /// The <c>uint</c> words the declaration adds at the end (<see cref="PaddingName"/>) so a std430 array of the struct
+    /// has the stride <see cref="Size"/>: 0 when a member aligns to 16 or the members already fill a multiple of 16 bytes.
+    /// </summary>
+    public int PaddingWords { get; }
 
     /// <summary>The struct's GLSL name.</summary>
     public string Name { get; }
@@ -122,6 +142,7 @@ internal sealed class Std430Layout
                 b.Append('[').Append(m.CountMacro ?? m.Count.ToString(CultureInfo.InvariantCulture)).Append(']');
             b.Append(";\n");
         }
+        if (PaddingWords > 0) b.Append("    uint ").Append(PaddingName).Append('[').Append(PaddingWords.ToString(CultureInfo.InvariantCulture)).Append("];\n");
         b.Append(tail);
         return b.ToString();
     }

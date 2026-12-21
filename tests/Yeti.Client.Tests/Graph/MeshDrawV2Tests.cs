@@ -97,6 +97,34 @@ public class MeshDrawV2Tests
         Assert.Contains("float f[3];", layout.Declaration(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// M23a review: a family of scalars and vec2s aligns to 8 (or 4) under std430, so GLSL's <c>records[]</c> stride could be 24
+    /// where the arena's is 32; the declaration pads to the arena's stride. A family with a 16-aligned member needs none.
+    /// </summary>
+    [Fact]
+    public void A_record_without_a_16_aligned_member_is_padded_to_its_16_byte_stride()
+    {
+        // 20 bytes of members: std430 alone would stride Align(20, 8) = 24; the arena strides 32.
+        var vec2s = new Std430Layout("S", [new("a", UniformType.Float), new("b", UniformType.Vec2), new("c", UniformType.Float)]);
+        Assert.Equal([0, 8, 16], vec2s.Offsets);
+        Assert.Equal(8, vec2s.Alignment);
+        Assert.Equal(32, vec2s.Size);
+        Assert.Equal(3, vec2s.PaddingWords);
+        Assert.EndsWith("    float c;\n    uint yetiPad[3];\n};\n", vec2s.Declaration(), StringComparison.Ordinal);
+
+        // Scalars only: 12 bytes, aligned to 4, padded to 16.
+        var scalars = new Std430Layout("F", [new("x", UniformType.Float), new("y", UniformType.Int), new("z", UniformType.Float)]);
+        Assert.Equal((4, 16, 1), (scalars.Alignment, scalars.Size, scalars.PaddingWords));
+
+        // Already a multiple of the stride (a float[4] of 16 bytes, or 28 bytes aligned to 8 → 32): no padding.
+        Assert.Equal(0, new Std430Layout("A", [new("w", UniformType.Float, 4)]).PaddingWords);
+        Assert.Equal(0, new Std430Layout("B", [new("a", UniformType.Float), new("b", UniformType.Vec2), new("c", UniformType.Int, 3)]).PaddingWords);
+        // A 16-aligned member, or a std140 block: none either.
+        Assert.Equal(0, new Std430Layout("C", [new("v", UniformType.Vec3), new("s", UniformType.Float), new("t", UniformType.Float)]).PaddingWords);
+        Assert.Equal(0, new Std430Layout("D", [new("s", UniformType.Float)], std140: true).PaddingWords);
+        Assert.DoesNotContain("yetiPad", new Std430Layout("D", [new("s", UniformType.Float)], std140: true).BlockDeclaration(1, 0, "d"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_view_record_is_sized_by_the_light_limits_the_defines_set()
     {
