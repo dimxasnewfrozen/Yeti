@@ -450,8 +450,9 @@ internal sealed partial class MeshDraw
         _motionView = -1;
         _ssr = _motionData = default;
         _shadowMap = _localShadowMap = default;
-        _rtShadows = false; // M23b B2: each camera sets its own
+        _rtShadows = _rtGi = false; // M23b B2, B3a: each camera sets its own
         _rt = default;
+        _gi = default;
         _rtStamp = 0;
     }
 

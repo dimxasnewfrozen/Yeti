@@ -29,8 +29,9 @@ internal readonly record struct RayTracedShadowView(GpuAccelerationStructure Top
 
 internal sealed partial class MeshDraw
 {
-    private bool _rtShadows;
+    private bool _rtShadows, _rtGi;
     private RayTracedShadowView _rt;
+    private RayTracedGiView _gi;
     private int _rtStamp; // changes with every camera's values (0: none)
     private int _rtStamps;
     private int _passRtStamp;
@@ -40,6 +41,12 @@ internal sealed partial class MeshDraw
 
     /// <summary>Whether the open camera's lit draws trace their shadows (tests).</summary>
     internal bool RayTracedShadowsActive => _rtShadows;
+
+    /// <summary>Whether the open camera's lit draws take their diffuse ambient from the probe volume (tests).</summary>
+    internal bool RayTracedGlobalIlluminationActive => _rtGi;
+
+    /// <summary>The open camera's ray-traced variant: <see cref="V2Twin.ShadowsVariant"/> and <see cref="V2Twin.GlobalIlluminationVariant"/> bits (0: none).</summary>
+    private int RayTracedVariant => (_rtShadows ? V2Twin.ShadowsVariant : 0) | (_rtGi ? V2Twin.GlobalIlluminationVariant : 0);
 
     /// <summary>
     /// The open camera's ray-traced shadows (M23b B2), after <see cref="BeginCamera"/> and before its draws; null turns
@@ -52,7 +59,27 @@ internal sealed partial class MeshDraw
         if (!on && !_rtShadows) return;
         _rtShadows = on;
         _rt = on ? view!.Value : default;
-        _rtStamp = on ? ++_rtStamps : 0;
+        RayTracedChanged();
+    }
+
+    /// <summary>
+    /// The open camera's ray-traced global illumination (M23b B3a), after <see cref="BeginCamera"/> and before its draws;
+    /// null turns it off (the default for every camera, and after <see cref="EndCamera"/>). Only lit twins with a
+    /// ray-traced variant on a device that draws v2 programs sample the probes; the rest keep the image-based ambient.
+    /// </summary>
+    public void SetRayTracedGlobalIllumination(in RayTracedGiView? view)
+    {
+        var on = view.HasValue && _v2 != null && !_depthOnly;
+        if (!on && !_rtGi) return;
+        _rtGi = on;
+        _gi = on ? view!.Value : default;
+        RayTracedChanged();
+    }
+
+    /// <summary>A new stamp for the camera's ray-traced values (0 while none are on), so the view constants are written again.</summary>
+    private void RayTracedChanged()
+    {
+        _rtStamp = _rtShadows || _rtGi ? ++_rtStamps : 0;
         if (_rtStamps == int.MaxValue) _rtStamps = 0;
         CameraChangedV2();
     }
@@ -60,13 +87,18 @@ internal sealed partial class MeshDraw
     /// <summary>The shader a twin draws with: its ray-traced shadows variant while the camera traces them and it has one.</summary>
     private GpuShader ShaderFor(V2Twin twin, bool meshlet)
     {
-        if (_rtShadows && twin.Source != null && twin.RayTraced(_v2!.Device2, meshlet, Log) is { } traced) return traced;
+        if (RayTracedVariant is var variant and not 0 && twin.Source != null && twin.RayTraced(_v2!.Device2, meshlet, Log, variant) is { } traced) return traced;
         return meshlet ? twin.Meshlet!.Value : twin.Shader;
     }
 
     /// <summary>The camera's ray-traced resources to declare with its heap uses (<see cref="PrepareCameraV2"/>).</summary>
     private void DeclareRayTraced()
     {
+        if (_rtGi)
+        {
+            _heapUses[_heapUseCount++] = HeapUse.Sampled(_gi.Irradiance);
+            _heapUses[_heapUseCount++] = HeapUse.Sampled(_gi.Visibility);
+        }
         if (!_rtShadows) return;
         _heapUses[_heapUseCount++] = HeapUse.Traced(_rt.TopLevel);
         if (!_rt.Noise.IsNull) _heapUses[_heapUseCount++] = HeapUse.Sampled(_rt.Noise);
@@ -75,6 +107,19 @@ internal sealed partial class MeshDraw
     /// <summary>Writes the ray-traced shadows' members into a lit twin's view constants (<paramref name="layout"/>).</summary>
     private void WriteRayTraced(Std430Layout layout, Span<byte> bytes, IGpuDevice2 device)
     {
+        if (_rtGi)
+        {
+            var gi = _gi;
+            MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiVolume)..], gi.Volume);
+            var counts = new Int4(gi.Counts.X, gi.Counts.Y, gi.Counts.Z, gi.TilesPerRow);
+            MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiCounts)..], in counts);
+            var cells = new Int4(gi.Cells.X, gi.Cells.Y, gi.Cells.Z, 1);
+            MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiCells)..], in cells);
+            var atlas = new Int4(gi.IrradianceSlot, gi.VisibilitySlot, 0, 0);
+            MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiAtlas)..], in atlas);
+            MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiBias)..], gi.Bias);
+        }
+        if (!_rtShadows) return;
         var rt = _rt;
         var scene = new Int4((int)(uint)rt.TopLevelAddress, (int)(uint)(rt.TopLevelAddress >> 32), (int)(uint)rt.RecordsAddress, (int)(uint)(rt.RecordsAddress >> 32));
         MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.RtScene)..], in scene);

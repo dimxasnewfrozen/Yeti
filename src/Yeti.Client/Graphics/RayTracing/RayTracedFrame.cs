@@ -13,7 +13,7 @@ namespace Yeti.Graphics;
 /// and the reflections (<see cref="TraceReflections"/>), in place of their fallbacks. Ray queries in compute passes (and
 /// the lit fragment stage): no ray-tracing pipeline or shader binding table. Main thread only.
 /// </summary>
-internal sealed class RayTracedFrame(RayTracing settings, RayTracingScene scene)
+internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScene scene)
 {
     /// <summary>The shared GLSL include (yeti_rt.glsl).</summary>
     public const string IncludeFile = "yeti_rt.glsl";
@@ -57,7 +57,7 @@ internal sealed class RayTracedFrame(RayTracing settings, RayTracingScene scene)
     private readonly uint[] _push = new uint[Words];
     private GpuTexture _noise;
     private IGpuDevice2? _device;
-    private bool _warnedShadows, _warnedOcclusion, _warnedReflections;
+    private bool _warnedShadows, _warnedOcclusion, _warnedReflections, _warnedGlobalIllumination;
     private long _frame;
     private Vector2 _offset;
 
@@ -81,6 +81,9 @@ internal sealed class RayTracedFrame(RayTracing settings, RayTracingScene scene)
 
     /// <summary>Whether ray-traced reflections run this frame (for cameras with screen-space reflections).</summary>
     public bool Reflections { get; private set; }
+
+    /// <summary>Whether ray-traced global illumination runs this frame (M23b B3a: the probe volume updates and lit surfaces sample it).</summary>
+    public bool GlobalIllumination { get; private set; }
 
     /// <summary>The blue-noise texture (tests), made when an effect first runs.</summary>
     internal GpuTexture Noise => _noise;
@@ -106,7 +109,12 @@ internal sealed class RayTracedFrame(RayTracing settings, RayTracingScene scene)
             $"Ray-traced ambient occlusion needs the native Vulkan backend with ray queries; on {where} cameras keep GTAO or SSAO.") && scene.Ready;
         Reflections = RayTracedEffectPolicy.Decide(on, settings.Reflections.Mode, Quality?.RayTracedReflections ?? true, supported, ref _warnedReflections, Warn,
             $"Ray-traced reflections need the native Vulkan backend with ray queries; on {where} cameras keep screen-space reflections.") && scene.Ready;
-        if (!Shadows && !Occlusion && !Reflections)
+        GlobalIllumination = RayTracedEffectPolicy.Decide(on, settings.GlobalIllumination.Mode, Quality?.RayTracedGlobalIllumination ?? true, supported,
+            ref _warnedGlobalIllumination, Warn,
+            $"Ray-traced global illumination needs the native Vulkan backend with ray queries; on {where} surfaces keep the image-based ambient.") && scene.Ready;
+        _giUpdated = false;
+        if (!GlobalIllumination) FreeGlobalIllumination();
+        if (!Shadows && !Occlusion && !Reflections && !GlobalIllumination)
         {
             if (_states.Count > 0) FreeStates();
             return;
@@ -346,7 +354,10 @@ internal sealed class RayTracedFrame(RayTracing settings, RayTracingScene scene)
         return device.DeviceAddressOf(slice.Buffer) + (ulong)slice.Offset;
     }
 
-    private void Dispatch(ICommandList cmd, ICommandListV2 list, IGpuDevice2 device, Kernel kernel, ulong parameters, int width, int height)
+    private void Dispatch(ICommandList cmd, ICommandListV2 list, IGpuDevice2 device, Kernel kernel, ulong parameters, int width, int height) =>
+        DispatchGroups(cmd, list, device, kernel, parameters, (width + 7) / 8, (height + 7) / 8);
+
+    private void DispatchGroups(ICommandList cmd, ICommandListV2 list, IGpuDevice2 device, Kernel kernel, ulong parameters, int groupsX, int groupsY)
     {
         var tlas = scene.TopLevelAddress;
         var records = scene.RecordsAddress;
@@ -354,13 +365,13 @@ internal sealed class RayTracedFrame(RayTracing settings, RayTracingScene scene)
         (_push[4], _push[5]) = ((uint)parameters, (uint)(parameters >> 32));
         list.PushConstants(MemoryMarshal.AsBytes(_push.AsSpan()));
         cmd.BindComputePipeline(kernel.Pipeline);
-        cmd.Dispatch((width + 7) / 8, (height + 7) / 8);
+        cmd.Dispatch(groupsX, groupsY);
         Dispatches++;
         _ = device;
     }
 
     /// <summary>The engine's includes the kernels read (yeti_rt.glsl, yeti_brdf.glsl).</summary>
-    internal static string? Include(string name) => name is IncludeFile or "yeti_brdf.glsl" ? LitShader.ReadResourceRaw(name) : null;
+    internal static string? Include(string name) => name is IncludeFile or GiIncludeFile or "yeti_brdf.glsl" ? LitShader.ReadResourceRaw(name) : null;
 
     /// <summary>Compiles <paramref name="kernel"/> on first use; false (logged once) when it fails.</summary>
     private bool Compile(IGpuDevice2 device, Kernel kernel)
@@ -407,14 +418,15 @@ internal sealed class RayTracedFrame(RayTracing settings, RayTracingScene scene)
     public void Release()
     {
         FreeStates();
+        FreeGlobalIllumination();
         if (GpuInterop.HasDevice)
         {
             var device = GpuInterop.Device;
-            foreach (var k in (ReadOnlySpan<Kernel>)[_occlusion, _reflect, _resolve])
+            foreach (var k in (ReadOnlySpan<Kernel>)[_occlusion, _reflect, _resolve, _giTrace, _giBlend])
                 if (k.State == 1) device.Destroy(k.Shader);
             if (!_noise.IsNull) device.Destroy(_noise);
         }
-        foreach (var k in (ReadOnlySpan<Kernel>)[_occlusion, _reflect, _resolve]) k.State = 0;
+        foreach (var k in (ReadOnlySpan<Kernel>)[_occlusion, _reflect, _resolve, _giTrace, _giBlend]) k.State = 0;
         _noise = default;
         _device = null;
     }

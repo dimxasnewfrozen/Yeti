@@ -219,6 +219,7 @@ internal sealed class GpuProgram
         ClusteredLights.IncludeFile => storageBuffers ? LitShader.ReadResource(name) : "",
         FroxelFog.IncludeFile => storageBuffers && fogVolume ? LitShader.ReadResource(name) : "",
         RayTracedFrame.IncludeFile => "", // M23b B2: ray-traced shadows are the native v2 twins' (LitInterface2.Include), never a v1 program's
+        RayTracedFrame.GiIncludeFile => "", // M23b B3a: so is the probe volume
         _ => null,
     };
 

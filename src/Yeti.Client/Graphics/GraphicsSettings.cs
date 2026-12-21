@@ -175,6 +175,9 @@ public sealed record QualityTier(string Name)
     /// <summary>Whether ray-traced reflections in <see cref="RayTracedEffectMode.Auto"/> may run (Ultra among the default tiers). Default true.</summary>
     public bool RayTracedReflections { get; init; } = true;
 
+    /// <summary>Whether ray-traced global illumination in <see cref="RayTracedEffectMode.Auto"/> may run (M23b B3a; Ultra among the default tiers). Default true.</summary>
+    public bool RayTracedGlobalIllumination { get; init; } = true;
+
     /// <summary>Whether ray-traced effects at <see cref="RayTracingResolution.Auto"/> trace at full resolution (Ultra); else half. Default false.</summary>
     public bool RayTracingFullResolution { get; init; }
 
@@ -240,7 +243,8 @@ public sealed record QualityTier(string Name)
 /// Volumetric fog: from High up, at half resolution on High and full on Ultra (it still runs only where
 /// <see cref="Lighting.VolumetricFog"/> enables it).
 /// Ray tracing (M23b B2; only while <see cref="RayTracing.Mode"/> turns the scene on, off by default): shadows and ambient
-/// occlusion from High up, at half resolution on High and full on Ultra, and reflections on Ultra.
+/// occlusion from High up, at half resolution on High and full on Ultra, and reflections and global illumination (M23b
+/// B3a) on Ultra.
 /// </remarks>
 public sealed class QualityTiers
 {
@@ -264,7 +268,7 @@ public sealed class QualityTiers
             ScatterDensity = 0.5f, CullDistanceScale = 0.6f, ParticleLimit = 2_000, TextureBudgetBytes = 256L << 20,
             IblSpecular = false, ReflectionProbes = false, GpuParticleCapacity = 0,
             GpuFoliageInstances = 0, FoliageDensity = 0.4f, FoliageDistance = 0.6f,
-            RayTracedShadows = false, RayTracedAmbientOcclusion = false, RayTracedReflections = false,
+            RayTracedShadows = false, RayTracedAmbientOcclusion = false, RayTracedReflections = false, RayTracedGlobalIllumination = false,
         },
         new("Medium")
         {
@@ -272,9 +276,9 @@ public sealed class QualityTiers
             ScatterDensity = 0.75f, CullDistanceScale = 0.8f, ParticleLimit = 10_000, TextureBudgetBytes = 512L << 20,
             GpuParticleCapacity = 0, ExposureHistogram = false, DepthOfField = false, ClusteredLighting = false, Ssr = false, VolumetricFog = false,
             GpuFoliageInstances = 0, FoliageDensity = 0.7f, FoliageDistance = 0.8f,
-            RayTracedShadows = false, RayTracedAmbientOcclusion = false, RayTracedReflections = false,
+            RayTracedShadows = false, RayTracedAmbientOcclusion = false, RayTracedReflections = false, RayTracedGlobalIllumination = false,
         },
-        new("High") { ShadowResolution = 2048, DepthOfField = false, RayTracedReflections = false },
+        new("High") { ShadowResolution = 2048, DepthOfField = false, RayTracedReflections = false, RayTracedGlobalIllumination = false },
         new("Ultra")
         {
             ShadowDistance = 1.25f, LodBias = 1.25f, CullDistanceScale = 1.25f, TextureBudgetBytes = 2L << 30, GpuParticleCapacity = 2_000_000,
@@ -398,6 +402,9 @@ public sealed class RenderQuality
     /// <summary>Whether ray-traced reflections in <see cref="RayTracedEffectMode.Auto"/> may run. Default true.</summary>
     public bool RayTracedReflections { get; set; } = true;
 
+    /// <summary>Whether ray-traced global illumination in <see cref="RayTracedEffectMode.Auto"/> may run (M23b B3a). Default true.</summary>
+    public bool RayTracedGlobalIllumination { get; set; } = true;
+
     /// <summary>Whether ray-traced effects at <see cref="RayTracingResolution.Auto"/> trace at full resolution (the Ultra tier). Default false.</summary>
     public bool RayTracingFullResolution { get; set; }
 
@@ -452,6 +459,7 @@ public sealed class RenderQuality
         RayTracedShadows = tier.RayTracedShadows;
         RayTracedAmbientOcclusion = tier.RayTracedAmbientOcclusion;
         RayTracedReflections = tier.RayTracedReflections;
+        RayTracedGlobalIllumination = tier.RayTracedGlobalIllumination;
         RayTracingFullResolution = tier.RayTracingFullResolution;
         LodBias = tier.LodBias;
         ScatterDensity = tier.ScatterDensity;
@@ -472,7 +480,7 @@ public sealed class RenderQuality
         ShadowDistanceScale = 1;
         Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = Gtao = ExposureHistogram = DepthOfField = ClusteredLighting = Taa = Ssr = VolumetricFog = true;
         SsrFullResolution = VolumetricFogFullResolution = RayTracingFullResolution = false;
-        RayTracedShadows = RayTracedAmbientOcclusion = RayTracedReflections = true;
+        RayTracedShadows = RayTracedAmbientOcclusion = RayTracedReflections = RayTracedGlobalIllumination = true;
         LodBias = ScatterDensity = CullDistanceScale = 1;
         MaxParticlesPerEmitter = int.MaxValue;
         MaxGpuParticles = int.MaxValue;

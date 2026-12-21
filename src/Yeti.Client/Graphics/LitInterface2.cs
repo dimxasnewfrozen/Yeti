@@ -281,50 +281,62 @@ internal sealed class V2Twin
 
     /// <summary>
     /// How a lit twin compiles (M23b B2): its vertex and fragment files, its defines and include resolver, and its name;
-    /// what <see cref="RayTraced"/> compiles again with <see cref="LitInterface2.RayTracedShadowsDefines"/>. Null for other twins.
+    /// what <see cref="RayTraced"/> compiles again with <see cref="LitInterface2.RayTracedDefines"/>. Null for other twins.
     /// </summary>
     public (string Vertex, string Fragment, string Defines, Func<string, string?> Include, string Name)? Source;
 
-    private GpuShader _rayTraced, _rayTracedMeshlet;
-    private int _rayTracedState, _rayTracedMeshletState; // 0 not compiled yet, 1 compiled, -1 failed
+    /// <summary>A ray-traced variant's bit: ray-traced shadows (M23b B2).</summary>
+    public const int ShadowsVariant = 1;
+
+    /// <summary>A ray-traced variant's bit: the probe volume's diffuse light (M23b B3a).</summary>
+    public const int GlobalIlluminationVariant = 2;
+
+    // Per variant (1..3: the bits above) and per meshlet or not: the shader, and 0 not compiled yet, 1 compiled, -1 failed.
+    private readonly GpuShader[] _rayTraced = new GpuShader[8];
+    private readonly int[] _rayTracedState = new int[8];
 
     /// <summary>
-    /// The twin's ray-traced shadows variant (M23b B2; <paramref name="meshlet"/>: of its <see cref="Meshlet"/> variant),
-    /// compiled on first use on <paramref name="device"/> (a device with ray queries); null for twins without a
-    /// <see cref="Source"/>, or when it fails (logged once through <paramref name="log"/>: the twin keeps its shadow maps).
+    /// The twin's ray-traced variant (M23b B2: <paramref name="variant"/> <see cref="ShadowsVariant"/>; B3a:
+    /// <see cref="GlobalIlluminationVariant"/>, or both; <paramref name="meshlet"/>: of its <see cref="Meshlet"/> variant),
+    /// compiled on first use on <paramref name="device"/> (a device with ray queries for shadows); null for twins without
+    /// a <see cref="Source"/>, or when it fails (logged once through <paramref name="log"/>: the twin keeps its shadow maps
+    /// and its image-based ambient).
     /// </summary>
-    public GpuShader? RayTraced(IGpuDevice2 device, bool meshlet, Microsoft.Extensions.Logging.ILogger? log)
+    public GpuShader? RayTraced(IGpuDevice2 device, bool meshlet, Microsoft.Extensions.Logging.ILogger? log, int variant = ShadowsVariant)
     {
-        if (Source is not { } s || (meshlet && Meshlet == null)) return null;
-        ref var state = ref meshlet ? ref _rayTracedMeshletState : ref _rayTracedState;
-        if (state == 1) return meshlet ? _rayTracedMeshlet : _rayTraced;
-        if (state < 0) return null;
-        var defines = s.Defines + LitInterface2.RayTracedShadowsDefines;
+        if (Source is not { } s || (meshlet && Meshlet == null) || variant is < 1 or > 3) return null;
+        var i = variant * 2 + (meshlet ? 1 : 0);
+        if (_rayTracedState[i] == 1) return _rayTraced[i];
+        if (_rayTracedState[i] < 0) return null;
+        var defines = s.Defines + LitInterface2.RayTracedDefines(variant);
+        var what = LitInterface2.RayTracedName(variant);
         var desc = meshlet
-            ? new ShaderDesc2("", LitShader.ReadResourceRaw(s.Fragment), s.Name + " (meshlets, ray-traced shadows)", defines, s.Include,
+            ? new ShaderDesc2("", LitShader.ReadResourceRaw(s.Fragment), s.Name + " (meshlets, " + what + ")", defines, s.Include,
                 MeshSource: LitShader.ReadResourceRaw("meshlet.mesh"), TaskSource: LitShader.ReadResourceRaw("meshlet.task"))
-            : new ShaderDesc2(LitShader.ReadResourceRaw(s.Vertex), LitShader.ReadResourceRaw(s.Fragment), s.Name + " (ray-traced shadows)", defines, s.Include);
+            : new ShaderDesc2(LitShader.ReadResourceRaw(s.Vertex), LitShader.ReadResourceRaw(s.Fragment), s.Name + " (" + what + ")", defines, s.Include);
         var result = device.CreateShader2(desc);
         if (!result.Ok)
         {
-            state = -1;
+            _rayTracedState[i] = -1;
             if (log != null)
-                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(log, "The ray-traced shadows variant of the {Name} shader failed to compile; it keeps its shadow maps. {Log}", s.Name, result.Log);
+                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(log,
+                    "The {Variant} variant of the {Name} shader failed to compile; it keeps its shadow maps and ambient. {Log}", what, s.Name, result.Log);
             return null;
         }
-        state = 1;
-        if (meshlet) _rayTracedMeshlet = result.Shader;
-        else _rayTraced = result.Shader;
+        _rayTracedState[i] = 1;
+        _rayTraced[i] = result.Shader;
         return result.Shader;
     }
 
     /// <summary>Destroys the ray-traced variants (with the twin).</summary>
     public void DestroyRayTraced(IGpuDevice device)
     {
-        if (_rayTracedState == 1) device.Destroy(_rayTraced);
-        if (_rayTracedMeshletState == 1) device.Destroy(_rayTracedMeshlet);
-        _rayTraced = _rayTracedMeshlet = default;
-        _rayTracedState = _rayTracedMeshletState = 0;
+        for (var i = 0; i < _rayTraced.Length; i++)
+        {
+            if (_rayTracedState[i] == 1) device.Destroy(_rayTraced[i]);
+            _rayTraced[i] = default;
+            _rayTracedState[i] = 0;
+        }
     }
 }
 
@@ -516,7 +528,7 @@ internal static class LitInterface2
         LitInclude => LitGlsl,
         ShaderPreprocessor.PlatformInclude => Platform,
         "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or ClusteredLights.IncludeFile or FroxelFog.IncludeFile or MeshletInclude
-            or RayTracedFrame.IncludeFile => LitShader.ReadResourceRaw(name),
+            or RayTracedFrame.IncludeFile or RayTracedFrame.GiIncludeFile => LitShader.ReadResourceRaw(name),
         _ => null,
     };
 
@@ -1002,6 +1014,12 @@ internal static class LitInterface2
         new(RtLocal, UniformType.Vec4),
         new(RtFrame, UniformType.Vec4),
         new(RtFlags, UniformType.IVec4),
+        // M23b B3a: ray-traced global illumination (yeti_lighting.glsl's YETI_RT_GI variant, yeti_gi.glsl); written by MeshDraw.
+        new(GiVolume, UniformType.Vec4),
+        new(GiCounts, UniformType.IVec4),
+        new(GiCells, UniformType.IVec4),
+        new(GiAtlas, UniformType.IVec4),
+        new(GiBias, UniformType.Vec4),
     ];
 
     /// <summary>
@@ -1013,4 +1031,30 @@ internal static class LitInterface2
 
     /// <summary>The defines of a lit twin's ray-traced shadows variant (M23b B2).</summary>
     public const string RayTracedShadowsDefines = "#define YETI_RAY_QUERY 1\n#define YETI_RT_SHADOWS 1\n";
+
+    /// <summary>
+    /// The view constants of ray-traced global illumination (M23b B3a; yeti_gi.glsl's <c>YetiGi</c>): the first probe's
+    /// position and the spacing; the counts and atlas tiles per row; the first probe's world cell and 1 while on; the
+    /// atlases' combined slots; the biases, the intensity and the visibility's distance. <see cref="MeshDraw"/> writes them.
+    /// </summary>
+    public const string GiVolume = "yetiGiVolume", GiCounts = "yetiGiCounts", GiCells = "yetiGiCells", GiAtlas = "yetiGiAtlas", GiBias = "yetiGiBias";
+
+    /// <summary>The defines a lit twin's ray-traced global illumination adds (M23b B3a): the probes, no ray queries.</summary>
+    public const string RayTracedGlobalIlluminationDefines = "#define YETI_RT_GI 1\n";
+
+    /// <summary>The defines of ray-traced variant <paramref name="variant"/> (<see cref="V2Twin.ShadowsVariant"/> and <see cref="V2Twin.GlobalIlluminationVariant"/> bits).</summary>
+    public static string RayTracedDefines(int variant) => variant switch
+    {
+        V2Twin.ShadowsVariant => RayTracedShadowsDefines,
+        V2Twin.GlobalIlluminationVariant => RayTracedGlobalIlluminationDefines,
+        _ => RayTracedShadowsDefines + RayTracedGlobalIlluminationDefines,
+    };
+
+    /// <summary>A ray-traced variant's name in shader names and logs.</summary>
+    public static string RayTracedName(int variant) => variant switch
+    {
+        V2Twin.ShadowsVariant => "ray-traced shadows",
+        V2Twin.GlobalIlluminationVariant => "ray-traced GI",
+        _ => "ray-traced shadows and GI",
+    };
 }

@@ -148,8 +148,11 @@ public sealed class RayTracing
     /// <summary>Ray-traced reflections (M23b B2): the screen-space reflections' replacement for cameras with them while the scene is on.</summary>
     public RayTracedReflections Reflections { get; } = new();
 
+    /// <summary>Ray-traced global illumination (M23b B3a): irradiance probes in place of the image-based diffuse ambient while the scene is on.</summary>
+    public RayTracedGlobalIllumination GlobalIllumination { get; } = new();
+
     /// <summary>
-    /// An A/B switch's environment variable (M23b B2): <c>YETI_DEBUG_RT_EFFECTS=shadows,ao,reflections</c> (any subset, or
+    /// An A/B switch's environment variable (M23b B2): <c>YETI_DEBUG_RT_EFFECTS=shadows,ao,reflections,gi</c> (any subset, or
     /// <c>all</c>, or <c>none</c>) turns the scene on and sets those effects' modes to <see cref="RayTracedEffectMode.On"/> and
     /// the others to <see cref="RayTracedEffectMode.Off"/> at startup, for screenshots and measurements of a game that leaves them off.
     /// </summary>
@@ -165,6 +168,15 @@ public sealed class RayTracing
         Shadows.Mode = Has("shadow") ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
         AmbientOcclusion.Mode = Has("ao") || Has("occlusion") ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
         Reflections.Mode = Has("reflection") ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
+        GlobalIllumination.Mode = HasWord("gi") || Has("illumination") ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
+
+        bool HasWord(string name)
+        {
+            if (all) return true;
+            foreach (var part in value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                if (part.Equals(name, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
     }
 
     /// <summary>The debug switch's environment variable: <c>YETI_DEBUG_RT_VIEW=1</c> turns the scene on and draws each 3D camera as ray queries see it.</summary>

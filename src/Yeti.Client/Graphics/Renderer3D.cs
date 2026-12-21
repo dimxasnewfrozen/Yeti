@@ -633,6 +633,21 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     {
         RenderShadowMaps(view);
         PrepareFog(view); // M22 S8: after the cascades, which shadow the fog; outside any pass
+        PrepareGlobalIllumination(view); // M23b B3a: outside any pass
+    }
+
+    /// <summary>
+    /// Updates the ray-traced global illumination's probe volume once per frame, at the first 3D camera that draws (M23b
+    /// B3a; outside any pass). PBR only: Classic surfaces have no use for it. Reflection probe bakes don't update it.
+    /// </summary>
+    private void PrepareGlobalIllumination(in CameraView view)
+    {
+        if (RayTraced is not { GlobalIllumination: true } traced || _bakingProbe || !view.Is3D || lighting.Model != LightingModel.Pbr) return;
+        if (!GpuInterop.HasDevice || GpuInterop.Commands(GpuInterop.Device) is not { } cmd) return;
+        var sky = IblActive
+            ? new RayTracedFrame.SkyLighting(shader.MeshDraw.Ibl, lighting.Ibl.MatchAmbient ? 2 : 1, Positive(lighting.Ibl.Intensity), Ibl!.Rows)
+            : default;
+        traced.UpdateGlobalIllumination(cmd, view.Position, ReflectionLighting(), sky);
     }
 
     private void RenderShadowMaps(in CameraView view)
@@ -887,6 +902,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             var local = view.Shadows && shadowSettings.Enabled && shadowSettings.Strength > 0;
             meshes.SetRayTracedShadows(traced.ShadowView(shadowed, local, shadowSettings.Strength));
         }
+        if (RayTraced is { GlobalIllumination: true } gi && !_bakingProbe && lighting.Model == LightingModel.Pbr)
+            meshes.SetRayTracedGlobalIllumination(gi.GlobalIlluminationView()); // M23b B3a: the probes' diffuse light
 
         var projection = surface.Projection(view.Projection);
         var viewMatrix = view.View;

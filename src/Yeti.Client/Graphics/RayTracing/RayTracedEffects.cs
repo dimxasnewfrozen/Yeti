@@ -1,15 +1,15 @@
 namespace Yeti.Graphics;
 
-/// <summary>When a ray-traced effect (<see cref="RayTracedShadows"/>, <see cref="RayTracedAmbientOcclusion"/>, <see cref="RayTracedReflections"/>) replaces its raster fallback.</summary>
+/// <summary>When a ray-traced effect (<see cref="RayTracedShadows"/>, <see cref="RayTracedAmbientOcclusion"/>, <see cref="RayTracedReflections"/>, <see cref="RayTracedGlobalIllumination"/>) replaces its raster fallback.</summary>
 public enum RayTracedEffectMode
 {
-    /// <summary>Never: the raster fallback (shadow maps, GTAO or SSAO, screen-space reflections) always runs.</summary>
+    /// <summary>Never: the raster fallback (shadow maps, GTAO or SSAO, screen-space reflections, the image-based ambient) always runs.</summary>
     Off,
 
     /// <summary>
     /// The default: while the ray-tracing scene is on (<see cref="RayTracing.Mode"/>) and the quality tier allows it
     /// (<see cref="RenderQuality.RayTracedShadows"/> and its siblings: High has shadows and occlusion, Ultra adds the
-    /// reflections). Elsewhere the fallback runs.
+    /// reflections and global illumination). Elsewhere the fallback runs.
     /// </summary>
     Auto,
 
@@ -304,4 +304,179 @@ public sealed class RayTracedReflections
 
     /// <summary>The tracing resolution (default <see cref="RayTracingResolution.Auto"/>: half, full at Ultra).</summary>
     public RayTracingResolution Resolution { get; set; } = RayTracingResolution.Auto;
+}
+
+/// <summary>
+/// Ray-traced diffuse global illumination (M23b B3a, D-077; <see cref="RayTracing.GlobalIllumination"/>): a grid of
+/// irradiance probes (DDGI-style) around the camera, each tracing <see cref="RaysPerProbe"/> rays through the acceleration
+/// structures every frame and blending what they see into its irradiance (and its distances, for visibility) with
+/// <see cref="Hysteresis"/>. The built-in lit and terrain shaders (PBR) then take their diffuse indirect light from the
+/// eight probes around each pixel, in place of the image-based (or hemispheric) ambient; outside the volume it fades back
+/// to that ambient. Specular indirect light (the reflection probes, the sky, the reflections) is unchanged.
+/// </summary>
+/// <remarks>
+/// <para><b>What a ray sees.</b> A hit is lit as the ray-traced reflections light theirs (base colour, the directional light
+/// shadowed by one more ray), plus the probes' own light at the hit (more bounces, through the feedback, scaled by
+/// <see cref="MultiBounce"/>); a ray that escapes brings back the sky (the image-based sky light where it is on, matched to
+/// the ambient as the lit shaders match it, else the hemispheric ambient). Point and spot lights, emission and anything not
+/// in the ray-tracing scene (grass, particles, skinned models) don't light the probes.</para>
+/// <para><b>The volume</b> holds <see cref="ProbeCountX"/> × <see cref="ProbeCountY"/> × <see cref="ProbeCountZ"/> probes
+/// <see cref="ProbeSpacing"/> apart, centred on <see cref="Anchor"/> (default: the first 3D camera drawn each frame), and
+/// scrolls in whole cells as it moves: probes that wrap around to the other side start again from what they see.</para>
+/// <para><b>Leaks.</b> Each probe also keeps the mean and the mean square of its rays' distances; a surface weighs a probe
+/// down when that probe probably can't see it (a Chebyshev test) or lies behind it. Thin walls (thinner than about a
+/// tenth of <see cref="ProbeSpacing"/>) can still leak light; <see cref="NormalBias"/> and <see cref="ViewBias"/> trade
+/// leaks for contact darkening.</para>
+/// </remarks>
+public sealed class RayTracedGlobalIllumination
+{
+    private float _spacing = 2f, _hysteresis = 0.97f, _intensity = 1f, _multiBounce = 1f, _normalBias = 0.1f, _viewBias = 0.3f, _distance = 100f;
+    private int _x = 32, _y = 8, _z = 32, _rays = 64;
+
+    /// <summary>When the probes replace the image-based diffuse ambient (default <see cref="RayTracedEffectMode.Auto"/>: Ultra while the scene is on).</summary>
+    public RayTracedEffectMode Mode { get; set; } = RayTracedEffectMode.Auto;
+
+    /// <summary>The distance between neighbouring probes, in meters (default 2).</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Not positive, or above 1000.</exception>
+    public float ProbeSpacing
+    {
+        get => _spacing;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1000f);
+            _spacing = value;
+        }
+    }
+
+    /// <summary>Probes along world X (default 32), 2..64.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 2..64.</exception>
+    public int ProbeCountX
+    {
+        get => _x;
+        set => _x = Count(value);
+    }
+
+    /// <summary>Probes along world Y, up (default 8), 2..64.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 2..64.</exception>
+    public int ProbeCountY
+    {
+        get => _y;
+        set => _y = Count(value);
+    }
+
+    /// <summary>Probes along world Z (default 32), 2..64.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 2..64.</exception>
+    public int ProbeCountZ
+    {
+        get => _z;
+        set => _z = Count(value);
+    }
+
+    /// <summary>Rays each probe traces every frame (default 64), 8..256. Fewer is cheaper and noisier (a higher <see cref="Hysteresis"/> hides it, slower to follow changes).</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 8..256.</exception>
+    public int RaysPerProbe
+    {
+        get => _rays;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 8);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 256);
+            _rays = value;
+        }
+    }
+
+    /// <summary>
+    /// How much of last frame's probe light each frame keeps, 0..0.999 (default 0.97: about 33 frames' memory). Higher is
+    /// smoother and slower to follow a moving sun or objects.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negative or above 0.999.</exception>
+    public float Hysteresis
+    {
+        get => _hysteresis;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 0.999f);
+            _hysteresis = value;
+        }
+    }
+
+    /// <summary>Multiplies the probes' light on surfaces (default 1), 0..16.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negative or above 16.</exception>
+    public float Intensity
+    {
+        get => _intensity;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 16f);
+            _intensity = value;
+        }
+    }
+
+    /// <summary>
+    /// How much of the probes' own light a ray's hit passes on (default 1), 0..1: the feedback that gives more than one
+    /// bounce over frames. 0 keeps one bounce of the sun and the sky.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..1.</exception>
+    public float MultiBounce
+    {
+        get => _multiBounce;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1f);
+            _multiBounce = value;
+        }
+    }
+
+    /// <summary>How far, in meters, a surface's probe lookup moves along its normal (default 0.1), against self-shadowing.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negative.</exception>
+    public float NormalBias
+    {
+        get => _normalBias;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _normalBias = value;
+        }
+    }
+
+    /// <summary>How far, in meters, a surface's probe lookup moves towards the camera (default 0.3), against self-shadowing.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negative.</exception>
+    public float ViewBias
+    {
+        get => _viewBias;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _viewBias = value;
+        }
+    }
+
+    /// <summary>How far the probes' rays look, in meters (default 100); a ray that hits nothing by then sees the sky.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Not positive.</exception>
+    public float MaxDistance
+    {
+        get => _distance;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            _distance = value;
+        }
+    }
+
+    /// <summary>Where the volume is centred, in world space; null (the default): on the first 3D camera drawn each frame.</summary>
+    public System.Numerics.Vector3? Anchor { get; set; }
+
+    /// <summary>The number of probes in the volume.</summary>
+    public int ProbeCount => _x * _y * _z;
+
+    private static int Count(int value)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(value, 2);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 64);
+        return value;
+    }
 }

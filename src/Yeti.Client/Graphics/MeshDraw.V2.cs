@@ -27,7 +27,7 @@ internal sealed partial class MeshDraw
     private readonly int[] _cameraBuffers = new int[LitInterface2.Buffers];
     private int _cameraFog, _cameraWins;
     private Vector4 _fragCoordFlip = new(1, 0, 0, 0);
-    private readonly HeapUse[] _heapUses = new HeapUse[16];
+    private readonly HeapUse[] _heapUses = new HeapUse[20];
     private int _heapUseCount;
     private readonly byte[] _record = new byte[LitInterface2.DrawLayout.Size]; // built here, copied into the ring at once
     private V2Twin? _passView; // the twin whose view constants the open pass has, and their version
@@ -668,7 +668,7 @@ internal sealed partial class MeshDraw
             if (twin.ViewBytes.Length != layout.Size) twin.ViewBytes = new byte[layout.Size];
             else Array.Clear(twin.ViewBytes);
             twin.View!.Copy(program.Block, twin.ViewBytes);
-            if (_rtShadows) WriteRayTraced(layout, twin.ViewBytes, list.Device2); // M23b B2: no v1 uniform carries them
+            if (_rtShadows || _rtGi) WriteRayTraced(layout, twin.ViewBytes, list.Device2); // M23b B2, B3a: no v1 uniform carries them
             twin.ViewVersion = program.ViewVersion;
             twin.RtStamp = _rtStamp;
         }
