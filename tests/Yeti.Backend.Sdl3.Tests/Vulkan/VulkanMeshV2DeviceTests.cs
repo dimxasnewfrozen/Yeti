@@ -143,7 +143,7 @@ public class VulkanMeshV2DeviceTests
 
             recorder.Execute();
             Assert.True(recorder.LastFrameUsedGraph, string.Join("; ", recorder.Graph.Errors));
-            Assert.Equal(2, recorder.LastPushConstants);
+            Assert.Equal(0, recorder.LastPushConstants); // M23b B0a: the draw records are bound as uniforms, nothing pushed
             cmd.Readback(colorV1, i => v1 = i);
             cmd.Readback(colorV2, i => v2 = i);
             device.EndFrame(cmd);
