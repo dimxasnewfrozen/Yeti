@@ -292,7 +292,7 @@ Beyond the baseline, the native backend detects optional GPU features and report
 | GPU feature | Used for | In M23a |
 |---|---|---|
 | Mesh and task shaders (`VK_EXT_mesh_shader`) | meshlets | used, when `MeshletRendering` is turned on |
-| Ray queries, acceleration structures, ray-tracing pipelines | ray-traced shadows, AO and reflections ([Ray tracing](ray-tracing.md)); GI later in M23b | reported only; the raster versions run |
+| Ray queries, acceleration structures, ray-tracing pipelines | ray-traced shadows, AO, reflections and GI ([Ray tracing](ray-tracing.md)) | reported only; the raster versions run |
 | Variable-rate shading (`VK_KHR_fragment_shading_rate`) | coarser shading where detail doesn't show ([Variable-rate shading](rendering-and-shadows.md#variable-rate-shading)) | used from M23b, when `VariableRateShading` is turned on |
 
 Features without the GPU support (or on SDL3 and raylib) keep their existing paths, as the M22 features do.
