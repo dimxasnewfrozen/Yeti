@@ -1267,3 +1267,11 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
     3. **Goldens:** the window-drawn native scenes (`bounce`, `sandbox3d-ui`, `forest-editor`) differ by MSAA and half-pixel ties on mirrored rows. They go into the one planned native re-baseline at A8, after the human looks.
     4. **Timestamps:** the `WindowConfig.GpuTimestampsPerFrame` default rises from 256 to 512 (Showcase rain exceeded 256).
   - **Re-scoped:** A6 is split into A6b (chain switch, done), A6c (per-draw storage, mesh/lit and shadows on v2) and A6d (sky/IBL, terrain, 2D/text/UI, post core).
+- **A6c addendum (mesh/lit and shadows on v2):**
+  - **What moved:** on the native full tier, the built-in lit shader (static, instanced, GPU-skinned) and the shadow depth shaders (solid, cutout, skinned) are v2 programs. They read std430 per-draw records from a per-frame `RecordArena` (ring chunk heap index + record index in 2 push-constant words), with per-view lighting in set 1's std140 uniform block.
+  - **Portable tier:** keeps the v1 path, so SDL3 and GL output is unchanged.
+  - **Kept on v1:** custom user shaders, terrain, foliage, impostors and decals. `YETI_DEBUG_NO_V2_MESH=1` turns v2 off for A/B runs.
+  - **Depth:** v2 draws in v1-convention passes take their depth from the pass and store exactly v1's finite-far reverse-Z (bit-exact, tested).
+  - **Shader sources:** v1 compiles strip the `YETI_V2` branches, so v1 text and seeds are unchanged.
+  - **Atlas layout** (refines A6b decision 2): an atlas flips only when all its writers have moved. `yetiNdcToUv` also maps camera images (SSAO, SSR), so the flip then uses a separate atlas-UV helper. The shadow atlas keeps v1's layout for now (terrain, foliage and impostors still write it).
+  - **Measured:** Forest overview native 1.27 vs SDL3 1.18 ms (A6b: 1.51 vs 1.36). v2 replay saves 0.07 ms of CPU, but the v2 lit shader costs about 0.08 ms more GPU; tuning is left for later. Showcase is level (9.81 vs 9.76 ms).
