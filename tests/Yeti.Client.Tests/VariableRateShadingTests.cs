@@ -114,6 +114,9 @@ public class VariableRateShadingTests
         Assert.Equal(2, ShadingRateMath.ContrastLevel(g, 0.5f, t, ShadingRateMath.MotionScale(48f, 12f)));
         Assert.Equal(1f, ShadingRateMath.MotionScale(-3f, 12f));
         Assert.Equal(0, ShadingRateMath.ContrastLevel(float.NaN, 0.5f, t, 1f));
+        // One sharp edge in a smooth tile keeps it fine.
+        Assert.Equal(0, ShadingRateMath.ContrastLevel(ShadingRateMath.TileGradient(0.002f, 0.2f), 0.5f, t, 1f));
+        Assert.Equal(0.002f, ShadingRateMath.TileGradient(0.002f, 0.004f));
     }
 
     [Fact]
@@ -121,6 +124,9 @@ public class VariableRateShadingTests
     {
         Assert.Equal([0, 1, 1, 2], new[] { 5f, 12f, 47f, 48f }.Select(s => ShadingRateMath.MotionLevel(s, 12f)));
         Assert.Equal([0, 1, 2], new[] { 0.9f, 0.2f, 0.1f }.Select(tr => ShadingRateMath.FogLevel(tr, 0.3f)));
+        Assert.Equal(0, ShadingRateMath.FogLevel(0.05f, 0.3f, sharpEdge: true)); // an edge shows through the fog
+        Assert.True(ShadingRateMath.SharpEdge(0.3f, 0.5f, 0.011f));
+        Assert.False(ShadingRateMath.SharpEdge(0.01f, 0.5f, 0.011f));
         Assert.Equal(0, ShadingRateMath.EdgeLevel(0.5f, 0.5f, 0.7f)); // the centre
         Assert.Equal(2, ShadingRateMath.EdgeLevel(0f, 0f, 0.7f)); // a corner
         Assert.Equal(0, ShadingRateMath.EdgeLevel(0.5f, 0f, 0.75f)); // mid-edge: 0.707 of the way to a corner

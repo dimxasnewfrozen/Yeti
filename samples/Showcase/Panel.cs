@@ -149,7 +149,7 @@ internal static class Panel
             // M23b B4: variable-rate shading, only where the device has it.
             var vrs = a.Resources.Get<VariableRateShading>();
             if (vrs.Supported)
-                state.Vrs = Toggle(world, right, "Variable-rate shading (native Vulkan)", vrs.Mode != VariableRateShadingMode.Off);
+                state.Vrs = Toggle(world, right, "Variable-rate shading", vrs.Mode != VariableRateShadingMode.Off);
             // M23 A7: static meshes as GPU-culled meshlets (native Vulkan with mesh shaders; elsewhere the classic path).
             state.Meshlets = Toggle(world, right, "GPU meshlets (native Vulkan)", a.Resources.Get<MeshletRendering>().Mode != MeshletRenderingMode.Off);
             // M22 S5: clustered lighting (off: the camera's 8 strongest point lights), its heat map, and the firefly lights.

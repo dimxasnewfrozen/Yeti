@@ -44,14 +44,27 @@ internal static class ShadingRateMath
         return 2.13f * half < tolerance ? 2 : 1;
     }
 
+    /// <summary>
+    /// A tile's gradient on one axis for <see cref="ContrastLevel"/>: the mean step, or a quarter of the largest where that
+    /// is more, so one sharp edge (a silhouette, a window frame) keeps an otherwise smooth tile at full rate.
+    /// </summary>
+    public static float TileGradient(float mean, float largest) => MathF.Max(mean, 0.25f * largest);
+
     /// <summary>How much motion relaxes the contrast test: 1 + speed / <paramref name="motionPixels"/> (speed in pixels per frame).</summary>
     public static float MotionScale(float speed, float motionPixels) => 1f + MathF.Max(speed, 0f) / MathF.Max(motionPixels, 1e-3f);
 
     /// <summary>The motion level: 1 from <paramref name="motionPixels"/> per frame, 2 from four times that.</summary>
     public static int MotionLevel(float speed, float motionPixels) => speed >= 4f * motionPixels ? 2 : speed >= motionPixels ? 1 : 0;
 
-    /// <summary>The fog level: 1 under <paramref name="threshold"/> transmittance, 2 under 40 % of it.</summary>
-    public static int FogLevel(float transmittance, float threshold) => transmittance < 0.4f * threshold ? 2 : transmittance < threshold ? 1 : 0;
+    /// <summary>
+    /// The fog level: 1 under <paramref name="threshold"/> transmittance, 2 under 40 % of it; 0 for a tile with a
+    /// <paramref name="sharpEdge"/> (<see cref="SharpEdge"/>), which shows through the fog.
+    /// </summary>
+    public static int FogLevel(float transmittance, float threshold, bool sharpEdge = false) =>
+        sharpEdge ? 0 : transmittance < 0.4f * threshold ? 2 : transmittance < threshold ? 1 : 0;
+
+    /// <summary>Whether a tile's largest luminance step (<paramref name="largest"/>, either axis) is a sharp edge: a quarter of it alone fails the contrast test without motion.</summary>
+    public static bool SharpEdge(float largest, float luma, float threshold) => ContrastLevel(0.25f * largest, luma, threshold, 1f) == 0;
 
     /// <summary>
     /// The screen-edge level of a tile centred at viewport uv (<paramref name="u"/>, <paramref name="v"/>, 0..1): its distance

@@ -1,10 +1,11 @@
 // Variable-rate shading's rate image (M23b B4, VariableRateShading; native full tier). One workgroup per tile of the
 // image (one texel per TileSize×TileSize pixels of the camera's target); each of its 8×8 threads reads (TileSize/8)²
 // pixels of last frame's picture, the group sums them, and thread 0 picks the tile's rate from:
-//   contrast  the mean luminance step to the next pixel on each axis, against a share of the tile's brightness (relaxed
-//             by motion): half rate repeats a value over 2 pixels, quarter rate over 4 (ShadingRateMath.ContrastLevel);
+//   contrast  the luminance step to the next pixel on each axis (the mean, or a quarter of the largest where that is more:
+//             one sharp edge keeps its tile fine), against a share of the tile's brightness (relaxed by motion): half rate repeats a value over 2 pixels, quarter rate over 4 (ShadingRateMath.ContrastLevel);
 //   motion    the mean length of last frame's motion vectors, in pixels (ShadingRateMath.MotionLevel);
-//   fog       the volumetric fog's transmittance to the surface under the tile's centre (last frame's depth);
+//   fog       the volumetric fog's transmittance to the surface under the tile's centre (last frame's depth), unless the
+//             tile has a sharp edge (with the contrast source on: an edge that shows through the fog stays fine);
 //   edges     the tile's distance from the viewport's centre (a vignette);
 //   bias      the game's ShadingRateSource bias, one signed byte per tile;
 // each axis the coarsest, plus the bias, clamped to the maximum, then written in Vulkan's encoding (log2 w << 2 | log2 h).
@@ -43,6 +44,7 @@ const uint CONTRAST = 1u, MOTION = 2u, FOG = 4u, EDGES = 8u, BIAS = 16u, DEBUG =
 
 shared vec4 vrsSums[64]; // x the x steps, y the y steps, z luminance, w speed
 shared float vrsCounts[64];
+shared vec2 vrsMax[64]; // the largest x and y steps
 
 float luma(uint image, ivec2 p, bool hdr)
 {
@@ -98,6 +100,7 @@ void main()
     uint local = gl_LocalInvocationIndex;
 
     vec4 sum = vec4(0.0);
+    vec2 steepest = vec2(0.0);
     float count = 0.0;
     for (int j = 0; j < per; j++)
         for (int i = 0; i < per; i++)
@@ -107,8 +110,9 @@ void main()
             if ((flags & CONTRAST) != 0u)
             {
                 float l = luma(p.images.x, q, hdr);
-                sum.x += abs(l - luma(p.images.x, min(q + ivec2(1, 0), size - 1), hdr));
-                sum.y += abs(l - luma(p.images.x, min(q + ivec2(0, 1), size - 1), hdr));
+                vec2 step = vec2(abs(l - luma(p.images.x, min(q + ivec2(1, 0), size - 1), hdr)), abs(l - luma(p.images.x, min(q + ivec2(0, 1), size - 1), hdr)));
+                sum.xy += step;
+                steepest = max(steepest, step);
                 sum.z += l;
             }
             if ((flags & MOTION) != 0u)
@@ -121,6 +125,7 @@ void main()
         }
     vrsSums[local] = sum;
     vrsCounts[local] = count;
+    vrsMax[local] = steepest;
     barrier();
     for (uint stride = 32u; stride > 0u; stride >>= 1u)
     {
@@ -128,6 +133,7 @@ void main()
         {
             vrsSums[local] += vrsSums[local + stride];
             vrsCounts[local] += vrsCounts[local + stride];
+            vrsMax[local] = max(vrsMax[local], vrsMax[local + stride]);
         }
         barrier();
     }
@@ -136,6 +142,7 @@ void main()
     vec4 m = vrsSums[0] / max(vrsCounts[0], 1.0);
     int lx = 0, ly = 0;
     float motionScale = 1.0;
+    bool sharp = false;
     if ((flags & MOTION) != 0u)
     {
         float fast = max(p.tuning.y, 1e-3);
@@ -146,11 +153,13 @@ void main()
     }
     if ((flags & CONTRAST) != 0u && vrsCounts[0] > 0.0)
     {
-        lx = max(lx, contrastLevel(m.x, m.z, p.tuning.x, motionScale));
-        ly = max(ly, contrastLevel(m.y, m.z, p.tuning.x, motionScale));
+        vec2 gradient = max(m.xy, 0.25 * vrsMax[0]);
+        sharp = contrastLevel(0.25 * max(vrsMax[0].x, vrsMax[0].y), m.z, p.tuning.x, 1.0) == 0;
+        lx = max(lx, contrastLevel(gradient.x, m.z, p.tuning.x, motionScale));
+        ly = max(ly, contrastLevel(gradient.y, m.z, p.tuning.x, motionScale));
     }
     ivec2 centre = min(origin + tileSize / 2, size - 1);
-    if ((flags & FOG) != 0u)
+    if ((flags & FOG) != 0u && !sharp)
     {
         float t = fogTransmittance(p, centre);
         int level = t < 0.4 * p.tuning.z ? 2 : t < p.tuning.z ? 1 : 0;

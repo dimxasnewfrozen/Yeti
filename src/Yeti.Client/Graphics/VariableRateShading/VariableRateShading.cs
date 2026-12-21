@@ -41,13 +41,13 @@ public enum ShadingRateLevel
 /// <para><b>What goes coarse</b>, each source with its own switch, combined per axis by the coarsest:</para>
 /// <list type="bullet">
 /// <item><see cref="Contrast"/>: tiles whose last-frame luminance barely changes from pixel to pixel along an axis (a
-/// smooth wall, the sky, a blurry distance). The perceptual test of content-adaptive shading: a coarser rate's error,
+/// smooth wall, the sky, a blurry distance); one sharp edge in a tile keeps it at full rate. The perceptual test of content-adaptive shading: a coarser rate's error,
 /// estimated from the mean gradient, must stay under a share of the tile's brightness (Weber's law). Each axis is tested
 /// on its own, so a tile with horizontal stripes can go 2×1.</item>
 /// <item><see cref="Motion"/>: where last frame's motion vectors (cameras with temporal anti-aliasing) say the picture moves
 /// fast: motion blur and the TAA history hide the loss. Motion also relaxes the contrast test.</item>
 /// <item><see cref="Fog"/>: where volumetric fog (<see cref="Lighting.VolumetricFog"/>, when the camera has it) lets little
-/// of the surface through.</item>
+/// of the surface through, except in tiles with a sharp edge (when <see cref="Contrast"/> is on).</item>
 /// <item><see cref="ScreenEdges"/> (off by default): a vignette from <see cref="EdgeStart"/> outwards.</item>
 /// <item><see cref="Source"/>: the game's own bias per tile (<see cref="ShadingRateSource"/>).</item>
 /// </list>
