@@ -274,13 +274,14 @@ public class SettingsMenuTests
         h.App.Resources.Get<SettingsMenus>().Bind(root);
         var backend = Harness.Named(root, "graphics.backend");
         Assert.True(backend.IsAlive);
-        h.Click(Harness.Named(backend, "next")); // the test runs on the null backend, so the first step picks raylib
-        Assert.Equal("raylib", h.App.Resources.Get<Settings<GraphicsSettings>>().Value.Backend);
-        Assert.Equal("OpenGL", h.Text(Harness.Named(backend, "value"))); // the graphics API, not the id
+        // The test runs on the null backend, so the first step picks the first registered: Yeti's own, vulkan first (M23b B0a).
+        h.Click(Harness.Named(backend, "next"));
+        Assert.Equal("vulkan", h.App.Resources.Get<Settings<GraphicsSettings>>().Value.Backend);
+        Assert.Equal("Vulkan (native)", h.Text(Harness.Named(backend, "value"))); // the graphics API, not the id
         h.Click(Harness.Named(backend, "next"));
         Assert.Equal("sdl3", h.App.Resources.Get<Settings<GraphicsSettings>>().Value.Backend);
         Assert.Equal(OperatingSystem.IsMacOS() ? "Metal" : "Vulkan (SDL3)", h.Text(Harness.Named(backend, "value")));
-        Assert.Equal("Vulkan (native)", SettingsMenuOptions.DefaultBackendName("vulkan")); // M23: two Vulkan paths, told apart
+        Assert.Equal("OpenGL", SettingsMenuOptions.DefaultBackendName("raylib")); // M23: two Vulkan paths, told apart from GL
         Assert.Equal("Some changes apply after a restart.", h.Text(Harness.Named(root, "status")));
     }
 

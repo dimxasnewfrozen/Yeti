@@ -46,8 +46,8 @@ public sealed record SettingsMenuOptions
     public static string DefaultBackendName(string backend) => backend.ToLowerInvariant() switch
     {
         ClientBackends.Raylib => "OpenGL",
-        "sdl3" => OperatingSystem.IsMacOS() ? "Metal" : "Vulkan (SDL3)",
-        "vulkan" => "Vulkan (native)",
+        ClientBackends.Sdl3 => OperatingSystem.IsMacOS() ? "Metal" : "Vulkan (SDL3)",
+        ClientBackends.Vulkan => "Vulkan (native)",
         _ => backend,
     };
 }
@@ -398,7 +398,7 @@ public sealed class SettingsMenuBinder
                 return (tiers.Tiers.Count, current == null ? -1 : tiers.Tiers.IndexOf(current));
             case "graphics.backend":
                 var names = Backends();
-                var backend = s.Backend ?? _graphicsState?.DefaultBackendName ?? ClientBackends.Raylib;
+                var backend = s.Backend ?? _graphicsState?.DefaultBackendName ?? ClientBackends.Default;
                 return (names.Count, names.FindIndex(n => string.Equals(n, backend, StringComparison.OrdinalIgnoreCase)));
             default: // graphics.resolution
                 var sizes = Resolutions();
@@ -462,7 +462,7 @@ public sealed class SettingsMenuBinder
     }
 
     private List<string> Backends() =>
-        _app.Resources.TryGet<ClientBackends>(out var b) ? [.. b.Names] : [ClientBackends.Raylib];
+        _app.Resources.TryGet<ClientBackends>(out var b) ? [.. b.Names] : [ClientBackends.Default];
 
     private List<(int Width, int Height)> Resolutions()
     {

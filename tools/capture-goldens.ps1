@@ -11,7 +11,8 @@
     -Backend sdl3 runs every scene (and bench) on the SDL3 backend (--backend sdl3, M20). Compare an SDL3 capture with a
     raylib one on the same machine with compare-shots --tolerance (the cross-backend rule, docs/design/sdl3-backend.md
     7.2); raylib captures keep the exact rule. -Backend vulkan runs them on the native Vulkan backend (--backend vulkan,
-    M23); compare it with an SDL3 capture with --tolerance as well (the v1 shim runs SDL3's shaders and conventions).
+    M23); compare it with its own approved set (yeti-goldens/m23a-vulkan) with --tolerance. The default stays raylib even
+    though the engine's default backend is native Vulkan since M23b B0a: every capture passes --backend explicitly.
 
     Needs a desktop session with a display and a GPU (Windows). Goldens depend on the GPU and driver, so they are kept
     outside git (docs/design/backend-abstraction.md, Q6).
@@ -38,7 +39,9 @@ param(
     [switch]$Bench,
     # Run only the benches.
     [switch]$SkipScenes,
-    # The client backend every scene and bench runs on (the samples' --backend flag).
+    # The client backend every scene and bench runs on (the samples' --backend flag). Always passed explicitly, so a capture
+    # never follows the engine's default (native Vulkan since M23b B0a): the golden sets stay per backend (raylib, sdl3,
+    # vulkan), and without -Backend the script captures raylib, as it always has.
     [ValidateSet('raylib', 'sdl3', 'vulkan')][string]$Backend = 'raylib',
     # The window's MSAA samples (--msaa); -1 (default) leaves each sample's own setting (4x).
     [int]$Msaa = -1,

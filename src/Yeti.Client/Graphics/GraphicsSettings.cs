@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Yeti.Backend;
 using Yeti.Client;
@@ -61,7 +60,7 @@ public sealed class GraphicsSettings
     /// <summary>A <see cref="QualityTier"/> name; null: <see cref="QualityTiers.DefaultTier"/>.</summary>
     public string? Quality;
 
-    /// <summary>A backend registered in <see cref="ClientBackends"/> (<c>"raylib"</c>, <c>"sdl3"</c>); null: the game's own. Applies at the next launch.</summary>
+    /// <summary>A backend registered in <see cref="ClientBackends"/> (<c>"vulkan"</c>, <c>"sdl3"</c>, <c>"raylib"</c>); null: the game's own. Applies at the next launch.</summary>
     public string? Backend;
 
     /// <summary>A copy.</summary>
@@ -474,16 +473,30 @@ public sealed class RenderQuality
 }
 
 /// <summary>
-/// The backends a game ships, by name, so a graphics setting can pick one at the next launch. <c>"raylib"</c> is
-/// registered by default; register others with their factory, for example
-/// <c>backends.Register("sdl3", Sdl3Backend.Create)</c>. A resource added by <see cref="GraphicsSettingsPlugin"/>.
+/// The backends a game ships, by name, so a graphics setting can pick one at the next launch. Yeti's own three are
+/// registered by default (M23b B0a): <c>"vulkan"</c> (native, the default on Windows and Linux), <c>"sdl3"</c> (the
+/// default on macOS) and <c>"raylib"</c> (OpenGL 3.3, frozen); register others, or replace these, with their factory,
+/// for example <c>backends.Register("mine", MyBackend.Create)</c>. A resource added by <see cref="GraphicsSettingsPlugin"/>.
 /// </summary>
 public sealed class ClientBackends
 {
-    /// <summary>The default backend's name: <c>"raylib"</c>.</summary>
+    /// <summary>The raylib backend's name (OpenGL 3.3; frozen, used only when a game or the player picks it).</summary>
     public const string Raylib = "raylib";
 
-    private readonly List<(string Name, Func<ClientBackend> Create)> _backends = [(Raylib, RaylibFactory)];
+    /// <summary>The SDL3 backend's name (SDL_gpu on Vulkan, Metal on macOS; the default on macOS).</summary>
+    public const string Sdl3 = "sdl3";
+
+    /// <summary>The native Vulkan backend's name (the default on Windows and Linux since M23b).</summary>
+    public const string Vulkan = "vulkan";
+
+    /// <summary>
+    /// The engine's default backend's name on this OS (what a game gets with <c>WindowConfig.Backend</c> null):
+    /// <see cref="Vulkan"/>, or <see cref="Sdl3"/> on macOS.
+    /// </summary>
+    public static string Default => Client.DefaultBackend.Name;
+
+    private readonly List<(string Name, Func<ClientBackend> Create)> _backends =
+        [(Vulkan, Client.DefaultBackend.CreateVulkan), (Sdl3, Client.DefaultBackend.CreateSdl3), (Raylib, Client.DefaultBackend.CreateRaylib)];
 
     /// <summary>Registers (or replaces) a backend under <paramref name="name"/> (case-insensitive).</summary>
     public ClientBackends Register(string name, Func<ClientBackend> create)
@@ -518,9 +531,6 @@ public sealed class ClientBackends
             if (string.Equals(_backends[i].Name, name, StringComparison.OrdinalIgnoreCase)) return i;
         return -1;
     }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static ClientBackend RaylibFactory() => Yeti.Backend.Raylib.RaylibBackend.Create();
 }
 
 /// <summary>
@@ -570,7 +580,7 @@ public sealed class GraphicsSettingsState
     }
 
     /// <summary>The backend the game uses when the settings name none.</summary>
-    internal string DefaultBackendName { get; set; } = ClientBackends.Raylib;
+    internal string DefaultBackendName { get; set; } = ClientBackends.Default;
 
     /// <summary>The backend the settings ask for, checked against <see cref="Backends"/>; null: the game's own.</summary>
     internal string? RequestedBackend { get; init; }
@@ -594,7 +604,7 @@ public sealed class GraphicsSettingsState
     {
         var result = config.With(Settings.Value);
         ConfigHasSettings = true;
-        var gameDefault = config.Backend?.Name ?? ClientBackends.Raylib;
+        var gameDefault = config.Backend?.Name ?? ClientBackends.Default;
         if (RequestedBackend is { } name && !string.Equals(name, gameDefault, StringComparison.OrdinalIgnoreCase)
             && Backends?.Create(name) is { } backend)
         {

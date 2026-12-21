@@ -252,9 +252,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
     }
 
     /// <summary>
-    /// The default backend, raylib. A separate method that is never inlined, so an app that picks another backend never
-    /// loads the raylib backend's assembly.
+    /// The default backend (<see cref="Client.DefaultBackend"/>: native Vulkan on Windows and Linux, SDL3 on macOS). A
+    /// separate method that is never inlined, so an app that picks another backend never loads the default's assemblies.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static ClientBackend DefaultBackend() => Yeti.Backend.Raylib.RaylibBackend.Create();
+    private static ClientBackend DefaultBackend() => Client.DefaultBackend.Create();
 }

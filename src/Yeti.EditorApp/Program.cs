@@ -62,17 +62,19 @@ namespace Yeti.EditorApp
         /// <summary>Hub smoke: create a project from this template (in the working folder) instead of opening one.</summary>
         public string? SmokeNew;
         /// <summary>
-        /// The editor window's client backend, <c>raylib</c>, <c>sdl3</c> or <c>vulkan</c> (<c>--backend</c>); null is raylib. The
+        /// The editor window's client backend, <c>raylib</c>, <c>sdl3</c> or <c>vulkan</c> (<c>--backend</c>); null is the engine's
+        /// default (M23b B0a: native Vulkan on Windows and Linux, SDL3 on macOS). The
         /// supervisor passes it to every editor process it starts through <see cref="Supervisor.BackendVariable"/>, so it
         /// survives relaunches.
         /// </summary>
         public string? Backend;
 
-        /// <summary>The window backend for <see cref="Backend"/>: null (raylib, the default), SDL3's, or the native Vulkan backend.</summary>
+        /// <summary>The window backend for <see cref="Backend"/>: null (the engine's default), the native Vulkan, SDL3 or raylib backend.</summary>
         public Yeti.Backend.ClientBackend? CreateBackend() => Backend switch
         {
             "sdl3" => Yeti.Backend.Sdl3.Sdl3Backend.Create(),
             "vulkan" => Yeti.Backend.Vulkan.VulkanBackend.Create(),
+            "raylib" => Yeti.Backend.Raylib.RaylibBackend.Create(),
             _ => null,
         };
 

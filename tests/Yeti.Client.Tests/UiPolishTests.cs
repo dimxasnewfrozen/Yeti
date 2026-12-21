@@ -390,7 +390,8 @@ public class UiPolishTests
     {
         var config = new WindowConfig { Width = 1280, Height = 720 };
         Assert.Null(WindowArgs.ParseBackend(["--smoke", "3"]));
-        Assert.Null(WindowArgs.Apply(config, ["--backend", "raylib"]).Backend); // null is raylib, the default
+        Assert.Null(WindowArgs.Apply(config, []).Backend); // null: the engine's default (M23b B0a: native Vulkan, SDL3 on macOS)
+        Assert.Equal("raylib", WindowArgs.Apply(config, ["--backend", "raylib"]).Backend?.Name); // raylib only on request
         Assert.Equal("sdl3", WindowArgs.Apply(config, ["--backend", "SDL3"]).Backend?.Name);
         var both = WindowArgs.Apply(config, ["--backend", "sdl3", "--window", "800x600"]);
         Assert.Equal(("sdl3", 800, 600), (both.Backend?.Name, both.Width, both.Height));

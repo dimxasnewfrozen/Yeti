@@ -13,19 +13,21 @@ namespace Yeti.Client.Tests;
 public class BackendSeamTests
 {
     [Fact]
-    public void No_backend_means_raylib_with_the_input_plugin()
+    public void No_backend_means_the_default_backend_with_the_input_plugin()
     {
         var app = new App();
-        app.AddPlugin(new ClientPlugin()); // building opens no window and calls no raylib function
+        app.AddPlugin(new ClientPlugin()); // building opens no window and starts no SDL
 
+        // M23b B0a (D-077 Q4): native Vulkan on Windows and Linux (on SDL3's platform), SDL3 on macOS.
         var platform = app.Resources.Get<IPlatform>();
-        Assert.IsType<RaylibPlatform>(platform);
+        Assert.Equal(OperatingSystem.IsMacOS() ? "sdl3" : "vulkan", platform.Name);
+        Assert.Equal(Yeti.Graphics.ClientBackends.Default, platform.Name);
         Assert.Same(platform, Assert.IsType<ClientRunner>(app.Runner).Platform);
         Assert.True(app.HasPlugin<InputBackendPlugin>());
     }
 
     [Fact]
-    public void RaylibBackend_Create_is_the_same_as_the_default()
+    public void RaylibBackend_Create_picks_raylib_on_request()
     {
         var backend = RaylibBackend.Create();
         Assert.Equal("raylib", backend.Name);

@@ -66,7 +66,7 @@ internal static class GpuInterop
 
     /// <summary>
     /// The CPU importers assets decode with: the backend's (set by <c>ClientPlugin</c>), else the default backend's
-    /// (raylib's), so loaders built without a plugin (tests) decode too.
+    /// (<see cref="Client.DefaultBackend"/>), so loaders built without a plugin (tests) decode too.
     /// </summary>
     public static IAssetImporters Importers
     {
@@ -74,8 +74,8 @@ internal static class GpuInterop
         set => _importers = value;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)] // an app on another backend never loads the raylib backend's assembly
-    private static IAssetImporters DefaultImporters() => Backend.Raylib.RaylibBackend.Create().CreateImporters()!;
+    [MethodImpl(MethodImplOptions.NoInlining)] // an app on another backend never loads the default backend's assemblies
+    private static IAssetImporters DefaultImporters() => Client.DefaultBackend.Create().CreateImporters()!;
 
     /// <summary>Attaches the window's device (the runner, once the window is open) and puts the default font's atlas on it.</summary>
     internal static void Attach(IGpuDevice device)

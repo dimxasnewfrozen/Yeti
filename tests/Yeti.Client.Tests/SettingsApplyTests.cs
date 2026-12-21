@@ -1,7 +1,6 @@
 using System.Text;
 using Yeti.Audio;
 using Yeti.Backend;
-using Yeti.Backend.Raylib;
 using Yeti.Graphics;
 using Yeti.Persistence;
 using Yeti.Testing;
@@ -130,7 +129,7 @@ public class SettingsApplyTests
         var app = new App(new AppConfig { Name = "SettingsTest", SaveStorage = storage });
         app.AddPlugin(plugin).AddPlugin(new ClientPlugin()); // building opens no window
 
-        Assert.IsType<RaylibPlatform>(app.Resources.Get<IPlatform>());
+        Assert.Equal(Yeti.Graphics.ClientBackends.Default, app.Resources.Get<IPlatform>().Name); // the game's default (M23b: native Vulkan)
         var state = app.Resources.Get<GraphicsSettingsState>();
         Assert.Equal("null", state.BackendFallback);
         Assert.Null(state.Settings.Value.Backend);
