@@ -395,11 +395,94 @@ internal sealed partial class MeshDraw
 
     private readonly byte[] _meshletPush = new byte[MeshletPushBytes];
 
-    /// <summary>The bytes of push constants a meshlet draw sets (words 0–7; yeti_meshlet.glsl).</summary>
-    internal const int MeshletPushBytes = 32;
+    /// <summary>The bytes of push constants a meshlet draw sets (all 32 words: 0–7 the draw, 8–31 its occlusion; yeti_meshlet.glsl).</summary>
+    internal const int MeshletPushBytes = PushConstants.Bytes;
 
     /// <summary>The meshlet flags (yeti_meshlet.glsl).</summary>
-    internal const uint MeshletFrustum = 1, MeshletCone = 2, MeshletInstanced = 4;
+    internal const uint MeshletFrustum = 1, MeshletCone = 2, MeshletInstanced = 4, MeshletEarly = 8, MeshletLate = 16, MeshletNoHistory = 32, MeshletStats = 64;
+
+    // M23b B0: two-pass Hi-Z occlusion. The open camera's view state (null: one pass), and its early draws waiting for
+    // their late pass (FinishOcclusion): pipeline, record, twin and program, dispatch size, and their push words.
+    private MeshletOcclusion? _occlusion;
+    private MeshletOcclusion.View? _occlusionView;
+    private bool _occlusionDeclared;
+    private readonly List<LateMeshlets> _late = [];
+    private uint[] _latePush = new uint[64 * (MeshletPushBytes / 4)];
+    private readonly HeapUse[] _occlusionUses = new HeapUse[2 + MeshletOcclusion.MaxLevels];
+
+    private readonly record struct LateMeshlets(GpuPipeline Pipeline, V2Twin Twin, GpuProgram Program, BufferSlice Record, int GroupsX, int Rows);
+
+    /// <summary>
+    /// The occlusion key of the next camera (<see cref="BeginCamera"/>; M23b B0): its meshlet draws are culled against a
+    /// Hi-Z pyramid of its own depth, with a visibility history kept under this key from frame to frame (the renderer
+    /// gives each camera entity its id). -1 (the default, and again after each camera): no occlusion culling.
+    /// </summary>
+    public int OcclusionKey { get; set; } = -1;
+
+    /// <summary>The occlusion culling state (tests), made when a camera first culls.</summary>
+    internal MeshletOcclusion? Occlusion => _occlusion;
+
+    /// <summary>Early meshlet draws waiting for their late pass (tests).</summary>
+    internal int PendingLateDraws => _late.Count;
+
+    /// <summary>Starts the camera's occlusion culling when its key, the settings, the device and its depth allow it.</summary>
+    private void BeginOcclusion(IGpuDevice device, ICommandList cmd, GpuTexture depth)
+    {
+        _occlusionView = null;
+        _late.Clear();
+        var key = OcclusionKey;
+        OcclusionKey = -1;
+        if (key < 0 || _v2 == null || _depthOnly || Meshlets is not { Enabled: true, OcclusionCulling: true } settings || !_v2.Device2.Caps2.Has(GpuFeatures2.MeshShaders)) return;
+        _occlusion ??= new MeshletOcclusion { Warning = device.Warning };
+        _occlusionView = _occlusion.Begin(device, _v2.Device2, cmd, key, depth, _view, settings);
+        if (_occlusionView != null && settings.GpuStatistics && Stats != null) Stats.ReadMeshletCounters = _occlusion.ReadCounters;
+    }
+
+    /// <summary>
+    /// Ends the camera's early meshlet passes (M23b B0): when meshlet draws wait for their late pass, ends the open section,
+    /// builds the camera's Hi-Z pyramid from its depth so far, opens a new section and draws the late passes. The renderer
+    /// calls it after the opaque geometry (and before decals, which read the depth); <see cref="EndCamera"/> calls it too.
+    /// </summary>
+    public void FinishOcclusion()
+    {
+        if (_late.Count == 0 || _occlusionView is not { } view || _occlusion is not { } occlusion) return;
+        var depth = _pass.Depth.Texture;
+        EndSection();
+        occlusion.BuildHiZ(_cmd!, view, depth);
+        if (Stats != null) Stats.MeshletOcclusionPasses++;
+        OpenSection();
+        var list = _v2!;
+        var device = list.Device2;
+        if (_v2CameraDirty) PrepareCameraV2();
+        list.UseHeap(_heapUses.AsSpan(0, _heapUseCount));
+        _v2Declared = true;
+        list.UseHeap(_occlusionUses.AsSpan(0, occlusion.Uses(view, late: true, _occlusionUses)));
+        _occlusionDeclared = true;
+        var words = MeshletPushBytes / 4;
+        var push = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(_meshletPush.AsSpan());
+        for (var i = 0; i < _late.Count; i++)
+        {
+            var late = _late[i];
+            _cmd!.BindPipeline(late.Pipeline);
+            if (late.Twin.Kind == V2ProgramKind.Lit) ViewConstants(late.Twin, late.Program, list);
+            _latePush.AsSpan(i * words, words).CopyTo(push);
+            push[4] = (push[4] & ~MeshletEarly) | MeshletLate; // the same history flag as its early pass
+            occlusion.Push(push, view, (int)push[MeshletOcclusion.BaseWord], late: true, device);
+            list.PushConstants(_meshletPush);
+            list.SetDrawRecord(late.Record);
+            list.DrawMeshTasks(late.GroupsX, late.Rows);
+        }
+        _late.Clear();
+    }
+
+    /// <summary>Frees the occlusion culling's GPU resources (shutdown, or another device).</summary>
+    public void Unload()
+    {
+        _occlusion?.Unload();
+        _occlusion = null;
+        _occlusionView = null;
+        _late.Clear();
+    }
 
     /// <summary>The meshlet settings the draws follow (the client plugin's resource); null: no meshlets.</summary>
     public MeshletRendering? Meshlets { get; set; }
@@ -444,13 +527,14 @@ internal sealed partial class MeshDraw
             _v2Declared = true;
         }
         var instanced = instanceCount > 0;
-        cmd.BindPipeline(list.Device2.GetPipeline2(v1 with
+        var pipeline = list.Device2.GetPipeline2(v1 with
         {
             Shader = twin.Meshlet!.Value,
             Layout = VertexLayout.Empty,
             FrontCcw = !v1.FrontCcw,
             Depth = v1.Depth with { Compare = GpuConventions2.Full.DepthCompare(v1.Depth.Compare) },
-        }));
+        });
+        cmd.BindPipeline(pipeline);
         var data = _record.AsSpan();
         FillRecord(twin, program, device, data, transform, albedo, textures, skinned: false, instanced);
         var draw = _drawArena.Write(cmd, device, _device!.Frame, data);
@@ -462,7 +546,15 @@ internal sealed partial class MeshDraw
         var perspective = _view.Projection.M44 == 0;
         if (settings.ConeCulling && perspective && v1.Cull == _view.Cull && v1.Cull != CullMode.None) flags |= MeshletCone;
         if (instanced) flags |= MeshletInstanced;
+        var rows = Math.Max(1, instanceCount);
+        // M23b B0: the camera's occlusion culling, for draws that test and write depth as the opaque geometry does.
+        var view = _occlusionView;
+        var occlude = view != null && v1.Depth.Test && v1.Depth.Write && (v1.Depth.Compare is CompareOp.LessEqual or CompareOp.Less)
+            && MeshletOcclusion.Allocate(view, (long)meshlets.Count * rows, out _);
+        if (occlude) flags |= MeshletEarly | (view!.History ? 0 : MeshletNoHistory);
+        if (view != null && settings.GpuStatistics && !_occlusion!.CountersBuffer.IsNull) flags |= MeshletStats;
         var push = MemoryMarshal.Cast<byte, uint>(_meshletPush.AsSpan());
+        push.Clear();
         draw.Push(push);
         push[2] = device.HeapIndexOf(meshlets.Buffer).Value;
         push[3] = (uint)meshlets.Count;
@@ -470,10 +562,25 @@ internal sealed partial class MeshDraw
         push[5] = instanced ? device.HeapIndexOf(instances.Buffer).Value : 0;
         push[6] = instanced ? (uint)(instances.Offset / 4) : 0;
         push[7] = 0;
+        if (view != null && (occlude || (flags & MeshletStats) != 0))
+        {
+            _occlusion!.Push(push, view, occlude ? view.Used - meshlets.Count * rows : 0, late: false, device);
+            if (!_occlusionDeclared)
+            {
+                list.UseHeap(_occlusionUses.AsSpan(0, _occlusion.Uses(view, late: false, _occlusionUses)));
+                _occlusionDeclared = true;
+            }
+        }
         list.PushConstants(_meshletPush);
         list.SetDrawRecord(draw.Slice); // the fragment stage's
-        var rows = Math.Max(1, instanceCount);
         list.DrawMeshTasks((meshlets.Count + 31) / 32, rows);
+        if (occlude)
+        {
+            var words = MeshletPushBytes / 4;
+            if ((_late.Count + 1) * words > _latePush.Length) Array.Resize(ref _latePush, _latePush.Length * 2);
+            push.CopyTo(_latePush.AsSpan(_late.Count * words));
+            _late.Add(new LateMeshlets(pipeline, twin, program, draw.Slice, (meshlets.Count + 31) / 32, rows));
+        }
         V2Draws++;
         MeshletDraws++;
         if (Stats is { } stats)

@@ -109,12 +109,22 @@ public sealed class RenderStats
     /// <summary>Of <see cref="MeshletsSubmitted"/>, those facing away (normal cone), counted only with <see cref="MeshletRendering.CpuStatistics"/>.</summary>
     public long MeshletsConeCulled { get; internal set; }
 
+    /// <summary>
+    /// Hi-Z pyramids built for meshlet occlusion culling this frame (M23b B0, <see cref="MeshletRendering.OcclusionCulling"/>):
+    /// one per camera that drew meshlets (two where decals split its opaque work), each followed by a late meshlet pass.
+    /// </summary>
+    public int MeshletOcclusionPasses { get; internal set; }
+
+    /// <summary>Reads the GPU's meshlet counters of the last frame (<see cref="MeshletRendering.GpuStatistics"/>), outside a frame; null without them.</summary>
+    internal Func<long[]?>? ReadMeshletCounters { get; set; }
+
     /// <summary>Draw calls in all: <see cref="MeshDraws"/> + <see cref="InstancedDraws"/>.</summary>
     public int DrawCalls => MeshDraws + InstancedDraws;
 
     internal void Reset()
     {
         MeshletDraws = 0;
+        MeshletOcclusionPasses = 0;
         MeshletsSubmitted = MeshletsFrustumCulled = MeshletsConeCulled = 0;
         ClusteredViews = 0;
         ClusteredLights = 0;

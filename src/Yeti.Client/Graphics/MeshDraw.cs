@@ -309,6 +309,7 @@ internal sealed partial class MeshDraw
         _view = view;
         _inCamera = true;
         BeginV2(cmd, color.IsNull, target.Height); // M23 A6c
+        BeginOcclusion(device, cmd, color.IsNull ? default : depth); // M23b B0 (not the window's own depth)
         if (targetClear is { } whole)
         {
             // The first drawing on the target (a post-processing scene buffer, a render target's first camera this
@@ -350,6 +351,9 @@ internal sealed partial class MeshDraw
         _inCamera = true;
         _shadowMap = _localShadowMap = default;
         BeginV2(cmd, onWindow: false, device.Describe(depth).Height); // M23 A6c
+        _occlusionView = null; // M23b B0: atlases draw meshlets in one pass
+        _late.Clear();
+        OcclusionKey = -1;
         var load = _pass;
         _pass = load with { Depth = load.Depth with { Load = LoadOp.Clear, ClearDepth = 1f } };
         OpenSection();
@@ -398,6 +402,7 @@ internal sealed partial class MeshDraw
         cmd.SetScissor(_view.Scissor);
         _inSection = true;
         _v2Declared = false; // M23 A6c: each section declares the heap resources its v2 draws read
+        _occlusionDeclared = false; // M23b B0: and the meshlet visibility
         _passView = null; // and starts with no view constants
         if (!_depthOnly && !_clusterCells.IsNull)
         {
@@ -435,6 +440,8 @@ internal sealed partial class MeshDraw
     public void EndCamera()
     {
         if (!_inCamera) return;
+        FinishOcclusion(); // M23b B0: meshlet draws still waiting for their late pass
+        _occlusionView = null;
         EndSection();
         _inCamera = false;
         _depthOnly = false;

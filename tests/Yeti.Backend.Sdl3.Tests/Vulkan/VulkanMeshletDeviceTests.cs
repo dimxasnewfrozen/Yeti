@@ -191,6 +191,138 @@ public class VulkanMeshletDeviceTests
         AssertNoValidationErrors(device);
     }
 
+    /// <summary>
+    /// M23b B0: two-pass Hi-Z occlusion. A sphere of meshlets behind a wall (a classic draw), the camera sliding sideways
+    /// over five frames (the wall low and to the left, so a flipped pyramid would show): every frame's meshlet image is exactly the classic draw's (no holes, nothing pops in late), the
+    /// first frame (no history) draws everything early, later frames cull the meshlets behind the wall (the GPU's
+    /// counters), and every meshlet is accounted for exactly once.
+    /// </summary>
+    [Fact]
+    public void Two_pass_occlusion_culls_hidden_meshlets_and_keeps_the_classic_pixels_while_the_camera_moves()
+    {
+        const int size = 128;
+        using var device = Make();
+        if (!device.Caps2.Has(GpuFeatures2.MeshShaders)) Assert.Skip("This GPU has no mesh shaders.");
+        var (program, twin, meshlet) = Lit(device);
+        var sphere = Upload(device, MeshGen.Sphere(1f, 48, 48));
+        var wallData = MeshGen.Cube(1.6f, 1.6f, 0.2f);
+        var wall = new MeshGpu { VertexCount = wallData.VertexCount, IndexCount = wallData.Indices!.Length };
+        wall.Streams[0] = device.CreateBuffer(new BufferDesc(wallData.VertexCount * 12, BufferUsage.Vertex), MemoryMarshal.AsBytes(wallData.Vertices.AsSpan()));
+        wall.Streams[1] = device.CreateBuffer(new BufferDesc(wallData.VertexCount * 8, BufferUsage.Vertex), MemoryMarshal.AsBytes(wallData.TexCoords.AsSpan()));
+        wall.Streams[2] = device.CreateBuffer(new BufferDesc(wallData.VertexCount * 12, BufferUsage.Vertex), MemoryMarshal.AsBytes(wallData.Normals.AsSpan()));
+        wall.Indices = device.CreateBuffer(new BufferDesc(wallData.Indices.Length * 2, BufferUsage.Index), MemoryMarshal.AsBytes(wallData.Indices.AsSpan()));
+        var (lights, cells, indices, fogHeader, fogVolume) = Placeholders(device);
+        var rect = new RectI(0, 0, size, size);
+        GpuTexture Target(TextureFormat format) => device.CreateTexture(new TextureDesc(size, size, format, TextureUsage.Sampled | TextureUsage.RenderTarget));
+        var (colorA, depthA, colorB, depthB) = (Target(TextureFormat.Rgba8), Target(TextureFormat.Depth24), Target(TextureFormat.Rgba8), Target(TextureFormat.Depth24));
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(0.9f, 1f, 0.1f, 50f);
+        TextureBinding[] textures = [new TextureBinding(TextureUnits.Albedo, device.White)];
+        var sphereAt = Matrix4x4.Transpose(Matrix4x4.CreateTranslation(0, 0, -1.5f));
+        var wallAt = Matrix4x4.Transpose(Matrix4x4.CreateTranslation(-0.5f, -0.7f, 0.6f));
+        var settings = new MeshletRendering { Mode = MeshletRenderingMode.Auto, GpuStatistics = true };
+        var draws = new MeshDraw { Meshlets = settings };
+        var recorder = new FrameRecorder(device);
+        GpuInterop.Recorder = recorder;
+        program.V2 = twin;
+        var occludedSeen = 0L;
+        const int frames = 5;
+        var classic = new ImageData?[frames];
+        var culled = new ImageData?[frames];
+        try
+        {
+            for (var frame = 0; frame < frames; frame++)
+            {
+                var eye = new Vector3(-0.45f + frame * 0.2f, 0.2f, 3.5f);
+                var state = ViewState.Create(Matrix4x4.CreateLookAt(eye, new Vector3(eye.X * 0.5f, 0, 0), Vector3.UnitY), projection, offscreen: true,
+                    device.Conventions, rect, null);
+                var cmd = device.BeginFrame(size, size)!;
+                recorder.Begin(cmd);
+                foreach (var withMeshlets in new[] { false, true })
+                {
+                    twin.Meshlet = withMeshlets ? meshlet : null;
+                    draws.OcclusionKey = withMeshlets ? 7 : -1;
+                    Assert.True(draws.BeginCamera(device, withMeshlets ? colorB : colorA, withMeshlets ? depthB : depthA, rect, state, fullTarget: true,
+                        clearColor: new Color(0, 0, 0, 255), targetClear: new Color(0, 0, 0, 255)));
+                    draws.SetClusters(lights, cells, indices);
+                    draws.SetFog(fogHeader, fogVolume);
+                    draws.Draw(wall, program, wallAt, new Color(90, 120, 200, 255), textures, twoSided: false);
+                    draws.Draw(sphere, program, sphereAt, Color.White, textures, twoSided: false);
+                    Assert.Equal(withMeshlets ? 1 : 0, draws.PendingLateDraws);
+                    draws.FinishOcclusion();
+                    Assert.Equal(0, draws.PendingLateDraws);
+                    draws.EndCamera();
+                }
+                recorder.Execute();
+                Assert.True(recorder.LastFrameUsedGraph, string.Join("; ", recorder.Graph.Errors));
+                var f = frame;
+                cmd.Readback(colorA, i => classic[f] = i);
+                cmd.Readback(colorB, i => culled[f] = i);
+                device.EndFrame(cmd); // delivered at a later frame's end
+                var counters = draws.Occlusion!.ReadCounters()!; // waits for this frame
+                Assert.Equal(sphere.Meshlets!.Count, counters.Sum());
+                if (frame == 0) Assert.Equal(0, counters[1] + counters[2]); // no history: all drawn early
+                Assert.Equal(frame + 1, draws.Occlusion.Builds); // one pyramid per frame
+                occludedSeen += counters[2];
+            }
+            device.Native.WaitIdle();
+            device.EndFrame(device.BeginFrame(size, size)!); // the readbacks arrive
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+            program.V2 = null;
+            twin.Meshlet = null;
+        }
+        for (var frame = 0; frame < frames; frame++)
+        {
+            Assert.NotNull(classic[frame]);
+            Assert.NotNull(culled[frame]);
+            var (a, b) = (classic[frame]!, culled[frame]!);
+            for (var y = 0; y < size; y++)
+                for (var x = 0; x < size; x++)
+                    Assert.True(a.GetRgba8(x, y) == b.GetRgba8(x, y), $"frame {frame} ({x}, {y}): classic {a.GetRgba8(x, y)}, meshlets {b.GetRgba8(x, y)}");
+        }
+        Assert.True(occludedSeen > 0, "the wall hid no meshlet");
+        draws.Unload();
+        Assert.True(draws.Occlusion == null);
+        Assert.True(occludedSeen > 0, "the wall hid no meshlet");
+        AssertNoValidationErrors(device);
+    }
+
+    /// <summary>The light, cluster and fog placeholders a lit v2 camera binds.</summary>
+    private static (GpuBuffer, GpuBuffer, GpuBuffer, GpuBuffer, GpuTexture) Placeholders(VulkanGpuDevice device) => (
+        device.CreateBuffer(new BufferDesc(64, BufferUsage.Storage), new byte[64]), device.CreateBuffer(new BufferDesc(256, BufferUsage.Storage), new byte[256]),
+        device.CreateBuffer(new BufferDesc(16, BufferUsage.Storage), new byte[16]), device.CreateBuffer(new BufferDesc(128, BufferUsage.Storage), new byte[128]),
+        device.CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba16F, TextureUsage.Storage, Depth: 2)));
+
+    /// <summary>The lit program with its v2 twin and the twin's meshlet variant, its view lit by one light.</summary>
+    private static (GpuProgram Program, V2Twin Twin, GpuShader Meshlet) Lit(VulkanGpuDevice device)
+    {
+        var defines = EnginePrograms.LightDefines();
+        var program = GpuProgram.Compile(device, EnginePrograms.Read("lit.vert"), EnginePrograms.Read("lit.frag"), defines, "lit", out var log)
+            ?? throw new InvalidOperationException(log);
+        var (_, vertex2, fragment2, defines2) = LitInterface2.Programs(defines)[0];
+        var compiled = device.CreateShader2(new ShaderDesc2(vertex2, fragment2, "lit (v2)", defines2, LitInterface2.Include));
+        Assert.True(compiled.Ok, compiled.Log);
+        var (name, task, meshStage, fragment, meshDefines) = LitInterface2.MeshletPrograms(defines)[0];
+        var meshlet = device.CreateShader2(new ShaderDesc2("", fragment, name, meshDefines, LitInterface2.Include, meshStage, task));
+        Assert.True(meshlet.Ok, meshlet.Log);
+        var w = program.Begin();
+        w.Set(program.Find("viewPos"), new Vector3(0, 0.2f, 3.5f));
+        w.Set(program.Find("ambient"), new Vector3(0.25f, 0.27f, 0.3f));
+        w.Set(program.Find("ambientGround"), new Vector3(0.1f, 0.08f, 0.05f));
+        w.Set(program.Find("dirCount"), 1);
+        w.SetArray(program.Find("dirDirection"), [Vector3.Normalize(new Vector3(-0.3f, -0.6f, -1f))]);
+        w.SetArray(program.Find("dirColor"), [new Vector3(1f, 0.9f, 0.8f)]);
+        w.Set(program.Find("shadowLight"), -1);
+        w.Set(program.Find("yetiLightModel"), 1);
+        w.Set(program.Find("flipFacing"), 1);
+        w.Set(program.Find("yetiPbr"), new Vector4(0.3f, 0.45f, 1f, 1f));
+        program.Push(w);
+        program.ViewVersion++;
+        return (program, new V2Twin(compiled.Shader, V2ProgramKind.Lit, false, program, defines), meshlet.Shader);
+    }
+
     /// <summary>A mesh's buffers and its meshlet buffer (load-time meshlets), as <c>GpuInterop.UploadMesh</c> makes them.</summary>
     private static MeshGpu Upload(VulkanGpuDevice device, MeshData data)
     {

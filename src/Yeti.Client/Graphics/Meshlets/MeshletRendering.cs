@@ -20,8 +20,9 @@ public enum MeshletRenderingMode
 /// (insert your own before <c>ClientPlugin</c> to change the defaults before any mesh loads). Meshes are cut into meshlets
 /// of up to 64 vertices and 124 triangles, each with a bounding sphere and a normal cone: at import by meshoptimizer
 /// (<c>Yeti.Import</c>'s meshlet processor, stored in the model file), or at load by a simpler builder for meshes without
-/// that stream. A task shader culls them against the view frustum and, where back faces are culled, by their normal cone;
-/// a mesh shader draws the rest with the lit (or shadow) fragment shader the classic path uses, so the pixels are the same.
+/// that stream. A task shader culls them against the view frustum, where back faces are culled by their normal cone, and
+/// in cameras against a Hi-Z pyramid of the camera's depth (two passes: last frame's visible meshlets first, then the
+/// ones that became visible, M23b B0); a mesh shader draws the rest with the lit (or shadow) fragment shader the classic path uses, so the pixels are the same.
 /// </summary>
 /// <remarks>
 /// <para>Not drawn as meshlets: skinned meshes, blended (transparent) materials, custom shaders, meshes rewritten at run
@@ -64,17 +65,46 @@ public sealed class MeshletRendering
     public bool ConeCulling { get; set; } = true;
 
     /// <summary>
+    /// Cull meshlets hidden behind nearer geometry (M23b B0): two-pass Hi-Z occlusion in the cameras' passes (not in shadow
+    /// atlases), from a per-camera history of which meshlets were visible, so nothing pops (default true).
+    /// </summary>
+    public bool OcclusionCulling { get; set; } = true;
+
+    /// <summary>
+    /// A camera that moves further than this in one frame (m) has cut: its occlusion history is dropped and every meshlet
+    /// draws in the early pass that frame (default 10, as <see cref="TemporalAntiAliasing.CutDistance"/>). A stale history
+    /// never hides anything (the late pass draws what it missed); dropping it only saves the late pass's work.
+    /// </summary>
+    public float CutDistance { get; set; } = 10f;
+
+    /// <summary>A camera that turns more than this in one frame (degrees) has cut (default 45, as <see cref="TemporalAntiAliasing.CutAngle"/>).</summary>
+    public float CutAngle { get; set; } = 45f;
+
+    /// <summary>
     /// Count culled meshlets on the CPU with the task shader's tests (frustum and cone) into <see cref="RenderStats"/>, for
     /// profiling: no readback, but it costs CPU time per meshlet. Default false.
     /// </summary>
     public bool CpuStatistics { get; set; }
 
+    /// <summary>
+    /// Count drawn and culled meshlets on the GPU (M23b B0: early and late draws, occlusion, frustum and cone culls) with
+    /// atomic counters in the task stage, for profiling; read back only for the frame report (<c>YETI_DEBUG_FRAME_GRAPH=N</c>).
+    /// Costs GPU time. Default false.
+    /// </summary>
+    public bool GpuStatistics { get; set; }
+
+    /// <summary>
+    /// The opposite A/B switch's environment variable (M23b B0): <c>YETI_DEBUG_MESHLETS=1</c> sets <see cref="Mode"/> to
+    /// <see cref="MeshletRenderingMode.Auto"/> at startup, for measuring a game that leaves meshlets off.
+    /// </summary>
+    public const string EnableVariable = "YETI_DEBUG_MESHLETS";
+
     /// <summary>The A/B switch's environment variable: <c>YETI_DEBUG_NO_MESHLETS=1</c> keeps every mesh on the classic path.</summary>
     public const string DisableVariable = "YETI_DEBUG_NO_MESHLETS";
 
     /// <summary>
-    /// A profiling switch's environment variable: <c>YETI_DEBUG_MESHLET_STATS=1</c> turns <see cref="CpuStatistics"/> on
-    /// (and <c>YETI_DEBUG_FRAME_GRAPH=N</c> then logs frame N's meshlet counters).
+    /// A profiling switch's environment variable: <c>YETI_DEBUG_MESHLET_STATS=1</c> turns <see cref="CpuStatistics"/> and
+    /// <see cref="GpuStatistics"/> on (and <c>YETI_DEBUG_FRAME_GRAPH=N</c> then logs frame N's meshlet counters).
     /// </summary>
     public const string StatisticsVariable = "YETI_DEBUG_MESHLET_STATS";
 

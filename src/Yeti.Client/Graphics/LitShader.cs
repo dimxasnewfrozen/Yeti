@@ -747,6 +747,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         _material = default;
         if (!MeshDraw.V2Black.IsNull && GpuInterop.HasDevice) GpuInterop.Device.Destroy(MeshDraw.V2Black);
         MeshDraw.V2Black = default;
+        MeshDraw.Unload(); // M23b B0: the meshlet occlusion's buffers and pyramids
         _builtIn!.Program.Release();
         _builtIn = null;
         _builtInSkinned?.Program.Release();

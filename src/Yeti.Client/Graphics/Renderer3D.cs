@@ -868,6 +868,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var device = GpuInterop.Device;
         state = ViewState.Create(view.View, view.Projection, surface.FlipY, device.Conventions, pixels, view.FullWindow ? null : pixels);
         var meshes = shader.MeshDraw;
+        // M23b B0: each camera entity keeps its own meshlet occlusion history (not the probe bakes' six faces).
+        meshes.OcclusionKey = !_bakingProbe && view.Entity.IsAlive ? view.Entity.Id : -1;
         var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor,
             surface.Clear, color.IsNull ? default : gbuffer);
         if (ok) meshes.SetShadowMaps(shadowed ? _shadows.Atlas.Target.Depth : default, localShadowed ? _local.Atlas.Target.Depth : default);
@@ -1242,6 +1244,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             opaqueSpan[..split].Sort(new OpaqueComparer());
             opaqueSpan[split..].Sort(new OpaqueComparer());
             DrawRuns(opaqueSpan[..split]);
+            shader.MeshDraw.FinishOcclusion(); // M23b B0: the receivers' late meshlets, before the decals read the depth
             Decals.Draw(view, surface, viewProjection); // M19 S7d: on the device, the depth copied between sections
             DrawRuns(opaqueSpan[split..]);
         }
@@ -1250,6 +1253,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             opaqueSpan.Sort(new OpaqueComparer());
             DrawRuns(opaqueSpan);
         }
+        shader.MeshDraw.FinishOcclusion(); // M23b B0: the late meshlet pass, before the transparent geometry
         var transparentSpan = _transparent.AsSpan(0, transparent);
         transparentSpan.Sort(new TransparentComparer());
         DrawRuns(transparentSpan);

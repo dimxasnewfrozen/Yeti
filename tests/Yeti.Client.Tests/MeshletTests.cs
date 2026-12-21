@@ -191,13 +191,88 @@ public class MeshletTests
     }
 
     [Fact]
+    public void Two_pass_occlusion_draws_every_visible_meshlet_exactly_once_and_remembers_what_it_saw()
+    {
+        foreach (var cull in new[] { MeshletCull.Visible, MeshletCull.Frustum, MeshletCull.Cone })
+            foreach (var history in new[] { false, true })
+                foreach (var occluded in new[] { false, true })
+                {
+                    var (early, late, remember) = MeshletCulling.TwoPass(cull, history, occluded);
+                    var visible = cull == MeshletCull.Visible && !occluded;
+                    Assert.False(early && late, "drawn twice");
+                    if (visible) Assert.True(early || late, "a visible meshlet wasn't drawn (it would pop in a frame late)");
+                    if (cull != MeshletCull.Visible) Assert.False(early || late, "a culled meshlet was drawn");
+                    if (!history) Assert.False(early, "the early pass drew a meshlet that wasn't visible last frame");
+                    Assert.Equal(visible, remember);
+                }
+
+        // Frame by frame: whatever becomes visible draws that same frame; with a steady view everything draws early.
+        var visibleByFrame = new[] { new[] { true, true, false, false }, new[] { true, false, true, false }, new[] { true, false, true, false } };
+        var remembered = new bool[4];
+        for (var f = 0; f < visibleByFrame.Length; f++)
+        {
+            var lateDraws = 0;
+            for (var m = 0; m < 4; m++)
+            {
+                var (early, late, remember) = MeshletCulling.TwoPass(MeshletCull.Visible, f == 0 || remembered[m], occluded: !visibleByFrame[f][m]);
+                if (visibleByFrame[f][m]) Assert.True(early || late);
+                if (late) lateDraws++;
+                remembered[m] = remember;
+            }
+            Assert.Equal(f == 1 ? 1 : 0, lateDraws); // frame 1 reveals meshlet 2; frame 2 is steady
+        }
+    }
+
+    [Fact]
+    public void The_hi_z_pyramid_keeps_the_farthest_depth_and_hides_only_what_lies_behind_it()
+    {
+        // A 64×64 view straight down -Z (90°): a wall 5 m away over the left half, the sky (1e30) over the right.
+        const int size = 64;
+        var depth = new float[size * size];
+        for (var y = 0; y < size; y++)
+            for (var x = 0; x < size; x++) depth[y * size + x] = x < size / 2 ? 5f : 1e30f;
+        depth[3 * size + 5] = 7f; // one farther texel inside the wall
+        var hiz = MeshletCulling.HiZ(depth, size, size);
+        var (levels, w0, h0) = MeshletOcclusion.Pyramid(size, size);
+        Assert.Equal((5, 16, 16), (levels, w0, h0));
+        Assert.Equal(levels, hiz.Length);
+        Assert.Equal(7f, hiz[0][0 * w0 + 1]); // the block holding (5, 3)
+        Assert.Equal(5f, hiz[0][4 * w0 + 2]);
+        // Every level is at least as far as the texels it covers, and the coarsest holds the farthest of all.
+        for (var k = 1; k < levels; k++)
+        {
+            int w = Math.Max(1, w0 >> k), pw = Math.Max(1, w0 >> (k - 1)), ph = Math.Max(1, h0 >> (k - 1));
+            for (var y = 0; y < ph; y++)
+                for (var x = 0; x < pw; x++)
+                    Assert.True(hiz[k][Math.Min(y / 2, Math.Max(1, h0 >> k) - 1) * w + Math.Min(x / 2, w - 1)] >= hiz[k - 1][y * pw + x]);
+        }
+        Assert.Equal(1e30f, hiz[levels - 1][0]);
+
+        var view = RaylibMath.Load(Matrix4x4.CreateLookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY));
+        var projection = RaylibMath.Load(Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 2, 1f, 0.1f, 100f));
+        var viewProjection = RaylibMath.Multiply(view, projection); // GLSL's matProjection * matView
+        Assert.True(MeshletCulling.Occluded(new Vector3(-3, 0, -10), 0.5f, view, viewProjection, hiz, size, size), "behind the wall");
+        Assert.False(MeshletCulling.Occluded(new Vector3(3, 0, -10), 0.5f, view, viewProjection, hiz, size, size), "against the sky");
+        Assert.False(MeshletCulling.Occluded(new Vector3(-3, 0, -4), 0.5f, view, viewProjection, hiz, size, size), "in front of the wall");
+        Assert.False(MeshletCulling.Occluded(new Vector3(-1, 0, -10), 3f, view, viewProjection, hiz, size, size), "straddling the wall's edge");
+        Assert.False(MeshletCulling.Occluded(new Vector3(-30, 0, -10), 0.5f, view, viewProjection, hiz, size, size), "off screen");
+        Assert.False(MeshletCulling.Occluded(new Vector3(-0.01f, 0, -0.04f), 0.03f, view, viewProjection, hiz, size, size), "at the camera");
+        // Pyramid sizes: 4×4 blocks, halved down to one texel.
+        Assert.Equal((7, 80, 50), MeshletOcclusion.Pyramid(320, 200));
+        Assert.Equal((1, 1, 1), MeshletOcclusion.Pyramid(3, 2));
+    }
+
+    [Fact]
     public void Meshlets_are_made_only_where_a_device_draws_them()
     {
         var device = new RecordingDevice(); // a v1 device: the portable tier
         Assert.False(GpuInterop.MeshletsSupported(device));
         var settings = new MeshletRendering();
-        Assert.Equal(MeshletRenderingMode.Off, settings.Mode); // opt-in until Hi-Z culling lands (D-077 A7)
+        Assert.Equal(MeshletRenderingMode.Off, settings.Mode); // opt-in (D-077 A7; B0 reports the numbers, the human decides)
         Assert.Equal(256, settings.MinTriangles);
+        Assert.True(settings.OcclusionCulling);
+        Assert.Equal((10f, 45f), (settings.CutDistance, settings.CutAngle));
+        Assert.False(settings.GpuStatistics);
         Assert.False(settings.Enabled);
         settings.Mode = MeshletRenderingMode.Auto;
         Assert.True(settings.Enabled || MeshletRendering.SwitchedOff);

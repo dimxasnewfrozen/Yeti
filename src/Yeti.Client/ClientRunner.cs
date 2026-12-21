@@ -157,6 +157,11 @@ internal sealed class ClientRunner : IAppRunner
                         }
                     }
                     FinishDeviceFrame(device, commands);
+                    // M23b B0: the GPU's meshlet counters of the reported frame (YETI_DEBUG_MESHLET_STATS=1), read once it has run.
+                    if (recordedFrames == reportFrame && recorder != null && app.Resources.TryGet<RenderStats>(out var counted)
+                        && counted.ReadMeshletCounters?.Invoke() is { } c)
+                        app.Log.LogInformation("Meshlets at frame {Frame} (GPU): {Early} drawn early, {Late} drawn late, {Occluded} occluded, {Frustum} frustum-culled, {Cone} cone-culled; {Passes} occlusion passes",
+                            recordedFrames, c[0], c[1], c[2], c[3], c[4], counted.MeshletOcclusionPasses);
                 }
                 else if (_window.TakeScreenshotRequest() is { } path)
                 {
