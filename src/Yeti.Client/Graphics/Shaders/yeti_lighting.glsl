@@ -161,6 +161,9 @@ float yetiCascade(int k, vec3 position, vec3 n, float ndl)
     vec2 uv = r.xy + c.xy * r.zw;
     vec2 lo = r.xy + shadowAtlasTexel * 0.5;
     vec2 hi = r.xy + r.zw - shadowAtlasTexel * 0.5;
+#ifdef YETI_V2
+    vec2 shadowSize = vec2(textureSize(shadowMap, 0));
+#endif
     float lit = 0.0;
     float taps = 0.0;
     for (int y = -2; y <= 2; y++)
@@ -169,7 +172,13 @@ float yetiCascade(int k, vec3 position, vec3 n, float ndl)
         for (int x = -2; x <= 2; x++)
         {
             if (abs(x) > shadowKernel) continue;
+#ifdef YETI_V2
+            // M23b B0a: the texel a nearest sample picks, fetched without the sampler (a heap texture's sampler costs the
+            // native tier's many-tap loops; same pixels on the reference GPU).
+            float d = yetiDepth(texelFetch(shadowMap, ivec2(clamp(uv + vec2(x, y) * shadowAtlasTexel, lo, hi) * shadowSize), 0).r);
+#else
             float d = yetiDepth(texture(shadowMap, clamp(uv + vec2(x, y) * shadowAtlasTexel, lo, hi)).r);
+#endif
             lit += current <= d ? 1.0 : 0.0;
             taps += 1.0;
         }
@@ -223,6 +232,9 @@ float yetiLocalPcf(vec2 uv01, int tile, float current, float near, float far)
     vec2 uv = origin + uv01 * localShadowGrid.zw;
     vec2 lo = origin + localShadowTexel * 0.5;
     vec2 hi = origin + localShadowGrid.zw - localShadowTexel * 0.5;
+#ifdef YETI_V2
+    vec2 localSize = vec2(textureSize(localShadowMap, 0));
+#endif
     int kernel = int(localShadowBias.w + 0.5);
     float lit = 0.0;
     float taps = 0.0;
@@ -232,7 +244,11 @@ float yetiLocalPcf(vec2 uv01, int tile, float current, float near, float far)
         for (int x = -2; x <= 2; x++)
         {
             if (abs(x) > kernel) continue;
+#ifdef YETI_V2
+            float d = yetiLinearDepth(yetiDepth(texelFetch(localShadowMap, ivec2(clamp(uv + vec2(x, y) * localShadowTexel, lo, hi) * localSize), 0).r), near, far);
+#else
             float d = yetiLinearDepth(yetiDepth(texture(localShadowMap, clamp(uv + vec2(x, y) * localShadowTexel, lo, hi)).r), near, far);
+#endif
             lit += current <= d ? 1.0 : 0.0;
             taps += 1.0;
         }
