@@ -255,7 +255,9 @@ internal sealed unsafe partial class VulkanGpuDevice
         {
             depthTestEnable = desc.Depth.Test,
             depthWriteEnable = desc.Depth.Test && desc.Depth.Write, // GL writes depth only while the test is on
-            depthCompareOp = desc.Depth.Test ? ShimFormats.Compare(desc.Depth.Compare) : VkCompareOp.Always,
+            // v1 programs in v2 graph passes get reverse-Z (D-077 A5 answer 1): the compare flips with the inverted depth
+            // range; v2 programs' compares are already in the full tier's conventions (GetPipeline2's callers).
+            depthCompareOp = desc.Depth.Test ? ShimFormats.DepthCompare(desc.Depth.Compare, reverseZ: upright && !program.V2) : VkCompareOp.Always,
         };
         var blend = new VkPipelineColorBlendStateCreateInfo { attachmentCount = colorCount, pAttachments = blends };
         var dynamicStates = stackalloc VkDynamicState[2] { VkDynamicState.Viewport, VkDynamicState.Scissor };

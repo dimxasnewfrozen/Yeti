@@ -128,7 +128,9 @@ internal interface IGpuDevice2
 /// <para><b>v1 bindings stay until A6</b> (D-077 A4): passes may still draw v1 pipelines and bind like v1
 /// (<see cref="BindTextures"/>, <see cref="BindStorage"/>, <see cref="PushUniforms"/>), and the graph checks every bound
 /// resource is declared. On the full tier v1 programs come out upright in v2's Y-down targets (the SDL3 toolchain's
-/// SPIR-V negates clip Y, and v2 viewports aren't flipped); their depth stays standard, while v2 programs use reverse-Z.</para>
+/// SPIR-V negates clip Y, and v2 viewports aren't flipped) and with reverse-Z (M23 A6, D-077 A5 answer 1: their upright
+/// pipeline variants invert the depth range and flip the compare), so v1 code writes standard depth tests and shares depth
+/// targets with v2 programs, which write the full tier's compares themselves (<see cref="GpuConventions2.DepthCompare"/>).</para>
 /// </remarks>
 internal interface ICommandEncoder
 {

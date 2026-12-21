@@ -224,6 +224,27 @@ internal static class ShimFormats
         maxDepth = maxDepth,
     };
 
+    /// <summary>
+    /// An upright viewport whose depth range is inverted (D-077 A5 answer 1): a v1 program drawn in a v2 graph pass writes
+    /// standard depth (near 0, far 1 after the SDL3 toolchain's 0..1 fix-up), which this maps to reverse-Z (near 1, far 0),
+    /// so v1 and v2 draws share depth targets without shader changes. Vulkan allows <c>minDepth &gt; maxDepth</c>.
+    /// </summary>
+    public static VkViewport ReverseZViewport(in RectI viewport, float minDepth, float maxDepth) => new()
+    {
+        x = viewport.X,
+        y = viewport.Y,
+        width = viewport.Width,
+        height = viewport.Height,
+        minDepth = 1f - minDepth,
+        maxDepth = 1f - maxDepth,
+    };
+
+    /// <summary>
+    /// The depth compare of a v1 program's pipeline: as written in a v1 pass, flipped for reverse-Z in a v2 graph pass
+    /// (<paramref name="reverseZ"/>; less becomes greater), to go with <see cref="ReverseZViewport"/>.
+    /// </summary>
+    public static VkCompareOp DepthCompare(CompareOp op, bool reverseZ) => Compare(reverseZ ? GpuConventions2.Full.DepthCompare(op) : op);
+
     /// <summary>A rectangle clipped to a <paramref name="width"/>×<paramref name="height"/> target (Vulkan rejects negative offsets); empty when outside.</summary>
     public static VkRect2D Clip(in RectI rect, int width, int height)
     {

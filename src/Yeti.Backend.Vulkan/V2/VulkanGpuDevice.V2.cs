@@ -15,7 +15,8 @@ namespace Yeti.Backend.Vulkan;
 /// <para><b>Conventions:</b> v2 passes are Y-down (top row first, top-left rectangles, unflipped viewports), so the SDL3
 /// toolchain's SPIR-V drawn in them comes out upright, with the pipeline variant whose front face is inverted back
 /// (<see cref="ShimPipeline.Natives"/>). Reverse-Z is the convention (<see cref="GpuConventions2.Full"/>): v2 programs (A5,
-/// <c>VulkanGpuDevice.Bindless.cs</c>) draw with it; v1 programs keep standard depth until A6 moves them.</para>
+/// <c>VulkanGpuDevice.Bindless.cs</c>) draw with it, and so do v1 programs in v2 passes (A6, D-077 A5 answer 1: an
+/// inverted depth range and a flipped compare in their upright variants).</para>
 /// <para><b>The window (A4's frame wiring):</b> the frame's end runs a small graph: the MSAA resolve (when the last window
 /// pass didn't resolve) and the present blit into the swapchain image, with derived barriers, the swapchain image
 /// imported from undefined and handed to presentation. The rest of the renderer still runs through the v1 shim until A6.</para>

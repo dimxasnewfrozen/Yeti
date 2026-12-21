@@ -144,7 +144,9 @@ internal static class GraphSelfTest
         var rgba = new TargetFormats(TextureFormat.Rgba8);
         run.FlatPipeline = v1.GetPipeline(new PipelineDesc(run.Flat, layout, Primitive.Triangles, BlendState.None, DepthState.None, CullMode.None, true, ColorMask.All, rgba));
         run.CopyPipeline = v1.GetPipeline(new PipelineDesc(run.Copy, layout, Primitive.Triangles, BlendState.None, DepthState.None, CullMode.None, true, ColorMask.All, rgba));
-        var compare = run.Device.Conventions2.DepthCompare(CompareOp.LessEqual);
+        // A v1 program writes standard depth tests; in a v2 pass on the full tier its upright variant flips the compare and
+        // inverts the depth range (reverse-Z, D-077 A5 answer 1), so it is written the same on both tiers.
+        var compare = CompareOp.LessEqual;
         run.DepthPipeline = v1.GetPipeline(new PipelineDesc(run.Flat, layout, Primitive.Triangles, BlendState.None, new DepthState(true, true, compare), CullMode.None, true,
             ColorMask.All, new TargetFormats(TextureFormat.Rgba8, Depth: TextureFormat.Depth24)));
         // The lower-left half (x + y <= 0 in NDC), and a triangle covering the whole target.
@@ -293,7 +295,7 @@ internal static class GraphSelfTest
         graph.Execute(run.Device);
         cmd.Readback(result, i => image = i);
         v1.EndFrame(cmd);
-        run.Expect(image, 4, 59, Red, $"depth: cleared to {run.Device.Conventions2.FarDepth}, a {run.Device.Conventions2.DepthCompare(CompareOp.LessEqual)} test passes");
+        run.Expect(image, 4, 59, Red, $"depth: cleared to {run.Device.Conventions2.FarDepth}, v1 LessEqual test passes ({run.Device.Conventions2.DepthCompare(CompareOp.LessEqual)} in the tier's depth)");
         graph.ReleasePool(v1);
         v1.Destroy(result);
     }

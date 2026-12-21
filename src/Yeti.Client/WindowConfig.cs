@@ -100,6 +100,35 @@ public sealed record WindowConfig
     public int GpuTimestampsPerFrame { get; init; } = 256;
 
     /// <summary>
+    /// How many textures the native Vulkan backend's bindless heap holds (every sampled or storage texture takes one slot
+    /// while it exists; render targets and fonts count too). The default, 16,384, fits large open worlds; past it the
+    /// backend warns once and further textures read as white in engine shaders. The GPU's own limit caps it. 0 or less
+    /// means the default. Other backends ignore it.
+    /// </summary>
+    public int GpuHeapTextures { get; init; } = DefaultGpuHeapTextures;
+
+    /// <summary>
+    /// How many samplers the native Vulkan backend's bindless heap holds (one per distinct filter and wrap combination the
+    /// game uses, so few are ever made). The default is 256; 0 or less means the default. Other backends ignore it.
+    /// </summary>
+    public int GpuHeapSamplers { get; init; } = DefaultGpuHeapSamplers;
+
+    /// <summary>
+    /// How many storage buffers the native Vulkan backend's bindless heap holds (per-draw data, lights, particle and
+    /// foliage state). The default is 4,096; 0 or less means the default. Other backends ignore it.
+    /// </summary>
+    public int GpuHeapBuffers { get; init; } = DefaultGpuHeapBuffers;
+
+    /// <summary>The default of <see cref="GpuHeapTextures"/>: 16,384.</summary>
+    public const int DefaultGpuHeapTextures = 16384;
+
+    /// <summary>The default of <see cref="GpuHeapSamplers"/>: 256.</summary>
+    public const int DefaultGpuHeapSamplers = 256;
+
+    /// <summary>The default of <see cref="GpuHeapBuffers"/>: 4,096.</summary>
+    public const int DefaultGpuHeapBuffers = 4096;
+
+    /// <summary>
     /// This config with the player's <paramref name="settings"/> laid over it: every field the settings set (size, mode,
     /// monitor, vsync, frame cap, MSAA) replaces the config's. A size from the settings is in physical pixels, so it also
     /// turns <see cref="ScaleWithDpi"/> off. The backend isn't applied here: it needs the game's

@@ -56,8 +56,7 @@ internal sealed class ClientRunner : IAppRunner
         IGpuDevice? device;
         try
         {
-            device = platform.CreateDevice(new DeviceOptions(Debug: DebugBuild, AppName: app.Config.Name, ShaderCacheDirectory: _config.ShaderCacheDirectory,
-                TimestampsPerFrame: _config.GpuTimestampsPerFrame));
+            device = platform.CreateDevice(DeviceOptionsFor(_config, app.Config.Name));
         }
         catch
         {
@@ -156,6 +155,14 @@ internal sealed class ClientRunner : IAppRunner
         crashes.AddContext("client.window", () => string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"{window.Width}x{window.Height} scale {window.ContentScale} monitor {window.MonitorIndex}{(window.Fullscreen ? " fullscreen" : "")}"));
     }
+
+    /// <summary>
+    /// The GPU device's options from <paramref name="config"/>: the shader cache, the timestamp capacity and the native
+    /// backend's bindless heap sizes (M23 A6, D-077 A5: settings, rule 10).
+    /// </summary>
+    internal static DeviceOptions DeviceOptionsFor(WindowConfig config, string? appName) =>
+        new(Debug: DebugBuild, AppName: appName, ShaderCacheDirectory: config.ShaderCacheDirectory, TimestampsPerFrame: config.GpuTimestampsPerFrame,
+            HeapTextures: config.GpuHeapTextures, HeapBuffers: config.GpuHeapBuffers, HeapSamplers: config.GpuHeapSamplers);
 
 #if DEBUG
     private const bool DebugBuild = true;

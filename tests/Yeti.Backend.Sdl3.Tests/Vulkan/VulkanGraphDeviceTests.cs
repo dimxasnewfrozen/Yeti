@@ -125,6 +125,99 @@ public class VulkanGraphDeviceTests
         AssertNoValidationErrors(device);
     }
 
+    private const string DepthVertex = """
+        #version 330
+        in vec2 vertexPosition;
+        uniform float depth;
+        void main() { gl_Position = vec4(vertexPosition, depth, 1.0); }
+        """;
+
+    private const string V2Vertex = """
+        in vec2 vertexPosition;
+        void main() { gl_Position = vec4(vertexPosition, yetiPushF32(4), 1.0); }
+        """;
+
+    private const string V2Fragment = """
+        out vec4 finalColor;
+        void main() { finalColor = yetiPushVec4(0); }
+        """;
+
+    /// <summary>
+    /// M23 A6 (D-077 A5 answer 1): a v1 program drawn in a v2 graph pass gets reverse-Z (an inverted depth range plus a
+    /// flipped compare in its upright variant), so v1 and v2 draws share one depth target: the target clears to the far
+    /// plane (0), a v1 draw at GL depth 0 lands at 0.5, a farther v1 draw is rejected and a nearer one passes with the
+    /// standard <c>Less</c> the v1 code wrote, and a v2 draw at reverse-Z 0.4 (farther than 0.5) is rejected by the v2
+    /// pipeline's <c>Greater</c>, while one at 0.6 passes.
+    /// </summary>
+    [Fact]
+    public void A_v1_program_in_a_v2_pass_gets_reverse_z_and_shares_depth_with_v2_programs()
+    {
+        using var device = Make();
+        var v1 = device.CreateShader(new ShaderDesc(ShaderPreprocessor.Prepare(DepthVertex, ShaderStage.Vertex, "", _ => null, device.Conventions),
+            ShaderPreprocessor.Prepare(FlatFragment, ShaderStage.Fragment, "", _ => null, device.Conventions), "reverse-z v1"));
+        Assert.True(v1.Ok, v1.Log);
+        var v2 = device.CreateShader2(new ShaderDesc2(V2Vertex, V2Fragment, "reverse-z v2"));
+        Assert.True(v2.Ok, v2.Log);
+        var targets = new TargetFormats(TextureFormat.Rgba8, Depth: TextureFormat.Depth32F);
+        var v1Pipeline = device.GetPipeline(new PipelineDesc(v1.Shader, Positions, Primitive.Triangles, BlendState.None, new DepthState(true, true, CompareOp.Less),
+            CullMode.None, true, ColorMask.All, targets));
+        var v2Pipeline = device.GetPipeline2(new PipelineDesc(v2.Shader, Positions, Primitive.Triangles, BlendState.None,
+            new DepthState(true, true, device.Conventions2.DepthCompare(CompareOp.Less)), CullMode.None, true, ColorMask.All, targets));
+        var reflection = v1.Reflection!;
+        var result = device.CreateTexture(Target("reverse-z"));
+        var g = new RenderGraph();
+        var output = g.Import(result, device.Describe(result));
+        var depth = g.CreateTexture(new TextureDesc(64, 64, TextureFormat.Depth32F, TextureUsage.None, Name: "shared depth"));
+        g.AddRenderPass("mixed", (ctx, _) =>
+        {
+            var e = ctx.Encoder;
+            void Quad(float x0, float x1)
+            {
+                var slice = e.Transient(48, BufferUsage.Vertex, out var data);
+                var v = MemoryMarshal.Cast<byte, Vector2>(data);
+                (v[0], v[1], v[2], v[3], v[4], v[5]) = (new(x0, -1), new(x1, -1), new(x0, 1), new(x1, -1), new(x1, 1), new(x0, 1));
+                e.BindVertexBuffers(0, [slice]);
+                e.Draw(6);
+            }
+            void V1(float x0, float x1, float glDepth, Color color)
+            {
+                e.BindPipeline(v1Pipeline);
+                Span<byte> block = stackalloc byte[reflection.BlockSize];
+                var uniforms = new UniformWriter(v1.Shader, reflection, block);
+                uniforms.Set(reflection.Find("depth"), glDepth);
+                uniforms.Set(reflection.Find("color"), color);
+                e.PushUniforms(uniforms.Done());
+                Quad(x0, x1);
+            }
+            void V2(float x0, float x1, float reverseDepth, Vector4 color)
+            {
+                e.BindPipeline(v2Pipeline);
+                Span<float> push = [color.X, color.Y, color.Z, color.W, reverseDepth];
+                e.PushConstants(MemoryMarshal.AsBytes(push));
+                Quad(x0, x1);
+            }
+            V1(-1, 1, 0f, new Color(255, 0, 0, 255)); // everywhere: GL depth 0 is 0.5 in 0..1, reverse-Z 0.5
+            V1(-1, -0.5f, 0.5f, new Color(0, 255, 0, 255)); // farther (0.75 standard, 0.25 reversed): rejected
+            V1(-0.5f, 0, -0.5f, new Color(0, 0, 255, 255)); // nearer (0.25 standard, 0.75 reversed): passes
+            V2(0, 0.5f, 0.4f, new Vector4(1, 1, 0, 1)); // a v2 draw farther than the v1 one: rejected
+            V2(0.5f, 1, 0.6f, new Vector4(1, 0, 1, 1)); // and nearer: passes
+        }).Color(output, LoadOp.Clear, StoreOp.Store, new Color(0, 0, 0, 255)).Depth(depth, LoadOp.Clear, StoreOp.DontCare, device.Conventions2.FarDepth);
+        Assert.True(g.Compile(device.Caps2), string.Join("; ", g.Errors));
+        ImageData? image = null;
+        var cmd = device.BeginFrame(64, 64)!;
+        g.Execute(device);
+        cmd.Readback(result, i => image = i);
+        device.EndFrame(cmd);
+
+        Assert.NotNull(image);
+        Assert.Equal(new Color(255, 0, 0, 255), image.GetRgba8(4, 32));
+        Assert.Equal(new Color(0, 0, 255, 255), image.GetRgba8(20, 32));
+        Assert.Equal(new Color(255, 0, 0, 255), image.GetRgba8(36, 32));
+        Assert.Equal(new Color(255, 0, 255, 255), image.GetRgba8(60, 32));
+        Assert.Empty(g.Errors);
+        AssertNoValidationErrors(device);
+    }
+
     [Fact]
     public void A_read_only_depth_attachment_can_be_sampled_in_the_same_pass()
     {

@@ -24,6 +24,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
 
     // Viewport and scissor as set (applied when the pass begins).
     private RectI _viewport;
+    private bool _viewportReversed; // the applied viewport maps depth to reverse-Z (a v1 program in a v2 graph pass, D-077 A5 answer 1)
     private float _minDepth, _maxDepth = 1;
     private RectI? _scissor;
 
@@ -305,8 +306,14 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
 
     private void ApplyViewport()
     {
-        // v2 graph passes are Y-down (D-077 A4): the viewport isn't flipped, so the SDL3 toolchain's SPIR-V (clip Y negated) comes out upright.
-        var viewport = _upright ? ShimFormats.UprightViewport(_viewport, _minDepth, _maxDepth) : ShimFormats.Viewport(_viewport, _minDepth, _maxDepth);
+        // v2 graph passes are Y-down (D-077 A4): the viewport isn't flipped, so the SDL3 toolchain's SPIR-V (clip Y negated)
+        // comes out upright. There v1 programs also get reverse-Z (D-077 A5 answer 1): the depth range is inverted, so
+        // their standard depth lands on the v2 depth targets they share with v2 programs; their upright pipeline variants
+        // flip the compare to match.
+        _viewportReversed = _upright && _pipeline is { Program.V2: false };
+        var viewport = !_upright ? ShimFormats.Viewport(_viewport, _minDepth, _maxDepth)
+            : _viewportReversed ? ShimFormats.ReverseZViewport(_viewport, _minDepth, _maxDepth)
+            : ShimFormats.UprightViewport(_viewport, _minDepth, _maxDepth);
         _api.vkCmdSetViewport(_cmd, 0, 1, &viewport);
     }
 
@@ -466,6 +473,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
             _api.vkCmdBindPipeline(_cmd, VkPipelineBindPoint.Graphics, native);
             _pipelineBound = native;
         }
+        if (_upright && _viewportReversed == pipeline.Program.V2) ApplyViewport(); // v1 and v2 programs alternate in a graph pass
         var program = pipeline.Program;
         if (!ReferenceEquals(program, _programBound))
         {

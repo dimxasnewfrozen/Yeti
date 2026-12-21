@@ -241,6 +241,23 @@ public class VulkanShimLogicTests
     }
 
     [Fact]
+    public void V1_programs_in_v2_passes_map_standard_depth_to_reverse_z()
+    {
+        // D-077 A5 answer 1: an upright viewport with the depth range inverted, and the compare flipped to match.
+        var v = ShimFormats.ReverseZViewport(new RectI(10, 20, 300, 200), 0f, 1f);
+        Assert.Equal((10f, 20f, 300f, 200f, 1f, 0f), (v.x, v.y, v.width, v.height, v.minDepth, v.maxDepth));
+        var partial = ShimFormats.ReverseZViewport(new RectI(0, 0, 8, 8), 0.25f, 0.75f);
+        Assert.Equal((0.75f, 0.25f), (partial.minDepth, partial.maxDepth));
+
+        Assert.Equal(VkCompareOp.Greater, ShimFormats.DepthCompare(CompareOp.Less, reverseZ: true));
+        Assert.Equal(VkCompareOp.GreaterOrEqual, ShimFormats.DepthCompare(CompareOp.LessEqual, reverseZ: true));
+        Assert.Equal(VkCompareOp.Less, ShimFormats.DepthCompare(CompareOp.Greater, reverseZ: true));
+        Assert.Equal(VkCompareOp.Equal, ShimFormats.DepthCompare(CompareOp.Equal, reverseZ: true));
+        Assert.Equal(VkCompareOp.Always, ShimFormats.DepthCompare(CompareOp.Always, reverseZ: true));
+        Assert.Equal(VkCompareOp.Less, ShimFormats.DepthCompare(CompareOp.Less, reverseZ: false)); // v1 passes keep standard depth
+    }
+
+    [Fact]
     public void The_front_face_is_inverted_and_formats_map_as_sdl_maps_them()
     {
         Assert.Equal(VkFrontFace.Clockwise, ShimFormats.FrontFace(frontCcw: true)); // clip Y negated mirrors the winding
