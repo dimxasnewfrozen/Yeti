@@ -360,4 +360,27 @@ public class FrameRecorderTests
         Assert.False(recorder.Recording);
         s.Device.EndFrame(cmd);
     }
+
+    [Fact]
+    public void Destruction_while_a_frame_records_waits_until_its_graph_has_run()
+    {
+        var pool = new HandlePool<string>();
+        var handle = pool.Add("target");
+        var s = Make();
+        var recorder = new FrameRecorder(GpuDevice2.For(s.Device));
+        var cmd = s.Device.BeginFrame(64, 64)!;
+        recorder.Begin(cmd);
+
+        Assert.True(DeferredDestroys.Active);
+        Assert.True(pool.Destroy(handle, frame: 7));
+        Assert.True(pool.IsValid(handle)); // recorded commands may still name it
+        Assert.Equal(1, DeferredDestroys.Pending);
+        recorder.Execute();
+        s.Device.EndFrame(cmd);
+
+        Assert.False(DeferredDestroys.Active);
+        Assert.False(pool.IsValid(handle));
+        Assert.Equal(1, pool.PendingCount); // freed once frame 7 completes, as before
+        Assert.False(pool.Destroy(handle, 8)); // destroying twice stays harmless
+    }
 }
