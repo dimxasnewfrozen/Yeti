@@ -114,7 +114,7 @@ public class MeshletOcclusionTests
     public void A_camera_draws_its_meshlets_in_an_early_and_a_late_pass_around_the_hi_z_pyramid()
     {
         var s = Make();
-        var draws = new MeshDraw { Meshlets = new MeshletRendering { Mode = MeshletRenderingMode.Auto } };
+        var draws = new MeshDraw { Meshlets = new MeshletRendering { Mode = MeshletRenderingMode.Auto, OcclusionMinMeshlets = 0 } };
         GpuInterop.Recorder = s.Recorder;
         try
         {
@@ -198,7 +198,7 @@ public class MeshletOcclusionTests
     public void The_compute_fallback_culls_in_compute_passes_and_draws_with_indirect_counts()
     {
         var s = Make(meshShaders: false);
-        var draws = new MeshDraw { Meshlets = new MeshletRendering { Mode = MeshletRenderingMode.Auto } };
+        var draws = new MeshDraw { Meshlets = new MeshletRendering { Mode = MeshletRenderingMode.Auto, OcclusionMinMeshlets = 0 } };
         draws.MeshletCullKernel = s.V2.CreateComputeShader2(new ComputeShaderDesc2("", "meshlet cull (v2)")).Shader;
         GpuInterop.Recorder = s.Recorder;
         try
@@ -242,6 +242,35 @@ public class MeshletOcclusionTests
             Assert.StartsWith("Render camera", names[late + 1], StringComparison.Ordinal);
             Assert.Contains(graph.BarriersBefore(early + 1).ToArray(), b => b.IsBuffer && (b.SrcStage & GraphStage.ComputeShader) != 0
                 && (b.DstStage & GraphStage.DrawIndirect) != 0 && (b.DstAccess & GraphAccess.IndirectRead) != 0);
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+            draws.Unload();
+        }
+    }
+
+    /// <summary>Below <see cref="MeshletRendering.OcclusionMinMeshlets"/> the late pass runs without a pyramid (levels 0: it tests nothing).</summary>
+    [Fact]
+    public void A_camera_with_few_meshlets_skips_the_pyramid_but_keeps_its_late_pass()
+    {
+        var s = Make();
+        var settings = new MeshletRendering { Mode = MeshletRenderingMode.Auto };
+        Assert.Equal(2048, settings.OcclusionMinMeshlets);
+        Assert.Throws<ArgumentOutOfRangeException>(() => settings.OcclusionMinMeshlets = -1);
+        var draws = new MeshDraw { Meshlets = settings };
+        GpuInterop.Recorder = s.Recorder;
+        try
+        {
+            Frame(s, draws);
+            Assert.True(s.Recorder.LastFrameUsedGraph, string.Join("; ", s.Recorder.Graph.Errors));
+            var pushes = Pushes(s);
+            Assert.Equal(5, pushes.Count); // still an early and a late pass per draw
+            Assert.Equal(MeshDraw.MeshletLate, pushes[3][4] & MeshDraw.MeshletLate);
+            Assert.Equal(0u, pushes[3][MeshletOcclusion.LevelsWord]);
+            Assert.Equal(0, draws.Occlusion!.Builds);
+            Assert.DoesNotContain(Enumerable.Range(0, s.Recorder.Graph.PassCount).Select(s.Recorder.Graph.DescribePass),
+                p => p.Contains("meshlet hi-z", StringComparison.Ordinal));
         }
         finally
         {

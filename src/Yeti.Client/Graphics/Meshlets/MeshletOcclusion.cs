@@ -76,6 +76,7 @@ internal sealed class MeshletOcclusion
         public readonly GpuTexture[] HiZ = new GpuTexture[MaxLevels];
         public int Levels, Width0, Height0;
         public RectI Viewport;
+        public bool Tested; // this frame's late pass has a pyramid (BuildHiZ), or tests nothing
         public Matrix4x4 Projection; // raylib order, as drawn
     }
 
@@ -113,6 +114,7 @@ internal sealed class MeshletOcclusion
         v.Eye = eye;
         v.Forward = forward;
         v.Used = v.Wanted = 0;
+        v.Tested = false;
         v.Viewport = view.Viewport;
         v.Projection = view.Projection;
         if (settings.GpuStatistics && _countersFrame != frame)
@@ -161,6 +163,7 @@ internal sealed class MeshletOcclusion
     /// </summary>
     public void BuildHiZ(ICommandList cmd, View view, GpuTexture depth)
     {
+        view.Tested = true;
         var device = _device!;
         var vp = view.Viewport;
         var (levels, w0, h0) = Pyramid(vp.Width, vp.Height);
@@ -224,6 +227,11 @@ internal sealed class MeshletOcclusion
         words[CountersWord] = (uint)counters;
         words[CountersWord + 1] = (uint)(counters >> 32);
         if (!late) return;
+        if (!view.Tested)
+        {
+            words[LevelsWord] = 0; // no pyramid: nothing is occluded (OcclusionMinMeshlets)
+            return;
+        }
         words[LevelsWord] = (uint)view.Levels;
         words[SizeWord] = (uint)view.Width0 | (uint)view.Height0 << 16;
         words[ScaleWord] = BitConverter.SingleToUInt32Bits(view.Viewport.Width / (float)Block);
@@ -237,7 +245,7 @@ internal sealed class MeshletOcclusion
         var n = 0;
         uses[n++] = late ? HeapUse.ReadWrite(view.Visibility) : HeapUse.Read(view.Visibility);
         if (!_counters.IsNull) uses[n++] = HeapUse.ReadWrite(_counters);
-        if (late)
+        if (late && view.Tested)
             for (var k = 0; k < view.Levels; k++) uses[n++] = HeapUse.Sampled(view.HiZ[k]);
         return n;
     }

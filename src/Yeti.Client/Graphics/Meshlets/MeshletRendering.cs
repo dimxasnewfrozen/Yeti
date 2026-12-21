@@ -73,6 +73,24 @@ public sealed class MeshletRendering
     public bool OcclusionCulling { get; set; } = true;
 
     /// <summary>
+    /// A camera's late pass builds and tests the Hi-Z pyramid only when its meshlet draws hold at least this many meshlets
+    /// (× instances) this frame (default 2048): below that the pyramid costs more than it culls, and the late pass draws
+    /// what the early pass didn't without testing (so nothing pops). 0: always.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negative.</exception>
+    public int OcclusionMinMeshlets
+    {
+        get => _occlusionMin;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _occlusionMin = value;
+        }
+    }
+
+    private int _occlusionMin = 2048;
+
+    /// <summary>
     /// A camera that moves further than this in one frame (m) has cut: its occlusion history is dropped and every meshlet
     /// draws in the early pass that frame (default 10, as <see cref="TemporalAntiAliasing.CutDistance"/>). A stale history
     /// never hides anything (the late pass draws what it missed); dropping it only saves the late pass's work.

@@ -230,7 +230,7 @@ public class VulkanMeshletDeviceTests
         TextureBinding[] textures = [new TextureBinding(TextureUnits.Albedo, device.White)];
         var sphereAt = Matrix4x4.Transpose(Matrix4x4.CreateTranslation(0, 0, -1.5f));
         var wallAt = Matrix4x4.Transpose(Matrix4x4.CreateTranslation(-0.5f, -0.7f, 0.6f));
-        var settings = new MeshletRendering { Mode = MeshletRenderingMode.Auto, GpuStatistics = true };
+        var settings = new MeshletRendering { Mode = MeshletRenderingMode.Auto, GpuStatistics = true, OcclusionMinMeshlets = 0 };
         var draws = new MeshDraw { Meshlets = settings };
         var recorder = new FrameRecorder(device);
         GpuInterop.Recorder = recorder;

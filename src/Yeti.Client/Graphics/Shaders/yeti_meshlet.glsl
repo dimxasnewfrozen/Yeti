@@ -134,10 +134,11 @@ bool yetiMeshletOccluded(vec3 center, float radius, mat4 view, mat4 viewProjecti
         abs(viewProjection[0][1]) + abs(viewProjection[1][1]) + abs(viewProjection[2][1])) / wNear;
     vec2 lo = ndc - extent, hi = ndc + extent;
     if (any(lessThan(lo, vec2(-1.0))) || any(greaterThan(hi, vec2(1.0)))) return false;
+    int levels = int(yetiPushU32(11));
+    if (levels == 0) return false; // no pyramid this time: the late pass draws whatever the early pass didn't
     vec2 scale = vec2(yetiPushF32(13), yetiPushF32(14));
     vec2 t0 = (lo * 0.5 + 0.5) * scale, t1 = (hi * 0.5 + 0.5) * scale;
     ivec2 i0 = ivec2(floor(min(t0, t1))), i1 = ivec2(floor(max(t0, t1)));
-    int levels = int(yetiPushU32(11));
     int level = 0;
     while ((i1.x - i0.x > 1 || i1.y - i0.y > 1) && level < levels - 1)
     {

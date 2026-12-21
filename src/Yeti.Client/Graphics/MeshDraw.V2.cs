@@ -487,8 +487,12 @@ internal sealed partial class MeshDraw
             EndSection();
         }
         var occlusion = _occlusion!;
-        occlusion.BuildHiZ(_cmd!, view!, _pass.Depth.Texture);
-        if (Stats != null) Stats.MeshletOcclusionPasses++;
+        view!.Tested = false;
+        if (view.Used >= Meshlets!.OcclusionMinMeshlets)
+        {
+            occlusion.BuildHiZ(_cmd!, view, _pass.Depth.Texture);
+            if (Stats != null) Stats.MeshletOcclusionPasses++;
+        }
         var lateArgs = culledLate ? CullPass(late: true) : 0;
         OpenSection();
         DeclareCamera();
