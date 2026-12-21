@@ -158,7 +158,7 @@ is 1.3; 1.4 is optional).
 
 | Backend | Contract | Status |
 |---|---|---|
-| **Native Vulkan** (`Yeti.Backend.Vulkan`, new) | v2, **full tier** | **Primary on Windows and Linux.** The default when the GPU has Vulkan 1.3 with the required features (D7); otherwise the SDL3 backend |
+| **Native Vulkan** (`Yeti.Backend.Vulkan`, new) | v2, **full tier** | **Primary on Windows and Linux.** Planned as the default when the GPU has Vulkan 1.3 with the required features (D7), otherwise the SDL3 backend; opt-in at M23a's merge, the default flip deferred to M23b B0a (D-077, "Default backend, corrected") |
 | SDL3 (`Yeti.Backend.Sdl3`) | v1 device, reached through the **portable adapter** (v2 portable tier) | Portable path: macOS/Metal (still experimental), and Vulkan machines below the native baseline. **Maintained but not extended:** bug fixes only, no new SDL_gpu-specific workarounds |
 | raylib/GL 3.3 (`Yeti.Backend.Raylib`) | v1 device, reached through the portable adapter (graphics only) | **Frozen** (D2) |
 
@@ -404,8 +404,9 @@ It lives in `Yeti.Backend/Graph`: internal, backend-agnostic, and unit-tested wi
   - `--backend vulkan|sdl3|raylib` stays for testing.
   - The M21 crash guard (`LaunchGuard`, `settings/backend-pending`) covers a native backend that never presents: the
     next launch falls back to SDL3.
-  - **This changes the default from raylib to native Vulkan.** It is a public behaviour change for games that pass
-    no backend (Q4).
+  - **This changes the default from raylib to native Vulkan** when it lands. It is a public behaviour change for games
+    that pass no backend (Q4). It does not land at M23a's merge: the default stays raylib, and the flip is deferred to
+    M23b B0a, once native is at or below SDL3 (D-077, "Default backend, corrected").
 - **Device choice:** prefer the discrete GPU (the prototype saw an Intel iGPU too). `YETI_GPU` overrides it.
 
 ### D8. Shaders
@@ -608,7 +609,7 @@ projects; A6 splits by feature folder).
    - Vortice is MIT, so we can fork it, or fork its generator.
    - VMA can be built by us (2.2).
    - Silk.NET 2.23 is a tested fallback for the binding.
-9. **Public changes:** the default backend becomes native Vulkan (Q4), and v1 user shaders become deprecated (Q5).
+9. **Public changes:** the default backend becomes native Vulkan (Q4; deferred from M23a's merge to M23b B0a, the default stays raylib until then), and v1 user shaders become deprecated (Q5).
    Both are deliberate and documented. Reverse-Z (Q6) changes depth-derived effects slightly, so the full-tier goldens
    are re-baselined once, after the human looks.
 
@@ -630,7 +631,7 @@ projects; A6 splits by feature folder).
 | Q1 | **Split M23** into M23a (native device + v1 shim at parity, contract v2 + render graph + portable adapter, bindless + shader interface v2, the core renderer on v2, meshlets and mesh shaders) and M23b (RT shadows, reflections and AO; RT GI; VRS; the rest of the migration and shim deletion; showcase) | **Yes.** M23a delivers the architecture and is mergeable on its own; M23b is features on top of it. Each gets its own PR, golden pass and human check |
 | Q2 | **Approve A1–A3** (7.1) | **Approve all three.** Fallbacks: Silk.NET.Vulkan 2.23.0 for A1 (MIT; needs its own approval); VMA built by us for A2 (no new licence); a Yeti-owned C# meshlet builder for A3 (lower quality, no dependency) |
 | Q3 | **SDL_gpu and GL through one generic portable adapter** (v2's portable tier mapped onto their existing v1 devices), rather than SDL3 keeping v1 with its own renderer paths, or a direct SDL_gpu v2 implementation (D3) | **The adapter.** One renderer, no new code in the frozen backends, and the SDL_gpu workarounds become the adapter's job instead of every feature's |
-| Q4 | **Default backend:** `WindowConfig.Backend = null` picks native Vulkan on Windows and Linux when the baseline is met, and SDL3 otherwise; macOS gets SDL3; raylib only on request. Today the default is raylib | **Yes, from M23a's merge**, after A3's parity proof. The crash guard falls back to SDL3. Templates and samples need no change |
+| Q4 | **Default backend:** `WindowConfig.Backend = null` picks native Vulkan on Windows and Linux when the baseline is met, and SDL3 otherwise; macOS gets SDL3; raylib only on request. Today the default is raylib | **Yes, from M23a's merge**, after A3's parity proof. The crash guard falls back to SDL3. Templates and samples need no change. *Amended (2026-12-21): the default stays raylib at M23a's merge; the flip is deferred to M23b B0a, once native is at or below SDL3 (D-077, "Default backend, corrected").* |
 | Q5 | **Public user shaders:** keep GLSL 330 surface and screen shaders (units 5–11, `texture0`) working through M23 (the shim, then a compatibility prelude); document shader interface v2 in M23a; deprecate v1 user shaders in M23b; remove them no earlier than M24 | **Yes.** No game breaks in M23, and the migration guide ships with the deprecation |
 | Q6 | **Reverse-Z with an infinite far plane** on the full tier (GL and SDL3 keep standard depth through the adapter) | **Yes.** It's the standard for large outdoor scenes and fixes far-depth precision in Forest. The cost is a one-time golden re-baseline of the native captures after the human looks |
 | Q7 | **Native baseline:** Vulkan 1.3 + descriptor indexing + BDA + `drawIndirectCount` required; mesh, RT and VRS optional (D7) | **Yes.** Turing/RDNA1/Xe and newer, and lavapipe, all qualify; older GPUs get SDL3 |

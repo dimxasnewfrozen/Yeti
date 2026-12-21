@@ -976,7 +976,7 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
 
   The design spike pins the exact NuGet packages and native-binary sourcing; any package that isn't covered by these four needs approval again.
 - **Selection:** opt in with `WindowConfig.Backend = Sdl3Backend.Create()` (a direct `Yeti.Backend.Sdl3` reference). Raylib stays the default until the SDL3 backend matches the raylib goldens within a documented tolerance.
-  - *Note (M23a): raylib stayed the default after M20 reached that parity; D-077 makes native Vulkan the default from M23a.*
+  - *Note (M23a): raylib stayed the default after M20 reached that parity, and stays the default at M23a's merge (native Vulkan is opt-in). D-077 defers the flip to native to M23b B0a, once native is at or below SDL3 (D-077's "Default backend, corrected" note).*
 - **Carried from the D-073 addenda:**
   - SDL3 Y and depth conventions, through `yeti_platform.glsl` and a vertex z fix-up
   - atlases are never flipped, and `yetiNdcToUv` covers them
@@ -1200,7 +1200,7 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **meshoptimizer v1.3:** not yet approved. It's needed at step A7, and asked for then.
 - **The human's answers:**
   - **Q1:** split into M23a (native device and render graph, bindless, core renderer, meshlets/mesh shaders) and M23b (RT shadows, reflections and AO, RT GI, VRS, the rest of the migration, the Showcase).
-  - **Q4:** native Vulkan becomes the default on Windows/Linux from M23a's merge, once parity is proven. SDL3 is used on macOS and below the baseline; raylib only on request.
+  - **Q4:** native Vulkan becomes the default on Windows/Linux from M23a's merge, once parity is proven. SDL3 is used on macOS and below the baseline; raylib only on request. (Deferred: native is opt-in at M23a's merge and the flip moves to M23b B0a; see "Default backend, corrected" below.)
   - **Q5:** GLSL 330 custom shaders keep working through M23, are deprecated in M23b with a migration guide, and are removed no earlier than M24.
 - **Defaults taken (no objection):**
   - **Baseline:** Vulkan 1.3 + descriptor indexing + buffer device address + `drawIndirectCount`; mesh, RT and VRS optional.
