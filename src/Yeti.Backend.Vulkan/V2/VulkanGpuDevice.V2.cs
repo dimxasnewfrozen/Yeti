@@ -30,6 +30,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2
 
     private NativeEncoder? _nativeEncoder;
     private bool _upright; // a v2 graph render pass: Y-down viewports, upright pipeline variants
+    private bool _graphRender; // a graph render pass (upright, or in v1's conventions: M23 A6's recorded v1 work)
     private bool _graphCompute, _graphDependent, _graphCopy;
     private RenderGraph? _presentGraph;
     private GraphTexture _presentSource, _presentWindow;
@@ -162,7 +163,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2
         _api.vkCmdBeginRendering(_cmd, &rendering);
         _inPass = true;
         _begun = true;
-        _upright = true;
+        _graphRender = true;
+        _upright = !pass.V1Conventions; // v1's conventions: the shim's flipped viewport, front faces and standard depth
         _viewport = new RectI(0, 0, _passWidth, _passHeight);
         (_minDepth, _maxDepth) = (0, 1);
         _scissor = null;
@@ -177,11 +179,12 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2
     /// <inheritdoc />
     public void EndRender()
     {
-        if (!_inPass || !_upright) throw new InvalidOperationException("EndRender without a graph render pass.");
+        if (!_inPass || !_graphRender) throw new InvalidOperationException("EndRender without a graph render pass.");
         _api.vkCmdEndRendering(_cmd);
         _inPass = false;
         _begun = false;
         _upright = false;
+        _graphRender = false;
         _pipeline = null;
     }
 

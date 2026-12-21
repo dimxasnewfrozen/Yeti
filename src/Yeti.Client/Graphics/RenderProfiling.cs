@@ -51,7 +51,7 @@ internal sealed class RenderProfiler(FrameProfiler profiler)
         if (!profiler.GpuTimings || !GpuAvailable) return;
         var device = GpuInterop.Device;
         Collect(device.CompletedTimestamps);
-        _commands = device.FrameCommands;
+        _commands = GpuInterop.Commands(device);
     }
 
     public void Begin(RenderPassTiming pass)

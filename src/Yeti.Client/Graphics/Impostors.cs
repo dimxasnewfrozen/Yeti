@@ -404,7 +404,7 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
         int views, int columns, int resolution)
     {
         var draws = Draws;
-        if (draws == null || draws.InCamera || !GpuInterop.HasDevice || GpuInterop.Device.FrameCommands == null) return false;
+        if (draws == null || draws.InCamera || !GpuInterop.HasDevice || GpuInterop.Commands(GpuInterop.Device) == null) return false;
         if (model == null && mesh?.Gpu == null) return false;
         var (albedoColor, albedoDepth) = (atlas.Albedo.Color, atlas.Albedo.Depth);
         var (normalColor, normalDepth) = (atlas.Normal.Color, atlas.Normal.Depth);

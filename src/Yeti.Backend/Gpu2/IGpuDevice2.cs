@@ -278,9 +278,14 @@ internal readonly record struct GraphDepthTarget(GpuTexture Texture, LoadOp Load
 /// <param name="Width">The targets' width.</param>
 /// <param name="Height">The targets' height.</param>
 /// <param name="Samples">The targets' sample count.</param>
+/// <param name="V1Conventions">
+/// The pass draws v1 programs in v1's conventions (<see cref="GraphPassBuilder.V1Conventions"/>; M23 A6's recorded v1
+/// work): flipped viewports, v1's front faces, standard depth, v1 rectangles. The full tier draws it as its v1 shim
+/// would, without the shim's own barriers; the portable tier draws every pass this way.
+/// </param>
 internal readonly record struct GraphRenderPass(
     string? Name, int ColorCount, GraphColorTarget Color0, GraphColorTarget Color1, GraphColorTarget Color2, GraphColorTarget Color3,
-    GraphDepthTarget Depth, int Width, int Height, int Samples)
+    GraphDepthTarget Depth, int Width, int Height, int Samples, bool V1Conventions = false)
 {
     /// <summary>The colour attachment at <paramref name="index"/>.</summary>
     public GraphColorTarget Color(int index) => index switch

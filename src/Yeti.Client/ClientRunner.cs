@@ -70,7 +70,14 @@ internal sealed class ClientRunner : IAppRunner
             device.Warning = message => app.Log.LogWarning("GPU device: {Message}", message);
         }
         // S4: GPU resources (textures, targets, meshes, buffers) live on the device, and everything draws on it (S11).
-        if (device != null && platform.HasGpu) GpuInterop.Attach(device);
+        FrameRecorder? recorder = null;
+        if (device != null && platform.HasGpu)
+        {
+            GpuInterop.Attach(device);
+            // M23 A6 (D-077): each frame's device work is recorded and runs as one render graph.
+            recorder = new FrameRecorder(GpuDevice2.For(device)) { Direct = Environment.GetEnvironmentVariable(NoFrameGraphVariable) == "1" };
+            GpuInterop.Recorder = recorder;
+        }
         else if (platform.HasGpu) app.Log.LogWarning("The {Backend} backend could not create a GPU device; rendering continues on the backend's own path.", platform.Name);
         // YETI_DEBUG_NO_AUDIO=1 skips the device, to test the no-audio-device path on a machine that has one.
         // SilentAudio (the null backend) has no device by design, so it isn't warned about.
@@ -111,14 +118,21 @@ internal sealed class ClientRunner : IAppRunner
                 if (platform.HasGpu)
                 {
                     var commands = device?.BeginFrame(_window.RenderWidth, _window.RenderHeight);
-                    if (commands != null) ClearWindow(commands, _window.SceneClearColor ?? _config.ClearColor);
+                    var frame = commands;
+                    if (commands != null && recorder != null)
+                    {
+                        recorder.Begin(commands);
+                        frame = recorder;
+                    }
+                    if (frame != null) ClearWindow(frame, _window.SceneClearColor ?? _config.ClearColor);
                     app.Render();
                     if (_window.TakeScreenshotRequest() is { } path)
                     {
                         // M19 S8: read back from the device (delivered at EndFrame), encoded here.
-                        if (commands != null) commands.Readback(default, image => SaveScreenshot(app, path, image));
+                        if (frame != null) frame.Readback(default, image => SaveScreenshot(app, path, image));
                         else app.Log.LogWarning("Screenshot {Path} skipped: there is no GPU device frame.", path);
                     }
+                    if (frame != null) recorder?.Execute(); // the frame's render graph: compiled and run on the device
                     FinishDeviceFrame(device, commands);
                 }
                 else if (_window.TakeScreenshotRequest() is { } path)
@@ -155,6 +169,12 @@ internal sealed class ClientRunner : IAppRunner
         crashes.AddContext("client.window", () => string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"{window.Width}x{window.Height} scale {window.ContentScale} monitor {window.MonitorIndex}{(window.Fullscreen ? " fullscreen" : "")}"));
     }
+
+    /// <summary>
+    /// The debug switch <c>YETI_DEBUG_NO_FRAME_GRAPH=1</c>: the frame recorder replays each frame straight to the device,
+    /// without a render graph (for A/B comparisons of M23 A6's frame graph). Not a game setting.
+    /// </summary>
+    internal const string NoFrameGraphVariable = "YETI_DEBUG_NO_FRAME_GRAPH";
 
     /// <summary>
     /// The GPU device's options from <paramref name="config"/>: the shader cache, the timestamp capacity and the native

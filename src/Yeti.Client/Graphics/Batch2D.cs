@@ -258,7 +258,7 @@ internal sealed class Batch2D
         if (!_active) return;
         Flush();
         // A section that was to clear its surface but drew nothing still clears it (M19 S8).
-        if (!_passOpen && !_target.ExternalPass && Clears(_target.Pass) && Device is { FrameCommands: { } cmd } device && _default != null)
+        if (!_passOpen && !_target.ExternalPass && Clears(_target.Pass) && Device is { } device && GpuInterop.Commands(device) is { } cmd && _default != null)
             OpenPass(device, cmd);
         ClosePass();
         _active = false;
@@ -339,7 +339,7 @@ internal sealed class Batch2D
     /// <summary>Applies uniform values to their program for the draws that follow (on the frame's command list).</summary>
     public void PushUniforms(UniformBlock block)
     {
-        if (Device?.FrameCommands is { } commands) commands.PushUniforms(block);
+        if (GpuInterop.Commands(Device) is { } commands) commands.PushUniforms(block);
     }
 
     // ------------------------------------------------------------------ rlgl: matrices
@@ -549,7 +549,7 @@ internal sealed class Batch2D
     private void Submit()
     {
         var device = Device;
-        if (device?.FrameCommands is not { } cmd || _default == null) return; // no frame (a minimized window) or no device: nothing to draw on
+        if (device == null || GpuInterop.Commands(device) is not { } cmd || _default == null) return; // no frame (a minimized window) or no device: nothing to draw on
         var program = _shader ?? _default!;
         if (!_passOpen && !_target.ExternalPass) OpenPass(device, cmd);
         cmd.SetViewport(_target.Viewport);
@@ -709,7 +709,7 @@ internal sealed class Batch2D
     {
         if (!_passOpen) return;
         _passOpen = false;
-        if (Device?.FrameCommands is { } cmd) cmd.EndRenderPass();
+        if (GpuInterop.Commands(Device) is { } cmd) cmd.EndRenderPass();
     }
 
     // ------------------------------------------------------------------ device

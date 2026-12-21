@@ -1,0 +1,843 @@
+using System.Runtime.CompilerServices;
+
+namespace Yeti.Backend;
+
+/// <summary>
+/// The frame skeleton on the render graph (M23 A6, D-077; docs/design/native-vulkan.md D6 step 3): the client's v1
+/// command list for a frame. Every render pass, compute pass, copy, mipmap generation and readback the renderer records
+/// is kept, and at the end of the frame (<see cref="Execute"/>) becomes one graph pass, its reads and writes derived from
+/// what it binds: attachments and resolves, sampled textures, storage, vertex, index and indirect buffers, copy sources
+/// and destinations. The graph then compiles once for the frame and runs on the v2 device.
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item><b>Full tier (native Vulkan):</b> off-screen render passes become graph render passes in v1's conventions
+/// (<see cref="GraphPassBuilder.V1Conventions"/>: the v1 shim's viewports, faces and depth) and compute passes graph
+/// compute passes, so their barriers and layouts come from the graph, not from the shim's conservative brackets; the
+/// passes on the window and the work outside passes (mipmaps, copies, readbacks) are v1 islands with derived
+/// declarations.</item>
+/// <item><b>Portable tier (SDL3, GL, the recording device):</b> every recorded pass is a v1 island, so the v1 device
+/// receives exactly the stream it received before; the graph orders, labels and times them.</item>
+/// <item><b>Uploads</b> (<see cref="UpdateBuffer"/>, <see cref="UpdateTexture"/>) and transient allocations go straight
+/// to the device's list: they are hoisted before the frame's passes on every device anyway (D-073's write-once rule).</item>
+/// <item><b>Timestamps and debug groups</b> between passes run at the start of the next pass. On the full tier the graph's
+/// own per-pass labels replace the recorded debug groups, which could otherwise open in one graph pass and close in
+/// another.</item>
+/// <item><b>Safety:</b> a frame whose derived graph doesn't compile is replayed straight to the v1 list, in order, and
+/// the reason is reported once through <see cref="IGpuDevice.Warning"/>.</item>
+/// </list>
+/// <para>Uniform blocks keep only the members they set (devices merge set members only), so recording a draw copies a few
+/// hundred bytes, not the whole block. A steady frame allocates nothing (rule 7).</para>
+/// </remarks>
+internal sealed class FrameRecorder : ICommandList
+{
+    /// <summary>The graph's first timestamp query (clear of the profiler's ids and the native present graph's).</summary>
+    public const int TimestampBase = RenderGraph.DefaultTimestampBase + (1 << 13);
+
+    private enum Op : byte
+    {
+        BeginRender,
+        EndRender,
+        SetViewport,
+        SetScissor,
+        ClearRect,
+        BindPipeline,
+        BindVertexBuffers,
+        BindIndexBuffer,
+        BindTextures,
+        PushUniforms,
+        Draw,
+        DrawIndexed,
+        DrawIndirect,
+        DrawIndexedIndirect,
+        BindStorage,
+        BeginCompute,
+        EndCompute,
+        BindComputePipeline,
+        Dispatch,
+        DispatchIndirect,
+        GenerateMipmaps,
+        CopyTexture,
+        Readback,
+        Timestamp,
+        PushDebugGroup,
+        PopDebugGroup,
+    }
+
+    private struct Cmd
+    {
+        public Op Op;
+        public int A, B, C, D, E;
+        public float F0, F1;
+        public uint Handle;
+        public ulong Mask;
+        public RectI Rect;
+        public Color Color;
+    }
+
+    private enum SegmentKind : byte
+    {
+        Render,
+        Compute,
+        Commands, // work outside passes: mipmaps, copies, readbacks (and the timestamps and groups around them)
+    }
+
+    private struct Segment
+    {
+        public SegmentKind Kind;
+        public int Start, End; // commands [Start, End)
+        public int PrologueStart, PrologueEnd; // light commands before the pass: timestamps, debug groups
+        public bool Island;
+    }
+
+    /// <summary>A pass body's state: which segment it replays (pooled, so a steady frame allocates nothing).</summary>
+    private sealed class PassRef(FrameRecorder owner)
+    {
+        public readonly FrameRecorder Owner = owner;
+        public int Segment;
+    }
+
+    private static readonly Action<GraphContext, object?> Body = static (context, state) =>
+    {
+        var pass = (PassRef)state!;
+        pass.Owner.Replay(context, pass.Segment);
+    };
+
+    private readonly IGpuDevice2 _device;
+    private readonly RenderGraph _graph = new(TimestampBase);
+    private ICommandList? _frame;
+    private bool _recording, _inPass, _inCompute, _warned;
+    private bool _dropGroups; // the full tier's graph labels its passes; v1 groups could straddle them
+
+    private Cmd[] _cmds = new Cmd[1024];
+    private int _cmdCount;
+    private BufferSlice[] _slices = new BufferSlice[256];
+    private int _sliceCount;
+    private TextureBinding[] _textures = new TextureBinding[256];
+    private int _textureCount;
+    private StorageBinding[] _storage = new StorageBinding[64];
+    private int _storageCount;
+    private byte[] _bytes = new byte[64 << 10];
+    private int _byteCount;
+    private readonly List<object?> _objects = [];
+    private RenderPassDesc[] _passes = new RenderPassDesc[64];
+    private int _passCount;
+    private TextureCopy[] _copies = new TextureCopy[16];
+    private int _copyCount;
+
+    private Segment[] _segments = new Segment[64];
+    private int _segmentCount;
+    private readonly List<PassRef> _refs = [];
+
+    // Graph resources of this frame by handle, and per-pass declaration stamps (no duplicate declarations).
+    private readonly Dictionary<uint, GraphTexture> _graphTextures = [];
+    private readonly Dictionary<uint, GraphBuffer> _graphBuffers = [];
+    private int[] _declared = new int[256];
+    private int[] _declaredUsage = new int[256];
+    private int _stamp;
+
+    // Replay: uniform blocks scattered back into a scratch block; the last reflection looked up.
+    private byte[] _block = new byte[1024];
+    private GpuShader _reflected;
+    private ShaderReflection? _reflection;
+
+    /// <summary>Makes the recorder for <paramref name="device"/>'s frames.</summary>
+    public FrameRecorder(IGpuDevice2 device) => _device = device;
+
+    /// <summary>The v2 device the frames run on.</summary>
+    public IGpuDevice2 Device => _device;
+
+    /// <summary>Whether a frame is being recorded (between <see cref="Begin"/> and <see cref="Execute"/>).</summary>
+    public bool Recording => _recording;
+
+    /// <summary>
+    /// Replays every frame straight to the v1 list without a graph (the debug switch <c>YETI_DEBUG_NO_FRAME_GRAPH=1</c>
+    /// sets it: for A/B comparisons). The stream the device receives is the same as through the graph's portable tier.
+    /// </summary>
+    public bool Direct { get; set; }
+
+    /// <summary>The last frame's graph (tests read its passes, declarations and barriers).</summary>
+    public RenderGraph Graph => _graph;
+
+    /// <summary>Whether the last frame ran through its graph (false: replayed straight, after a compile failure or with <see cref="Direct"/>).</summary>
+    public bool LastFrameUsedGraph { get; private set; }
+
+    /// <summary>The number of graph passes the last frame had.</summary>
+    public int LastPassCount => _segmentCount;
+
+    /// <summary>Starts recording a frame whose v1 command list is <paramref name="frame"/> (the device's, from <see cref="IGpuDevice.BeginFrame"/>).</summary>
+    public void Begin(ICommandList frame)
+    {
+        _frame = frame;
+        _recording = true;
+        _inPass = _inCompute = false;
+        _cmdCount = _sliceCount = _textureCount = _storageCount = _byteCount = _passCount = _copyCount = 0;
+        _objects.Clear();
+    }
+
+    /// <summary>
+    /// Ends the frame's recording and runs it: as one graph (derived declarations, compiled for the device's tier,
+    /// executed), or straight to the v1 list when <see cref="Direct"/> or when the graph doesn't compile. Call it inside
+    /// the device's frame, before <see cref="IGpuDevice.EndFrame"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A pass is still open.</exception>
+    public void Execute()
+    {
+        if (!_recording) return;
+        _recording = false;
+        var frame = _frame!;
+        if (_inPass || _inCompute)
+        {
+            var what = _inPass ? "render" : "compute";
+            _inPass = _inCompute = false;
+            throw new InvalidOperationException($"The frame ended inside a {what} pass.");
+        }
+        LastFrameUsedGraph = false;
+        _segmentCount = 0;
+        if (_cmdCount == 0) return;
+        _dropGroups = false;
+        if (Direct)
+        {
+            ReplayRange(frame, 0, _cmdCount);
+            return;
+        }
+        var trailing = Build();
+        if (!_graph.Compile(_device.Caps2))
+        {
+            Warn("the frame's render graph doesn't compile, so the frame was drawn without it: " + FirstError());
+            ReplayRange(frame, 0, _cmdCount);
+            return;
+        }
+        _dropGroups = _device.Caps2.IsFull;
+        _graph.Execute(_device);
+        LastFrameUsedGraph = true;
+        if (trailing < _cmdCount) ReplayRange(frame, trailing, _cmdCount);
+        if (_graph.HasErrors) Warn("the frame's render graph reported: " + FirstError());
+    }
+
+    private string FirstError()
+    {
+        foreach (var e in _graph.Errors)
+            if (!e.IsWarning) return e.ToString();
+        return _graph.Errors.Count > 0 ? _graph.Errors[0].ToString() : "";
+    }
+
+    private void Warn(string message)
+    {
+        if (_device.V1 is RecordingDevice recording) recording.Report(GpuRule.UnsupportedFeature, "Frame recorder: " + message);
+        if (_warned) return;
+        _warned = true;
+        _device.V1.Warning?.Invoke("Frame recorder: " + message);
+    }
+
+    // ------------------------------------------------------------------ building the graph
+
+    /// <summary>Cuts the commands into segments, imports what they use and declares each segment as a pass; returns where the trailing commands start.</summary>
+    private int Build()
+    {
+        _graph.Reset();
+        _graphTextures.Clear();
+        _graphBuffers.Clear();
+        var full = _device.Caps2.IsFull;
+        var cmds = _cmds;
+        var i = 0;
+        var gapStart = 0;
+        var heavy = false;
+        while (i < _cmdCount)
+        {
+            var op = cmds[i].Op;
+            if (op is Op.BeginRender or Op.BeginCompute)
+            {
+                var render = op == Op.BeginRender;
+                var end = i + 1;
+                while (cmds[end].Op != (render ? Op.EndRender : Op.EndCompute)) end++;
+                if (heavy) AddSegment(SegmentKind.Commands, gapStart, i, i, i, island: true);
+                var prologue = heavy ? i : gapStart;
+                var window = render && _passes[cmds[i].A].IsSwapchain;
+                AddSegment(render ? SegmentKind.Render : SegmentKind.Compute, i, end + 1, prologue, i, island: !full || window);
+                i = end + 1;
+                gapStart = i;
+                heavy = false;
+                continue;
+            }
+            if (op is Op.GenerateMipmaps or Op.CopyTexture or Op.Readback) heavy = true;
+            i++;
+        }
+        if (!heavy) return gapStart; // light trailing commands (timestamps, groups) run after the graph
+        AddSegment(SegmentKind.Commands, gapStart, _cmdCount, _cmdCount, _cmdCount, island: true);
+        return _cmdCount;
+    }
+
+    private void AddSegment(SegmentKind kind, int start, int end, int prologueStart, int prologueEnd, bool island)
+    {
+        if (_segmentCount == _segments.Length) Array.Resize(ref _segments, _segmentCount * 2);
+        var index = _segmentCount++;
+        _segments[index] = new Segment { Kind = kind, Start = start, End = end, PrologueStart = prologueStart, PrologueEnd = prologueEnd, Island = island };
+        if (_refs.Count <= index) _refs.Add(new PassRef(this));
+        var state = _refs[index];
+        state.Segment = index;
+        _stamp++;
+        var cmds = _cmds;
+        if (island)
+        {
+            var b = _graph.AddIsland(NameOf(kind, start), Body, state);
+            if (kind == SegmentKind.Render) DeclareAttachments(b, _passes[cmds[start].A], island: true);
+            for (var c = start; c < end; c++) DeclareReads(b, cmds[c], island: true);
+            return;
+        }
+        if (kind == SegmentKind.Render)
+        {
+            var b = _graph.AddRenderPass(NameOf(kind, start), Body, state).V1Conventions();
+            DeclareAttachments(b, _passes[cmds[start].A], island: false);
+            for (var c = start; c < end; c++) DeclareReads(b, cmds[c], island: false);
+        }
+        else
+        {
+            var b = _graph.AddComputePass(NameOf(kind, start), Body, state);
+            var writes = _storage.AsSpan(cmds[start].B, cmds[start].C);
+            foreach (var w in writes)
+            {
+                if (!w.Texture.IsNull) Declare(b, Texture(w.Texture), GraphUsage.StorageWrite, w.Slot, w.MipLevel);
+                else if (!w.Buffer.IsNull) Declare(b, Buffer(w.Buffer), GraphUsage.StorageWrite, w.Slot);
+            }
+            for (var c = start; c < end; c++) DeclareReads(b, cmds[c], island: false);
+        }
+    }
+
+    private string NameOf(SegmentKind kind, int start) => kind switch
+    {
+        SegmentKind.Render => _passes[_cmds[start].A].Name ?? (_passes[_cmds[start].A].IsSwapchain ? "window" : "render pass"),
+        SegmentKind.Compute => _objects[_cmds[start].A] as string ?? "compute pass",
+        _ => "commands",
+    };
+
+    private void DeclareAttachments(GraphPassBuilder b, in RenderPassDesc pass, bool island)
+    {
+        if (pass.IsSwapchain) return; // the window isn't a graph resource: its passes are islands the device brackets
+        for (var k = 0; k < pass.ColorCount; k++)
+        {
+            var c = pass.Color(k);
+            if (c.Texture.IsNull) continue;
+            var resolve = c.Store == StoreOp.Resolve && !c.Resolve.IsNull;
+            if (island)
+            {
+                Declare(b, Texture(c.Texture), GraphUsage.IslandWrite);
+                if (resolve) Declare(b, Texture(c.Resolve), GraphUsage.IslandWrite);
+                continue;
+            }
+            b.Color(new GraphTexture(Texture(c.Texture)), c.Load, resolve ? StoreOp.Resolve : c.Store == StoreOp.Resolve ? StoreOp.Store : c.Store, c.ClearColor,
+                resolve ? new GraphTexture(Texture(c.Resolve)) : default);
+        }
+        var d = pass.Depth;
+        if (d.Texture.IsNull) return;
+        if (island) Declare(b, Texture(d.Texture), GraphUsage.IslandWrite);
+        else b.Depth(new GraphTexture(Texture(d.Texture)), d.Load, d.Store, d.ClearDepth);
+    }
+
+    private void DeclareReads(GraphPassBuilder b, in Cmd c, bool island)
+    {
+        var read = island ? GraphUsage.IslandRead : GraphUsage.Sampled;
+        switch (c.Op)
+        {
+            case Op.BindTextures:
+                foreach (var t in _textures.AsSpan(c.A, c.B))
+                    if (!t.Texture.IsNull) Declare(b, Texture(t.Texture), read);
+                break;
+            case Op.BindStorage:
+                foreach (var s in _storage.AsSpan(c.A, c.B))
+                {
+                    if (!s.Texture.IsNull) Declare(b, Texture(s.Texture), island ? read : GraphUsage.StorageRead);
+                    else if (!s.Buffer.IsNull) Declare(b, Buffer(s.Buffer), island ? read : GraphUsage.StorageRead);
+                }
+                break;
+            case Op.BindVertexBuffers:
+                foreach (var s in _slices.AsSpan(c.B, c.C))
+                    if (!s.Buffer.IsNull) Declare(b, Buffer(s.Buffer), island ? read : GraphUsage.Vertex);
+                break;
+            case Op.BindIndexBuffer:
+                if (!_slices[c.B].Buffer.IsNull) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.Index);
+                break;
+            case Op.DrawIndirect or Op.DrawIndexedIndirect or Op.DispatchIndirect:
+                if (!_slices[c.B].Buffer.IsNull) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.Indirect);
+                break;
+            case Op.BeginCompute when island:
+                foreach (var w in _storage.AsSpan(c.B, c.C))
+                {
+                    if (!w.Texture.IsNull) Declare(b, Texture(w.Texture), GraphUsage.IslandWrite);
+                    else if (!w.Buffer.IsNull) Declare(b, Buffer(w.Buffer), GraphUsage.IslandWrite);
+                }
+                break;
+            case Op.GenerateMipmaps:
+                Declare(b, Texture(new GpuTexture(c.Handle)), GraphUsage.IslandWrite);
+                break;
+            case Op.CopyTexture:
+                Declare(b, Texture(_copies[c.A].Source), GraphUsage.IslandRead);
+                Declare(b, Texture(_copies[c.A].Destination), GraphUsage.IslandWrite);
+                break;
+            case Op.Readback when c.Handle != 0:
+                Declare(b, Texture(new GpuTexture(c.Handle)), GraphUsage.IslandRead);
+                break;
+        }
+    }
+
+    /// <summary>Declares one use of a resource in the pass being declared, once per usage (a storage-written texture isn't also declared sampled).</summary>
+    private void Declare(GraphPassBuilder b, int id, GraphUsage usage, int slot = 0, int mip = 0)
+    {
+        if (id >= _declared.Length)
+        {
+            Array.Resize(ref _declared, Math.Max(id + 1, _declared.Length * 2));
+            Array.Resize(ref _declaredUsage, _declared.Length);
+        }
+        if (_declared[id] != _stamp)
+        {
+            _declared[id] = _stamp;
+            _declaredUsage[id] = 0;
+        }
+        var bit = 1 << (int)usage;
+        var mask = _declaredUsage[id];
+        if (usage != GraphUsage.StorageWrite && (mask & bit) != 0) return;
+        // A compute pass that writes a texture's mip and samples another of its mips: the write covers it.
+        if (usage is GraphUsage.Sampled or GraphUsage.StorageRead && (mask & (1 << (int)GraphUsage.StorageWrite)) != 0) return;
+        _declaredUsage[id] = mask | bit;
+        var isBuffer = _isBuffer[id];
+        switch (usage)
+        {
+            case GraphUsage.IslandRead:
+                if (isBuffer) b.Reads(new GraphBuffer(id));
+                else b.Reads(new GraphTexture(id));
+                break;
+            case GraphUsage.IslandWrite:
+                if (isBuffer) b.Writes(new GraphBuffer(id));
+                else b.Writes(new GraphTexture(id));
+                break;
+            case GraphUsage.StorageWrite:
+                if (isBuffer) b.Write(new GraphBuffer(id), slot);
+                else b.Write(new GraphTexture(id), slot, mip);
+                break;
+            default:
+                if (isBuffer) b.Read(new GraphBuffer(id), usage);
+                else b.Read(new GraphTexture(id), usage);
+                break;
+        }
+    }
+
+    private bool[] _isBuffer = new bool[256];
+
+    private void Remember(int id, bool buffer)
+    {
+        if (id >= _isBuffer.Length) Array.Resize(ref _isBuffer, Math.Max(id + 1, _isBuffer.Length * 2));
+        _isBuffer[id] = buffer;
+    }
+
+    /// <summary>The graph id (resource index + 1) of a texture, imported on first use this frame.</summary>
+    private int Texture(GpuTexture texture)
+    {
+        if (_graphTextures.TryGetValue(texture.Value, out var t)) return t.Id;
+        t = _graph.Import(texture, _device.V1.Describe(texture));
+        _graphTextures.Add(texture.Value, t);
+        Remember(t.Id, buffer: false);
+        return t.Id;
+    }
+
+    /// <summary>The graph id of a buffer, imported on first use this frame.</summary>
+    private int Buffer(GpuBuffer buffer)
+    {
+        if (_graphBuffers.TryGetValue(buffer.Value, out var b)) return b.Id;
+        b = _graph.Import(buffer, new BufferDesc(1, BufferUsage.None));
+        _graphBuffers.Add(buffer.Value, b);
+        Remember(b.Id, buffer: true);
+        return b.Id;
+    }
+
+    // ------------------------------------------------------------------ replay
+
+    private void Replay(GraphContext context, int segment)
+    {
+        var s = _segments[segment];
+        if (s.Island)
+        {
+            var list = context.Island;
+            ReplayRange(list, s.PrologueStart, s.PrologueEnd);
+            ReplayRange(list, s.Start, s.End);
+            return;
+        }
+        // A v2 pass of the full tier: the timestamps before it run inside it (the graph labels the pass itself).
+        var frame = _frame!;
+        for (var c = s.PrologueStart; c < s.PrologueEnd; c++)
+            if (_cmds[c].Op == Op.Timestamp) frame.Timestamp(_cmds[c].A);
+        var encoder = context.Encoder;
+        for (var c = s.Start + 1; c < s.End - 1; c++) ReplayInPass(encoder, frame, _cmds[c]);
+    }
+
+    /// <summary>Replays commands to a v1 list, as they were recorded (passes begun and ended, work outside passes in place).</summary>
+    private void ReplayRange(ICommandList list, int start, int end)
+    {
+        for (var c = start; c < end; c++)
+        {
+            ref readonly var cmd = ref _cmds[c];
+            switch (cmd.Op)
+            {
+                case Op.BeginRender: list.BeginRenderPass(_passes[cmd.A]); break;
+                case Op.EndRender: list.EndRenderPass(); break;
+                case Op.BeginCompute: list.BeginComputePass(_storage.AsSpan(cmd.B, cmd.C), _objects[cmd.A] as string); break;
+                case Op.EndCompute: list.EndComputePass(); break;
+                case Op.GenerateMipmaps: list.GenerateMipmaps(new GpuTexture(cmd.Handle)); break;
+                case Op.CopyTexture: list.CopyTexture(_copies[cmd.A]); break;
+                case Op.Readback: list.Readback(new GpuTexture(cmd.Handle), (Action<ImageData>)_objects[cmd.A]!); break;
+                case Op.Timestamp: list.Timestamp(cmd.A); break;
+                case Op.PushDebugGroup when !_dropGroups: list.PushDebugGroup((string)_objects[cmd.A]!); break;
+                case Op.PopDebugGroup when !_dropGroups: list.PopDebugGroup(); break;
+                case Op.SetViewport: list.SetViewport(cmd.Rect, cmd.F0, cmd.F1); break;
+                case Op.SetScissor: list.SetScissor(cmd.A != 0 ? cmd.Rect : null); break;
+                case Op.ClearRect: list.ClearRect(cmd.Rect, (cmd.A & 1) != 0 ? cmd.Color : null, (cmd.A & 2) != 0 ? cmd.F0 : null); break;
+                case Op.BindPipeline: list.BindPipeline(new GpuPipeline(cmd.Handle)); break;
+                case Op.BindVertexBuffers: list.BindVertexBuffers(cmd.A, _slices.AsSpan(cmd.B, cmd.C)); break;
+                case Op.BindIndexBuffer: list.BindIndexBuffer(_slices[cmd.B], (IndexFormat)cmd.A); break;
+                case Op.BindTextures: list.BindTextures(_textures.AsSpan(cmd.A, cmd.B)); break;
+                case Op.PushUniforms: list.PushUniforms(Block(cmd)); break;
+                case Op.Draw: list.Draw(cmd.A, cmd.B, cmd.C, cmd.D); break;
+                case Op.DrawIndexed: list.DrawIndexed(cmd.A, cmd.B, cmd.C, cmd.D, cmd.E); break;
+                case Op.DrawIndirect: list.DrawIndirect(_slices[cmd.B], cmd.A); break;
+                case Op.DrawIndexedIndirect: list.DrawIndexedIndirect(_slices[cmd.B], cmd.A); break;
+                case Op.BindStorage: list.BindStorage(_storage.AsSpan(cmd.A, cmd.B)); break;
+                case Op.BindComputePipeline: list.BindComputePipeline(new GpuComputePipeline(cmd.Handle)); break;
+                case Op.Dispatch: list.Dispatch(cmd.A, cmd.B, cmd.C); break;
+                case Op.DispatchIndirect: list.DispatchIndirect(_slices[cmd.B]); break;
+            }
+        }
+    }
+
+    /// <summary>Replays one command inside a graph pass of the full tier (the graph begun and will end the pass).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void ReplayInPass(ICommandEncoder e, ICommandList frame, in Cmd cmd)
+    {
+        switch (cmd.Op)
+        {
+            case Op.SetViewport: e.SetViewport(cmd.Rect, cmd.F0, cmd.F1); break;
+            case Op.SetScissor: e.SetScissor(cmd.A != 0 ? cmd.Rect : null); break;
+            case Op.ClearRect: e.ClearRect(cmd.Rect, (cmd.A & 1) != 0 ? cmd.Color : null, (cmd.A & 2) != 0 ? cmd.F0 : null); break;
+            case Op.BindPipeline: e.BindPipeline(new GpuPipeline(cmd.Handle)); break;
+            case Op.BindVertexBuffers: e.BindVertexBuffers(cmd.A, _slices.AsSpan(cmd.B, cmd.C)); break;
+            case Op.BindIndexBuffer: e.BindIndexBuffer(_slices[cmd.B], (IndexFormat)cmd.A); break;
+            case Op.BindTextures: e.BindTextures(_textures.AsSpan(cmd.A, cmd.B)); break;
+            case Op.PushUniforms: e.PushUniforms(Block(cmd)); break;
+            case Op.Draw: e.Draw(cmd.A, cmd.B, cmd.C, cmd.D); break;
+            case Op.DrawIndexed: e.DrawIndexed(cmd.A, cmd.B, cmd.C, cmd.D, cmd.E); break;
+            case Op.DrawIndirect: e.DrawIndirect(_slices[cmd.B], cmd.A); break;
+            case Op.DrawIndexedIndirect: e.DrawIndexedIndirect(_slices[cmd.B], cmd.A); break;
+            case Op.BindStorage: e.BindStorage(_storage.AsSpan(cmd.A, cmd.B)); break;
+            case Op.BindComputePipeline: e.BindComputePipeline(new GpuComputePipeline(cmd.Handle)); break;
+            case Op.Dispatch: e.Dispatch(cmd.A, cmd.B, cmd.C); break;
+            case Op.DispatchIndirect: e.DispatchIndirect(_slices[cmd.B]); break;
+            case Op.Timestamp: frame.Timestamp(cmd.A); break;
+        }
+    }
+
+    /// <summary>A recorded uniform block: its set members scattered back into a block of the program's size.</summary>
+    private UniformBlock Block(in Cmd cmd)
+    {
+        var shader = new GpuShader(cmd.Handle);
+        var reflection = Reflection(shader);
+        if (_block.Length < reflection.BlockSize) _block = new byte[Math.Max(reflection.BlockSize, _block.Length * 2)];
+        var block = _block.AsSpan(0, reflection.BlockSize);
+        var high = cmd.A != 0;
+        var offset = cmd.B;
+        var members = reflection.Members;
+        for (var i = 0; i < members.Count; i++)
+        {
+            if (!(i < 64 ? (cmd.Mask & (1UL << i)) != 0 : high)) continue;
+            var m = members[i];
+            _bytes.AsSpan(offset, m.Size).CopyTo(block.Slice(m.Offset, m.Size));
+            offset += m.Size;
+        }
+        return new UniformBlock(shader, block, cmd.Mask, high);
+    }
+
+    private ShaderReflection Reflection(GpuShader shader)
+    {
+        if (_reflection == null || shader != _reflected)
+        {
+            _reflection = _device.V1.Reflect(shader);
+            _reflected = shader;
+        }
+        return _reflection;
+    }
+
+    // ------------------------------------------------------------------ recording (ICommandList)
+
+    private ref Cmd Add(Op op)
+    {
+        if (!_recording) throw new InvalidOperationException("The frame recorder isn't recording a frame.");
+        if (_cmdCount == _cmds.Length) Array.Resize(ref _cmds, _cmdCount * 2);
+        ref var cmd = ref _cmds[_cmdCount++];
+        cmd = default;
+        cmd.Op = op;
+        return ref cmd;
+    }
+
+    private int AddObject(object? value)
+    {
+        _objects.Add(value);
+        return _objects.Count - 1;
+    }
+
+    private int AddSlices(ReadOnlySpan<BufferSlice> slices)
+    {
+        if (_sliceCount + slices.Length > _slices.Length) Array.Resize(ref _slices, Math.Max(_sliceCount + slices.Length, _slices.Length * 2));
+        slices.CopyTo(_slices.AsSpan(_sliceCount));
+        var start = _sliceCount;
+        _sliceCount += slices.Length;
+        return start;
+    }
+
+    private void RequirePass(string what)
+    {
+        if (!_inPass) throw new InvalidOperationException($"{what} outside a render pass.");
+    }
+
+    private void RequireOutsidePass(string what)
+    {
+        if (_inPass || _inCompute) throw new InvalidOperationException($"{what} inside a pass.");
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Straight to the device's list: uploads are hoisted before the frame's passes.</remarks>
+    public void UpdateBuffer(GpuBuffer buffer, int offset, ReadOnlySpan<byte> data)
+    {
+        RequireOutsidePass("UpdateBuffer");
+        _frame!.UpdateBuffer(buffer, offset, data);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Straight to the device's list: uploads are hoisted before the frame's passes.</remarks>
+    public void UpdateTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
+    {
+        RequireOutsidePass("UpdateTexture");
+        _frame!.UpdateTexture(texture, region, pixels);
+    }
+
+    /// <inheritdoc />
+    public void GenerateMipmaps(GpuTexture texture)
+    {
+        RequireOutsidePass("GenerateMipmaps");
+        Add(Op.GenerateMipmaps).Handle = texture.Value;
+    }
+
+    /// <inheritdoc />
+    public void CopyTexture(in TextureCopy copy)
+    {
+        RequireOutsidePass("CopyTexture");
+        if (_copyCount == _copies.Length) Array.Resize(ref _copies, _copyCount * 2);
+        _copies[_copyCount] = copy;
+        Add(Op.CopyTexture).A = _copyCount++;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Straight from the device's ring: the span is filled now and read when the pass replays.</remarks>
+    public BufferSlice Transient(int bytes, BufferUsage usage, out Span<byte> data) => _frame!.Transient(bytes, usage, out data);
+
+    /// <inheritdoc />
+    public void BeginRenderPass(in RenderPassDesc pass)
+    {
+        if (_inPass || _inCompute) throw new InvalidOperationException("BeginRenderPass inside a pass.");
+        if (_passCount == _passes.Length) Array.Resize(ref _passes, _passCount * 2);
+        _passes[_passCount] = pass;
+        Add(Op.BeginRender).A = _passCount++;
+        _inPass = true;
+    }
+
+    /// <inheritdoc />
+    public void EndRenderPass()
+    {
+        RequirePass("EndRenderPass");
+        Add(Op.EndRender);
+        _inPass = false;
+    }
+
+    /// <inheritdoc />
+    public void SetViewport(in RectI viewport, float minDepth = 0, float maxDepth = 1)
+    {
+        ref var cmd = ref Add(Op.SetViewport);
+        cmd.Rect = viewport;
+        cmd.F0 = minDepth;
+        cmd.F1 = maxDepth;
+    }
+
+    /// <inheritdoc />
+    public void SetScissor(in RectI? scissor)
+    {
+        ref var cmd = ref Add(Op.SetScissor);
+        cmd.A = scissor.HasValue ? 1 : 0;
+        cmd.Rect = scissor.GetValueOrDefault();
+    }
+
+    /// <inheritdoc />
+    public void ClearRect(in RectI rect, Color? color, float? depth)
+    {
+        RequirePass("ClearRect");
+        ref var cmd = ref Add(Op.ClearRect);
+        cmd.Rect = rect;
+        cmd.A = (color.HasValue ? 1 : 0) | (depth.HasValue ? 2 : 0);
+        cmd.Color = color.GetValueOrDefault();
+        cmd.F0 = depth.GetValueOrDefault();
+    }
+
+    /// <inheritdoc />
+    public void BindPipeline(GpuPipeline pipeline) => Add(Op.BindPipeline).Handle = pipeline.Value;
+
+    /// <inheritdoc />
+    public void BindVertexBuffers(int firstSlot, ReadOnlySpan<BufferSlice> buffers)
+    {
+        var start = AddSlices(buffers);
+        ref var cmd = ref Add(Op.BindVertexBuffers);
+        (cmd.A, cmd.B, cmd.C) = (firstSlot, start, buffers.Length);
+    }
+
+    /// <inheritdoc />
+    public void BindIndexBuffer(BufferSlice buffer, IndexFormat format)
+    {
+        var start = AddSlices([buffer]);
+        ref var cmd = ref Add(Op.BindIndexBuffer);
+        (cmd.A, cmd.B) = ((int)format, start);
+    }
+
+    /// <inheritdoc />
+    public void BindTextures(ReadOnlySpan<TextureBinding> textures)
+    {
+        if (_textureCount + textures.Length > _textures.Length) Array.Resize(ref _textures, Math.Max(_textureCount + textures.Length, _textures.Length * 2));
+        textures.CopyTo(_textures.AsSpan(_textureCount));
+        ref var cmd = ref Add(Op.BindTextures);
+        (cmd.A, cmd.B) = (_textureCount, textures.Length);
+        _textureCount += textures.Length;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Keeps the set members' bytes only (every device merges set members), packed in member order.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public void PushUniforms(UniformBlock block)
+    {
+        var reflection = Reflection(block.Shader);
+        var members = reflection.Members;
+        var start = _byteCount;
+        for (var i = 0; i < members.Count; i++)
+        {
+            if (!block.IsSet(i)) continue;
+            var m = members[i];
+            if (_byteCount + m.Size > _bytes.Length) Array.Resize(ref _bytes, Math.Max(_byteCount + m.Size, _bytes.Length * 2));
+            block.Data.Slice(m.Offset, m.Size).CopyTo(_bytes.AsSpan(_byteCount));
+            _byteCount += m.Size;
+        }
+        ref var cmd = ref Add(Op.PushUniforms);
+        cmd.Handle = block.Shader.Value;
+        cmd.Mask = block.Dirty;
+        cmd.A = block.DirtyHigh ? 1 : 0;
+        cmd.B = start;
+    }
+
+    /// <inheritdoc />
+    public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0)
+    {
+        ref var cmd = ref Add(Op.Draw);
+        (cmd.A, cmd.B, cmd.C, cmd.D) = (vertexCount, instanceCount, firstVertex, firstInstance);
+    }
+
+    /// <inheritdoc />
+    public void DrawIndexed(int indexCount, int instanceCount = 1, int firstIndex = 0, int baseVertex = 0, int firstInstance = 0)
+    {
+        ref var cmd = ref Add(Op.DrawIndexed);
+        (cmd.A, cmd.B, cmd.C, cmd.D, cmd.E) = (indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
+    }
+
+    /// <inheritdoc />
+    public void DrawIndirect(BufferSlice args, int drawCount = 1)
+    {
+        var start = AddSlices([args]);
+        ref var cmd = ref Add(Op.DrawIndirect);
+        (cmd.A, cmd.B) = (drawCount, start);
+    }
+
+    /// <inheritdoc />
+    public void DrawIndexedIndirect(BufferSlice args, int drawCount = 1)
+    {
+        var start = AddSlices([args]);
+        ref var cmd = ref Add(Op.DrawIndexedIndirect);
+        (cmd.A, cmd.B) = (drawCount, start);
+    }
+
+    private int AddStorage(ReadOnlySpan<StorageBinding> storage)
+    {
+        if (_storageCount + storage.Length > _storage.Length) Array.Resize(ref _storage, Math.Max(_storageCount + storage.Length, _storage.Length * 2));
+        storage.CopyTo(_storage.AsSpan(_storageCount));
+        var start = _storageCount;
+        _storageCount += storage.Length;
+        return start;
+    }
+
+    /// <inheritdoc />
+    public void BindStorage(ReadOnlySpan<StorageBinding> storage)
+    {
+        var start = AddStorage(storage);
+        ref var cmd = ref Add(Op.BindStorage);
+        (cmd.A, cmd.B) = (start, storage.Length);
+    }
+
+    /// <inheritdoc />
+    public void BeginComputePass(ReadOnlySpan<StorageBinding> writes, string? name = null)
+    {
+        if (_inPass || _inCompute) throw new InvalidOperationException("BeginComputePass inside a pass.");
+        var start = AddStorage(writes);
+        var nameIndex = AddObject(name);
+        ref var cmd = ref Add(Op.BeginCompute);
+        (cmd.A, cmd.B, cmd.C) = (nameIndex, start, writes.Length);
+        _inCompute = true;
+    }
+
+    /// <inheritdoc />
+    public void EndComputePass()
+    {
+        if (!_inCompute) throw new InvalidOperationException("EndComputePass outside a compute pass.");
+        Add(Op.EndCompute);
+        _inCompute = false;
+    }
+
+    /// <inheritdoc />
+    public void BindComputePipeline(GpuComputePipeline pipeline) => Add(Op.BindComputePipeline).Handle = pipeline.Value;
+
+    /// <inheritdoc />
+    public void Dispatch(int groupsX, int groupsY = 1, int groupsZ = 1)
+    {
+        ref var cmd = ref Add(Op.Dispatch);
+        (cmd.A, cmd.B, cmd.C) = (groupsX, groupsY, groupsZ);
+    }
+
+    /// <inheritdoc />
+    public void DispatchIndirect(BufferSlice args)
+    {
+        var start = AddSlices([args]);
+        Add(Op.DispatchIndirect).B = start;
+    }
+
+    /// <inheritdoc />
+    public void Readback(GpuTexture source, Action<ImageData> done)
+    {
+        RequireOutsidePass("Readback");
+        ArgumentNullException.ThrowIfNull(done);
+        var index = AddObject(done);
+        ref var cmd = ref Add(Op.Readback);
+        cmd.Handle = source.Value;
+        cmd.A = index;
+    }
+
+    /// <inheritdoc />
+    public void Timestamp(int query) => Add(Op.Timestamp).A = query;
+
+    /// <inheritdoc />
+    public void PushDebugGroup(string name)
+    {
+        var index = AddObject(name);
+        Add(Op.PushDebugGroup).A = index;
+    }
+
+    /// <inheritdoc />
+    public void PopDebugGroup() => Add(Op.PopDebugGroup);
+}

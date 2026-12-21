@@ -80,7 +80,7 @@ internal sealed class RecordingDevice2 : IGpuDevice2
 
     public ICommandEncoder BeginRender(in GraphRenderPass pass)
     {
-        Log.Add($"render {pass.Name} {pass.ColorCount} {pass.Color0.Load} depth {pass.Depth.Load}{(pass.Depth.ReadOnly ? " read-only" : "")} {pass.Width}x{pass.Height}");
+        Log.Add($"render {pass.Name} {pass.ColorCount} {pass.Color0.Load} depth {pass.Depth.Load}{(pass.Depth.ReadOnly ? " read-only" : "")} {pass.Width}x{pass.Height}{(pass.V1Conventions ? " v1" : "")}");
         return _encoder;
     }
 

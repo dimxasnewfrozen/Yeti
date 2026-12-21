@@ -37,7 +37,7 @@ internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableK
     {
         ClearPayload();
         _simulated = false;
-        if (_particles.GpuSim is not { } gpu || gpu.DeviceSource()?.FrameCommands is not { } cmd) return;
+        if (_particles.GpuSim is not { } gpu || GpuInterop.Commands(gpu.DeviceSource()) is not { } cmd) return;
         _simulated = gpu.Simulate(cmd);
         if (!_simulated) return;
         foreach (var pool in _particles.Pools)
@@ -57,7 +57,7 @@ internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableK
 
     public override void PrepareView(in CameraView view)
     {
-        if (!_simulated || _particles.GpuSim is not { SortWanted: true } gpu || gpu.DeviceSource()?.FrameCommands is not { } cmd) return;
+        if (!_simulated || _particles.GpuSim is not { SortWanted: true } gpu || GpuInterop.Commands(gpu.DeviceSource()) is not { } cmd) return;
         gpu.Sort(cmd, view.Position, view.Forward);
     }
 

@@ -281,7 +281,7 @@ internal sealed class MeshDraw
         Color? targetClear = null, in GBufferTargets gbuffer = default)
     {
         if (_inCamera) EndCamera(); // a camera that threw before it could end
-        if (device.FrameCommands is not { } cmd) return false;
+        if (GpuInterop.Commands(device) is not { } cmd) return false;
         _depthOnly = false;
         _gbuffer = false;
         if (color.IsNull)
@@ -338,7 +338,7 @@ internal sealed class MeshDraw
     public bool BeginDepthTarget(IGpuDevice device, GpuTexture depth, in ViewState view)
     {
         if (_inCamera) EndCamera();
-        if (device.FrameCommands is not { } cmd) return false;
+        if (GpuInterop.Commands(device) is not { } cmd) return false;
         _pass = new RenderPassDesc(0, default, new DepthAttachment(depth), Name: "shadow atlas");
         _targets = new TargetFormats(TextureFormat.None, Depth: device.Describe(depth).Format);
         _depthOnly = true;

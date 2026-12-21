@@ -409,7 +409,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     {
         var b = _current!;
         _current = null;
-        if (!GpuInterop.HasDevice || GpuInterop.Device.FrameCommands is not { } cmd) return; // no frame: nothing was drawn
+        if (!GpuInterop.HasDevice || GpuInterop.Commands(GpuInterop.Device) is not { } cmd) return; // no frame: nothing was drawn
         try
         {
             Run(cmd, p, b, output, view);

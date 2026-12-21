@@ -63,7 +63,7 @@ internal sealed partial class RenderGraph
         public Action<GraphContext, object?>? Body;
         public object? State;
         public int UseStart, UseCount;
-        public bool NeverCull, Independent;
+        public bool NeverCull, Independent, V1Conventions;
 
         // Compile results.
         public bool Skipped, Folded, Live, Dependent;
@@ -280,6 +280,17 @@ internal sealed partial class RenderGraph
     /// <summary>Marks a compute pass's dispatches independent: no ordering between them.</summary>
     internal void SetIndependent(int pass) => CollectionsMarshal.AsSpan(_passes)[pass].Independent = true;
 
+    /// <summary>Marks a render pass as drawing in v1's conventions (<see cref="GraphPassBuilder.V1Conventions"/>).</summary>
+    internal void SetV1Conventions(int pass)
+    {
+        ref var p = ref CollectionsMarshal.AsSpan(_passes)[pass];
+        if (p.Kind != GraphPassKind.Render) DeclarationError(GraphRule.InvalidDeclaration, p.Name, "V1Conventions on a pass that isn't a render pass.");
+        else p.V1Conventions = true;
+    }
+
+    /// <summary>Whether render pass <paramref name="pass"/> draws in v1's conventions.</summary>
+    public bool HasV1Conventions(int pass) => _passes[pass].V1Conventions;
+
     /// <summary>The kind of pass <paramref name="pass"/>.</summary>
     internal GraphPassKind KindOf(int pass) => _passes[pass].Kind;
 
@@ -349,6 +360,31 @@ internal sealed partial class RenderGraph
 
     /// <summary>The query id of pass <paramref name="pass"/>'s begin timestamp, or -1 when it isn't timed.</summary>
     public int TimestampOf(int pass) => _passes[pass].TimestampBegin;
+
+    /// <summary>The resources (imports and transients) declared since <see cref="Reset"/>; graph ids run from 1 to this.</summary>
+    public int ResourceCount => _resources.Count;
+
+    /// <summary>The name of the resource with graph id <paramref name="id"/> (a <see cref="GraphTexture.Id"/> or <see cref="GraphBuffer.Id"/>).</summary>
+    public string? ResourceName(int id) => _resources[id - 1].Name;
+
+    /// <summary>
+    /// Pass <paramref name="pass"/> as one line: its kind, name, flags and declarations (<c>Usage:resource</c>, in
+    /// declaration order), for tests and the frame graph report (allocates; not for the frame loop).
+    /// </summary>
+    public string DescribePass(int pass)
+    {
+        var p = _passes[pass];
+        var text = new System.Text.StringBuilder();
+        text.Append(p.Kind).Append(' ').Append(p.Name);
+        if (p.V1Conventions) text.Append(" [v1]");
+        if (_compiled && !p.Live) text.Append(" [culled]");
+        for (var u = p.UseStart; u < p.UseStart + p.UseCount; u++)
+        {
+            var use = _uses[u];
+            text.Append(u == p.UseStart ? ": " : ", ").Append(use.Usage).Append(':').Append(_resources[use.Resource].Name ?? $"#{use.Resource + 1}");
+        }
+        return text.ToString();
+    }
 }
 
 /// <summary>
@@ -466,6 +502,18 @@ internal readonly struct GraphPassBuilder
     public GraphPassBuilder IndependentDispatches()
     {
         _graph.SetIndependent(_pass);
+        return this;
+    }
+
+    /// <summary>
+    /// The render pass draws v1 programs in v1's conventions (M23 A6: the frame recorder's replay of v1 work): on the full
+    /// tier the device flips the viewport and keeps v1's front faces and standard depth, exactly as its v1 shim draws, so
+    /// the pass writes its targets in v1's row order (as an island would) while its barriers still come from the graph.
+    /// v2 programs can't draw in it. The portable tier draws every pass this way anyway.
+    /// </summary>
+    public GraphPassBuilder V1Conventions()
+    {
+        _graph.SetV1Conventions(_pass);
         return this;
     }
 

@@ -295,7 +295,8 @@ internal static class GraphLayouts
         {
             GraphUsage.Sampled => (shaders, GraphAccess.ShaderSampledRead, L(GraphLayout.ShaderReadOnly)),
             GraphUsage.StorageRead => (shaders, GraphAccess.ShaderStorageRead | GraphAccess.ShaderSampledRead, L(GraphLayout.ShaderReadOnly)),
-            GraphUsage.StorageWrite => (GraphStage.ComputeShader, GraphAccess.ShaderStorageRead | GraphAccess.ShaderStorageWrite, GraphLayout.General),
+            // A storage write's pass may also sample the texture's other mips (a mip chain built in one pass: M23 A6's recorded compute).
+            GraphUsage.StorageWrite => (GraphStage.ComputeShader, GraphAccess.ShaderStorageRead | GraphAccess.ShaderStorageWrite | GraphAccess.ShaderSampledRead, GraphLayout.General),
             GraphUsage.ColorAttachment => (GraphStage.ColorAttachmentOutput,
                 GraphAccess.ColorAttachmentWrite | (loads ? GraphAccess.ColorAttachmentRead : GraphAccess.None), L(GraphLayout.ColorAttachment)),
             GraphUsage.Resolve => (GraphStage.ColorAttachmentOutput, GraphAccess.ColorAttachmentWrite, L(GraphLayout.ColorAttachment)),

@@ -21,6 +21,7 @@ namespace Yeti.Graphics;
 internal static class GpuInterop
 {
     private static IGpuDevice? _device;
+    private static FrameRecorder? _recorder;
     private static IAssetImporters? _importers;
     private static GpuTexture _defaultFont;
     private static GpuBuffer _quadIndices;
@@ -35,6 +36,28 @@ internal static class GpuInterop
 
     /// <summary>Whether a device is attached (a window is open on a GPU backend).</summary>
     public static bool HasDevice => _device != null;
+
+    /// <summary>
+    /// The frame recorder (M23 A6, D-077): the runner's, which turns each frame's device work into one render graph. Set
+    /// by the runner after <see cref="Attach"/>; null without a device.
+    /// </summary>
+    internal static FrameRecorder? Recorder
+    {
+        get => _recorder;
+        set => _recorder = value;
+    }
+
+    /// <summary>
+    /// The open frame's command list on <paramref name="device"/>: the frame recorder while it records a frame on the
+    /// attached device (M23 A6: the frame runs as a render graph), else the device's own (<see cref="IGpuDevice.FrameCommands"/>:
+    /// tests, and devices nothing records); null without a frame. Renderers get their command list here.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ICommandList? Commands(IGpuDevice? device)
+    {
+        if (device == null) return null;
+        return _recorder is { Recording: true } recorder && ReferenceEquals(recorder.Device.V1, device) ? recorder : device.FrameCommands;
+    }
 
     /// <summary>The attached device.</summary>
     /// <exception cref="InvalidOperationException">No device: the window isn't open, or the backend has no GPU.</exception>
@@ -75,6 +98,7 @@ internal static class GpuInterop
         if (!_defaultFont.IsNull) device.Destroy(_defaultFont);
         if (!_quadIndices.IsNull) device.Destroy(_quadIndices);
         _device = null;
+        _recorder = null;
         _formats = 0;
         _defaultFont = default;
         _quadIndices = default;
@@ -146,7 +170,7 @@ internal static class GpuInterop
     public static void GenerateMipmaps(GpuTexture texture)
     {
         var device = Device;
-        if (device.FrameCommands is { } commands) commands.GenerateMipmaps(texture);
+        if (Commands(device) is { } commands) commands.GenerateMipmaps(texture);
         else device.UploadMipmaps(texture);
     }
 
@@ -154,7 +178,7 @@ internal static class GpuInterop
     public static void Copy(in TextureCopy copy)
     {
         var device = Device;
-        if (device.FrameCommands is { } commands) commands.CopyTexture(copy);
+        if (Commands(device) is { } commands) commands.CopyTexture(copy);
         else device.UploadCopy(copy);
     }
 
@@ -168,7 +192,7 @@ internal static class GpuInterop
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public static bool Push(UniformBlock block)
     {
-        if (_device?.FrameCommands is not { } commands) return false;
+        if (Commands(_device) is not { } commands) return false;
         commands.PushUniforms(block);
         return true;
     }

@@ -623,7 +623,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     {
         _viewClustered = false;
         var clusters = Clusters;
-        if (!_clusteredFrame || _bakingProbe || clusters == null || !view.Is3D || clusters.DeviceSource()?.FrameCommands is not { } cmd) return;
+        if (!_clusteredFrame || _bakingProbe || clusters == null || !view.Is3D || GpuInterop.Commands(clusters.DeviceSource()) is not { } cmd) return;
         var settings = lighting.Clustered;
         if (!_clustersUploaded)
         {
@@ -654,7 +654,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var fog = Fog;
         if (fog == null) return;
         fog.Bindings(active: false); // the placeholders, created outside any pass
-        if (!_fogFrame || _bakingProbe || !view.Is3D || fog.DeviceSource()?.FrameCommands is not { } cmd) return;
+        if (!_fogFrame || _bakingProbe || !view.Is3D || GpuInterop.Commands(fog.DeviceSource()) is not { } cmd) return;
         var settings = lighting.VolumetricFog;
         if (!_fogUploaded)
         {
@@ -909,7 +909,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     {
         _frame++;
         var ibl = Ibl;
-        if (ibl == null || !ibl.Ok || Sky == null || !GpuInterop.HasDevice || GpuInterop.Device.FrameCommands is not { } cmd)
+        if (ibl == null || !ibl.Ok || Sky == null || !GpuInterop.HasDevice || GpuInterop.Commands(GpuInterop.Device) is not { } cmd)
         {
             shader.MeshDraw.SetIbl(default);
             return;

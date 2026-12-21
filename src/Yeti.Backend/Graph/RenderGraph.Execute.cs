@@ -153,7 +153,7 @@ internal sealed partial class RenderGraph
             }
             else depth = new GraphDepthTarget(texture, use.Usage == GraphUsage.DepthRead ? LoadOp.Load : use.Load, use.Store, use.ClearDepth, use.Usage == GraphUsage.DepthRead);
         }
-        return new GraphRenderPass(p.Name, colors, c0, c1, c2, c3, depth, width, height, samples);
+        return new GraphRenderPass(p.Name, colors, c0, c1, c2, c3, depth, width, height, samples, p.V1Conventions);
     }
 
     private TextureDesc DescOf(int resource) => _phys[_resources[resource].Physical].Desc;
@@ -242,7 +242,7 @@ internal sealed partial class RenderGraph
     /// <summary>The row order of a pass's writes: v2 passes write in the device's v2 convention, islands in v1's; a copy keeps its source's.</summary>
     private void AfterPass(IGpuDevice2 device, in PassEntry p)
     {
-        var order = p.Kind == GraphPassKind.Island ? !device.V1.Conventions.OffscreenFlipY : device.Conventions2.TopRowFirst;
+        var order = p.Kind == GraphPassKind.Island || p.V1Conventions ? !device.V1.Conventions.OffscreenFlipY : device.Conventions2.TopRowFirst;
         var copied = order;
         for (var u = p.UseStart; u < p.UseStart + p.UseCount; u++)
             if (_uses[u].Usage == GraphUsage.CopySource) copied = _topRowFirst[_uses[u].Resource];
@@ -257,12 +257,14 @@ internal sealed partial class RenderGraph
     /// <summary>A v2 render pass that loads an attachment whose rows are in the other order (an island's target on the full tier) breaks <see cref="GraphRule.MixedRowOrder"/>.</summary>
     private void CheckRowOrder(IGpuDevice2 device, in PassEntry p)
     {
-        var order = device.Conventions2.TopRowFirst;
+        var order = p.V1Conventions ? !device.V1.Conventions.OffscreenFlipY : device.Conventions2.TopRowFirst;
         for (var u = p.UseStart; u < p.UseStart + p.UseCount; u++)
         {
             var use = _uses[u];
             if (use.Usage is GraphUsage.ColorAttachment or GraphUsage.DepthAttachment && use.Load == LoadOp.Load && _topRowFirst[use.Resource] != order)
-                Error(GraphRule.MixedRowOrder, p.Name, $"'{_resources[use.Resource].Name}' was written by a v1 island in v1's row order; a v2 pass must overwrite (clear) it, not load it.");
+                Error(GraphRule.MixedRowOrder, p.Name, p.V1Conventions
+                    ? $"'{_resources[use.Resource].Name}' was written by a v2 pass in the full tier's row order; a v1-conventions pass must overwrite (clear) it, not load it."
+                    : $"'{_resources[use.Resource].Name}' was written by a v1 island in v1's row order; a v2 pass must overwrite (clear) it, not load it.");
         }
     }
 

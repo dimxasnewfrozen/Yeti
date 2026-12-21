@@ -1,0 +1,362 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Text;
+using Yeti.Backend;
+using Yeti.Graphics;
+
+namespace Yeti.Client.Tests.Graph;
+
+/// <summary>
+/// M23 A6 (D-077; docs/design/native-vulkan.md D6 step 3): the frame skeleton on the render graph. A deterministic frame
+/// (the window clear, a compute pass, a shadow atlas and a 3D camera drawn by <see cref="MeshDraw"/>, a decal depth copy,
+/// a pass reading the compute pass's buffer, the scene composited on the window, then UI) is recorded by the
+/// <see cref="FrameRecorder"/> through the real renderers and run as one graph: on the portable tier as v1 islands whose
+/// stream is exactly the one the device got before; on the full tier as graph render and compute passes in v1's
+/// conventions with derived barriers, the window's passes and the work outside passes as islands.
+/// </summary>
+[Collection(GpuInteropCollection.Name)]
+public class FrameRecorderTests
+{
+    private const string Vertex = """
+        #version 330
+        in vec3 vertexPosition;
+        in vec3 vertexNormal;
+        in mat4 instanceTransform;
+        in vec4 instanceColor;
+        uniform mat4 mvp;
+        uniform mat4 matModel;
+        uniform mat4 matNormal;
+        uniform mat4 matView;
+        uniform mat4 matProjection;
+        uniform int instancing;
+        void main() { gl_Position = mvp * vec4(vertexPosition, 1.0); }
+        """;
+
+    private const string Fragment = """
+        #version 330
+        uniform sampler2D texture0;
+        uniform vec4 colDiffuse;
+        out vec4 finalColor;
+        void main() { finalColor = colDiffuse; }
+        """;
+
+    private const string Kernel = """
+        #version 450
+        layout(local_size_x = 64) in;
+        layout(std430, binding = 0) buffer Values { uint values[]; };
+        layout(std430, binding = 3) readonly buffer Input { uint input[]; };
+        uniform int scale;
+        void main() { values[gl_GlobalInvocationID.x] = input[0] * uint(scale); }
+        """;
+
+    private const string StorageVertex = """
+        #version 450
+        in vec2 vertexPosition;
+        void main() { gl_Position = vec4(vertexPosition, 0.0, 1.0); }
+        """;
+
+    private const string StorageFragment = """
+        #version 450
+        layout(std430, binding = 2) readonly buffer Lights { vec4 lights[]; };
+        out vec4 finalColor;
+        void main() { finalColor = lights[0]; }
+        """;
+
+    private static readonly GpuCaps Sdl3Like = new(8192, 4, TimestampQueries: false, SamplerObjects: true, FramesInFlight: 2, DebugGroups: true,
+        Compute: true, StorageBuffers: true, IndirectDraws: true, Textures3D: true);
+
+    private static readonly RectI Target = new(0, 0, 640, 480);
+
+    private sealed class Scene
+    {
+        public required RecordingDevice Device { get; init; }
+        public required GpuProgram Program { get; init; }
+        public required MeshGpu Mesh { get; init; }
+        public required GpuTexture Atlas { get; init; }
+        public required GpuTexture Color { get; init; }
+        public required GpuTexture Depth { get; init; }
+        public required GpuTexture Copy { get; init; }
+        public required GpuShader Kernel { get; init; }
+        public required GpuComputePipeline Compute { get; init; }
+        public required GpuPipeline Lights { get; init; }
+        public required GpuBuffer Values { get; init; }
+        public required GpuBuffer Input { get; init; }
+    }
+
+    private static Scene Make()
+    {
+        var device = new RecordingDevice { Caps = Sdl3Like };
+        var program = GpuProgram.Compile(device, Vertex, Fragment, "", "lit", out var log) ?? throw new InvalidOperationException(log);
+        var mesh = new MeshGpu { VertexCount = 24, IndexCount = 36 };
+        mesh.Streams[0] = device.CreateBuffer(new BufferDesc(24 * 12, BufferUsage.Vertex, Name: "positions"));
+        mesh.Streams[2] = device.CreateBuffer(new BufferDesc(24 * 12, BufferUsage.Vertex, Name: "normals"));
+        mesh.Indices = device.CreateBuffer(new BufferDesc(36 * 2, BufferUsage.Index, Name: "indices"));
+        var kernel = device.CreateComputeShader(new ComputeShaderDesc(Kernel, "simulate"));
+        Assert.True(kernel.Ok, kernel.Log);
+        var lights = device.CreateShader(new ShaderDesc(StorageVertex, StorageFragment, "lights"));
+        Assert.True(lights.Ok, lights.Log);
+        var positions = new VertexLayout(new VertexStream(8, false, new VertexAttribute(AttributeLocations.Position, VertexFormat.Float2)));
+        return new Scene
+        {
+            Device = device,
+            Program = program,
+            Mesh = mesh,
+            Atlas = device.CreateTexture(new TextureDesc(1024, 512, TextureFormat.Depth24, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "atlas")),
+            Color = device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "scene")),
+            Depth = device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Depth24, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "scene depth")),
+            Copy = device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Depth24, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "depth copy")),
+            Kernel = kernel.Shader,
+            Compute = device.GetComputePipeline(new ComputePipelineDesc(kernel.Shader)),
+            Lights = device.GetPipeline(new PipelineDesc(lights.Shader, positions, Primitive.Triangles, BlendState.None, DepthState.None, CullMode.None, true,
+                ColorMask.All, new TargetFormats(TextureFormat.Rgba16F, Depth: TextureFormat.Depth24))),
+            Values = device.CreateBuffer(new BufferDesc(256, BufferUsage.Storage, Name: "values")),
+            Input = device.CreateBuffer(new BufferDesc(16, BufferUsage.Storage, Name: "input")),
+        };
+    }
+
+    /// <summary>One frame of the scene, recorded on whatever <see cref="GpuInterop.Commands"/> gives (the recorder, or the device itself).</summary>
+    private static void DrawFrame(Scene s)
+    {
+        var device = s.Device;
+        var cmd = GpuInterop.Commands(device)!;
+        ClientRunner.ClearWindow(cmd, new Color(20, 30, 40));
+
+        // A compute pass (GPU particles), its buffer read by a later draw.
+        cmd.BeginComputePass([StorageBinding.Of(0, s.Values)], "simulate");
+        cmd.BindComputePipeline(s.Compute);
+        cmd.BindStorage([StorageBinding.Of(3, s.Input)]);
+        var reflection = device.Reflect(s.Kernel);
+        Span<byte> block = stackalloc byte[reflection.BlockSize];
+        var uniforms = new UniformWriter(s.Kernel, reflection, block);
+        uniforms.Set(reflection.Find("scale"), 3);
+        cmd.PushUniforms(uniforms.Done());
+        cmd.Dispatch(1);
+        cmd.EndComputePass();
+
+        // A draw reading the compute pass's buffer as storage (the next pass: a buffer barrier on the full tier).
+        cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(s.Color), new DepthAttachment(s.Depth), Name: "particles"));
+        cmd.BindPipeline(s.Lights);
+        cmd.BindStorage([StorageBinding.Of(2, s.Values)]);
+        var slice = cmd.Transient(24, BufferUsage.Vertex, out var data);
+        MemoryMarshal.Cast<byte, Vector2>(data)[0] = new Vector2(-1, -1);
+        cmd.BindVertexBuffers(0, [slice]);
+        cmd.Draw(3);
+        cmd.EndRenderPass();
+
+        // A shadow atlas, then the camera reading it (the snapshot test's 3D frame).
+        var draws = new MeshDraw();
+        var transform = Matrix4x4.Transpose(Matrix4x4.CreateScale(2f, 1f, 0.5f) * Matrix4x4.CreateTranslation(1, 2, 3));
+        Assert.True(ShadowAtlasPass.Begin(draws, device, s.Atlas));
+        ShadowAtlasPass.SetTile(draws, Matrix4x4.CreateLookAt(new Vector3(5, 10, 5), Vector3.Zero, Vector3.UnitY),
+            Matrix4x4.CreateOrthographic(20, 20, 0.1f, 50), ShadowAtlasPass.Tile(0, 2, 512));
+        draws.Draw(s.Mesh, s.Program, transform, Color.White, [new TextureBinding(TextureUnits.Albedo, device.White)], twoSided: false);
+        draws.EndCamera();
+        var view = Matrix4x4.CreateLookAt(new Vector3(3, 4, 9), Vector3.Zero, Vector3.UnitY);
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(1f, 4f / 3f, 0.1f, 500f);
+        Assert.True(draws.BeginCamera(device, s.Color, s.Depth, Target, ViewState.Create(view, projection, offscreen: true, device.Conventions, Target, null),
+            fullTarget: true, clearColor: new Color(10, 20, 30), targetClear: new Color(0, 0, 0)));
+        draws.SetShadowMaps(s.Atlas, default);
+        draws.Draw(s.Mesh, s.Program, transform, new Color(255, 128, 0), [new TextureBinding(TextureUnits.Albedo, device.White)], twoSided: true);
+        Assert.True(DecalRenderer.CopyDepth(device, draws, s.Copy, 640, 480)); // work outside passes: an island on both tiers
+        draws.EndCamera();
+
+        // The scene on the window (the post composite), then UI.
+        var batch = new Batch2D(device);
+        batch.Begin(Batch2D.ForSurface(Window()));
+        Shapes2D.TexturePro(batch, new TextureView(s.Color, 640, 480), new Rect(0, 0, 640, -480), new Rect(0, 0, 640, 480), Vector2.Zero, 0f, Color.White);
+        batch.End();
+        batch.Begin(Batch2D.ForSurface(Window()));
+        Shapes2D.Rectangle(batch, 10, 20, 100, 50, new Color(255, 0, 0));
+        batch.End();
+    }
+
+    private static RenderSurface Window() => RenderSurface.Window(new Window("frame graph", Target.Width, Target.Height));
+
+    /// <summary>Records one frame through <paramref name="recorder"/> (null: straight to the device) and returns its commands as text.</summary>
+    private static List<string> Frame(Scene s, FrameRecorder? recorder)
+    {
+        var device = s.Device;
+        var start = device.Commands.Count;
+        GpuInterop.Recorder = recorder;
+        try
+        {
+            var cmd = device.BeginFrame(Target.Width, Target.Height)!;
+            recorder?.Begin(cmd);
+            DrawFrame(s);
+            recorder?.Execute();
+            device.EndFrame(cmd);
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+        }
+        return Describe(device, start);
+    }
+
+    /// <summary>
+    /// The device's commands from <paramref name="start"/> as text: everything that reaches the GPU, the set uniform members'
+    /// bytes included; debug groups, timestamps and transient allocations left out.
+    /// </summary>
+    private static List<string> Describe(RecordingDevice device, int start)
+    {
+        var lines = new List<string>();
+        var commands = device.Commands;
+        for (var i = start; i < commands.Count; i++)
+        {
+            var c = commands[i];
+            // The graph's labels and pass timings aren't the renderer's; transient allocations happen as the frame records
+            // (CPU-side, before the passes replay).
+            if (c.Kind is RecordedKind.PushDebugGroup or RecordedKind.PopDebugGroup or RecordedKind.Timestamp or RecordedKind.Transient) continue;
+            var line = new StringBuilder();
+            line.Append(c.Kind).Append(' ').Append(c.Handle).Append(' ').Append(c.Handle2).Append(' ').Append(c.Offset).Append(' ').Append(c.Size)
+                .Append(' ').Append(c.Rect).Append(' ').Append(c.Mip).Append(' ').Append(c.IndexFormat).Append(' ').Append(c.Counts).Append(' ')
+                .Append(c.ClearColor).Append(' ').Append(c.ClearDepth).Append(' ').Append(c.UniformMask);
+            if (c.Kind == RecordedKind.BeginPass) line.Append(' ').Append(c.Pass);
+            foreach (var x in c.Slices) line.Append(' ').Append(x);
+            foreach (var x in c.Textures) line.Append(' ').Append(x);
+            foreach (var x in c.Storage) line.Append(' ').Append(x);
+            if (c.Kind == RecordedKind.PushUniforms)
+            {
+                var members = device.Reflect(new GpuShader(c.Handle)).Members;
+                for (var m = 0; m < members.Count; m++)
+                    if (m < 64 && (c.UniformMask & (1UL << m)) != 0)
+                        line.Append(' ').Append(Convert.ToHexString(c.Uniforms, members[m].Offset, members[m].Size));
+            }
+            lines.Add(line.ToString());
+        }
+        return lines;
+    }
+
+    private static List<string> Passes(RenderGraph graph)
+    {
+        var passes = new List<string>();
+        for (var i = 0; i < graph.PassCount; i++) passes.Add(graph.DescribePass(i));
+        return passes;
+    }
+
+    [Fact]
+    public void On_the_portable_tier_every_pass_is_an_island_and_the_device_gets_the_same_stream()
+    {
+        // Two fresh scenes, so handles match: one drawn straight to its device, one through the recorder's graph.
+        var direct = Frame(Make(), null);
+        var s = Make();
+        var recorder = new FrameRecorder(GpuDevice2.For(s.Device));
+        Assert.Equal(GpuTier.Portable, recorder.Device.Caps2.Tier);
+
+        var graphed = Frame(s, recorder);
+
+        Assert.True(recorder.LastFrameUsedGraph);
+        Assert.Equal(direct, graphed);
+        Assert.Empty(s.Device.Validate());
+        // Buffers have no names in the graph (#n); the window's passes are named after the swapchain.
+        Assert.Equal(
+        [
+            "Island window clear",
+            "Island simulate: IslandWrite:#1, IslandRead:#2",
+            "Island particles: IslandWrite:scene, IslandWrite:scene depth, IslandRead:#1, IslandRead:#5",
+            "Island shadow atlas: IslandWrite:atlas, IslandRead:#7, IslandRead:#8, IslandRead:#9, IslandRead:white",
+            "Island camera: IslandWrite:scene, IslandWrite:scene depth, IslandRead:#7, IslandRead:#8, IslandRead:#9, IslandRead:white, IslandRead:atlas",
+            "Island commands: IslandRead:scene depth, IslandWrite:depth copy",
+            "Island swapchain: IslandRead:#5, IslandRead:#12, IslandRead:scene",
+            "Island swapchain: IslandRead:#5, IslandRead:#12, IslandRead:white",
+        ], Passes(recorder.Graph));
+    }
+
+    [Fact]
+    public void On_the_full_tier_off_screen_passes_get_graph_barriers_and_the_window_stays_an_island()
+    {
+        var s = Make();
+        var v2 = new RecordingDevice2(s.Device);
+        var recorder = new FrameRecorder(v2);
+
+        Frame(s, recorder);
+
+        Assert.True(recorder.LastFrameUsedGraph, string.Join("; ", recorder.Graph.Errors));
+        var graph = recorder.Graph;
+        var passes = Passes(graph);
+        Assert.Equal(
+        [
+            "Island window clear",
+            "Compute simulate: StorageWrite:#1, StorageRead:#2",
+            "Render particles [v1]: ColorAttachment:scene, DepthAttachment:scene depth, StorageRead:#1, Vertex:#5",
+            "Render shadow atlas [v1]: DepthAttachment:atlas, Vertex:#7, Vertex:#8, Index:#9, Sampled:white",
+            "Render camera [v1]: ColorAttachment:scene, DepthAttachment:scene depth, Vertex:#7, Vertex:#8, Index:#9, Sampled:white, Sampled:atlas",
+            "Island commands: IslandRead:scene depth, IslandWrite:depth copy",
+            "Island swapchain: IslandRead:#5, IslandRead:#12, IslandRead:scene",
+            "Island swapchain: IslandRead:#5, IslandRead:#12, IslandRead:white",
+        ], passes);
+
+        // The atlas leaves its depth-attachment layout for the camera that samples it; the compute pass's buffer is made
+        // visible to the draw that reads it as storage; the scene goes back to rest before the next island (the depth copy).
+        var atlas = graph.PhysicalOf(new GraphTexture(IdOf(graph, "atlas")));
+        Assert.Contains(graph.BarriersBefore(4).ToArray(), b => b.Resource == atlas && b.From == GraphLayout.DepthAttachment && b.To == GraphLayout.ShaderReadOnly);
+        var values = graph.PhysicalOf(new GraphBuffer(IdOf(graph, "#1")));
+        Assert.Contains(graph.BarriersBefore(2).ToArray(), b => b.Resource == values && b.IsBuffer && (b.SrcAccess & GraphAccess.ShaderStorageWrite) != 0
+            && (b.DstAccess & GraphAccess.ShaderStorageRead) != 0);
+        var scene = graph.PhysicalOf(new GraphTexture(IdOf(graph, "scene")));
+        Assert.Contains(graph.BarriersBefore(5).ToArray(), b => b.Resource == scene && b.From == GraphLayout.ColorAttachment && b.To == GraphLayout.ShaderReadOnly);
+        Assert.Empty(graph.BarriersBefore(6).ToArray()); // the island before it left everything at rest
+
+        // The graph passes replay the recorded draws through the encoder, in v1's conventions.
+        Assert.Contains(v2.Log, l => l.StartsWith("render camera", StringComparison.Ordinal) && l.EndsWith(" v1", StringComparison.Ordinal));
+        Assert.Contains("compute simulate writes 1 dependent True", v2.Log);
+        Assert.Contains("draw indexed", v2.Log);
+        Assert.Empty(s.Device.Validate());
+    }
+
+    /// <summary>The graph id of the resource named <paramref name="name"/> in the last frame's graph.</summary>
+    private static int IdOf(RenderGraph graph, string name)
+    {
+        for (var id = 1; id <= graph.ResourceCount; id++)
+            if ((graph.ResourceName(id) ?? $"#{id}") == name) return id;
+        throw new InvalidOperationException($"No resource '{name}' in the graph.");
+    }
+
+    [Fact]
+    public void A_frame_whose_graph_does_not_compile_is_drawn_straight_and_reported()
+    {
+        var s = Make();
+        var v2 = new RecordingDevice2(s.Device);
+        var recorder = new FrameRecorder(v2);
+        var start = s.Device.Commands.Count;
+        GpuInterop.Recorder = recorder;
+        try
+        {
+            var cmd = s.Device.BeginFrame(64, 64)!;
+            recorder.Begin(cmd);
+            // A feedback loop: the pass samples its own colour attachment (the graph refuses it).
+            var rec = GpuInterop.Commands(s.Device)!;
+            rec.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(s.Color), default, Name: "feedback"));
+            rec.BindTextures([new TextureBinding(0, s.Color)]);
+            rec.EndRenderPass();
+            recorder.Execute();
+            s.Device.EndFrame(cmd);
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+        }
+
+        Assert.False(recorder.LastFrameUsedGraph);
+        Assert.True(recorder.Graph.Has(GraphRule.ReadWriteConflict));
+        Assert.Contains(s.Device.Commands.Skip(start), c => c.Kind == RecordedKind.BeginPass && c.Pass.Name == "feedback"); // drawn straight
+        Assert.Contains(s.Device.Validate(), f => f.Message.Contains("Frame recorder", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_recorder_refuses_what_a_device_refuses_and_replays_nothing_outside_a_frame()
+    {
+        var s = Make();
+        var recorder = new FrameRecorder(GpuDevice2.For(s.Device));
+        Assert.Throws<InvalidOperationException>(() => recorder.Draw(3)); // not recording
+        var cmd = s.Device.BeginFrame(64, 64)!;
+        recorder.Begin(cmd);
+        Assert.Throws<InvalidOperationException>(() => recorder.ClearRect(new RectI(0, 0, 1, 1), Color.White, null)); // outside a pass
+        recorder.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(s.Color), default));
+        Assert.Throws<InvalidOperationException>(() => recorder.BeginComputePass([], "inner"));
+        Assert.Throws<InvalidOperationException>(() => recorder.GenerateMipmaps(s.Color));
+        Assert.Throws<InvalidOperationException>(recorder.Execute); // the frame ended inside a pass
+        Assert.False(recorder.Recording);
+        s.Device.EndFrame(cmd);
+    }
+}

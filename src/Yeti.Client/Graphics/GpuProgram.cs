@@ -74,7 +74,7 @@ internal sealed class GpuProgram
     public UniformWriter Begin()
     {
         var writer = new UniformWriter(Handle, Reflection, _block);
-        if ((_deferred != 0 || _deferredHigh) && GpuInterop.HasDevice && GpuInterop.Device.FrameCommands != null)
+        if ((_deferred != 0 || _deferredHigh) && GpuInterop.HasDevice && GpuInterop.Commands(GpuInterop.Device) != null)
         {
             writer.Include(_deferred, _deferredHigh);
             _deferred = 0;

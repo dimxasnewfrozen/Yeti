@@ -374,7 +374,7 @@ internal sealed class AssetInspector
     /// </summary>
     private void RenderTurntable(IGpuDevice device, GpuProgram program, ModelAsset asset, DeviceTarget target, Vector3 center, float radius)
     {
-        if (device.FrameCommands == null || _turntable.InCamera) return;
+        if (GpuInterop.Commands(device) == null || _turntable.InCamera) return;
         var whole = new RectI(0, 0, target.Width, target.Height);
         var view = Matrix4x4.CreateLookAt(new Vector3(0, radius * 0.9f, radius * 2.6f), Vector3.Zero, Vector3.UnitY);
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(45f * MathF.PI / 180f, (float)target.Width / Math.Max(1, target.Height), 0.01f, 1000f);
