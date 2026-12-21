@@ -293,7 +293,7 @@ Beyond the baseline, the native backend detects optional GPU features and report
 |---|---|---|
 | Mesh and task shaders (`VK_EXT_mesh_shader`) | meshlets | used, when `MeshletRendering` is turned on |
 | Ray queries, acceleration structures, ray-tracing pipelines | ray-traced shadows, AO and reflections ([Ray tracing](ray-tracing.md)); GI later in M23b | reported only; the raster versions run |
-| Variable-rate shading | cheaper shading where detail isn't needed | reported only; used from M23b |
+| Variable-rate shading (`VK_KHR_fragment_shading_rate`) | coarser shading where detail doesn't show ([Variable-rate shading](rendering-and-shadows.md#variable-rate-shading)) | used from M23b, when `VariableRateShading` is turned on |
 
 Features without the GPU support (or on SDL3 and raylib) keep their existing paths, as the M22 features do.
 
@@ -508,7 +508,7 @@ in the IBL bake, 1 level on some blooming particles).
 Other limits on native Vulkan today:
 
 - Windows and Linux x64 only; macOS stays on SDL3.
-- Ray tracing is used for shadows, ambient occlusion and reflections when a game turns it on ([Ray tracing](ray-tracing.md)); variable-rate shading is detected but not used yet (M23b).
+- Ray tracing is used for shadows, ambient occlusion and reflections when a game turns it on ([Ray tracing](ray-tracing.md)); variable-rate shading when a game turns it on ([Variable-rate shading](rendering-and-shadows.md#variable-rate-shading)).
 - Meshlets have no occlusion culling yet and are off by default ([Large scenes](large-scenes.md#gpu-driven-meshlets-native-vulkan)).
 - `FrameTimeProbe` still measures the frame time delta; a GPU-time mode built on the pass timings is planned.
 - It is up to about 16 % slower than SDL3 on some scenes ([Status and performance](#status-and-performance)).

@@ -630,6 +630,85 @@ Objects with a `CameraOccluder` dither out when they come between a camera rig a
 - Model renderers (not skinned) set the uniform per mesh. Fades show only in the cameras whose focus caused them (see [Cameras](cameras.md#occluders-fade-and-cutaway)). Scatter instances fade with `ScatterPrototype.FadeAsOccluder`, through the crossfade code. Skinned models, terrains and custom surface shaders that don't declare `occluderFade` draw unfaded.
 - Shadow passes ignore the fade (unless `CastShadowsWhenHidden` is off and the object is fully hidden).
 
+## Variable-rate shading
+
+On the native Vulkan backend, with a GPU that has `VK_KHR_fragment_shading_rate` (NVIDIA RTX 20 and later, AMD RX 6000
+and later, Intel Arc), Yeti can shade parts of each 3D camera's picture at a coarser rate: one fragment shader call per
+2×2 (or 4×4) pixels where the detail wouldn't show. Depth, edges of triangles and everything after the scene (the post
+stack, 2D, text and UI) stay per pixel. It is **off by default**: it trades detail for time, which is the game's call.
+
+```csharp
+// Shade coarsely where the picture is flat, moving fast or deep in fog, at every quality tier.
+app.Resources.Insert(new VariableRateShading
+{
+    Mode = VariableRateShadingMode.On, // Auto: only at the Low and Medium tiers
+    Aggressiveness = 0.5f,             // 0..1: how readily tiles go coarse
+    MaxRate = ShadingRateLevel.Rate2x2, // 4×4 shows blocks on edges
+    ScreenEdges = true,                 // a vignette from EdgeStart outwards (off by default)
+});
+
+// Later: whether this machine can, and what ran.
+var vrs = app.Resources.Get<VariableRateShading>();
+Console.WriteLine(vrs.Supported ? $"VRS with {vrs.TileSize}-pixel tiles" : "every pixel shaded");
+```
+
+Before each camera's scene pass a compute pass builds a **rate image**, one texel per tile (16×16 pixels on an
+RTX 4060; the GPU decides), from what the camera's targets hold of the last frame. Each source has a switch:
+
+| Setting | Default | What goes coarse |
+|---|---|---|
+| `Contrast` | on | Tiles whose brightness barely changes from pixel to pixel along an axis (sky, smooth walls, soft distance), measured against the tile's brightness. A tile with one sharp edge stays at full rate. Each axis on its own, so stripes can go 2×1. |
+| `Motion` | on | Tiles moving fast on screen (from the motion vectors, on cameras with TAA or SSR). Motion also relaxes the contrast test. |
+| `Fog` | on | Tiles behind thick volumetric fog (on cameras with it), unless they have a sharp edge. |
+| `ScreenEdges`, `EdgeStart` | off, 0.7 | The screen's edges, from 70 % of the way to the corners. |
+| `Source` | none | Your own bias per tile (below). |
+| `SkyRate`, `ParticleRate` | 2×2 | The sky and particles shade at most this finely, whatever the image says. |
+
+The coarsest source wins, per axis, up to `MaxRate`. Debug shapes, billboards and text drawn through `Draw` in 3D always
+shade every pixel. `Aggressiveness` scales the contrast threshold (0.2 % to 2 % of a tile's brightness), the motion that
+counts as fast (24 down to 6 pixels a frame) and the fog threshold (15 % to 45 % transmittance).
+
+**Your own rates.** A `ShadingRateSource` gets each camera's tiles every frame, before the image is built, and can push
+any of them coarser or finer (a step is 1×1 → 2×2 → 4×4):
+
+```csharp
+sealed class ScopeVignette : ShadingRateSource
+{
+    public bool Aiming;
+
+    public override void Write(ShadingRateTiles tiles)
+    {
+        if (!Aiming) return;
+        tiles.Fill(1); // everything outside the scope one step coarser...
+        var r = tiles.ViewportHeight / 3;
+        tiles.SetPixels(tiles.ViewportX + tiles.ViewportWidth / 2 - r, tiles.ViewportY + tiles.ViewportHeight / 2 - r, 2 * r, 2 * r, -2); // ...the scope at full rate
+    }
+}
+
+vrs.Source = new ScopeVignette();
+```
+
+**Depth, TAA, SSR and occlusion.** Only the fragment shader runs coarse: depth is tested and written per pixel, so
+GTAO, SSAO, the fog, SSR's depth tests and TAA's rejection see full-rate depth. Motion vectors and the reflections' surface
+are fragment outputs and repeat over a coarse fragment; the tiles that go coarse are the flat, fast or fogged ones, where
+that doesn't show, and TAA smooths the rest.
+
+**Costs** (RTX 4060 Laptop, the Showcase at dawn in the mist, 1600×900, GPU pass times): the rate image costs 0.09 ms;
+the scene pass drops 12.18 → 11.46 ms (−0.73 ms), the GPU total 13.36 → 12.72 ms and the frame 13.63 → 13.15 ms. Panning
+(`--pan 0.5`): scene pass 8.78 → 8.51 ms, GPU total 9.94 → 9.76 ms. The gain grows with what the fragment shaders cost
+and how much of the picture is flat or fogged; on a cheap scene the rate image can cost more than it saves.
+
+**Seeing it.** `YETI_DEBUG_VRS_VIEW=1` tints each tile of each camera by its rate: clear 1×1, blue 2×1 or 1×2, green
+2×2, yellow 4×2 or 2×4, red 4×4. `YETI_DEBUG_VRS=1` (or `0`) turns it on (or off) at startup, for A/B measurements of a
+game that leaves it alone. The Showcase has `--vrs on`, a panel toggle and `--measure vrs`.
+
+**Limits.** Native Vulkan only; SDL3, raylib and GPUs without the extension shade every pixel (with one log line when
+it was asked for). Only 3D cameras drawn off-screen (with a `PostProcess` or a render target) get a rate image; a camera
+drawn straight on the window shades every pixel. The first frame after a camera starts or resizes
+has no history, so only the screen edges and your source apply. Alpha-tested surfaces cut out per coarse fragment, so
+grass edges in a 2×2 tile are 2×2 (the contrast test keeps most grass at full rate). On NVIDIA's 560 drivers a rate image
+works only on passes with a depth attachment, which every camera pass has.
+
 ## Measuring what a feature costs
 
 On OpenGL and on the native Vulkan backend the profiler times the shadow, scene and post-processing passes on the GPU (`GPU.Shadows`, `GPU.Scene`, `GPU.PostProcess`). The native backend also times every pass of its render graph: set `YETI_DEBUG_FRAME_GRAPH=N` to log frame N's passes with their GPU times and their sum. Each timed pass takes two timestamps, and `WindowConfig.GpuTimestampsPerFrame` (default 512) caps a frame's; past it, later passes go untimed and the log says so once ([Choosing a backend](backends.md#settings)).
@@ -662,7 +741,7 @@ The Showcase sample's panel has a Measure row built on it, and `--measure <featu
 - Only one directional light casts shadows. Shadows are filtered with PCF; there are no contact or soft area shadows.
 - CPU billboard particles and trails don't cast or receive shadows, and lit ones can't bloom. Mesh particles are lit and can cast shadows.
 - Clustered lighting, TAA, SSR, volumetric fog, GPU particles and GPU foliage need the SDL3 or native Vulkan backend; on raylib (OpenGL 3.3) they keep the older behaviour. There is no reactive mask for TAA, so fast transparent effects can ghost a little.
-- Ray-traced shadows, ambient occlusion and reflections are opt-in, on the native Vulkan backend only ([Ray tracing](ray-tracing.md)). No ray-traced global illumination or variable-rate shading yet (M23b). No Direct3D backend. See [Choosing a backend](backends.md#the-native-vulkan-backend).
+- Ray-traced shadows, ambient occlusion and reflections are opt-in, on the native Vulkan backend only ([Ray tracing](ray-tracing.md)). Ray-traced global illumination is opt-in too; variable-rate shading is opt-in on native Vulkan ([Variable-rate shading](#variable-rate-shading)). No Direct3D backend. See [Choosing a backend](backends.md#the-native-vulkan-backend).
 
 ## See also
 

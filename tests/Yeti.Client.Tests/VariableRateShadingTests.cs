@@ -195,6 +195,43 @@ public class VariableRateShadingTests
         }
     }
 
+    private sealed class ScopeVignette : ShadingRateSource
+    {
+        public bool Aiming;
+
+        public override void Write(ShadingRateTiles tiles)
+        {
+            if (!Aiming) return;
+            tiles.Fill(1); // everything outside the scope one step coarser...
+            var r = tiles.ViewportHeight / 3;
+            tiles.SetPixels(tiles.ViewportX + tiles.ViewportWidth / 2 - r, tiles.ViewportY + tiles.ViewportHeight / 2 - r, 2 * r, 2 * r, -2); // ...the scope at full rate
+        }
+    }
+
+    [Fact]
+    public void The_rendering_guides_vrs_examples_run()
+    {
+        var app = new App(new AppConfig { FixedHz = 60 });
+        // rendering-and-shadows.md: variable-rate shading.
+        app.Resources.Insert(new VariableRateShading
+        {
+            Mode = VariableRateShadingMode.On, // Auto: only at the Low and Medium tiers
+            Aggressiveness = 0.5f,             // 0..1: how readily tiles go coarse
+            MaxRate = ShadingRateLevel.Rate2x2, // 4×4 shows blocks on edges
+            ScreenEdges = true,                 // a vignette from EdgeStart outwards (off by default)
+        });
+        app.AddPlugin(new ClientPlugin(new WindowConfig { Width = 320, Height = 180, Backend = new NullBackend() }));
+        var vrs = app.Resources.Get<VariableRateShading>();
+        Assert.False(vrs.Supported); // the null backend
+        Assert.Equal(VariableRateShadingMode.On, vrs.Mode);
+        var scope = new ScopeVignette { Aiming = true };
+        vrs.Source = scope;
+        var bias = new sbyte[10 * 6];
+        scope.Write(new ShadingRateTiles(bias, 10, 6, 16, default, 0, 0, 160, 96));
+        Assert.Equal(1, bias[0]);
+        Assert.Equal(-2, bias[3 * 10 + 5]); // the centre
+    }
+
     // ------------------------------------------------------------------ recording
 
     [Fact]
