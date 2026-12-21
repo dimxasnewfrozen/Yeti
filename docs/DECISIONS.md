@@ -1325,3 +1325,18 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **The checks are the gate:** native failing on the window still falls back to SDL3 on the same window; SDL3 failing after its check passed stops with SDL's error, since raylib needs its own window.
   - **Explicit backends are never switched.** A settings-menu choice goes through the crash-loop guard, which falls back to this chain. `ClientBackends.Default` names the chosen backend.
   - **Found by CI:** after the flip, GL-only runners crashed at startup.
+- **B0 addendum (meshlet tuning, 2026-12-21):**
+  - **Two-pass Hi-Z per camera:**
+    - Each camera keeps a per-meshlet visibility history. The early pass draws what was visible last frame. A pyramid is built from depth (the foliage Hi-Z kernels, capped at 11 levels), then a late pass tests everything, draws the newly visible meshlets and updates the history.
+    - First frames and camera cuts (10 m / 45°) draw everything early. The pyramid is skipped below `OcclusionMinMeshlets` (2048). Shadows, probe bakes and draws that don't write depth stay one-pass.
+    - Render passes may now declare storage-buffer writes.
+  - **Compute fallback** (`meshlet_cull.comp`, compiled at run time) culls into `drawIndexedIndirectCount` commands for full-tier GPUs without mesh shaders. Shadows keep the classic path.
+  - **Cofactor normal matrix** on v2 only.
+  - **Measured:**
+    - Meadow 66 % occluded yet +0.4 ms GPU; huts about -1 ms with overlapping ranges; Forest on par.
+    - The pyramid costs about 0.065 ms per camera; meshlet shadows about +0.04 ms.
+    - `MeshletRendering.Mode` stays `Off` (opt-in).
+  - **Follow-ups:**
+    - Keep the classic path in shadow passes.
+    - Measure the fallback on a GPU without mesh shaders.
+    - An import-on-build target if Debug should use imported meshlets.
