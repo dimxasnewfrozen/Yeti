@@ -51,7 +51,7 @@ internal sealed class RayTracingDebugView
             _image = device.CreateTexture(new TextureDesc(width, height, TextureFormat.Rgba8, TextureUsage.Storage | TextureUsage.Sampled, Name: "ray tracing debug view"));
             (_width, _height) = (width, height);
         }
-        Push(view, scene, device2.HeapIndexOf(_image).Value, width, height);
+        if (!Push(view, scene, device2.HeapIndexOf(_image).Value, width, height)) return;
         cmd.BeginComputePass([StorageBinding.Of(0, _image)], PassName);
         list.UseHeap([HeapUse.Traced(scene.TopLevel)]);
         list.PushConstants(MemoryMarshal.AsBytes(_words.AsSpan()));
@@ -83,8 +83,8 @@ internal sealed class RayTracingDebugView
         }
     }
 
-    /// <summary>The kernel's push words for <paramref name="view"/> (see rt_debug_view.comp).</summary>
-    private void Push(in CameraView view, RayTracingScene scene, uint image, int width, int height)
+    /// <summary>The kernel's push words for <paramref name="view"/> (see rt_debug_view.comp); false for a view matrix that doesn't invert.</summary>
+    private bool Push(in CameraView view, RayTracingScene scene, uint image, int width, int height)
     {
         var w = _words;
         var tlas = scene.TopLevelAddress;
@@ -92,19 +92,23 @@ internal sealed class RayTracingDebugView
         (w[0], w[1], w[2], w[3]) = ((uint)tlas, (uint)(tlas >> 32), (uint)records, (uint)(records >> 32));
         w[4] = image;
         w[5] = (uint)width | ((uint)height << 16);
-        var forward = view.Forward;
-        var right = Vector3.Normalize(Vector3.Cross(forward, view.Up));
-        var up = Vector3.Cross(right, forward);
+        // The eye and axes from the view matrix itself (what the rasterizer drew with), not the camera entity's fields.
+        if (!Matrix4x4.Invert(view.View, out var camera)) return false;
+        var eye = camera.Translation;
+        var right = Vector3.Normalize(new Vector3(camera.M11, camera.M12, camera.M13));
+        var up = Vector3.Normalize(new Vector3(camera.M21, camera.M22, camera.M23));
+        var forward = -Vector3.Normalize(new Vector3(camera.M31, camera.M32, camera.M33));
         // GL projection: x_ndc = M11 x / -z, y_ndc = M22 y / -z, so a pixel's ray is forward + ndc.x right / M11 + ndc.y up / M22.
         var tanX = view.Projection.M11 != 0 ? 1f / view.Projection.M11 : 1f;
         var tanY = view.Projection.M22 != 0 ? 1f / view.Projection.M22 : 1f;
-        Set(w, 6, view.Position);
+        Set(w, 6, eye);
         Set(w, 9, forward);
         Set(w, 12, right * tanX);
         Set(w, 15, up * tanY);
         Set(w, 18, Vector3.Normalize(new Vector3(-0.4f, -1f, -0.3f)));
         w[21] = BitConverter.SingleToUInt32Bits(view.Far > 0 ? view.Far : 10000f);
         w[22] = BitConverter.SingleToUInt32Bits(view.Near > 0 ? view.Near : 0.01f);
+        return true;
     }
 
     private static void Set(uint[] words, int at, Vector3 v)
