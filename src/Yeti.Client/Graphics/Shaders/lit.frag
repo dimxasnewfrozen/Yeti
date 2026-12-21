@@ -94,7 +94,7 @@ bool yetiFadeDiscard(float code)
     float a = floor(code * 255.0 + 0.5);
     bool mirror = a >= 128.0;
     float keep = (mirror ? a - 128.0 : a) / 127.0;
-    float t = yetiDither(gl_FragCoord.xy);
+    float t = yetiDither(yetiFragCoord().xy); // the same pattern on every target and backend (M23 A6b: the native window is drawn flipped)
     return (mirror ? 1.0 - t : t) > keep;
 }
 
@@ -145,7 +145,7 @@ void main()
 #endif
     if (fragFade >= 0.0 && yetiFadeDiscard(fragFade)) discard;
     // The occluder fade samples the noise transposed and offset, so it doesn't correlate with a LOD crossfade's pattern.
-    if (occluderFade > 0.0 && yetiDither(gl_FragCoord.yx + vec2(37.0, 17.0)) > 1.0 - occluderFade) discard;
+    if (occluderFade > 0.0 && yetiDither(yetiFragCoord().yx + vec2(37.0, 17.0)) > 1.0 - occluderFade) discard;
     vec4 albedo = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
     if (alphaCutoff > 0.0)
     {

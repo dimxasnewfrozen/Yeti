@@ -389,7 +389,8 @@ public class ShaderPipelineTests
     /// rebuild Z from X and Y in lit.frag, terrain.frag and decal.frag, for two-channel BC5 maps), which change the sources,
     /// not the preprocessing. Updated deliberately for M23 A6b (D-077): <c>yeti_platform.glsl</c> gained <c>yetiDepth</c>
     /// (the identity on GL and SDL3; reverse-Z decoding on the native backend), every depth-texture read goes through it,
-    /// and the post shaders that read depth include <c>yeti_platform.glsl</c>: GL's text changes, its output doesn't.
+    /// and the post shaders that read depth include <c>yeti_platform.glsl</c>; lit.frag's and impostor.frag's dithers read
+    /// <c>yetiFragCoord()</c> (GL: <c>gl_FragCoord</c>): GL's text changes, its output doesn't.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -414,7 +415,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "6C8265426AA4146D87C3F3D301617DC533F13A16B9B3A11D1F87F253D389AB3C";
+    private const string GlEngineShadersHash = "0C6F43A1B5D5F1AE10AB72CC37E961BDD00F439EF5502456B0BF984846FF6F0B";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()
@@ -428,6 +429,9 @@ public class ShaderPipelineTests
         var decal = LitShader.ReadResource("decal.frag");
         Assert.Equal(2, Count(decal, "yetiFragCoord()"));
         Assert.DoesNotContain("gl_FragCoord", decal, StringComparison.Ordinal);
+        // M23 A6b: the dithers that can draw on the window read yetiFragCoord, so the native window (drawn flipped) keeps them.
+        Assert.DoesNotContain("gl_FragCoord", LitShader.ReadResource("lit.frag"), StringComparison.Ordinal);
+        Assert.DoesNotContain("gl_FragCoord", LitShader.ReadResource("impostor.frag"), StringComparison.Ordinal);
     }
 
     [Fact]
