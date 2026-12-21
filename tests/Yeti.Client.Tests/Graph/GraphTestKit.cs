@@ -18,6 +18,15 @@ internal static class GraphTestKit
     /// <summary>The full tier with acceleration structures and ray queries (M23b B1).</summary>
     public static readonly GpuCaps2 FullRayQuery = Full with { Features = Full.Features | GpuFeatures2.RayQuery };
 
+    /// <summary>The full tier with variable-rate shading (M23b B4): 16-pixel tiles, every rate, MIN/MAX combiners.</summary>
+    public static readonly GpuCaps2 FullVrs = Full with
+    {
+        Features = Full.Features | GpuFeatures2.VariableRateShading,
+        ShadingRateTexelSize = 16,
+        ShadingRates = ShadingRateSet.All,
+        ShadingRateMinMax = true,
+    };
+
     /// <summary>GL 3.3-like: no compute or storage.</summary>
     public static readonly GpuCaps2 Gl = GpuCaps2.Portable(new GpuCaps(8192, 8, TimestampQueries: true, SamplerObjects: true, FramesInFlight: 1, DebugGroups: true));
 
@@ -83,7 +92,8 @@ internal sealed class RecordingDevice2 : IGpuDevice2
 
     public ICommandEncoder BeginRender(in GraphRenderPass pass)
     {
-        Log.Add($"render {pass.Name} {pass.ColorCount} {pass.Color0.Load} depth {pass.Depth.Load}{(pass.Depth.ReadOnly ? " read-only" : "")} {pass.Width}x{pass.Height}{(pass.V1Conventions ? " v1" : "")}");
+        Log.Add($"render {pass.Name} {pass.ColorCount} {pass.Color0.Load} depth {pass.Depth.Load}{(pass.Depth.ReadOnly ? " read-only" : "")} {pass.Width}x{pass.Height}{(pass.V1Conventions ? " v1" : "")}"
+            + (pass.ShadingRate.IsNull ? "" : $" rates {pass.ShadingRate.Value}"));
         return _encoder;
     }
 
@@ -227,6 +237,8 @@ internal sealed class RecordingDevice2 : IGpuDevice2
         public void DrawIndirect(BufferSlice args, int drawCount = 1) => owner.Log.Add("draw indirect");
         public void DrawIndexedIndirect(BufferSlice args, int drawCount = 1) => owner.Log.Add("draw indexed indirect");
         public void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1) => owner.Log.Add($"draw mesh tasks {groupsX}x{groupsY}x{groupsZ}");
+
+        public void SetShadingRate(ShadingRate rate, ShadingRateCombiner combiner = ShadingRateCombiner.Max) => owner.Log.Add($"shading rate {rate.Text()} {combiner}");
         public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws) =>
             owner.Log.Add($"draw indexed indirect count {args.Buffer.Value} {count.Buffer.Value}@{count.Offset} max {maxDraws}");
         public void BindComputePipeline(GpuComputePipeline pipeline) => owner.Log.Add("compute pipeline");
