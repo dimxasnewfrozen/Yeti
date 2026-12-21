@@ -1,4 +1,5 @@
 #version 330
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
 #include "yeti_brdf.glsl"
 
 // Yeti temporal anti-aliasing, the resolve (M22 S4, D-076; SDL3). Each pixel of the camera's viewport blends this
@@ -82,7 +83,7 @@ void main()
             vec3 c = toYCoCg(x == 0 && y == 0 ? centre : current(at));
             m1 += c;
             m2 += c * c;
-            float d = textureLod(depthTex, at, 0.0).r;
+            float d = yetiDepth(textureLod(depthTex, at, 0.0).r);
             if (d < nearest)
             {
                 nearest = d;

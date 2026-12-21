@@ -1,4 +1,5 @@
 #version 330
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
 #include "yeti_brdf.glsl"
 
 // Yeti depth of field, pass 1 (M22 S3): the scene at half resolution (the bilinear tap averages each 2x2 block),
@@ -20,7 +21,7 @@ out vec4 finalColor;
 float viewDistanceAt(ivec2 t)
 {
     t = clamp(t, ivec2(0), textureSize(depthTex, 0) - 1);
-    float d = texelFetch(depthTex, t, 0).r;
+    float d = yetiDepth(texelFetch(depthTex, t, 0).r);
     vec2 ndc = ((vec2(t) + 0.5) * depthTexel - viewRect.xy) / viewRect.zw * 2.0 - 1.0;
     vec4 p = invProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
     return -p.z / p.w;

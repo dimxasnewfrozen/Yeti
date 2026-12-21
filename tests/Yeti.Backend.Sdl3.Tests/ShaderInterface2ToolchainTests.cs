@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Yeti.Tools.Sdl3ShaderSeed;
 
 namespace Yeti.Backend.Sdl3.Tests;
 
@@ -169,7 +170,7 @@ public class ShaderInterface2ToolchainTests
         var embedded = Sdl3ShaderSeed.Native;
         Assert.True(embedded != null, $"No native seed embedded; run tools/sdl3-shader-seed to write {Sdl3ShaderSeed.NativeRepoPath}.");
         var errors = new List<string>();
-        var built = Sdl3ShaderSeed.BuildNative(Sdl3ShaderSeed.NativePrograms(), errors);
+        var built = Sdl3ShaderSeed.BuildNative(Sdl3ShaderSeed.NativePrograms(), errors, EnginePrograms.All(), EnginePrograms.Include);
         Assert.Empty(errors);
         var differences = Sdl3ShaderSeed.Compare(embedded!, built);
         Assert.True(differences.Count == 0, "The native seed is stale; run tools/sdl3-shader-seed:\n" + string.Join("\n", differences));
@@ -182,6 +183,16 @@ public class ShaderInterface2ToolchainTests
             Assert.True(result.Program != null, result.Log);
             Assert.Equal(Sdl3ShaderOrigin.Seed, result.Origin);
             Assert.Equal(Sdl3ShaderTarget.Vulkan, result.Program!.Target);
+        }
+        // M23 A6b: the engine's v1 programs as the native device prepares them (its conventions), served to the v1 shim's
+        // SDL3 toolchain from the same seed.
+        var v1 = new Sdl3ShaderCompiler(new Sdl3ShaderCache(null, embedded), Sdl3ShaderTarget.Spirv);
+        foreach (var program in EnginePrograms.All())
+        {
+            Assert.NotNull(embedded!.KeyOf(Sdl3ShaderSeed.NativeV1Prefix + program.Name));
+            var result = v1.Compile(Sdl3ShaderSeed.Prepare(program, EnginePrograms.Include, GpuConventions.Native));
+            Assert.True(result.Program != null, result.Log);
+            Assert.Equal(Sdl3ShaderOrigin.Seed, result.Origin);
         }
         var other = compiler.Compile(Full("in vec2 vertexPosition; void main() { gl_Position = vec4(vertexPosition, 0.0, 1.0); }",
             "out vec4 finalColor; void main() { finalColor = yetiPushVec4(0); }"));

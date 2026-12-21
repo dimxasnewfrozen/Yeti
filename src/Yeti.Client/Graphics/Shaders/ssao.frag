@@ -47,13 +47,13 @@ ivec2 depthTexelAt(vec2 uv)
 vec3 viewPosAt(vec2 uv)
 {
     ivec2 t = depthTexelAt(uv);
-    return viewPosAt((vec2(t) + 0.5) * depthTexel, texelFetch(texture0, t, 0).r);
+    return viewPosAt((vec2(t) + 0.5) * depthTexel, yetiDepth(texelFetch(texture0, t, 0).r));
 }
 
 void main()
 {
     vec2 uv = (vec2(depthTexelAt(fragTexCoord)) + 0.5) * depthTexel; // this pixel's depth texel, at its centre
-    float depth = texelFetch(texture0, depthTexelAt(uv), 0).r;
+    float depth = yetiDepth(texelFetch(texture0, depthTexelAt(uv), 0).r);
     if (depth >= 1.0)
     {
         finalColor = vec4(1.0); // the sky isn't occluded

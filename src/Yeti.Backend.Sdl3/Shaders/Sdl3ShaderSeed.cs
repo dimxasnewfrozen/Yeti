@@ -100,13 +100,22 @@ internal sealed class Sdl3ShaderSeed
     /// <see cref="ShaderPreprocessor.InjectDefines"/> of the vertex defines, then <see cref="ShaderPreprocessor.Prepare"/>
     /// of both stages with <paramref name="include"/> and <see cref="GpuConventions.Sdl3"/>.
     /// </summary>
-    public static ShaderDesc Prepare(Sdl3SeedProgram program, Func<string, string?> include)
+    public static ShaderDesc Prepare(Sdl3SeedProgram program, Func<string, string?> include) => Prepare(program, include, GpuConventions.Sdl3);
+
+    /// <summary>
+    /// The <see cref="ShaderDesc"/> a device with <paramref name="conventions"/> gets for <paramref name="program"/> (M23 A6b:
+    /// the native backend's v1 programs, <see cref="GpuConventions.Native"/>).
+    /// </summary>
+    public static ShaderDesc Prepare(Sdl3SeedProgram program, Func<string, string?> include, in GpuConventions conventions)
     {
         var vertex = program.VertexDefines.Length > 0 ? ShaderPreprocessor.InjectDefines(program.Vertex, program.VertexDefines) : program.Vertex;
         return new ShaderDesc(
-            ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, program.Defines, include, GpuConventions.Sdl3),
-            ShaderPreprocessor.Prepare(program.Fragment, ShaderStage.Fragment, program.Defines, include, GpuConventions.Sdl3), program.Name);
+            ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, program.Defines, include, conventions),
+            ShaderPreprocessor.Prepare(program.Fragment, ShaderStage.Fragment, program.Defines, include, conventions), program.Name);
     }
+
+    /// <summary>The prefix of the native seed's v1 programs' names (M23 A6b), which share it with the full tier's v2 programs.</summary>
+    public const string NativeV1Prefix = "v1 ";
 
     /// <summary>Compiles <paramref name="programs"/> into a seed. Programs that fail are left out and listed in <paramref name="errors"/>.</summary>
     public static Sdl3ShaderSeed Build(IEnumerable<Sdl3SeedProgram> programs, Func<string, string?> include, List<string> errors)
@@ -142,8 +151,14 @@ internal sealed class Sdl3ShaderSeed
         yield return new NativeSeedProgram("bindless self-test depth", BindlessSelfTest.DepthVertex, BindlessSelfTest.DepthFragment);
     }
 
-    /// <summary>Compiles the full tier's engine programs with <see cref="NativeShaderCompiler"/> into a native seed; failures go to <paramref name="errors"/>.</summary>
-    public static Sdl3ShaderSeed BuildNative(IEnumerable<NativeSeedProgram> programs, List<string> errors)
+    /// <summary>
+    /// Compiles the full tier's engine programs with <see cref="NativeShaderCompiler"/> into a native seed; failures go to
+    /// <paramref name="errors"/>. M23 A6b: with <paramref name="v1Programs"/>, the seed also holds the engine's v1
+    /// programs as the native device's v1 shim compiles them (<see cref="GpuConventions.Native"/>, the SDL3 toolchain,
+    /// named with <see cref="NativeV1Prefix"/>), so the native device's first frames compile nothing.
+    /// </summary>
+    public static Sdl3ShaderSeed BuildNative(IEnumerable<NativeSeedProgram> programs, List<string> errors,
+        IEnumerable<Sdl3SeedProgram>? v1Programs = null, Func<string, string?>? include = null)
     {
         var byName = new SortedDictionary<string, (string, byte[])>(StringComparer.Ordinal);
         foreach (var p in programs)
@@ -152,6 +167,14 @@ internal sealed class Sdl3ShaderSeed
             var result = NativeShaderCompiler.CompileUncached(desc);
             if (result.Program == null) errors.Add(result.Log);
             else if (!byName.TryAdd(p.Name, (NativeShaderCompiler.Key(desc), result.Program.Serialize()))) errors.Add($"Two native seed programs are called '{p.Name}'.");
+        }
+        foreach (var p in v1Programs ?? [])
+        {
+            var desc = Prepare(p, include ?? (_ => null), GpuConventions.Native);
+            var result = Sdl3ShaderCompiler.CompileUncached(desc);
+            if (result.Program == null) errors.Add(result.Log);
+            else if (!byName.TryAdd(NativeV1Prefix + p.Name, (Sdl3ShaderCache.Key(desc), result.Program.Serialize())))
+                errors.Add($"Two native seed programs are called '{NativeV1Prefix + p.Name}'.");
         }
         return new Sdl3ShaderSeed(Sdl3ShaderCompiler.CompilerVersion, byName);
     }

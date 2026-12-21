@@ -1,4 +1,5 @@
 #version 330
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
 
 // Yeti GTAO (M22 S3): ground-truth ambient occlusion (Jimenez et al. 2016, after XeGTAO's formulation). For a few
 // slice directions around the pixel (turned by the 4x4 noise tile), it searches the depth buffer both ways for the
@@ -44,13 +45,13 @@ ivec2 depthTexelAt(vec2 uv)
 vec3 viewPosAt(vec2 uv)
 {
     ivec2 t = depthTexelAt(uv);
-    return viewPosAt((vec2(t) + 0.5) * depthTexel, texelFetch(texture0, t, 0).r);
+    return viewPosAt((vec2(t) + 0.5) * depthTexel, yetiDepth(texelFetch(texture0, t, 0).r));
 }
 
 void main()
 {
     vec2 uv = (vec2(depthTexelAt(fragTexCoord)) + 0.5) * depthTexel;
-    float depth = texelFetch(texture0, depthTexelAt(uv), 0).r;
+    float depth = yetiDepth(texelFetch(texture0, depthTexelAt(uv), 0).r);
     if (depth >= 1.0)
     {
         finalColor = vec4(1.0);

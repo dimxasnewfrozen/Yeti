@@ -2,7 +2,8 @@
 //
 //   dotnet run --project tools/sdl3-shader-seed                 compile the engine's default programs and write
 //                                                               src/Yeti.Backend.Sdl3/Shaders/engine.shaderseed, and
-//                                                               the full tier's v2 programs (M23 A6) into
+//                                                               the full tier's v2 programs (M23 A6) and the engine's
+//                                                               v1 programs in the native conventions (A6b) into
 //                                                               src/Yeti.Backend.Sdl3/Shaders/native.shaderseed
 //   dotnet run --project tools/sdl3-shader-seed -- --verify     compile them and compare with the checked-in seeds:
 //                                                               exit 1 and list the differences if one is stale
@@ -52,7 +53,8 @@ if (path == null || nativePath == null)
 
 var errors = new List<string>();
 var seed = Sdl3ShaderSeed.Build(EnginePrograms.All(), EnginePrograms.Include, errors);
-var native = Sdl3ShaderSeed.BuildNative(EnginePrograms.Native(), errors); // M23 A6: the full tier's programs (NativeShaderCompiler)
+// M23 A6: the full tier's programs (NativeShaderCompiler); A6b: and the engine's v1 programs in the native conventions.
+var native = Sdl3ShaderSeed.BuildNative(EnginePrograms.Native(), errors, EnginePrograms.All(), EnginePrograms.Include);
 foreach (var e in errors) Console.Error.WriteLine("error: " + e);
 if (errors.Count > 0) return 1;
 

@@ -54,7 +54,7 @@ float sunShadow(vec3 p)
     c = vec3(yetiNdcToUv(c.xy), c.z * 0.5 + 0.5);
     if (c.z >= 1.0 || c.x <= 0.0 || c.y <= 0.0 || c.x >= 1.0 || c.y >= 1.0) return 1.0;
     vec4 r = cascadeRect[k];
-    float stored = textureLod(shadowMap, r.xy + c.xy * r.zw, 0.0).r;
+    float stored = yetiDepth(textureLod(shadowMap, r.xy + c.xy * r.zw, 0.0).r);
     float lit = c.z - cascadeBias[k] <= stored ? 1.0 : 0.0;
     float fade = smoothstep(shadowParams.y * 0.9, shadowParams.y, depth);
     return mix(1.0, lit, shadowParams.x * (1.0 - fade));

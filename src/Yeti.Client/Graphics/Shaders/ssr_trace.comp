@@ -1,4 +1,5 @@
 #version 450
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
 #include "yeti_brdf.glsl"
 
 // Yeti screen-space reflections (M22 S4, D-076; SDL3): for each texel of the reflection texture (half or full
@@ -85,7 +86,7 @@ void main()
         return;
     }
     vec4 surface = texelFetch(surfaceTex, pixel, 0);
-    float d = texelFetch(sceneDepth, pixel, 0).r;
+    float d = yetiDepth(texelFetch(sceneDepth, pixel, 0).r);
     float roughness = surface.z;
     float maxRoughness = max(params.z, 1e-3);
     if (surface.w < 0.5 || d >= 1.0 || roughness >= maxRoughness)
