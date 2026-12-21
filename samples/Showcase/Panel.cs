@@ -33,6 +33,7 @@ internal sealed class PanelState
     public Entity Rain, TourButton, MeasureFeature, MeasureFeatureLabel, MeasureButton, MeasureResult, HideButton, Tab;
     // M23b B2: ray-traced shadows, ambient occlusion and reflections (native Vulkan with ray queries; null entities elsewhere).
     public Entity RtShadows, RtAo, RtReflections, RtGi; // M23b B3a: global illumination
+    public Entity Vrs; // M23b B4: variable-rate shading
     public bool UserHidden;
 }
 
@@ -145,6 +146,10 @@ internal static class Panel
                 state.RtGi = Toggle(world, right, "RT global illumination (off: IBL ambient)",
                     rayTracing.Mode != RayTracingMode.Off && rayTracing.GlobalIllumination.Mode != RayTracedEffectMode.Off);
             }
+            // M23b B4: variable-rate shading, only where the device has it.
+            var vrs = a.Resources.Get<VariableRateShading>();
+            if (vrs.Supported)
+                state.Vrs = Toggle(world, right, "Variable-rate shading (native Vulkan)", vrs.Mode != VariableRateShadingMode.Off);
             // M23 A7: static meshes as GPU-culled meshlets (native Vulkan with mesh shaders; elsewhere the classic path).
             state.Meshlets = Toggle(world, right, "GPU meshlets (native Vulkan)", a.Resources.Get<MeshletRendering>().Mode != MeshletRenderingMode.Off);
             // M22 S5: clustered lighting (off: the camera's 8 strongest point lights), its heat map, and the firefly lights.
@@ -353,6 +358,8 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
         if (state.RtShadows.IsAlive)
             Panel.ApplyRayTracing(App.Resources.Get<RayTracing>(), state.RtShadows.Get<UiToggle>().Value, state.RtAo.Get<UiToggle>().Value,
                 state.RtReflections.Get<UiToggle>().Value, state.RtGi.Get<UiToggle>().Value);
+        if (state.Vrs.IsAlive)
+            App.Resources.Get<VariableRateShading>().Mode = state.Vrs.Get<UiToggle>().Value ? VariableRateShadingMode.On : VariableRateShadingMode.Off;
         foliage.Density = state.Density.Get<UiSlider>().Value;
         var stats = foliage.LastFrame;
         if (stats != state.ShownFoliage && App.Time.Frame % 15 == 0)

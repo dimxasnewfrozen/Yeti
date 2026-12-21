@@ -31,6 +31,7 @@ internal static class Measure
         ("rain", "Rain"), ("pbr", "PBR"), ("fog", "Volumetric fog"), ("meshlets", "GPU meshlets"),
         ("rt-shadows", "RT shadows"), ("rt-ao", "RT occlusion"), ("rt-reflections", "RT reflections"), // M23b B2: vs their fallbacks
         ("rt-gi", "RT GI"), // M23b B3a: vs the image-based ambient
+        ("vrs", "Variable-rate shading"), // M23b B4: vs every pixel shaded
     ];
 
     /// <summary>The index of a feature by its <c>--measure</c> name.</summary>
@@ -76,6 +77,7 @@ internal static class Measure
                 "rt-ao" => panel.RtAo,
                 "rt-reflections" => panel.RtReflections,
                 "rt-gi" => panel.RtGi,
+                "vrs" => panel.Vrs,
                 _ => panel.Pbr,
             }),
         };
