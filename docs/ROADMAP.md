@@ -421,7 +421,8 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 4. [x] **A3:** the v1 shim at parity: goldens, self-test and validation on lavapipe.
 5. [x] **A4:** contract v2, the render graph and the portable adapter.
 6. [x] **A5:** bindless and shader interface v2.
-7. [ ] **A6:** frame skeleton and core renderer on v2.
+7. [x] **A6:** the frame runs as one render graph on every backend (`FrameRecorder`); reverse-Z for v1 programs in v2 passes; heap-size settings; the native seed.
+7b. [ ] **A6b:** a camera's whole chain (shadows, scene, post, window) moves to upright, reverse-Z v2 passes at once, and the core features (mesh/lit, shadows, sky/IBL, 2D/text, post, terrain) move to v2 programs.
 8. [ ] **A7:** GPU-driven meshlets and mesh/task shaders (meshoptimizer needs the human's approval first).
 9. [ ] **A8:** docs, goldens, review, then a PR merged on green CI. Native Vulkan becomes the default backend.
 

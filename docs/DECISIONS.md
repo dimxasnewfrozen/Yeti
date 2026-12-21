@@ -1248,3 +1248,13 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
     2. **Per-draw data:** in storage, through a heap buffer index, on the full tier. On the portable tier (GL has no storage), the adapter writes per-draw data into the uniform block.
     3. **Depth textures sampled during a read-only depth pass** rest in `DEPTH_STENCIL_READ_ONLY_OPTIMAL`, which serves both sampling and a read-only attachment; one heap slot.
     4. **Settings and seed:** heap sizes become `WindowConfig` settings (rule 10). A native seed for full-tier engine programs arrives with A6 as engine shaders move to v2.
+- **A6 addendum (frame on the graph):**
+  - **Frame recorder:** `FrameRecorder` turns each frame's recorded device work into one render graph, declaring only resources written during the frame. On the full tier, off-screen and compute passes become real graph passes in v1 conventions, with barriers from the graph. On the portable tier every pass is an island, and the command stream is unchanged.
+  - **Destruction:** handles destroyed while a frame records are freed after the graph runs.
+  - **Settings:** heap sizes are public `WindowConfig` settings, and `native.shaderseed` holds the full-tier engine programs.
+  - **Measured:** on GPU-bound scenes native is about 13 % faster than SDL3 (Showcase meadow 9.1 vs 10.5 ms). CPU-bound Forest is about 15 % slower, due to the shim's per-draw descriptor writes; A6b's per-draw storage and bindless remove those.
+  - **Why A6b:** the core couldn't move feature by feature. Shared images (the shadow atlas, the IBL atlas, scene depth and HDR) would flip or break for v1 readers, so A6b switches a camera's whole chain at once.
+  - **Answers for A6b:**
+    1. The window and back buffer become graph resources, top-row-first on the full tier, presented without the flip.
+    2. Per-draw records live in a per-frame storage buffer carved from the frame ring. Its heap buffer index and a draw offset go in push constants (A5 answer 2).
+    3. v1 shaders that stay until B5 (foliage, particles, fog, decals, impostors and the rest) may get a small conventions define on the full tier (`YETI_V2_TARGET`: row order and reverse-Z), so they can read and write moved images.
