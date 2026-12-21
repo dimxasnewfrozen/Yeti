@@ -411,7 +411,7 @@ This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a
 
 **Out of scope (M23):** hardware ray tracing, mesh shaders, bindless resources and variable-rate shading. SDL_gpu doesn't expose them.
 
-## M23a: Renderer v2 on native Vulkan (in progress; D-077)
+## M23a: Renderer v2 on native Vulkan ✅ (D-077; PR #12, merged 2026-12-21)
 Native Vulkan becomes the primary backend on Windows and Linux. It uses a device contract designed for modern Vulkan: bindless resources, a render graph, timeline sync and GPU timestamps. raylib/GL is frozen, and SDL3 is the portable path for macOS. Design: `docs/design/native-vulkan.md`.
 
 0. [x] **Tech-debt cleanup:** dead code, deprecated shims and stale docs from earlier pivots.
@@ -429,7 +429,7 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 8b. [x] **A7b:** validation fixes (explicit layout on local arrays rewritten by `SpirvLayout.Fix`; per-attachment-count fragment modules; lavapipe's push-constant quirk; CI now catches the native backend's `Vulkan Validation:` messages), plus a performance investigation. Native is GPU-bound on the v2 twins' fragment cost (Forest about 16 % slower; on par with v2 off), so **native stays opt-in at M23a's merge** (the human's rule: flip only at parity; the default stays raylib).
 9. [x] **A8:** docs, goldens (native re-baseline after the human looks), review, then a PR merged on green CI. Native Vulkan is available with `--backend vulkan`; the default backend stays as it is (raylib).
 
-## M23b: Ray tracing and the rest of the migration (planned; D-077)
+## M23b: Ray tracing and the rest of the migration (in progress; D-077)
 0a. [ ] **B0a: v2 fragment path:** per-draw records as uniform data for the fragment stage (dynamic-offset UBO at set 1, binding 1), combined image-sampler heap slots for a texture's own sampler, and texel-fetch shadow taps. Re-measure, and **make native the default backend once it is at or below SDL3**.
 0. [ ] **B0: meshlet tuning:** two-pass Hi-Z occlusion (no popping), the compute + `drawIndexedIndirectCount` fallback for GPUs without mesh shaders, imported meshlets in Debug assets, and a cheaper instanced normal matrix. Then reconsider `MeshletRendering`'s default.
 1. [ ] **B1:** acceleration structures.
