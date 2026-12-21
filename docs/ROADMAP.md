@@ -430,7 +430,7 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 9. [x] **A8:** docs, goldens (native re-baseline after the human looks), review, then a PR merged on green CI. Native Vulkan is available with `--backend vulkan`; the default backend stays as it is (raylib).
 
 ## M23b: Ray tracing and the rest of the migration (in progress; D-077)
-0a. [ ] **B0a: v2 fragment path:** per-draw records as uniform data for the fragment stage (dynamic-offset UBO at set 1, binding 1), combined image-sampler heap slots for a texture's own sampler, and texel-fetch shadow taps. Re-measure, and **make native the default backend once it is at or below SDL3**.
+0a. [x] **B0a: v2 fragment path:** per-draw records as uniform blocks (set 2, 256-byte aligned; task, mesh and compute read them by address), combined image-sampler heap slots, texel-fetch shadow taps. Native now matches or beats SDL3 (Forest 1.55 vs 1.61 ms, 1080p 2.52 vs 2.73 ms; Showcase 11.84 vs 12.25 ms), so **native Vulkan is the default on Windows/Linux** (SDL3 below the baseline and on macOS; raylib on request).
 0. [ ] **B0: meshlet tuning:** two-pass Hi-Z occlusion (no popping), the compute + `drawIndexedIndirectCount` fallback for GPUs without mesh shaders, imported meshlets in Debug assets, and a cheaper instanced normal matrix. Then reconsider `MeshletRendering`'s default.
 1. [ ] **B1:** acceleration structures.
 2. [ ] **B2:** ray-traced shadows, reflections and AO, with the M22 fallbacks.

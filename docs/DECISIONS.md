@@ -1307,3 +1307,16 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **The human's rule applied:** native stays opt-in (`--backend vulkan`) at M23a's merge, and SDL3 stays the default. The fragment-path redesign (per-draw uniform data for the fragment stage, combined image-sampler heap slots, texel-fetch shadow taps) is M23b B0a. The default flips there, once native is at or below SDL3.
 - **Default backend, corrected (2026-12-21):** the default is still **raylib**. `ClientPlugin.DefaultBackend()` never flipped after M20, and the D-074 note says raylib stayed the default. The A7b addendum's "SDL3 stays the default" should read "the default stays raylib". Native Vulkan is opt-in at M23a's merge. B0a revisits the default for Windows/Linux once native is at or below SDL3 (D-077 Q4: native default there; SDL3 on macOS and below the baseline). The settings menu now labels the two Vulkan paths "Vulkan (SDL3)" and "Vulkan (native)".
 - **M23a merged (2026-12-21, PR #12):** the human approved `yeti-goldens/m23a-vulkan` as the native golden reference. It differs from SDL3 only in edge ties in the three window-drawn scenes.
+- **B0a addendum (v2 fragment path; default flip, 2026-12-21):**
+  - **Draw records are uniform blocks** at set 2, binding 0, std430 (`uniformBufferStandardLayout`, now in the baseline), bound per draw at a 256-byte-aligned dynamic offset into the frame ring. They're at set 2, not set 1 binding 1, so each ring chunk's single uniform set serves frame constants and records even when they're in different chunks. Task, mesh and compute stages read the record through its buffer device address (push words 0–1).
+  - **Combined image-sampler slots** at heap binding 4, fixed at 16,384 (glslang's I/O mapper rejects an unsized combined-sampler array), made per (texture, sampler) on first use.
+  - **Texel-fetch shadow taps** on the native tier, bit-identical on the reference GPU.
+  - **Measured** (interleaved medians, RTX 4060 laptop):
+    - Forest overview: native 1.55 vs SDL3 1.61 ms at 1600×900; 2.52 vs 2.73 ms at 1080p.
+    - Showcase meadow, meshlets off: 11.84 vs 12.25 ms.
+    - Remaining v2 cost on Forest: about 0.07 ms GPU, resolution-independent.
+  - **D-077 Q4 applied: native Vulkan is the default** on Windows/Linux when `WindowConfig.Backend` is null. SDL3 is used below the baseline, without a driver, and on macOS; raylib only on request.
+    - One internal `DefaultBackend` factory serves `ClientPlugin`, importers and `ClientBackends`, which registers vulkan, sdl3 and raylib.
+    - `Yeti.Client` references all three backends (compile-private), so games ship their natives. SDL3 still uses raylib for audio and decoding (audit E1).
+    - Showcase meshlets are opt-in (`--meshlets on`) until B0's Hi-Z.
+  - **Goldens:** the machine's display scaling changed after the M22/M23a references, which shifts the UI size in the 7 `sandbox3d-*`/`forest-editor` scenes on every backend. The unchanged pre-B0a build captured today matches B0a's captures, so `m23b-b0a-{raylib,sdl3,vulkan,showcase-vulkan}` are the references from here.
