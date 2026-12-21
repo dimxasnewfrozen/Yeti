@@ -20,10 +20,10 @@ namespace Yeti.Backend.Sdl3;
 internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3ShaderSeed? seed = null)
 {
     /// <summary>The graphics compiler options, as they enter the cache key.</summary>
-    public const string Options = "glsl460;vulkan1.3;spv1.6;AutoMapLocations;SpvRules|VulkanRules;link+MapIO;opt;contract-v2";
+    public const string Options = "glsl460;vulkan1.3;spv1.6;AutoMapLocations;SpvRules|VulkanRules;link+MapIO;opt;contract-v2;layout-fix";
 
     /// <summary>The compute compiler options, as they enter the cache key.</summary>
-    public const string ComputeOptions = "glsl460;compute;vulkan1.3;spv1.6;SpvRules|VulkanRules;opt;contract-v2";
+    public const string ComputeOptions = "glsl460;compute;vulkan1.3;spv1.6;SpvRules|VulkanRules;opt;contract-v2;layout-fix";
 
     /// <summary>The SPIR-V version word of the output (1.6).</summary>
     public const uint SpirvVersion = 0x00010600;
@@ -72,8 +72,12 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
     public static string ComputeKey(in ComputeShaderDesc desc) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         "yeti-native-compute\n" + Sdl3ShaderCompiler.TargetKey(Sdl3ShaderTarget.Vulkan) + "\n" + Sdl3ShaderCompiler.CompilerVersion + "\n" + ComputeOptions + "\n" + desc.Source)));
 
-    /// <summary>Compiles a prepared v2 program with glslang, without any cache.</summary>
-    public static Sdl3ShaderResult CompileUncached(in ShaderDesc desc)
+    /// <summary>
+    /// Compiles a prepared v2 program with glslang, without any cache. With <paramref name="validate"/>, SPIRV-Tools'
+    /// validator (the one inside glslang, the Vulkan 1.3 environment) checks the optimized SPIR-V too, as the validation
+    /// layers do at <c>vkCreateShaderModule</c>, and anything it reports fails the compile (tests only: it costs time).
+    /// </summary>
+    public static Sdl3ShaderResult CompileUncached(in ShaderDesc desc, bool validate = false)
     {
         var name = desc.Name ?? "shader";
         if (string.IsNullOrWhiteSpace(desc.VertexSource) || string.IsNullOrWhiteSpace(desc.FragmentSource)) return Fail($"{name}: a stage has no source.");
@@ -90,10 +94,8 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
             using var mapper = new GL.Mapper();
             using var resolver = new GL.Resolver(program, GL.ShaderStage.Vertex);
             if (!program.MapIO(mapper, resolver)) return Fail($"{name}: I/O mapping: " + Log(program.GetInfoLog(), program.GetDebugLog()));
-            var options = new GL.SPIRVOptions { disableOptimizer = false, optimizeSize = false, generateDebugInfo = false, stripDebugInfo = false };
-            if (!program.GenerateSPIRV(out vertexWords, GL.ShaderStage.Vertex, options) || !program.GenerateSPIRV(out fragmentWords, GL.ShaderStage.Fragment, options)
-                || vertexWords.Length == 0 || fragmentWords.Length == 0)
-                return Fail($"{name}: SPIR-V generation: " + program.GetSPIRVMessages());
+            if (Generate(program, GL.ShaderStage.Vertex, validate, out vertexWords) is { } vertexError) return Fail($"{name}: vertex SPIR-V: {vertexError}");
+            if (Generate(program, GL.ShaderStage.Fragment, validate, out fragmentWords) is { } fragmentError) return Fail($"{name}: fragment SPIR-V: {fragmentError}");
         }
         SpirvStageInfo vertex, fragment;
         try
@@ -112,8 +114,8 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
         return new Sdl3ShaderResult(new Sdl3CompiledProgram(Stage(vertexWords), Stage(fragmentWords), reflection, Sdl3ShaderTarget.Vulkan), "", Sdl3ShaderOrigin.Compiled);
     }
 
-    /// <summary>Compiles a prepared v2 compute shader with glslang, without any cache.</summary>
-    public static Sdl3ComputeResult CompileComputeUncached(in ComputeShaderDesc desc)
+    /// <summary>Compiles a prepared v2 compute shader with glslang, without any cache (<paramref name="validate"/>: as <see cref="CompileUncached"/>).</summary>
+    public static Sdl3ComputeResult CompileComputeUncached(in ComputeShaderDesc desc, bool validate = false)
     {
         var name = desc.Name ?? "compute shader";
         if (string.IsNullOrWhiteSpace(desc.Source)) return FailCompute($"{name}: no source.");
@@ -124,9 +126,7 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
         {
             program.AddShader(shader);
             if (!program.Link(Messages)) return FailCompute($"{name}: link: " + Log(program.GetInfoLog(), program.GetDebugLog()));
-            var options = new GL.SPIRVOptions { disableOptimizer = false, optimizeSize = false, generateDebugInfo = false, stripDebugInfo = false };
-            if (!program.GenerateSPIRV(out words, GL.ShaderStage.Compute, options) || words.Length == 0)
-                return FailCompute($"{name}: SPIR-V generation: " + program.GetSPIRVMessages());
+            if (Generate(program, GL.ShaderStage.Compute, validate, out words) is { } spirvError) return FailCompute($"{name}: SPIR-V: {spirvError}");
         }
         SpirvStageInfo info;
         try
@@ -147,7 +147,7 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
     }
 
     /// <summary>The mesh-shader compiler options (M23 A7), as they enter the cache key.</summary>
-    public const string MeshOptions = "glsl460;mesh;vulkan1.3;spv1.6;SpvRules|VulkanRules;link+MapIO;opt;contract-v2";
+    public const string MeshOptions = "glsl460;mesh;vulkan1.3;spv1.6;SpvRules|VulkanRules;link+MapIO;opt;contract-v2;layout-fix";
 
     /// <summary>
     /// Compiles a prepared mesh-shader program (M23 A7: the task stage, if any, the mesh stage and the fragment stage, from
@@ -203,8 +203,11 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
     /// <summary>The key the task stage of the mesh program under <paramref name="meshKey"/> is stored under.</summary>
     public static string TaskKey(string meshKey) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("yeti-native-task\n" + meshKey)));
 
-    /// <summary>Compiles a prepared mesh program with glslang, without any cache: one linked program, so the mesh outputs and fragment inputs match by name.</summary>
-    public static NativeMeshResult CompileMeshUncached(string? task, string mesh, string fragment, string? name)
+    /// <summary>
+    /// Compiles a prepared mesh program with glslang, without any cache: one linked program, so the mesh outputs and
+    /// fragment inputs match by name (<paramref name="validate"/>: as <see cref="CompileUncached"/>).
+    /// </summary>
+    public static NativeMeshResult CompileMeshUncached(string? task, string mesh, string fragment, string? name, bool validate = false)
     {
         name ??= "mesh program";
         if (string.IsNullOrWhiteSpace(mesh) || string.IsNullOrWhiteSpace(fragment)) return FailMesh($"{name}: a stage has no source.");
@@ -226,11 +229,9 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
                 using var mapper = new GL.Mapper();
                 using var resolver = new GL.Resolver(program, GL.ShaderStage.Mesh);
                 if (!program.MapIO(mapper, resolver)) return FailMesh($"{name}: I/O mapping: " + Log(program.GetInfoLog(), program.GetDebugLog()));
-                var options = new GL.SPIRVOptions { disableOptimizer = false, optimizeSize = false, generateDebugInfo = false, stripDebugInfo = false };
-                if ((ts != null && (!program.GenerateSPIRV(out taskWords, GL.ShaderStage.Task, options) || taskWords.Length == 0))
-                    || !program.GenerateSPIRV(out meshWords, GL.ShaderStage.Mesh, options) || !program.GenerateSPIRV(out fragmentWords, GL.ShaderStage.Fragment, options)
-                    || meshWords.Length == 0 || fragmentWords.Length == 0)
-                    return FailMesh($"{name}: SPIR-V generation: " + program.GetSPIRVMessages());
+                if (ts != null && Generate(program, GL.ShaderStage.Task, validate, out taskWords) is { } taskSpirvError) return FailMesh($"{name}: task SPIR-V: {taskSpirvError}");
+                if (Generate(program, GL.ShaderStage.Mesh, validate, out meshWords) is { } meshError) return FailMesh($"{name}: mesh SPIR-V: {meshError}");
+                if (Generate(program, GL.ShaderStage.Fragment, validate, out fragmentWords) is { } fragmentError) return FailMesh($"{name}: fragment SPIR-V: {fragmentError}");
             }
             try
             {
@@ -249,6 +250,21 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
         {
             ts?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Generates one linked stage's SPIR-V (optimized): null when it worked, else what went wrong. With
+    /// <paramref name="validate"/>, glslang's SPIRV-Tools validator and <see cref="SpirvLayout.Find"/> check it too. Local
+    /// arrays glslang gave a block's explicit layout are repaired first (<see cref="SpirvLayout.Fix(uint[])"/>).
+    /// </summary>
+    private static string? Generate(GL.Program program, GL.ShaderStage stage, bool validate, out uint[] words)
+    {
+        var options = new GL.SPIRVOptions { disableOptimizer = false, optimizeSize = false, generateDebugInfo = false, stripDebugInfo = false, validate = validate };
+        if (!program.GenerateSPIRV(out words, stage, options) || words.Length == 0) return "generation failed: " + program.GetSPIRVMessages();
+        words = SpirvLayout.Fix(words, out var unfixed); // M23 A7b: local arrays that glslang gave a block's layout (VUID-StandaloneSpirv-None-10684)
+        if (!validate) return null;
+        if (program.GetSPIRVMessages() is { Length: > 0 } messages && messages.Contains("error", StringComparison.OrdinalIgnoreCase)) return messages.Trim();
+        return SpirvLayout.Find(words) is { } wrong ? wrong + (unfixed == null ? "" : " (not repaired: " + unfixed + ")") : null;
     }
 
     private static NativeMeshResult FailMesh(string log) => new(null, log, Sdl3ShaderOrigin.Failed);
