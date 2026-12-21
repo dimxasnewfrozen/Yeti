@@ -12,19 +12,21 @@ namespace Yeti.Graphics;
 internal readonly record struct RecordMember(string Name, UniformType Type, int Count = 1, string? CountMacro = null);
 
 /// <summary>
-/// A GLSL struct laid out with std430's rules (M23 A6c): the offsets and the size the C# writers use, and the struct's
-/// declaration, generated from the same member list so the two never disagree. Scalars align to 4, <c>vec2</c> to 8,
-/// <c>vec3</c>, <c>vec4</c> and <c>mat4</c> to 16; an array's stride is its element's size rounded up to its alignment
-/// (so <c>vec3[]</c> has 16, <c>float[]</c> 4); the struct's size is rounded up to 16. Pure.
+/// A GLSL struct or uniform block laid out with std430's rules, or std140's (M23 A6c): the offsets and the size the C#
+/// writers use, and the declaration, generated from the same member list so the two never disagree. Scalars align to 4,
+/// <c>vec2</c> to 8, <c>vec3</c>, <c>vec4</c> and <c>mat4</c> to 16; an array's stride is its element's size rounded up to
+/// its alignment under std430 (so <c>vec3[]</c> has 16, <c>float[]</c> 4) and to 16 under std140 (<c>float[]</c> 16 too);
+/// the size is rounded up to 16. Pure.
 /// </summary>
 internal sealed class Std430Layout
 {
     private readonly Dictionary<string, int> _byName = new(StringComparer.Ordinal);
 
-    /// <summary>Lays out <paramref name="members"/> as the struct <paramref name="name"/>.</summary>
-    public Std430Layout(string name, IReadOnlyList<RecordMember> members)
+    /// <summary>Lays out <paramref name="members"/> as the struct (or block) <paramref name="name"/>; <paramref name="std140"/>: a uniform block's rules.</summary>
+    public Std430Layout(string name, IReadOnlyList<RecordMember> members, bool std140 = false)
     {
         Name = name;
+        Std140 = std140;
         Members = members;
         Offsets = new int[members.Count];
         Strides = new int[members.Count];
@@ -34,6 +36,7 @@ internal sealed class Std430Layout
             var m = members[i];
             var (size, align) = SizeAlign(m.Type);
             var array = IsArray(m);
+            if (array && std140) align = 16;
             var stride = array ? Align(size, align) : size;
             offset = Align(offset, align);
             Offsets[i] = offset;
@@ -46,6 +49,9 @@ internal sealed class Std430Layout
 
     /// <summary>The struct's GLSL name.</summary>
     public string Name { get; }
+
+    /// <summary>Whether it is laid out with std140's rules (a uniform block).</summary>
+    public bool Std140 { get; }
 
     /// <summary>The members, in order.</summary>
     public IReadOnlyList<RecordMember> Members { get; }
@@ -98,10 +104,17 @@ internal sealed class Std430Layout
     };
 
     /// <summary>The struct's GLSL declaration (std430 by its use in a buffer block).</summary>
-    public string Declaration()
+    public string Declaration() => Declare("struct " + Name, "};\n");
+
+    /// <summary>The uniform block's GLSL declaration at <paramref name="set"/> and <paramref name="binding"/>, as <paramref name="instance"/>.</summary>
+    public string BlockDeclaration(int set, int binding, string instance) => Declare(
+        "layout(set = " + set.ToString(CultureInfo.InvariantCulture) + ", binding = " + binding.ToString(CultureInfo.InvariantCulture) + ", std140) uniform " + Name,
+        "} " + instance + ";\n");
+
+    private string Declare(string head, string tail)
     {
         var b = new StringBuilder();
-        b.Append("struct ").Append(Name).Append("\n{\n");
+        b.Append(head).Append("\n{\n");
         foreach (var m in Members)
         {
             b.Append("    ").Append(Glsl(m.Type)).Append(' ').Append(m.Name);
@@ -109,7 +122,7 @@ internal sealed class Std430Layout
                 b.Append('[').Append(m.CountMacro ?? m.Count.ToString(CultureInfo.InvariantCulture)).Append(']');
             b.Append(";\n");
         }
-        b.Append("};\n");
+        b.Append(tail);
         return b.ToString();
     }
 }
@@ -174,13 +187,13 @@ internal enum V2ProgramKind
 /// <summary>
 /// The v2 program an engine program draws with on the full tier (M23 A6c, D-077): the same GLSL compiled against shader
 /// interface v2 (<see cref="LitInterface2"/>), with the transcoders that carry the v1 program's per-view and per-draw
-/// uniform values into its records, and its view record cached for the frame.
+/// uniform values into its view constants and draw records, and its view constants cached until the view changes.
 /// </summary>
 internal sealed class V2Twin
 {
     /// <summary>
     /// Makes the twin of <paramref name="program"/> (its v1 reflection plans the copies), compiled with the light limits
-    /// in <paramref name="defines"/> (<c>Lighting.FreezeDefines</c>), which size the view record's arrays.
+    /// in <paramref name="defines"/> (<c>Lighting.FreezeDefines</c>), which size the view constants' arrays.
     /// </summary>
     public V2Twin(GpuShader shader, V2ProgramKind kind, bool skinned, GpuProgram program, string defines)
     {
@@ -195,7 +208,7 @@ internal sealed class V2Twin
         Draw = new BlockTranscoder(LitInterface2.DrawLayout, program.Reflection, LitInterface2.DrawFromBlock);
     }
 
-    /// <summary>The view record's layout at the program's light limits (lit programs), or null.</summary>
+    /// <summary>The view constants' layout at the program's light limits (lit programs, std140), or null.</summary>
     public Std430Layout? ViewLayout { get; }
 
     /// <summary>The v2 program (<see cref="IGpuDevice2.CreateShader2"/>).</summary>
@@ -207,32 +220,26 @@ internal sealed class V2Twin
     /// <summary>Whether it is a skinned variant.</summary>
     public bool Skinned { get; }
 
-    /// <summary>The view record's copy from the v1 block (lit programs), or null.</summary>
+    /// <summary>The view constants' copy from the v1 block (lit programs), or null.</summary>
     public BlockTranscoder? View { get; }
 
     /// <summary>The draw record's per-surface values from the v1 block.</summary>
     public BlockTranscoder Draw { get; }
 
-    /// <summary>The view record written for <see cref="ViewVersion"/> in <see cref="ViewFrame"/>, if any.</summary>
-    public RecordRef ViewRecord = RecordRef.None;
+    /// <summary>The view constants copied from the v1 block (lit programs): <see cref="ViewLayout"/>'s bytes.</summary>
+    public byte[] ViewBytes = [];
 
-    /// <summary>The v1 program's <see cref="GpuProgram.ViewVersion"/> the view record holds.</summary>
+    /// <summary>The v1 program's <see cref="GpuProgram.ViewVersion"/> <see cref="ViewBytes"/> hold; -1: not copied yet.</summary>
     public int ViewVersion = -1;
-
-    /// <summary>The device frame the view record was written in (the ring starts over each frame).</summary>
-    public long ViewFrame = -1;
-
-    /// <summary>The command list the view record was written through (its ring).</summary>
-    public object? ViewList;
 }
 
 /// <summary>
 /// Shader interface v2 for the engine's mesh programs (M23 A6c, D-077 A6 answer 2; docs/design/native-vulkan.md D4, D8):
-/// the lit and shadow shaders compiled for the full tier read their per-draw values from a draw record and their per-view
-/// lighting from a view record, both std430 structs in a per-frame storage buffer carved from the frame ring
-/// (<see cref="RecordArena"/>), named by heap index and record index in push constants: words 0–1 the draw record, 2–3
-/// the view record. Textures, samplers, the light clusters and the fog come through the heap by indices in the draw
-/// record. The GLSL sources are the v1 ones: their uniform declarations sit under <c>#ifndef YETI_V2</c>, and the
+/// the lit and shadow shaders compiled for the full tier read their per-draw values from a draw record, a std430 struct in a
+/// per-frame storage buffer carved from the frame ring (<see cref="RecordArena"/>) named by its heap index and record
+/// index in push constants (words 0–1), and their per-view lighting from the view constants, set 1's uniform block (std140,
+/// in the frame ring with a dynamic offset: design D4's frame and view constants), which the uniform path reads fastest in
+/// every fragment. Textures, samplers, the light clusters and the fog come through the heap by indices in the draw record. The GLSL sources are the v1 ones: their uniform declarations sit under <c>#ifndef YETI_V2</c>, and the
 /// includes generated here (<c>yeti_v2_draw.glsl</c>, <c>yeti_v2_lit.glsl</c>, and a v2 <c>yeti_platform.glsl</c>)
 /// define each old name as a macro over the records. Custom user shaders (GLSL 330) keep the v1 path.
 /// </summary>
@@ -248,16 +255,16 @@ internal sealed class V2Twin
 /// </remarks>
 internal static class LitInterface2
 {
-    /// <summary>The push-constant words of a v2 mesh draw: the draw record's heap buffer and index, the view record's.</summary>
-    public const int DrawBufferWord = 0, DrawIndexWord = 1, ViewBufferWord = 2, ViewIndexWord = 3;
+    /// <summary>The push-constant words of a v2 mesh draw: the draw record's heap buffer and index.</summary>
+    public const int DrawBufferWord = 0, DrawIndexWord = 1;
 
-    /// <summary>The bytes of push constants a mesh draw sets (words 0–3).</summary>
-    public const int PushBytes = 16;
+    /// <summary>The bytes of push constants a mesh draw sets (words 0–1).</summary>
+    public const int PushBytes = 8;
 
     /// <summary>The generated include with the draw record.</summary>
     public const string DrawInclude = "yeti_v2_draw.glsl";
 
-    /// <summary>The generated include with the view record.</summary>
+    /// <summary>The generated include with the view constants.</summary>
     public const string LitInclude = "yeti_v2_lit.glsl";
 
     /// <summary>The v1 texture units a draw record names, in its <c>yetiTextures</c>/<c>yetiSamplers</c> arrays (unit = index).</summary>
@@ -304,8 +311,8 @@ internal static class LitInterface2
     private static readonly Dictionary<string, Std430Layout> ViewLayouts = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The view record (<c>YetiLitViewRecord</c>, yeti_lighting.glsl's per-view uniforms in their declared types) at the
-    /// light limits <paramref name="defines"/> sets (<c>#define MAX_POINT 8</c> and the like; a limit it doesn't set takes
+    /// The view constants (<c>YetiLitViewBlock</c>, set 1's uniform block, std140: yeti_lighting.glsl's per-view uniforms in
+    /// their declared types) at the light limits <paramref name="defines"/> sets (<c>#define MAX_POINT 8</c> and the like; a limit it doesn't set takes
     /// yeti_lighting.glsl's default). Cached per defines.
     /// </summary>
     public static Std430Layout ViewLayout(string defines)
@@ -315,7 +322,7 @@ internal static class LitInterface2
         var members = new List<RecordMember>(ViewMembers.Length);
         foreach (var m in ViewMembers)
             members.Add(m.CountMacro is { } macro ? m with { Count = limits.TryGetValue(macro, out var n) ? n : m.Count } : m);
-        layout = new Std430Layout("YetiLitViewRecord", members);
+        layout = new Std430Layout("YetiLitViewBlock", members, std140: true);
         ViewLayouts[defines] = layout;
         return layout;
     }
@@ -371,9 +378,23 @@ internal static class LitInterface2
 
         """;
 
-    /// <summary>The view record's include: the struct (arrays sized by the light-limit macros), its heap alias, <c>yetiLitView</c> and the macros.</summary>
-    public static string LitGlsl => _litGlsl ??= RecordGlsl(ViewLayout(""), "YETI_V2_LIT_GLSL", "yetiLitViews", "yetiLitView", ViewBufferWord, ViewIndexWord, "",
-        skip: [], prefix: DefaultLimits);
+    /// <summary>
+    /// The view constants' include: set 1's uniform block (std140, arrays sized by the light-limit macros) declared as
+    /// <c>yetiLitView</c> in place of the prelude's frame block, and a macro per v1 name it carries.
+    /// </summary>
+    public static string LitGlsl => _litGlsl ??= ViewGlsl();
+
+    private static string ViewGlsl()
+    {
+        var layout = ViewLayout("");
+        var b = new StringBuilder();
+        b.Append("// yetiLitView: generated by Yeti (M23 A6c), the view constants of shader interface v2's engine mesh programs (set 1).\n");
+        b.Append("#ifndef YETI_V2_LIT_GLSL\n#define YETI_V2_LIT_GLSL\n").Append(DefaultLimits);
+        b.Append(layout.BlockDeclaration(ShaderInterface2.FrameSet, 0, "yetiLitView"));
+        foreach (var m in layout.Members) b.Append("#define ").Append(m.Name).Append(" (yetiLitView.").Append(m.Name).Append(")\n");
+        b.Append("#endif\n");
+        return b.ToString();
+    }
 
     private const string DefaultLimits = """
         #ifndef MAX_DIRECTIONAL
@@ -402,7 +423,7 @@ internal static class LitInterface2
 
     /// <summary>
     /// <c>yeti_platform.glsl</c> for the full tier's v2 mesh programs: the native v1 conventions (<c>YETI_V2_TARGET</c>,
-    /// reverse-Z depth decoded by <c>yetiDepth</c>), with <c>flipFacing</c> from the view record and <c>yetiFragCoord</c>
+    /// reverse-Z depth decoded by <c>yetiDepth</c>), with <c>flipFacing</c> from the view constants and <c>yetiFragCoord</c>
     /// through the draw record's flip, so a v2 program dithers, faces and decodes exactly as its v1 twin does in the same
     /// pass. <c>yetiNdcToUv</c> is the prelude's (the same text as the native v1 one).
     /// </summary>
@@ -442,7 +463,7 @@ internal static class LitInterface2
         b.Append("// ").Append(accessor).Append(": generated by Yeti (M23 A6c), a record of shader interface v2's engine mesh programs.\n");
         b.Append("#ifndef ").Append(guard).Append("\n#define ").Append(guard).Append('\n').Append(prefix);
         b.Append(layout.Declaration());
-        b.Append("layout(set = 0, binding = 3, std430) readonly buffer ").Append(layout.Name).Append("s { ").Append(layout.Name).Append(" records[]; } ")
+        b.Append("layout(set = 0, binding = 3, std430) readonly restrict buffer ").Append(layout.Name).Append("s { ").Append(layout.Name).Append(" records[]; } ")
             .Append(buffers).Append("[];\n");
         b.Append("#define ").Append(accessor).Append(" (").Append(buffers).Append("[yetiPushU32(").Append(bufferWord.ToString(CultureInfo.InvariantCulture))
             .Append(")].records[yetiPushU32(").Append(indexWord.ToString(CultureInfo.InvariantCulture)).Append(")])\n");
@@ -512,7 +533,7 @@ internal static class LitInterface2
     /// <summary>Every member index of <paramref name="layout"/>.</summary>
     public static int[] AllMembers(Std430Layout layout) => [.. Enumerable.Range(0, layout.Members.Count)];
 
-    /// <summary>The view record's members, with yeti_lighting.glsl's default limits (the counts the defines replace).</summary>
+    /// <summary>The view constants' members, with yeti_lighting.glsl's default limits (the counts the defines replace).</summary>
     private static readonly RecordMember[] ViewMembers =
     [
         new("viewPos", UniformType.Vec3),

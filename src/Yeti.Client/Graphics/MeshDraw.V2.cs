@@ -8,9 +8,10 @@ namespace Yeti.Graphics;
 /// <summary>
 /// M23 A6c (D-077 A6 answer 2): mesh draws on v2 programs on the full tier. A program with a v2 twin
 /// (<see cref="GpuProgram.V2"/>: the built-in lit and shadow shaders) drawn through a command list that can draw v2
-/// programs (<see cref="ICommandListV2"/>: the frame recorder on the native device) writes one draw record and, for lit
-/// programs, a view record per view, both in a per-frame storage arena carved from the frame ring
-/// (<see cref="RecordArena"/>), and draws with four words of push constants naming them. Textures, samplers, the light
+/// programs (<see cref="ICommandListV2"/>: the frame recorder on the native device) writes one draw record in a per-frame
+/// storage arena carved from the frame ring (<see cref="RecordArena"/>) and draws with two words of push constants naming
+/// it; lit programs read the view's lighting from set 1's uniform block, the view constants, set once per pass and view
+/// (design D4: set 1 holds the frame and view constants). Textures, samplers, the light
 /// clusters and the fog are heap indices in the draw record, so there are no per-draw texture bindings, uniform pushes or
 /// descriptor writes; the camera's resources other passes write are declared once per section (<see cref="ICommandListV2.UseHeap"/>).
 /// Everything else (the portable tier, custom user shaders, terrain, foliage) keeps the v1 path.
@@ -18,7 +19,6 @@ namespace Yeti.Graphics;
 internal sealed partial class MeshDraw
 {
     private readonly RecordArena _drawArena = new(LitInterface2.DrawLayout.Size);
-    private RecordArena? _viewArena;
     private ICommandListV2? _v2;
     private bool _v2Declared, _v2CameraDirty = true;
     private readonly int[] _cameraTextures = new int[LitInterface2.Units], _cameraSamplers = new int[LitInterface2.Units];
@@ -28,6 +28,9 @@ internal sealed partial class MeshDraw
     private readonly HeapUse[] _heapUses = new HeapUse[12];
     private int _heapUseCount;
     private readonly byte[] _push = new byte[LitInterface2.PushBytes];
+    private readonly byte[] _record = new byte[LitInterface2.DrawLayout.Size]; // built here, copied into the ring at once
+    private V2Twin? _passView; // the twin whose view constants the open pass has, and their version
+    private int _passViewVersion;
 
     private static readonly int OffMvp = LitInterface2.DrawLayout.OffsetOf("mvp"), OffModel = LitInterface2.DrawLayout.OffsetOf("matModel"),
         OffNormal = LitInterface2.DrawLayout.OffsetOf("matNormal"), OffView = LitInterface2.DrawLayout.OffsetOf("matView"),
@@ -57,6 +60,7 @@ internal sealed partial class MeshDraw
         _fragCoordFlip = onWindow ? new Vector4(-1f, targetHeight, 0, 0) : new Vector4(1f, 0f, 0, 0);
         _v2CameraDirty = true;
         _v2Declared = false;
+        _passView = null;
     }
 
     /// <summary>The camera's v2-side resources changed (shadow maps, IBL, clusters, fog, reflections, last frame's bones).</summary>
@@ -180,7 +184,8 @@ internal sealed partial class MeshDraw
             cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
 
         var frame = _device!.Frame;
-        var draw = _drawArena.Allocate(cmd, device, frame, out var data);
+        var data = _record.AsSpan();
+        data.Clear();
         ref readonly var projection = ref _view.Projection; // v1's matrices: the pass's depth range stores them reversed
         if (instanced)
         {
@@ -220,13 +225,12 @@ internal sealed partial class MeshDraw
             samplers[t.Unit] = (int)(t.Sampler.IsNull ? device.SamplerHeapIndexOf(t.Texture) : device.HeapIndexOf(t.Sampler)).Value;
         }
         _cameraBuffers.CopyTo(MemoryMarshal.Cast<byte, int>(data.Slice(OffBuffers, LitInterface2.Buffers * 4)));
+        var draw = _drawArena.Write(cmd, device, frame, data);
 
-        var view = twin.Kind == V2ProgramKind.Lit ? ViewRecord(twin, program, cmd, device, frame) : RecordRef.None;
+        if (twin.Kind == V2ProgramKind.Lit) ViewConstants(twin, program, list);
         var push = MemoryMarshal.Cast<byte, uint>(_push.AsSpan());
         push[LitInterface2.DrawBufferWord] = draw.Buffer.Value;
         push[LitInterface2.DrawIndexWord] = draw.Index;
-        push[LitInterface2.ViewBufferWord] = view.IsValid ? view.Buffer.Value : 0;
-        push[LitInterface2.ViewIndexWord] = view.Index;
         list.PushConstants(_push);
         V2Draws++;
         return cmd;
@@ -256,20 +260,24 @@ internal sealed partial class MeshDraw
         return calls;
     }
 
-    /// <summary>The program's view record for this frame, written from its block when the view's uniforms changed.</summary>
-    private RecordRef ViewRecord(V2Twin twin, GpuProgram program, ICommandList cmd, IGpuDevice2 device, long frame)
+    /// <summary>
+    /// Sets a lit twin's view constants on the open pass unless it has them (each pass starts with zeros): the view's
+    /// lighting, copied from the v1 block when the view's uniforms changed (<see cref="GpuProgram.ViewVersion"/>).
+    /// </summary>
+    private void ViewConstants(V2Twin twin, GpuProgram program, ICommandListV2 list)
     {
-        if (twin.ViewRecord.IsValid && twin.ViewFrame == frame && twin.ViewVersion == program.ViewVersion && ReferenceEquals(twin.ViewList, cmd))
-            return twin.ViewRecord;
-        var layout = twin.ViewLayout!;
-        if (_viewArena == null || _viewArena.Stride != layout.Size) _viewArena = new RecordArena(layout.Size, 16);
-        var record = _viewArena.Allocate(cmd, device, frame, out var data);
-        twin.View!.Copy(program.Block, data);
-        twin.ViewRecord = record;
-        twin.ViewFrame = frame;
-        twin.ViewVersion = program.ViewVersion;
-        twin.ViewList = cmd;
-        return record;
+        if (twin.ViewVersion != program.ViewVersion)
+        {
+            var layout = twin.ViewLayout!;
+            if (twin.ViewBytes.Length != layout.Size) twin.ViewBytes = new byte[layout.Size];
+            else Array.Clear(twin.ViewBytes);
+            twin.View!.Copy(program.Block, twin.ViewBytes);
+            twin.ViewVersion = program.ViewVersion;
+        }
+        if (ReferenceEquals(_passView, twin) && _passViewVersion == twin.ViewVersion) return;
+        list.SetViewConstants(twin.ViewBytes);
+        _passView = twin;
+        _passViewVersion = twin.ViewVersion;
     }
 
     private static void Matrix(Span<byte> data, int offset, in Matrix4x4 raylib)

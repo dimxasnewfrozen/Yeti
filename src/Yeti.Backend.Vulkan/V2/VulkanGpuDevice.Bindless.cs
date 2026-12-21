@@ -28,7 +28,8 @@ internal sealed unsafe partial class VulkanGpuDevice
 
     // v2 state of the open pass: push constants and frame constants (zeros until set), what the command buffer has.
     private readonly byte[] _push = new byte[PushConstants.Bytes];
-    private readonly byte[] _frameConstants = new byte[FrameConstants.Size];
+    private readonly byte[] _frameConstants = new byte[ICommandEncoder.ViewConstantsBytes]; // the frame constants, or a program's view constants (A6c)
+    private int _frameLength = FrameConstants.Size;
     private bool _pushDirty = true, _frameDirty = true;
     private (int Chunk, uint Offset) _frameSlice = (-1, 0);
     private bool _graphicsSetsV2, _computeSetsV2, _pushValid;
@@ -221,7 +222,8 @@ internal sealed unsafe partial class VulkanGpuDevice
     private void ResetV2()
     {
         Array.Clear(_push);
-        Array.Clear(_frameConstants);
+        Array.Clear(_frameConstants, 0, _frameLength);
+        _frameLength = FrameConstants.Size;
         _pushDirty = _frameDirty = true;
         _frameSlice = (-1, 0);
         _graphicsSetsV2 = _computeSetsV2 = _pushValid = false;
@@ -238,7 +240,26 @@ internal sealed unsafe partial class VulkanGpuDevice
     private void SetFrame(in FrameConstants constants)
     {
         MemoryMarshal.Write(_frameConstants, in constants);
+        _frameLength = FrameConstants.Size;
         _frameDirty = true;
+    }
+
+    /// <summary>Set 1's block as a program's own view constants (M23 A6c): <paramref name="data"/>, copied into the ring at the next v2 draw.</summary>
+    private void SetFrameData(ReadOnlySpan<byte> data)
+    {
+        if (data.Length > ICommandEncoder.ViewConstantsBytes)
+            throw new ArgumentOutOfRangeException(nameof(data), $"View constants of {data.Length} bytes: at most {ICommandEncoder.ViewConstantsBytes}.");
+        data.CopyTo(_frameConstants);
+        if (data.Length < _frameLength) Array.Clear(_frameConstants, data.Length, _frameLength - data.Length);
+        _frameLength = Math.Max(data.Length, 16);
+        _frameDirty = true;
+    }
+
+    /// <inheritdoc />
+    void ICommandListV2.SetViewConstants(ReadOnlySpan<byte> data)
+    {
+        if (!_inPass) throw new InvalidOperationException("SetViewConstants outside a render pass.");
+        SetFrameData(data);
     }
 
     /// <summary>
@@ -275,8 +296,8 @@ internal sealed unsafe partial class VulkanGpuDevice
         var bound = point == VkPipelineBindPoint.Compute ? _computeSetsV2 : _graphicsSetsV2;
         if (_frameDirty || _frameSlice.Chunk < 0)
         {
-            var (chunk, offset) = RingAllocate(FrameConstants.Size, _uniformAlignment, UniformRange, out var data);
-            _frameConstants.CopyTo(data);
+            var (chunk, offset) = RingAllocate(_frameLength, _uniformAlignment, UniformRange, out var data);
+            _frameConstants.AsSpan(0, _frameLength).CopyTo(data);
             _frameSlice = (chunk, (uint)offset);
             _frameDirty = false;
             bound = false;

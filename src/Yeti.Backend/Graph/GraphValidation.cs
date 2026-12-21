@@ -135,6 +135,9 @@ internal sealed class CheckedEncoder(RenderGraph graph) : ICommandEncoder
     public void SetFrameConstants(in FrameConstants constants) => _inner.SetFrameConstants(constants);
 
     /// <inheritdoc />
+    public void SetViewConstants(ReadOnlySpan<byte> data) => _inner.SetViewConstants(data);
+
+    /// <inheritdoc />
     /// <remarks>Each heap resource of this graph must be declared by the pass, as a bound one must.</remarks>
     public void UseHeap(ReadOnlySpan<HeapUse> uses)
     {

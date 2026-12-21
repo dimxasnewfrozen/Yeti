@@ -25,6 +25,11 @@ internal readonly record struct RecordRef(HeapIndex Buffer, uint Index)
 /// taken when it is full, and a new frame starts over. The command list must give its slices' memory back
 /// (<see cref="ITransientMemory"/>). Main thread only; a steady frame allocates nothing.
 /// </summary>
+/// <remarks>
+/// The ring is mapped memory the GPU reads directly, often write-combined: build a record in CPU memory and copy it in
+/// once (<see cref="Write"/>), rather than writing the ring member by member (scattered partial writes there cost several
+/// times a sequential copy).
+/// </remarks>
 internal sealed class RecordArena
 {
     private BufferSlice _slice;
@@ -68,12 +73,33 @@ internal sealed class RecordArena
     }
 
     /// <summary>
+    /// Writes <paramref name="record"/> (<see cref="Stride"/> bytes, built in CPU memory) as a new record for this frame on
+    /// <paramref name="cmd"/>, in one sequential copy, and returns its reference. <paramref name="frame"/> is the device's
+    /// frame number (<see cref="IGpuDevice.Frame"/>): the ring starts over each frame, and so does the arena.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="record"/> isn't one record long.</exception>
+    public RecordRef Write(ICommandList cmd, IGpuDevice2 device, long frame, ReadOnlySpan<byte> record)
+    {
+        if (record.Length != Stride) throw new ArgumentException($"A record is {Stride} bytes; got {record.Length}.", nameof(record));
+        var r = Next(cmd, device, frame, out var data);
+        record.CopyTo(data);
+        return r;
+    }
+
+    /// <summary>
     /// A new record for this frame on <paramref name="cmd"/>: its reference and its zeroed bytes to fill (the ring memory
-    /// the GPU reads once the frame is submitted). <paramref name="frame"/> is the device's frame number
-    /// (<see cref="IGpuDevice.Frame"/>): the ring starts over each frame, and so does the arena.
+    /// the GPU reads once the frame is submitted; prefer <see cref="Write"/> on a hot path). <paramref name="frame"/> is the
+    /// device's frame number (<see cref="IGpuDevice.Frame"/>): the ring starts over each frame, and so does the arena.
     /// </summary>
     /// <exception cref="InvalidOperationException"><paramref name="cmd"/> can't give its transient memory back.</exception>
     public RecordRef Allocate(ICommandList cmd, IGpuDevice2 device, long frame, out Span<byte> data)
+    {
+        var r = Next(cmd, device, frame, out data);
+        data.Clear();
+        return r;
+    }
+
+    private RecordRef Next(ICommandList cmd, IGpuDevice2 device, long frame, out Span<byte> data)
     {
         if (frame != _frame || !ReferenceEquals(cmd, _list))
         {
@@ -85,7 +111,6 @@ internal sealed class RecordArena
         if (cmd is not ITransientMemory memory) throw new InvalidOperationException("A record arena needs a command list that gives its transient memory back (ITransientMemory).");
         if (_used == _capacity) Take(cmd, device);
         data = memory.TransientData(_slice).Slice(_skip + _used * Stride, Stride);
-        data.Clear();
         Count++;
         return new RecordRef(_heap, _first + (uint)_used++);
     }

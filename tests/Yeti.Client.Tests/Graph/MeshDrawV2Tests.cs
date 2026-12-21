@@ -89,6 +89,11 @@ public class MeshDrawV2Tests
         Assert.Equal(4, layout.Strides[5]);
         Assert.Equal(176, layout.Size);
         Assert.Contains("vec3 e[MAX_E];", layout.Declaration(), StringComparison.Ordinal);
+        // std140 (a uniform block): every array element takes a multiple of 16.
+        var block = new Std430Layout("B", [new("f", UniformType.Float, 3), new("v", UniformType.Vec2), new("g", UniformType.Vec2, 2)], std140: true);
+        Assert.Equal([0, 48, 64], block.Offsets);
+        Assert.Equal(96, block.Size);
+        Assert.StartsWith("layout(set = 1, binding = 0, std140) uniform B\n{\n    float f[3];", block.BlockDeclaration(1, 0, "b"), StringComparison.Ordinal);
         Assert.Contains("float f[3];", layout.Declaration(), StringComparison.Ordinal);
     }
 
@@ -104,6 +109,9 @@ public class MeshDrawV2Tests
         // The generated GLSL sizes the arrays by the same macros, so it matches any limits.
         Assert.Contains("float pointRange[MAX_POINT];", LitInterface2.LitGlsl, StringComparison.Ordinal);
         Assert.Contains("#define viewPos (yetiLitView.viewPos)", LitInterface2.LitGlsl, StringComparison.Ordinal);
+        Assert.Contains("layout(set = 1, binding = 0, std140) uniform YetiLitViewBlock", LitInterface2.LitGlsl, StringComparison.Ordinal);
+        // The view constants are a uniform block (std140): float arrays have a 16-byte stride there.
+        Assert.Equal(16, defaults.Strides[defaults.IndexOf("pointRange")]);
         Assert.Contains("#define mvp (yetiDraw.mvp)", LitInterface2.DrawGlsl, StringComparison.Ordinal);
         Assert.Contains("#define shadowMap yetiDrawTexture(14)", LitInterface2.DrawGlsl, StringComparison.Ordinal);
     }
@@ -136,7 +144,7 @@ public class MeshDrawV2Tests
         w.Set(program.Find("dirCount"), 2);
         program.Push(w);
 
-        var layout = LitInterface2.ViewLayout("");
+        var layout = new Std430Layout("View", [.. LitInterface2.ViewLayout("").Members]); // std430: the copy converts strides
         var copy = new BlockTranscoder(layout, program.Reflection, LitInterface2.AllMembers(layout));
         var record = new byte[layout.Size];
         copy.Copy(program.Block, record);
@@ -149,6 +157,13 @@ public class MeshDrawV2Tests
         Assert.Equal(12f, MemoryMarshal.Read<float>(record.AsSpan(range + 8))); // std430: 4-byte stride
         Assert.Equal(2, MemoryMarshal.Read<int>(record.AsSpan(layout.OffsetOf("dirCount"))));
         Assert.Equal(0f, MemoryMarshal.Read<float>(record.AsSpan(layout.OffsetOf("fogStart"))));
+
+        // Into the real view constants (std140): the same values at a uniform block's strides.
+        var view = LitInterface2.ViewLayout("");
+        var constants = new byte[view.Size];
+        new BlockTranscoder(view, program.Reflection, LitInterface2.AllMembers(view)).Copy(program.Block, constants);
+        Assert.Equal(12f, MemoryMarshal.Read<float>(constants.AsSpan(view.OffsetOf("pointRange") + 32)));
+        Assert.Equal(new Vector3(7, 8, 9), MemoryMarshal.Read<Vector3>(constants.AsSpan(view.OffsetOf("dirColor") + 16)));
     }
 
     // ------------------------------------------------------------------ the arena
@@ -174,6 +189,9 @@ public class MeshDrawV2Tests
             refs.Add(arena.Allocate(cmd, v2, device.Frame, out var data));
             data[0] = (byte)(i + 1);
         }
+        // Write: a record built in CPU memory, copied into the ring in one go (the hot path's).
+        refs.Add(arena.Write(cmd, v2, device.Frame, Enumerable.Repeat((byte)6, 64).ToArray()));
+        Assert.Throws<ArgumentException>(() => arena.Write(cmd, v2, device.Frame, new byte[16]));
         Assert.Equal(2, arena.Slices);
         Assert.Equal(refs[0].Index + 1, refs[1].Index);
         Assert.Equal(refs[1].Index + 1, refs[2].Index);
@@ -290,14 +308,23 @@ public class MeshDrawV2Tests
     private static ViewState CameraView(RecordingDevice device) => ViewState.Create(Matrix4x4.CreateLookAt(new Vector3(3, 4, 9), Vector3.Zero, Vector3.UnitY),
         Matrix4x4.CreatePerspectiveFieldOfView(1f, 4f / 3f, 0.1f, 500f), offscreen: true, device.Conventions, Target, null);
 
-    /// <summary>The draw records of the frame's v2 draws, read back from the ring through their push constants (before the frame ends).</summary>
+    /// <summary>
+    /// The frame's v2 draws in order: each draw's record, read back from the ring through its push constants (before the
+    /// frame ends), and the view constants the pass held at that draw (null: none set in the pass yet).
+    /// </summary>
     private static List<(byte[] Draw, byte[]? View)> Records(Scene s)
     {
         var records = new List<(byte[], byte[]?)>();
-        foreach (var line in s.V2.Log.Where(l => l.StartsWith("push 0 16 ", StringComparison.Ordinal)))
+        byte[]? view = null;
+        foreach (var line in s.V2.Log)
         {
-            var words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 16 ".Length..])).ToArray();
-            records.Add((Read(s, words[0], words[1], LitInterface2.DrawLayout.Size), words[2] == 0 && words[3] == 0 ? null : Read(s, words[2], words[3], s.Lit.V2!.ViewLayout!.Size)));
+            if (line.StartsWith("render ", StringComparison.Ordinal)) view = null; // each pass starts without view constants
+            else if (line.StartsWith("view ", StringComparison.Ordinal)) view = Convert.FromHexString(line["view ".Length..]);
+            else if (line.StartsWith("push 0 8 ", StringComparison.Ordinal))
+            {
+                var words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 8 ".Length..])).ToArray();
+                records.Add((Read(s, words[0], words[1], LitInterface2.DrawLayout.Size), view));
+            }
         }
         return records;
     }
@@ -358,12 +385,13 @@ public class MeshDrawV2Tests
 
         Assert.Equal(3, records.Count);
         var (shadow, shadowView) = records[0];
-        Assert.Null(shadowView); // depth programs read no view record
+        Assert.Null(shadowView); // depth programs read no view constants
         Assert.Equal(0.5f, At<float>(shadow, "alphaCutoff"));
         var (lit, view) = records[1];
         Assert.NotNull(view);
         Assert.Equal(new Vector3(1, 2, 3), MemoryMarshal.Read<Vector3>(view.AsSpan(s.Lit.V2!.ViewLayout!.OffsetOf("viewPos"))));
-        Assert.Equal(records[1].View, records[2].View); // both lit draws name one view record
+        Assert.Equal(1, s.V2.Log.Count(l => l.StartsWith("view ", StringComparison.Ordinal))); // set once for the pass's two lit draws
+        Assert.Equal(s.Lit.V2.ViewLayout.Size, view.Length);
         // The matrices are v1's, stored as GLSL reads them (the transpose of raylib's order).
         var camera = CameraView(s.Device);
         var (_, mvp, _) = RaylibMath.MeshMatrices(Transform, camera.View, camera.Projection, true);

@@ -165,6 +165,7 @@ internal sealed class RecordingDevice2 : IGpuDevice2
         public void PushUniforms(UniformBlock block) => owner.Log.Add("uniforms");
         public void PushConstants(ReadOnlySpan<byte> data, int offset = 0) => owner.Log.Add($"push {offset} {data.Length} {Convert.ToHexString(data)}");
         public void SetFrameConstants(in FrameConstants constants) => owner.Log.Add("frame constants");
+        public void SetViewConstants(ReadOnlySpan<byte> data) => owner.Log.Add($"view {Convert.ToHexString(data)}");
         public void UseHeap(ReadOnlySpan<HeapUse> uses) => owner.Log.Add($"heap {uses.Length}");
         public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0) => owner.Log.Add("draw");
         public void DrawIndexed(int indexCount, int instanceCount = 1, int firstIndex = 0, int baseVertex = 0, int firstInstance = 0) => owner.Log.Add("draw indexed");

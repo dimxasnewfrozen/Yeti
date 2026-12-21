@@ -73,6 +73,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         PopDebugGroup,
         PushConstants,
         UseHeap,
+        ViewConstants,
     }
 
     private struct Cmd
@@ -647,6 +648,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                 case Op.DispatchIndirect: list.DispatchIndirect(_slices[cmd.B]); break;
                 case Op.PushConstants: V2Of(list).PushConstants(_bytes.AsSpan(cmd.B, cmd.C), cmd.A); break;
                 case Op.UseHeap: V2Of(list).UseHeap(_heapUses.AsSpan(cmd.A, cmd.B)); break;
+                case Op.ViewConstants: V2Of(list).SetViewConstants(_bytes.AsSpan(cmd.B, cmd.C)); break;
             }
         }
     }
@@ -679,6 +681,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
             case Op.DispatchIndirect: e.DispatchIndirect(_slices[cmd.B]); break;
             case Op.PushConstants: e.PushConstants(_bytes.AsSpan(cmd.B, cmd.C), cmd.A); break;
             case Op.UseHeap: e.UseHeap(_heapUses.AsSpan(cmd.A, cmd.B)); break;
+            case Op.ViewConstants: e.SetViewConstants(_bytes.AsSpan(cmd.B, cmd.C)); break;
             case Op.Timestamp: frame.Timestamp(cmd.A); break;
         }
     }
@@ -1025,6 +1028,20 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         ref var cmd = ref Add(Op.UseHeap);
         (cmd.A, cmd.B) = (_heapUseCount, uses.Length);
         _heapUseCount += uses.Length;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Kept with the frame's bytes; replayed into the pass's encoder.</remarks>
+    public void SetViewConstants(ReadOnlySpan<byte> data)
+    {
+        RequirePass("SetViewConstants");
+        if (data.Length > ICommandEncoder.ViewConstantsBytes)
+            throw new ArgumentOutOfRangeException(nameof(data), $"View constants of {data.Length} bytes: at most {ICommandEncoder.ViewConstantsBytes}.");
+        if (_byteCount + data.Length > _bytes.Length) Array.Resize(ref _bytes, Math.Max(_byteCount + data.Length, _bytes.Length * 2));
+        data.CopyTo(_bytes.AsSpan(_byteCount));
+        ref var cmd = ref Add(Op.ViewConstants);
+        (cmd.B, cmd.C) = (_byteCount, data.Length);
+        _byteCount += data.Length;
     }
 
     /// <inheritdoc />

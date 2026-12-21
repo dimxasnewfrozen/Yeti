@@ -199,6 +199,16 @@ internal interface ICommandEncoder
     void SetFrameConstants(in FrameConstants constants);
 
     /// <summary>
+    /// Sets the bytes of set 1's uniform block for the next v2 draws of the pass, in place of <see cref="SetFrameConstants"/>
+    /// (M23 A6c): a program that declares its own view block at set 1 binding 0 (the lit shaders' view constants, std140)
+    /// reads these. At most <see cref="ViewConstantsBytes"/>. Full tier only.
+    /// </summary>
+    void SetViewConstants(ReadOnlySpan<byte> data) => throw new NotSupportedException("View constants are the full tier's.");
+
+    /// <summary>The bytes <see cref="SetViewConstants"/> takes at most (the frame ring's uniform range on the native device).</summary>
+    const int ViewConstantsBytes = 16384;
+
+    /// <summary>
     /// Names the heap resources the next v2 draw or dispatch reads or writes, each by its handle (the shader gets the
     /// indices from <see cref="IGpuDevice2.HeapIndexOf(GpuTexture)"/> through push constants). The full tier's heap is
     /// always bound, so this only checks them (the graph: each must be a declared resource of the pass when it is the
@@ -365,6 +375,12 @@ internal interface ICommandListV2
     /// pass of the frame wrote (a shadow atlas, light clusters).
     /// </summary>
     void UseHeap(ReadOnlySpan<HeapUse> uses);
+
+    /// <summary>
+    /// Sets the open pass's view constants for its next v2 draws (<see cref="ICommandEncoder.SetViewConstants"/>): the uniform
+    /// block at set 1 that a program declares itself (M23 A6c: the lit shaders' per-view lighting). Each pass starts with zeros.
+    /// </summary>
+    void SetViewConstants(ReadOnlySpan<byte> data);
 }
 
 /// <summary>

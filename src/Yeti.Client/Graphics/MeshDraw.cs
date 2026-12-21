@@ -398,6 +398,7 @@ internal sealed partial class MeshDraw
         cmd.SetScissor(_view.Scissor);
         _inSection = true;
         _v2Declared = false; // M23 A6c: each section declares the heap resources its v2 draws read
+        _passView = null; // and starts with no view constants
         if (!_depthOnly && !_clusterCells.IsNull)
         {
             // M22 S5: every yeti_lighting program on a storage device reads the light clusters (placeholders when the
