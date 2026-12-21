@@ -441,7 +441,7 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 4. [ ] **B4:** variable-rate shading.
 5. [ ] **B5:** the rest of the migration (foliage, particles, fog, decals, impostors, LOD, trails, scatter, editor). The SDL_gpu workarounds go away on the native path, the v1 shim is removed, and GLSL 330 custom shaders are deprecated with a migration guide.
 6. [ ] **B6:** Showcase: each feature toggles live and shows its GPU time.
-7. [ ] **B7:** docs, review, then a PR merged on green CI. Human check on the RTX 4060.
+7. [ ] **B7:** docs, review, then a PR merged on green CI. Human check on the RTX 4060. **Before the PR:** the Forest woods with GI look too dark and muddy (the robot loses its form; `yeti-goldens/m23b-b3b-gi/forest-woods-*`). Check the probes' sky term and how much the solid trees block before the human look.
 
 ## M24: Foliage, characters and a playable forest hunt (queued 2026-12-21, the human)
 Close the technical gap to an AAA forest shot (the human's reference: a sunlit forest with ferns, light shafts and a hunter with a bow), then prove it with a short playable demo. Most of the look is content and art direction; these are the engine pieces that are actually missing. Native Vulkan first; each falls back quietly elsewhere (D-077).
