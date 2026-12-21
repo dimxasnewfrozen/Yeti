@@ -31,6 +31,8 @@ internal sealed class PanelState
     public FoliageStats ShownFoliage = new(false, -1, 0, 0, 0, 0, 0, 0);
     // M22 S9: rain, the tour, the A/B measure row, and the panel's hide button and its tab.
     public Entity Rain, TourButton, MeasureFeature, MeasureFeatureLabel, MeasureButton, MeasureResult, HideButton, Tab;
+    // M23b B2: ray-traced shadows, ambient occlusion and reflections (native Vulkan with ray queries; null entities elsewhere).
+    public Entity RtShadows, RtAo, RtReflections;
     public bool UserHidden;
 }
 
@@ -130,6 +132,17 @@ internal static class Panel
             density.AddChild(state.Density);
             state.FoliageLabel = Text(world, "", 15, new Color(170, 180, 195));
             Add(world, right, state.FoliageLabel);
+            // M23b B2: ray tracing, each toggle against its raster fallback, only where the device traces rays.
+            var rayTracing = a.Resources.Get<RayTracing>();
+            if (rayTracing.Supported)
+            {
+                Add(world, right, Text(world, "Ray tracing (native Vulkan)", 18));
+                state.RtShadows = Toggle(world, right, "RT shadows (off: shadow maps)", rayTracing.Mode != RayTracingMode.Off && rayTracing.Shadows.Mode != RayTracedEffectMode.Off);
+                state.RtAo = Toggle(world, right, "RT ambient occlusion (off: GTAO)",
+                    rayTracing.Mode != RayTracingMode.Off && rayTracing.AmbientOcclusion.Mode != RayTracedEffectMode.Off);
+                state.RtReflections = Toggle(world, right, "RT reflections (off: SSR)",
+                    rayTracing.Mode != RayTracingMode.Off && rayTracing.Reflections.Mode != RayTracedEffectMode.Off);
+            }
             // M23 A7: static meshes as GPU-culled meshlets (native Vulkan with mesh shaders; elsewhere the classic path).
             state.Meshlets = Toggle(world, right, "GPU meshlets (native Vulkan)", a.Resources.Get<MeshletRendering>().Mode != MeshletRenderingMode.Off);
             // M22 S5: clustered lighting (off: the camera's 8 strongest point lights), its heat map, and the firefly lights.
@@ -177,6 +190,18 @@ internal static class Panel
             new UiLayoutElement { PreferredSize = new Vector2(ColumnWidth, 0) });
         parent.AddChild(column);
         return column;
+    }
+
+    /// <summary>
+    /// M23b B2: the ray-tracing scene on while any effect is, and each effect On (whatever the quality tier) or Off, so a
+    /// toggle compares it with its raster fallback.
+    /// </summary>
+    public static void ApplyRayTracing(RayTracing rayTracing, bool shadows, bool ao, bool reflections)
+    {
+        rayTracing.Mode = shadows || ao || reflections ? RayTracingMode.Auto : RayTracingMode.Off;
+        rayTracing.Shadows.Mode = shadows ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
+        rayTracing.AmbientOcclusion.Mode = ao ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
+        rayTracing.Reflections.Mode = reflections ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
     }
 
     private static Entity Text(World world, string text, float size, Color? color = null) =>
@@ -322,6 +347,9 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
         }
         foliage.HiZCulling = state.HiZ.Get<UiToggle>().Value;
         App.Resources.Get<MeshletRendering>().Mode = state.Meshlets.Get<UiToggle>().Value ? MeshletRenderingMode.Auto : MeshletRenderingMode.Off;
+        if (state.RtShadows.IsAlive)
+            Panel.ApplyRayTracing(App.Resources.Get<RayTracing>(), state.RtShadows.Get<UiToggle>().Value, state.RtAo.Get<UiToggle>().Value,
+                state.RtReflections.Get<UiToggle>().Value);
         foliage.Density = state.Density.Get<UiSlider>().Value;
         var stats = foliage.LastFrame;
         if (stats != state.ShownFoliage && App.Time.Frame % 15 == 0)

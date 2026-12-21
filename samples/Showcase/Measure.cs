@@ -29,6 +29,7 @@ internal static class Measure
         ("taa", "TAA"), ("ssr", "SSR"), ("ao", "GTAO"), ("bloom", "Bloom"), ("dof", "Depth of field"), ("exposure", "Auto-exposure"),
         ("ibl", "IBL"), ("probe", "Refl. probe"), ("clustered", "Clustered lights"), ("gpu-foliage", "GPU foliage"), ("hiz", "Hi-Z culling"),
         ("rain", "Rain"), ("pbr", "PBR"), ("fog", "Volumetric fog"), ("meshlets", "GPU meshlets"),
+        ("rt-shadows", "RT shadows"), ("rt-ao", "RT occlusion"), ("rt-reflections", "RT reflections"), // M23b B2: vs their fallbacks
     ];
 
     /// <summary>The index of a feature by its <c>--measure</c> name.</summary>
@@ -70,6 +71,9 @@ internal static class Measure
                 "rain" => panel.Rain,
                 "fog" => panel.Fog,
                 "meshlets" => panel.Meshlets,
+                "rt-shadows" => panel.RtShadows,
+                "rt-ao" => panel.RtAo,
+                "rt-reflections" => panel.RtReflections,
                 _ => panel.Pbr,
             }),
         };
