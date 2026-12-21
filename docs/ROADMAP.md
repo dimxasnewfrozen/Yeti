@@ -426,9 +426,11 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 7c. [x] **A6c:** per-draw storage (a per-frame buffer carved from the frame ring, with its heap index and draw offset in push constants), and the mesh/lit path (instancing, skinned, IBL/probes, clustered lights, G-buffer outputs) and the shadow atlas on v2 programs. This closes the CPU gap from per-draw descriptor writes.
 7d. [x] **A6d:** sky and IBL bake, terrain, 2D batch/text/UI and the post core on v2 programs; these features' SDL_gpu workarounds are deleted on the full tier.
 8. [x] **A7:** meshoptimizer v1.3 is vendored and runs only at import. Meshlets go into the GLB (`YETI_meshlets` v1); meshes without them get meshlets built at load on native. The mesh-shader path does frustum and cone culling in the task shader and gives pixels identical to the classic path. `MeshletRendering` is opt-in (`Off` by default) because it measured slower on dense scenes without Hi-Z. Hi-Z occlusion and the compute + `drawIndexedIndirectCount` fallback move to M23b.
-9. [ ] **A8:** docs, goldens, review, then a PR merged on green CI. Native Vulkan becomes the default backend.
+8b. [x] **A7b:** validation fixes (explicit layout on local arrays rewritten by `SpirvLayout.Fix`; per-attachment-count fragment modules; lavapipe's push-constant quirk; CI now catches the native backend's `Vulkan Validation:` messages), plus a performance investigation. Native is GPU-bound on the v2 twins' fragment cost (Forest about 16 % slower; on par with v2 off), so **native stays opt-in at M23a's merge** (the human's rule: flip only at parity).
+9. [ ] **A8:** docs, goldens (native re-baseline after the human looks), review, then a PR merged on green CI. Native Vulkan is available with `--backend vulkan`; SDL3 stays the default.
 
 ## M23b: Ray tracing and the rest of the migration (planned; D-077)
+0a. [ ] **B0a: v2 fragment path:** per-draw records as uniform data for the fragment stage (dynamic-offset UBO at set 1, binding 1), combined image-sampler heap slots for a texture's own sampler, and texel-fetch shadow taps. Re-measure, and **make native the default backend once it is at or below SDL3**.
 0. [ ] **B0: meshlet tuning:** two-pass Hi-Z occlusion (no popping), the compute + `drawIndexedIndirectCount` fallback for GPUs without mesh shaders, imported meshlets in Debug assets, and a cheaper instanced normal matrix. Then reconsider `MeshletRendering`'s default.
 1. [ ] **B1:** acceleration structures.
 2. [ ] **B2:** ray-traced shadows, reflections and AO, with the M22 fallbacks.

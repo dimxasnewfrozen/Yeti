@@ -1293,3 +1293,15 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **Drawing:** the task shader does frustum and cone culling. The mesh stage mirrors the vertex shader and reuses the lit and shadow fragment shaders, bit-exact. Eligible draws are static, opaque, ≥ 256 triangles, single or instanced.
   - **Default:** `MeshletRendering.Mode` is `Off` (opt-in), a deviation from the design's `Auto`. On the Showcase meadow meshlets cost 0.3–1.9 ms of extra camera-pass GPU time without Hi-Z. The Showcase turns them on to compare.
   - **Deferred to M23b B0:** two-pass Hi-Z occlusion (to avoid popping), the compute + `drawIndexedIndirectCount` fallback for GPUs without mesh shaders, then reconsidering the default.
+- **A7b addendum (validation and performance):**
+  - **Validation fixes:**
+    - Our glslang reuses a block's `ArrayStride`-decorated array type for local arrays of the same shape (`VUID-StandaloneSpirv-None-10684`). `SpirvLayout.Fix` moves those variables to undecorated copies (native compiler and module creation), and tests validate every native program.
+    - Fragment programs with G-buffer outputs get one module per attachment count, with unused outputs made private.
+    - lavapipe reads push constants as zero when no stage reads offset 0, so the self-test lays its words out to avoid that.
+    - The CI step now matches `Vulkan Validation:` and `Validation Warning`. Before, the native backend's messages went unnoticed since A6.
+  - **Measured** (interleaved, 720p, medians):
+    - Forest: native 1.58–1.71 vs SDL3 1.33–1.47 ms.
+    - Showcase meadow: on par within noise (9.77 vs 9.64 ms).
+    - Native is GPU-bound. With v2 off it matches SDL3; at 320×180 it beats SDL3 (0.97 vs 1.10 ms).
+    - The gap is the v2 twins' fragment stage: 77–88 storage-buffer loads per pixel where v1 reads uniforms, about +0.08 ms each for lit and terrain.
+  - **The human's rule applied:** native stays opt-in (`--backend vulkan`) at M23a's merge, and SDL3 stays the default. The fragment-path redesign (per-draw uniform data for the fragment stage, combined image-sampler heap slots, texel-fetch shadow taps) is M23b B0a. The default flips there, once native is at or below SDL3.
