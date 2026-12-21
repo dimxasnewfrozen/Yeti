@@ -49,6 +49,9 @@ internal sealed partial class MeshDraw
     /// <summary>Mesh draws made with v2 programs (tests and stats).</summary>
     public int V2Draws { get; private set; }
 
+    /// <summary>The open camera's command list (M23 A6d: for transient vertex data of a custom v2 draw), or null outside a camera.</summary>
+    public ICommandList? CameraCommands => _inCamera ? _cmd : null;
+
     /// <summary>Whether the open camera's list draws v2 programs (the native full tier): programs with a v2 twin take the v2 path there.</summary>
     public bool DrawsV2 => _v2 != null;
 
@@ -274,7 +277,7 @@ internal sealed partial class MeshDraw
     /// The v2 counterpart of <see cref="BindCustom"/> (M23 A6d): when <paramref name="program"/> has a v2 twin and the open
     /// camera's list draws v2 programs, binds the twin's pipeline for <paramref name="pipeline"/> (see <see cref="Pipeline2"/>),
     /// <paramref name="streams"/> from slot 0 and the indices, declares the camera's heap resources, and returns true; the
-    /// caller then writes a record (<see cref="CustomRecordV2"/>) and draws (<see cref="DrawCustomV2"/>). False: nothing is
+    /// caller then writes a record (<see cref="CustomRecordV2"/>) and draws (<see cref="DrawCustomV2(int, int, uint, uint)"/>). False: nothing is
     /// bound, draw with <see cref="BindCustom"/>.
     /// </summary>
     public bool BindCustomV2(GpuProgram program, in PipelineDesc pipeline, ReadOnlySpan<BufferSlice> streams, BufferSlice indices, IndexFormat format)
@@ -300,7 +303,7 @@ internal sealed partial class MeshDraw
     }
 
     /// <summary>
-    /// Writes the draw record of the next <see cref="DrawCustomV2"/> draws (after <see cref="BindCustomV2"/>): the program's
+    /// Writes the draw record of the next <see cref="DrawCustomV2(int, int, uint, uint)"/> draws (after <see cref="BindCustomV2"/>): the program's
     /// current block values (what the caller wrote, <see cref="GpuProgram.Stage"/>), the camera's matrices and resources,
     /// and <paramref name="textures"/> by their v1 units; and the view constants for a lit program. Once per change of the
     /// values (a terrain instance), not per draw.
@@ -324,6 +327,21 @@ internal sealed partial class MeshDraw
     /// </summary>
     public void DrawCustomV2(int indexCount, int firstIndex, uint word2, uint word3)
     {
+        PushCustom(word2, word3);
+        _cmd!.DrawIndexed(indexCount, 1, firstIndex);
+        V2Draws++;
+    }
+
+    /// <summary>One non-indexed custom v2 draw of <paramref name="vertexCount"/> vertices with the current record (the sky's quad).</summary>
+    public void DrawCustomV2(int vertexCount)
+    {
+        PushCustom(0, 0);
+        _cmd!.Draw(vertexCount);
+        V2Draws++;
+    }
+
+    private void PushCustom(uint word2, uint word3)
+    {
         if (!_customRecord.IsValid) throw new InvalidOperationException("No custom v2 record is written (CustomRecordV2).");
         var push = MemoryMarshal.Cast<byte, uint>(_customPush.AsSpan());
         push[LitInterface2.DrawBufferWord] = _customRecord.Buffer.Value;
@@ -331,8 +349,6 @@ internal sealed partial class MeshDraw
         push[LitInterface2.TerrainChunkWord] = word2;
         push[LitInterface2.TerrainChunkWord + 1] = word3;
         _v2!.PushConstants(_customPush);
-        _cmd!.DrawIndexed(indexCount, 1, firstIndex);
-        V2Draws++;
     }
 
     /// <summary><see cref="DrawInstanced"/> with the program's v2 twin: one draw record for the batch, the instances in their stream.</summary>

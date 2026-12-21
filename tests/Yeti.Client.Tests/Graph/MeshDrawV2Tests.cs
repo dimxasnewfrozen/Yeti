@@ -633,6 +633,100 @@ public class MeshDrawV2Tests
         Assert.Empty(s.Device.Validate());
     }
 
+    // ------------------------------------------------------------------ sky and IBL (M23 A6d)
+
+    private const string FilterFragment = """
+        #version 330
+        in vec2 fragNdc;
+        uniform sampler2D texture0;
+        uniform int mode;
+        uniform float roughness;
+        uniform float sourceSize;
+        uniform int samples;
+        out vec4 finalColor;
+        void main() { finalColor = texture(texture0, fragNdc) * roughness; }
+        """;
+
+    [Fact]
+    public void The_sky_and_ibl_records_are_the_mesh_record_then_their_uniforms()
+    {
+        var sky = LitInterface2.SkyDrawLayout;
+        Assert.Equal(592, sky.OffsetOf("invViewProj"));
+        Assert.Equal(668, sky.OffsetOf("mode"));
+        Assert.Equal(752, sky.OffsetOf("fog"));
+        Assert.Equal(768, sky.Size);
+        Assert.Equal(584, LitInterface2.IblDrawLayout.OffsetOf("mode")); // right after the mesh record's last word (its size rounds to 592)
+        Assert.Contains("#define panorama yetiDrawTexture(5)", LitInterface2.Sky.Glsl, StringComparison.Ordinal);
+        Assert.Contains("#define texture0 yetiDrawTexture(0)", LitInterface2.Ibl.Glsl, StringComparison.Ordinal);
+        foreach (var file in new[] { "sky.vert", "sky.frag", "ibl_filter.frag" })
+        {
+            Assert.DoesNotContain("YETI_V2", LitShader.ReadResource(file), StringComparison.Ordinal);
+            Assert.Contains("YETI_V2", LitShader.ReadResourceRaw(file), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Fullscreen_v2_draws_write_a_record_per_draw_and_declare_their_source_to_the_graph()
+    {
+        var s = Make();
+        var filter = GpuProgram.Compile(s.Device, Vertex, FilterFragment, "", "ibl filter", out var log) ?? throw new InvalidOperationException(log);
+        filter.V2 = new V2Twin(s.V2.CreateShader2(new ShaderDesc2("", "", "ibl filter (v2)")).Shader, V2ProgramKind.Plain, false, filter, "", LitInterface2.Ibl);
+        var pass = new FullscreenPassV2(LitInterface2.Ibl);
+        var atlas = s.Device.CreateTexture(new TextureDesc(256, 128, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "ibl atlas"));
+        var env = s.Device.CreateTexture(new TextureDesc(128, 128, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "environment"));
+        var linear = s.Device.GetSampler(SamplerDesc.ClampedLinear);
+        GpuInterop.Recorder = s.Recorder;
+        var records = new List<byte[]>();
+        try
+        {
+            var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
+            s.Recorder.Begin(frame);
+            // An earlier pass writes the environment the filter reads (the capture).
+            s.Recorder.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(env, LoadOp.Clear), default, Name: "sky capture"));
+            s.Recorder.EndRenderPass();
+            s.Recorder.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(atlas, LoadOp.Clear), default, Name: "ibl filter"));
+            var list = FullscreenPassV2.For(s.Recorder, filter);
+            Assert.NotNull(list);
+            pass.Begin(s.Recorder, list, filter, new TargetFormats(TextureFormat.Rgba16F), new RectI(0, 0, 128, 128), [new TextureBinding(0, env, linear)]);
+            foreach (var r in new[] { 0.25f, 0.5f })
+            {
+                var w = filter.Begin();
+                w.Set(filter.Find("roughness"), r);
+                w.Set(filter.Find("samples"), 48);
+                filter.Stage(w);
+                pass.Draw(s.Recorder, list, filter, s.Device.Frame);
+            }
+            s.Recorder.EndRenderPass();
+            s.Recorder.Execute();
+            foreach (var line in s.V2.Log.Where(l => l.StartsWith("push 0 8 ", StringComparison.Ordinal)))
+            {
+                var words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 8 ".Length..])).ToArray();
+                records.Add(Read(s, words[0], words[1], LitInterface2.IblDrawLayout.Size));
+            }
+            s.Device.EndFrame(frame);
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+        }
+        Assert.True(s.Recorder.LastFrameUsedGraph, string.Join("; ", s.Recorder.Graph.Errors));
+        Assert.Equal(2, pass.Draws);
+        Assert.DoesNotContain(s.V2.Log, l => l.StartsWith("textures", StringComparison.Ordinal) || l == "uniforms");
+        Assert.Contains(Enumerable.Range(0, s.Recorder.Graph.PassCount).Select(s.Recorder.Graph.DescribePass),
+            p => p.StartsWith("Render ibl filter", StringComparison.Ordinal) && p.Contains("Sampled:environment", StringComparison.Ordinal));
+        Assert.Equal(2, records.Count);
+        var layout = LitInterface2.IblDrawLayout;
+        Assert.Equal(0.25f, MemoryMarshal.Read<float>(records[0].AsSpan(layout.OffsetOf("roughness"))));
+        Assert.Equal(0.5f, MemoryMarshal.Read<float>(records[1].AsSpan(layout.OffsetOf("roughness"))));
+        Assert.Equal(48, MemoryMarshal.Read<int>(records[1].AsSpan(layout.OffsetOf("samples"))));
+        Assert.Equal((int)s.V2.HeapIndexOf(env).Value, MemoryMarshal.Read<int>(records[0].AsSpan(layout.OffsetOf("yetiTextures"))));
+        Assert.Equal((int)s.V2.HeapIndexOf(linear).Value, MemoryMarshal.Read<int>(records[0].AsSpan(layout.OffsetOf("yetiSamplers"))));
+        Assert.Empty(s.Device.Validate());
+        // Without a twin, or on a list that can't draw v2 programs, the v1 FullscreenPass draws.
+        filter.V2 = null;
+        Assert.Null(FullscreenPassV2.For(s.Recorder, filter));
+    }
+
     /// <summary>A value written as TerrainKind writes it in a v2 camera: into the block only (<see cref="GpuProgram.Stage"/>).</summary>
     private static void Stage(GpuProgram program, string member, Vector3 value)
     {

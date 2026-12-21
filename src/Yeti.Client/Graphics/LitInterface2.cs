@@ -182,6 +182,9 @@ internal enum V2ProgramKind
 
     /// <summary>A built-in shadow depth shader (shadow.vert with shadow.frag or shadow_cutout.frag): reads the draw's record.</summary>
     Depth,
+
+    /// <summary>An engine program that reads only its draw record (M23 A6d: the sky, its capture, the IBL filter).</summary>
+    Plain,
 }
 
 /// <summary>
@@ -467,6 +470,56 @@ internal static class LitInterface2
 
         """;
 
+    /// <summary>
+    /// The sky's draw record (M23 A6d; sky.frag in a camera and as the IBL capture): the mesh record (so yeti_fog.glsl's
+    /// v2 branch finds the camera's fog), then sky.frag's uniforms as <c>SkyRenderer</c> writes them into the v1 block.
+    /// </summary>
+    public static readonly Std430Layout SkyDrawLayout = new("YetiDrawRecord",
+    [
+        .. DrawLayout.Members,
+        new("invViewProj", UniformType.Mat4),
+        new("zenith", UniformType.Vec3),
+        new("mode", UniformType.Int),
+        new("horizon", UniformType.Vec3),
+        new("horizonCurve", UniformType.Float),
+        new("ground", UniformType.Vec3),
+        new("sunCos", UniformType.Float),
+        new("sunDir", UniformType.Vec3),
+        new("sunGlow", UniformType.Float),
+        new("sunColor", UniformType.Vec3),
+        new("rotation", UniformType.Float),
+        new("tint", UniformType.Vec3),
+        new("fog", UniformType.Vec4),
+    ]);
+
+    // The sky's images by their v1 units (SkyRenderer.FirstUnit): the panorama on 5, the cube faces on 5..10 (sky.frag's
+    // v2 branch reads faces[i] as yetiSkyFace(i)).
+    private const string SkyTextures = DrawTextures + """
+        #define panorama yetiDrawTexture(5)
+        #define yetiSkyFace(i) yetiDrawTexture(5 + (i))
+
+        """;
+
+    /// <summary>The sky programs' draw record (M23 A6d): <see cref="SkyDrawLayout"/>.</summary>
+    public static readonly V2DrawInterface Sky = new("sky", SkyDrawLayout,
+        [.. SurfaceFromBlock, "invViewProj", "zenith", "mode", "horizon", "horizonCurve", "ground", "sunCos", "sunDir", "sunGlow", "sunColor", "rotation", "tint",
+            "fog"],
+        SkyTextures, DrawSkip);
+
+    /// <summary>The image-based lighting filter's draw record (M23 A6d; ibl_filter.frag): the mesh record, then its tile's uniforms.</summary>
+    public static readonly Std430Layout IblDrawLayout = new("YetiDrawRecord",
+    [
+        .. DrawLayout.Members,
+        new("mode", UniformType.Int),
+        new("roughness", UniformType.Float),
+        new("sourceSize", UniformType.Float),
+        new("samples", UniformType.Int),
+    ]);
+
+    /// <summary>The image-based lighting filter's draw record (M23 A6d): <see cref="IblDrawLayout"/>; its source on unit 0 (<c>texture0</c>).</summary>
+    public static readonly V2DrawInterface Ibl = new("ibl", IblDrawLayout, [.. SurfaceFromBlock, "mode", "roughness", "sourceSize", "samples"], DrawTextures,
+        DrawSkip);
+
     /// <summary>The terrain programs' draw record (M23 A6d): <see cref="TerrainDrawLayout"/>.</summary>
     public static readonly V2DrawInterface Terrain = new("terrain", TerrainDrawLayout,
         [.. SurfaceFromBlock, "terrainOrigin", "terrainBlend", "terrainBaseColor", "layerCount", "terrainCell", "terrainSamples", "terrainSplatScale",
@@ -599,6 +652,9 @@ internal static class LitInterface2
     /// <summary><c>YETI_DEBUG_NO_V2_TERRAIN=1</c> keeps the terrain programs on the v1 path (M23 A6d, A/B runs).</summary>
     public const string NoV2TerrainVariable = "YETI_DEBUG_NO_V2_TERRAIN";
 
+    /// <summary><c>YETI_DEBUG_NO_V2_SKY=1</c> keeps the sky, its IBL capture and the IBL filter on the v1 path (M23 A6d, A/B runs).</summary>
+    public const string NoV2SkyVariable = "YETI_DEBUG_NO_V2_SKY";
+
     /// <summary><c>YETI_DEBUG_NO_V2=1</c> keeps every engine program that moved to v2 on the v1 path (M23 A6d, A/B runs).</summary>
     public const string NoV2AllVariable = "YETI_DEBUG_NO_V2";
 
@@ -634,7 +690,8 @@ internal static class LitInterface2
 
     /// <summary>
     /// Every v2 engine program of this interface at <paramref name="lightDefines"/> with its include resolver: the mesh
-    /// programs (<see cref="Programs"/>) and since A6d the terrain's (lit and depth). What the native seed holds.
+    /// programs (<see cref="Programs"/>) and since A6d the terrain's (lit and depth), the sky's (camera and capture) and
+    /// the IBL filter. What the native seed holds.
     /// </summary>
     public static IReadOnlyList<(string Name, string Vertex, string Fragment, string Defines, Func<string, string?> Include)> AllPrograms(string lightDefines)
     {
@@ -643,6 +700,9 @@ internal static class LitInterface2
         foreach (var (name, vertex, fragment, defines) in Programs(lightDefines)) list.Add((name, vertex, fragment, defines, Include));
         list.Add(("terrain (v2)", Read("terrain.vert"), Read("terrain.frag"), Defines(lightDefines, false), Terrain.Include));
         list.Add(("terrain depth (v2)", Read("terrain.vert"), Read("shadow.frag"), Defines(lightDefines, false) + TerrainShadowPass, Terrain.Include));
+        list.Add(("sky (v2)", Read("sky.vert"), Read("sky.frag"), Defines("", false), Sky.Include));
+        list.Add(("sky capture (v2)", Read("sky.vert"), Read("sky.frag"), Defines("", false) + SkyRenderer.CaptureDefine, Sky.Include));
+        list.Add(("ibl filter (v2)", Read("sky.vert"), Read("ibl_filter.frag"), Defines("", false), Ibl.Include));
         return list;
     }
 
