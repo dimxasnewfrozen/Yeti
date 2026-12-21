@@ -188,9 +188,12 @@ internal sealed class ImGuiRenderer : IDisposable
     /// raylib's 2D projection for the display (rlOrtho, so the x and y terms are the floats raylib computed), with
     /// the depth range -1..1 so the shader's z of 0 lands mid-range.
     /// </summary>
-    public static Matrix4x4 Projection(Vector2 displayPos, Vector2 displaySize)
+    /// <remarks><paramref name="flipY"/> (M23 A6b): for a window drawn like an off-screen target (the native backend's), row 0 at the top.</remarks>
+    public static Matrix4x4 Projection(Vector2 displayPos, Vector2 displaySize, bool flipY = false)
     {
-        var ortho = RlMath.Ortho(displayPos.X, displayPos.X + displaySize.X, displayPos.Y + displaySize.Y, displayPos.Y, -1.0, 1.0);
+        var ortho = flipY
+            ? RlMath.Ortho(displayPos.X, displayPos.X + displaySize.X, displayPos.Y, displayPos.Y + displaySize.Y, -1.0, 1.0)
+            : RlMath.Ortho(displayPos.X, displayPos.X + displaySize.X, displayPos.Y + displaySize.Y, displayPos.Y, -1.0, 1.0);
         return RlMath.Multiply(RlMatrix.Identity, RlMath.Multiply(RlMatrix.Identity, ortho)).ToNumerics();
     }
 
@@ -258,6 +261,7 @@ internal sealed class ImGuiRenderer : IDisposable
                 if (c.ElementCount <= 0) continue;
                 var rect = Scissor(c.ClipRect, pos, size, scale);
                 if (rect.Width <= 0 || rect.Height <= 0) continue; // nothing visible (and GL rejects negative sizes)
+                if (_device.Conventions.WindowFlipY) rect = rect with { Y = viewport.Height - rect.Y - rect.Height }; // the same rows, from the top (A6b)
                 if (scissor != rect)
                 {
                     cmd.SetScissor(rect);
@@ -293,7 +297,7 @@ internal sealed class ImGuiRenderer : IDisposable
         cmd.BindVertexBuffers(0, _vertexSlice);
         cmd.BindIndexBuffer(indexSlice, IndexFormat.UInt16);
         var w = _program.Begin();
-        w.Set(_mvp, Projection(pos, size));
+        w.Set(_mvp, Projection(pos, size, _device.Conventions.WindowFlipY));
         w.Set(_colDiffuse, new Vector4(1f, 1f, 1f, 1f));
         cmd.PushUniforms(w.Done());
     }

@@ -866,7 +866,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         bool shadowed, bool localShadowed, in GBufferTargets gbuffer, out ViewState state)
     {
         var device = GpuInterop.Device;
-        state = ViewState.Create(view.View, view.Projection, surface.Offscreen, device.Conventions, pixels, view.FullWindow ? null : pixels);
+        state = ViewState.Create(view.View, view.Projection, surface.FlipY, device.Conventions, pixels, view.FullWindow ? null : pixels);
         var meshes = shader.MeshDraw;
         var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor,
             surface.Clear, color.IsNull ? default : gbuffer);

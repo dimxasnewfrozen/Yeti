@@ -131,7 +131,7 @@ internal readonly struct ViewState
     /// <summary>The projection (raylib order, flipped off-screen where the backend flips): <c>matProjection</c>.</summary>
     public readonly Matrix4x4 Projection;
 
-    /// <summary>Whether the target is off-screen (a render target or a post-processing buffer).</summary>
+    /// <summary>Whether the target is drawn like an off-screen one (a render target, a post-processing buffer, or the native backend's window).</summary>
     public readonly bool Offscreen;
 
     /// <summary>Whether the projection is Y-flipped (off-screen on a backend that flips), so the winding is reversed.</summary>

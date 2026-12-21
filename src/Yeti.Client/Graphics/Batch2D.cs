@@ -205,11 +205,13 @@ internal sealed class Batch2D
     /// </summary>
     public static Batch2DTarget ForSurface(in RenderSurface surface)
     {
+        // The window drawn like a target (A6b): raylib's window ortho with its bottom and top swapped (row 0 at the top).
         var projection = surface.Offscreen
             ? RlMath.Multiply(RlMatrix.FromFloats(RenderSurface.FlippedOrtho(surface.Width, surface.Height)), RlMatrix.Identity)
+            : surface.FlipY ? RlMath.Multiply(RlMatrix.Identity, RlMath.Ortho(0, surface.PixelWidth, 0, surface.PixelHeight, 0.0f, 1.0f))
             : RlMath.Multiply(RlMatrix.Identity, RlMath.Ortho(0, surface.PixelWidth, surface.PixelHeight, 0, 0.0f, 1.0f));
         var whole = new RectI(0, 0, surface.PixelWidth, surface.PixelHeight);
-        var cull = surface.Offscreen ? CullMode.None : CullMode.Back;
+        var cull = surface.FlipY ? CullMode.None : CullMode.Back;
         // raylib's 2D state on the surface: its whole viewport, no scissor or depth test, that culling.
         return new Batch2DTarget(surface.Pass(clear: true), whole, projection, RlMatrix.Identity, cull, DepthState.None);
     }
@@ -230,7 +232,7 @@ internal sealed class Batch2D
         return new Batch2DTarget(cameraPass ?? surface.Pass(),
             surface.GlRect((int)viewport.X, (int)viewport.Y, (int)viewport.Width, (int)viewport.Height),
             RlMath.Multiply(RlMatrix.FromFloats(p), RlMatrix.Identity), RlMath.Multiply(RlMatrix.FromFloats(v), RlMatrix.Identity),
-            surface.Offscreen ? CullMode.Front : CullMode.Back, DepthState.Default, CloseAfterFlush: cameraPass == null, ExternalPass: cameraPass != null);
+            surface.FlipY ? CullMode.Front : CullMode.Back, DepthState.Default, CloseAfterFlush: cameraPass == null, ExternalPass: cameraPass != null);
     }
 
     /// <summary>Opens a section on <paramref name="target"/> (ending one that is open), with raylib's default state.</summary>
@@ -288,9 +290,13 @@ internal sealed class Batch2D
     /// <summary>The scissor rectangle in effect.</summary>
     public RectI? Scissor => _scissor;
 
-    /// <summary>The scissor of raylib's <c>BeginScissorMode</c> on a framebuffer <paramref name="framebufferHeight"/> pixels high (no high-DPI scaling).</summary>
-    public static RectI ScissorMode(int x, int y, int width, int height, int framebufferHeight) =>
-        new(x, framebufferHeight - (y + height), width, height);
+    /// <summary>
+    /// The scissor of raylib's <c>BeginScissorMode</c> on a framebuffer <paramref name="framebufferHeight"/> pixels high (no
+    /// high-DPI scaling); <paramref name="flipY"/>: on a surface drawn flipped (<see cref="RenderSurface.FlipY"/>, the
+    /// native backend's window since A6b), the same rows counted from the top.
+    /// </summary>
+    public static RectI ScissorMode(int x, int y, int width, int height, int framebufferHeight, bool flipY = false) =>
+        new(x, flipY ? y : framebufferHeight - (y + height), width, height);
 
     /// <summary>Sets the blend state (rlSetBlendMode: flushes when it changes).</summary>
     public void SetBlend(in BlendState blend)

@@ -684,7 +684,7 @@ public struct Fog
 /// (<see cref="Material.Albedo"/> or the model color times the tint), <c>float emissive</c>, <c>int unlit</c>,
 /// <c>int receiveShadows</c>, plus the material's <see cref="MaterialUniforms"/>.</item>
 /// <item>Camera: <c>vec3 viewPos</c>, <c>float time</c> (scaled seconds, <see cref="Time.Elapsed"/>), <c>int flipFacing</c>
-/// (1 when drawing off-screen, where Y is flipped and <c>gl_FrontFacing</c> is reversed).</item>
+/// (1 when drawing off-screen, or on the native Vulkan backend's window, where Y is flipped and <c>gl_FrontFacing</c> is reversed).</item>
 /// <item>Lights: <c>vec3 ambient</c> (from above), <c>vec3 ambientGround</c> (from below: <see cref="GroundAmbient"/>, or
 /// <c>ambient</c> when unset); <c>int dirCount</c>, <c>vec3 dirDirection[MAX_DIRECTIONAL]</c> (the direction
 /// the light travels), <c>vec3 dirColor[]</c> (color times intensity); <c>int pointCount</c>, <c>vec3 pointPosition[MAX_POINT]</c>,
@@ -693,7 +693,7 @@ public struct Fog
 /// <c>vec2 spotCone[]</c> (cosines of the inner and outer half-angles).</item>
 /// <item>Fog: <c>int fogEnabled</c>, <c>vec3 fogColor</c>, <c>float fogStart</c>, <c>float fogEnd</c>.</item>
 /// <item>Directional shadows: <c>int shadowLight</c> (index into the directional arrays, -1 for none), <c>sampler2D
-/// shadowMap</c> (unit 14, depth in <c>.r</c>: an atlas of the cascades), <c>int shadowCascades</c>, <c>mat4
+/// shadowMap</c> (unit 14, depth in <c>.r</c>, read through <c>yetiDepth</c>: an atlas of the cascades), <c>int shadowCascades</c>, <c>mat4
 /// cascadeVP[MAX_CASCADES]</c>, <c>vec4 cascadeSplits</c> (each cascade's far view depth), <c>vec4 cascadeRect[]</c> (atlas
 /// uv offset and scale), <c>vec4 cascadeBias[]</c> (depth bias, normal bias in m), <c>vec2 shadowAtlasTexel</c>,
 /// <c>float shadowBlend</c>, <c>int shadowDebug</c>, <c>shadowStrength</c>, <c>shadowDistance</c>, <c>int shadowKernel</c>,
@@ -718,7 +718,9 @@ public struct Fog
 /// uniforms above plus <c>yetiLight</c>, <c>yetiFog</c> and <c>yetiFacingNormal</c>; it includes
 /// <c>yeti_platform.glsl</c>, which declares <c>flipFacing</c> and gives <c>vec4 yetiFragCoord()</c>, the fragment's
 /// window position with a lower-left origin on every backend (use it instead of <c>gl_FragCoord</c>),
-/// <c>bool yetiFrontFacing()</c> (corrected off-screen) and <c>vec2 yetiNdcToUv(vec2)</c>), and its <c>.vert</c> can
+/// <c>bool yetiFrontFacing()</c> (corrected off-screen), <c>vec2 yetiNdcToUv(vec2)</c> and <c>float yetiDepth(float)</c>,
+/// which turns a value read from a depth texture into standard depth (near 0, far 1): depth targets hold reverse-Z on
+/// the native Vulkan backend, where the window is also drawn flipped like an off-screen target), and its <c>.vert</c> can
 /// <c>#include "yeti_vertex.glsl"</c> (instancing, the model and normal matrices and the skinning hook, which must be
 /// called on the object-space position and normal before the model matrix). A <c>.vert</c> without
 /// <c>instanceTransform</c> still works: its draws just aren't instanced. The shadow passes compile a surface

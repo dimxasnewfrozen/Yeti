@@ -302,7 +302,7 @@ internal sealed partial class PostProcessor
         var jitter = taa ? TemporalMath.Jitter(state.Frame, t.JitterSamples, t.JitterScale) : Vector2.Zero;
         if (jitter != Vector2.Zero) view.Projection = TemporalMath.Jittered(view.Projection, jitter, width, height);
         state.JitteredViewProjection = view.View * _sceneSurface.Projection(view.Projection);
-        state.JitterUv = new Vector2(jitter.X / width, (_sceneSurface.Offscreen ? -jitter.Y : jitter.Y) / height);
+        state.JitterUv = new Vector2(jitter.X / width, (_sceneSurface.FlipY ? -jitter.Y : jitter.Y) / height);
         state.Frame++;
         _temporalNow = state;
         temporal = new TemporalFrame(new GBufferTargets(b.Velocity, b.Surface, state.MotionView, motion.Texture),
