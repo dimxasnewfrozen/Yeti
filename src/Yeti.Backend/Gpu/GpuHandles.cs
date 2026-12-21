@@ -1,4 +1,4 @@
-﻿namespace Yeti.Backend;
+namespace Yeti.Backend;
 
 /// <summary>A GPU buffer: vertex, index or uniform data (default = invalid).</summary>
 /// <param name="Value">The packed slot index and generation (<see cref="GpuHandle"/>).</param>

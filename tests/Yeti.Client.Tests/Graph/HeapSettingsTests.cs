@@ -1,4 +1,4 @@
-﻿namespace Yeti.Client.Tests.Graph;
+namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
 /// M23 A6 (D-077 A5, answer 4; rule 10): the native backend's bindless heap sizes are public <see cref="WindowConfig"/>
