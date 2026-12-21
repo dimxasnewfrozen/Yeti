@@ -16,15 +16,45 @@ setting, not a port. There are three:
 | Compute, storage buffers, indirect draws (M22) | yes: the same features as SDL3 | yes: clustered lighting, TAA, SSR, volumetric fog, GPU particles and foliage | no |
 | Meshlets with mesh shaders (M23) | yes, opt-in, on GPUs with mesh shaders ([Large scenes](large-scenes.md#gpu-driven-meshlets-native-vulkan)) | no | no |
 
-**Which one?** Leave `WindowConfig.Backend` out and Yeti picks for you (since M23b): **native Vulkan** on Windows and
-Linux, which runs SDL3's device on a GPU below its [baseline](#requirements-and-fallback), and **SDL3** (Metal) on
-macOS. Both run the [advanced visuals](#advanced-visuals-need-sdl3) (clustered lighting, TAA and SSR, volumetric fog,
+**Which one?** Leave `WindowConfig.Backend` out and Yeti picks for you (since M23b), before the window opens, the first
+of these the machine can run ([The default's fallback chain](#the-defaults-fallback-chain)): **native Vulkan** on
+Windows and Linux; **SDL3** on a GPU below native's [baseline](#requirements-and-fallback), and on macOS (Metal);
+**raylib** (OpenGL 3.3) on a machine with no Vulkan driver at all. Native Vulkan and SDL3 both run the [advanced visuals](#advanced-visuals-need-sdl3) (clustered lighting, TAA and SSR, volumetric fog,
 GPU particles and foliage) and SDL's input and window handling (gamepads, IME placement, high-DPI rules); native
 Vulkan adds real GPU timings and meshlets, and is at least as fast as SDL3 ([Status](#status-and-performance)). Pick
 SDL3 yourself to stay on SDL's GPU API everywhere, or **raylib** (OpenGL 3.3, [frozen](#the-frozen-raylib-backend)) for
 machines without Vulkan or for its browser and mobile path. All three draw the same picture to the eye; side by side,
 the differences are in anti-aliased edges, 1-pixel lines and small shading details (see
 [Known differences](#known-differences)).
+
+## The default's fallback chain
+
+With `WindowConfig.Backend` left out, `ClientPlugin` probes the machine once per process, before any window opens, and
+takes the first backend that can run:
+
+1. **Native Vulkan** (Windows and Linux): the Vulkan loader loads, an instance starts, and a GPU meets the native
+   [baseline](#requirements-and-fallback). The probe creates no device and no window.
+2. **SDL3** (SDL_gpu on Vulkan; Metal on macOS): SDL's own check says it can create its device. Asked only below the
+   native baseline, and on macOS.
+3. **raylib** (OpenGL 3.3, [frozen](#the-frozen-raylib-backend)): no Vulkan driver at all, as on some VMs, remote desktop
+   sessions, old integrated GPUs and CI machines with only software OpenGL (Mesa llvmpipe); or no Metal device.
+
+The log says which and why in one line at startup, a warning when it had to fall back to raylib:
+
+```text
+info: Yeti.Client.ClientPlugin[0] Vulkan GPU meets the native baseline (NVIDIA GeForce RTX 4060 Laptop GPU, the best discrete GPU that meets the baseline): using vulkan (native Vulkan 1.3)
+warn: Yeti.Client.ClientPlugin[0] No Vulkan driver (vkCreateInstance failed: ErrorIncompatibleDriver (no usable Vulkan driver)): using raylib (OpenGL 3.3)
+```
+
+The probes are the gate. If native Vulkan's device still fails on the window after its probe passed, it runs SDL3's
+device on the same window ([Requirements and fallback](#requirements-and-fallback)); if SDL3's device fails after its
+probe passed, the game stops with SDL's error, because raylib needs a window of its own. `ClientBackends.Default` names
+the choice, which is what a settings menu shows as the game's default.
+
+**A backend that was chosen is never switched.** `Backend = Sdl3Backend.Create()` in code, or a sample's `--backend
+sdl3`, fails loudly where it can't run. A backend the player picked in the settings menu goes through the settings'
+[crash-loop guard](settings-and-rebinding.md#choosing-the-backend): if it never presents a frame, the next launch
+starts on the default chain and clears the setting.
 
 ## Trying the backends on the samples
 
@@ -87,7 +117,7 @@ one in code:
    {
        Width = 1280,
        Height = 720,
-       Backend = Sdl3Backend.Create(), // leave it out (null) for the default: native Vulkan, SDL3 on macOS
+       Backend = Sdl3Backend.Create(), // leave it out (null) for the default: native Vulkan, else SDL3, else raylib
    }));
    ```
 
@@ -97,9 +127,10 @@ That's all: nothing else in the game changes. A game can also choose at startup,
 
 **What the player's machine needs:**
 
-- **A Vulkan driver.** Every current GPU driver on Windows and Linux has one. Without it, the window can't get a GPU
-  device and the game stops with an error that says so; there is no automatic fallback to raylib, so offer the choice
-  in your launcher or settings if you ship to machines you don't control (the default backend has the same need).
+- **A Vulkan driver.** Every current GPU driver on Windows and Linux has one. Without it, a game that **names** SDL3
+  (or native Vulkan) can't get a GPU device and stops with an error that says so: Yeti never switches a backend the game
+  or the player chose. The **default** backend has no such need: without Vulkan it runs on raylib
+  ([The default's fallback chain](#the-defaults-fallback-chain)).
 - **raylib's native library** still ships with the game, because audio and image and font decoding stay on raylib's
   CPU code (D-074). It opens no raylib window. On **Linux**, `libraylib.so` needs `libX11.so.6`: every desktop
   distribution has it, Wayland sessions included (through the XWayland libraries), but a Wayland-only system without
@@ -208,15 +239,18 @@ The native backend needs a GPU and driver with:
 Roughly: NVIDIA Turing (GTX 16xx, RTX 20xx) and newer, AMD RDNA1 and newer, Intel Xe and newer, with a current driver;
 Mesa's lavapipe also qualifies. The Vulkan loader comes with the GPU driver and isn't shipped with the game.
 
-**Below the baseline, or with no Vulkan driver, the game still runs.** The backend logs one line saying why ("Native
-Vulkan is not supported here (...); the vulkan backend falls back to SDL3's SDL_gpu device.") and uses SDL3's device on
-the same window, so the player gets the SDL3 backend. A device that fails to start for another reason falls back the
+**Below the baseline, the game still runs.** As the default, it isn't even tried there: the default's probe picks SDL3,
+or raylib without any Vulkan driver ([The default's fallback chain](#the-defaults-fallback-chain)). Named in code
+(`VulkanBackend.Create()`), or when its device fails on the window although the probe passed, it logs one line saying
+why ("Native Vulkan is not supported here (...); the vulkan backend falls back to SDL3's SDL_gpu device.") and uses
+SDL3's device on the same window, so the player gets the SDL3 backend; without any Vulkan driver SDL3's device can't
+start either, and the game stops with SDL's error. A device that fails to start for another reason falls back the
 same way, logged as an error. At startup the log names the device, why it was chosen, its capabilities and whether
 validation is on ("Native Vulkan device: ...").
 
 **Platforms:** Windows and Linux, x64. macOS has no native Vulkan path (MoltenVK lacks mesh shaders and ray tracing);
-it stays on SDL3 with Metal. `VulkanBackend.Create()` finds no Vulkan loader there and falls back to SDL3 like any
-machine below the baseline (not yet tried on a Mac).
+it stays on SDL3 with Metal (the default doesn't probe native there). `VulkanBackend.Create()` finds no Vulkan loader
+there and falls back to SDL3 like any machine below the baseline (not yet tried on a Mac).
 
 ### Status and performance
 

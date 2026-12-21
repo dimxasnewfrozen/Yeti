@@ -7,8 +7,12 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 ### Behaviour changes
 
 - **Native Vulkan is the default backend on Windows and Linux** (D-077 Q4). Leaving `WindowConfig.Backend` out now
-  gives the native Vulkan backend there, and SDL3 (Metal) on macOS; until now it gave raylib. On a GPU below native
-  Vulkan's baseline, or without a Vulkan driver, it logs why and runs SDL3's device on the same window. The picture is
+  gives the native Vulkan backend there, and SDL3 (Metal) on macOS; until now it gave raylib. The default is a chain,
+  probed once before the window opens: native Vulkan when a GPU meets its baseline, else SDL3 when SDL's device can
+  run (below the baseline, and on macOS), else **raylib** when the machine has no Vulkan driver at all (some VMs,
+  remote desktop, old GPUs, CI with software OpenGL), with one log line saying which and why
+  ([The default's fallback chain](guides/backends.md#the-defaults-fallback-chain)). A backend the game names is never
+  switched; one the player picked in the settings goes through the crash-loop guard. The picture is
   the same to the eye (see [Known differences](guides/backends.md#known-differences)), and the advanced visuals that
   needed SDL3 (clustered lighting, TAA, SSR, volumetric fog, GPU particles and foliage) are now on by default where
   their `Auto` modes allow. **To keep raylib**, reference `Yeti.Backend.Raylib` and set
@@ -30,7 +34,7 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 ### Added
 
 - **`ClientBackends.Vulkan`, `ClientBackends.Sdl3`** (the backends' names) and **`ClientBackends.Default`** (the
-  default backend's name on this OS).
+  default backend's name on this machine: the backend the fallback chain picked).
 - **`YETI_DEBUG_GPU_PASSES=N`**: on the native backend, logs the median GPU time of each render-graph pass over N
   frames ([Debug switches](guides/backends.md#debug-switches)).
 

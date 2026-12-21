@@ -67,8 +67,9 @@ If you build your own `WindowConfig` from the settings without the plugin, use `
 
 ### Choosing the backend
 
-Yeti's three backends are registered by name (since M23b): `"vulkan"` (native, the default on Windows and Linux),
-`"sdl3"` (the default on macOS) and `"raylib"`. A game registers its own, or replaces one, the same way:
+Yeti's three backends are registered by name (since M23b): `"vulkan"` (native), `"sdl3"` and `"raylib"`. The game's
+default, when neither the game nor the settings name one, is the first of them this machine runs
+(`ClientBackends.Default`; [the fallback chain](backends.md#the-defaults-fallback-chain)). A game registers its own, or replaces one, the same way:
 
 ```csharp
 app.AddPlugin(new GraphicsSettingsPlugin { Backends = { ["mine"] = MyBackend.Create } });
