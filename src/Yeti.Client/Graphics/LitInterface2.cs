@@ -528,7 +528,7 @@ internal static class LitInterface2
         LitInclude => LitGlsl,
         ShaderPreprocessor.PlatformInclude => Platform,
         "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or ClusteredLights.IncludeFile or FroxelFog.IncludeFile or MeshletInclude
-            or RayTracedFrame.IncludeFile or RayTracedFrame.GiIncludeFile => LitShader.ReadResourceRaw(name),
+            or RayTracedFrame.IncludeFile or RayTracedFrame.GiIncludeFile or FroxelFog.CommonFile or GpuParticles.IncludeFile => LitShader.ReadResourceRaw(name),
         _ => null,
     };
 

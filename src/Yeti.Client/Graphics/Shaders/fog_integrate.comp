@@ -6,9 +6,27 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 #include "fog_common.glsl"
 
+#ifdef YETI_V2
+#define scattering yetiFogImage3D(0)
+#define integrated yetiFogImage3D(1)
+#else
 layout(rgba16f, binding = 0) readonly uniform image3D scattering;
 layout(rgba16f, binding = 1) writeonly uniform image3D integrated; // rgb: in-scattered light (linear), a: transmittance
+#endif
 
+#ifdef YETI_V2
+// M23b B5a: the header through the heap at its v1 slot (KernelTwin); its members renamed, since the record's names are macros.
+struct FogViewHeader
+{
+    mat4 headerViewProj;
+    vec4 headerEye;
+    vec4 headerForward;
+    vec4 headerSlicing;
+    ivec4 headerGrid;
+};
+layout(set = 0, binding = 3, std430) writeonly buffer YetiFogHeaderOut { FogViewHeader header; } yetiFogHeaderOut[];
+#define header (yetiFogHeaderOut[yetiDraw.yetiBuffers[0]].header)
+#else
 struct FogViewHeader
 {
     mat4 viewProj;
@@ -17,20 +35,33 @@ struct FogViewHeader
     vec4 slicing;
     ivec4 grid;
 };
+
 layout(std430, binding = 0) writeonly buffer Header { FogViewHeader header; };
 
 uniform mat4 viewProj; // world to clip, for the header
+#endif
 
 void main()
 {
+#ifdef YETI_V2
+    fogLoadView();
+#endif
     ivec2 id = ivec2(gl_GlobalInvocationID.xy);
     if (id.x == 0 && id.y == 0)
     {
+#ifdef YETI_V2
+        header.headerViewProj = viewProj;
+        header.headerEye = vec4(eye.xyz, 1.0);
+        header.headerForward = forward;
+        header.headerSlicing = slicing;
+        header.headerGrid = grid;
+#else
         header.viewProj = viewProj;
         header.eye = vec4(eye.xyz, 1.0);
         header.forward = forward;
         header.slicing = slicing;
         header.grid = grid;
+#endif
     }
     if (id.x >= grid.x || id.y >= grid.y) return;
     vec2 ndc = (vec2(id) + 0.5) / vec2(grid.xy) * 2.0 - 1.0;

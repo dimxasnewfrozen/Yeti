@@ -169,22 +169,27 @@ internal static class BatchInterface2
 
     // ---------------------------------------------------------------- compute kernels
 
-    /// <summary>The heap buffers and storage images a kernel record names, by the v1 storage slot each one was bound to.</summary>
-    public const int KernelSlots = 8;
+    /// <summary>
+    /// The heap buffers and storage images a kernel record names, by the v1 storage slot each one was bound to (M23b B5a:
+    /// 16, the GPU particles' slots reach 11).
+    /// </summary>
+    public const int KernelSlots = 16;
 
     /// <summary>
     /// The record family of the compute kernel <paramref name="file"/> (an embedded engine kernel), generated from its v1
     /// declarations as a batch family is: its uniforms and samplers (by slot), plus <c>yetiBuffers</c> and
     /// <c>yetiImages</c>, the heap indices of what the v1 kernel bound at each storage slot (its v2 branch declares the heap
-    /// aliases and reads them). Cached.
+    /// aliases and reads them). <paramref name="include"/> resolves the kernel's own includes as its v1 compile does (M23b
+    /// B5a: the fog's and the particles' shared files, the light clusters with their storage), before the engine's. Cached.
     /// </summary>
-    public static V2DrawInterface KernelFamily(string file)
+    public static V2DrawInterface KernelFamily(string file, Func<string, string?>? include = null)
     {
         lock (Families)
         {
             var key = "kernel|" + file;
             if (Families.TryGetValue(key, out var family)) return family;
-            var source = ShaderPreprocessor.PrepareCompute(LitShader.ReadResource(file), "", GpuProgram.EngineInclude, GpuConventions.Native);
+            Func<string, string?> resolve = include == null ? GpuProgram.EngineInclude : name => include(name) ?? GpuProgram.EngineInclude(name);
+            var source = ShaderPreprocessor.PrepareCompute(LitShader.ReadResource(file), "", resolve, GpuConventions.Native);
             var reflection = GlslDeclarations.ReflectCompute(source);
             var members = new List<RecordMember>();
             var fromBlock = new List<string>();
@@ -212,6 +217,15 @@ internal static class BatchInterface2
             Families[key] = family;
             return family;
         }
+    }
+
+    /// <summary>
+    /// The feature kernels that dispatch through v2 twins on the full tier since M23b B5a, each with the include resolver
+    /// its v1 compile uses (<see cref="KernelTwin.Create"/>): the volumetric fog's.
+    /// </summary>
+    public static IEnumerable<(string File, Func<string, string?>? Include)> FeatureKernels()
+    {
+        foreach (var file in FroxelFog.KernelFiles) yield return (file, FroxelFog.KernelInclude);
     }
 
     /// <summary>The post stack's kernels that dispatch through v2 twins on the full tier (the exposure histogram meter, the reflection trace).</summary>

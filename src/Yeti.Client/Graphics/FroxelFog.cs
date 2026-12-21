@@ -105,6 +105,9 @@ internal sealed class FroxelFog
         public readonly GpuComputePipeline Pipeline = pipeline;
         public readonly byte[] Block = new byte[Math.Max(16, reflection.BlockSize)];
         public UniformWriter Begin() => new(Shader, Reflection, Block);
+
+        /// <summary>The kernel's v2 twin on the full tier (M23b B5a), or null.</summary>
+        public KernelTwin? V2;
     }
 
     private sealed class CameraState
@@ -129,6 +132,7 @@ internal sealed class FroxelFog
     private readonly Dictionary<int, CameraState> _cameras = [];
     private readonly List<int> _stale = [];
     private readonly StorageBinding[] _binds = new StorageBinding[5];
+    private readonly StorageBinding[] _v2Storage = new StorageBinding[8];
     private readonly TextureBinding[] _textures = new TextureBinding[3];
     private readonly Matrix4x4[] _cascadeVP = new Matrix4x4[4];
     private readonly Vector4[] _cascadeRect = new Vector4[4];
@@ -174,6 +178,9 @@ internal sealed class FroxelFog
     /// <summary>The shared volumes and buffers (tests): material, emissive, integrated, the header and the volume records.</summary>
     internal (GpuTexture Material, GpuTexture Emissive, GpuTexture Integrated, GpuBuffer Header, GpuBuffer Volumes) Resources =>
         (_material, _emissive, _integrated, _header, _volumes);
+
+    /// <summary>The dispatches the kernels' v2 twins made (M23b B5a; tests and stats).</summary>
+    internal int V2Dispatches => (_inject?.V2?.Dispatches ?? 0) + (_scatter?.V2?.Dispatches ?? 0) + (_integrate?.V2?.Dispatches ?? 0);
 
     /// <summary>The cameras with a scattering history (tests).</summary>
     internal int CameraStates => _cameras.Count;
@@ -314,11 +321,20 @@ internal sealed class FroxelFog
         var previous = state.Flip ? state.A : state.B;
         int gx = grid.X, gy = grid.Y, gz = grid.Z;
 
+        // M23b B5a: on the full tier the three kernels dispatch through their v2 twins (one record each, the volumes, buffers
+        // and atlases through the heap). Each dependent dispatch keeps its own compute pass: there they are graph passes,
+        // and the graph's barriers order them.
+        var v2 = cmd is ICommandListV2 { DrawsV2: true } list && _inject.V2 != null && _scatter.V2 != null && _integrate.V2 != null ? list : null;
+
         // 1. Inject.
-        cmd.BeginComputePass([StorageBinding.Of(0, _material), StorageBinding.Of(1, _emissive)], "fog inject");
-        cmd.BindComputePipeline(_inject.Pipeline);
+        ReadOnlySpan<StorageBinding> injectWrites = [StorageBinding.Of(0, _material), StorageBinding.Of(1, _emissive)];
+        cmd.BeginComputePass(injectWrites, "fog inject");
         _binds[0] = StorageBinding.Of(0, _volumes);
-        cmd.BindStorage(_binds.AsSpan(0, 1));
+        if (v2 == null)
+        {
+            cmd.BindComputePipeline(_inject.Pipeline);
+            cmd.BindStorage(_binds.AsSpan(0, 1));
+        }
         var w = _inject.Begin();
         SetView(ref w, _inject.Reflection, view, jitter);
         var r = _inject.Reflection;
@@ -326,26 +342,40 @@ internal sealed class FroxelFog
         w.Set(r.Find("albedo"), new Vector4(Linear(s.Albedo, 1f), 0f));
         w.Set(r.Find("noise"), new Vector4(s.NoiseScale, s.NoiseStrength, 0f, 0f));
         w.Set(r.Find("windOffset"), new Vector4(s.Wind * (float)Clock(), 0f));
-        cmd.PushUniforms(w.Done());
-        cmd.Dispatch(Groups(gx, 4), Groups(gy, 4), Groups(gz, 4));
+        if (v2 != null)
+        {
+            _v2Storage[0] = _binds[0];
+            _v2Storage[1] = injectWrites[0];
+            _v2Storage[2] = injectWrites[1];
+            _inject.V2!.Dispatch(cmd, v2, _inject.Block, [], _v2Storage.AsSpan(0, 3), injectWrites, Groups(gx, 4), Groups(gy, 4), Groups(gz, 4), device.Frame);
+        }
+        else
+        {
+            cmd.PushUniforms(w.Done());
+            cmd.Dispatch(Groups(gx, 4), Groups(gy, 4), Groups(gz, 4));
+        }
         cmd.EndComputePass();
 
         // 2. Scatter (and the temporal blend).
-        cmd.BeginComputePass([StorageBinding.Of(2, current)], "fog scatter");
-        cmd.BindComputePipeline(_scatter.Pipeline);
+        ReadOnlySpan<StorageBinding> scatterWrites = [StorageBinding.Of(2, current)];
+        cmd.BeginComputePass(scatterWrites, "fog scatter");
         _binds[0] = StorageBinding.Of(0, _material);
         _binds[1] = StorageBinding.Of(1, _emissive);
         _binds[2] = StorageBinding.Of(ClusteredLights.SlotLights, inputs.ClusterLights);
         _binds[3] = StorageBinding.Of(ClusteredLights.SlotCells, inputs.ClusterCells);
         _binds[4] = StorageBinding.Of(ClusteredLights.SlotIndices, inputs.ClusterIndices);
-        cmd.BindStorage(_binds.AsSpan(0, inputs.ClusterCells.IsNull ? 2 : 5));
+        if (v2 == null)
+        {
+            cmd.BindComputePipeline(_scatter.Pipeline);
+            cmd.BindStorage(_binds.AsSpan(0, inputs.ClusterCells.IsNull ? 2 : 5));
+        }
         r = _scatter.Reflection;
         var shadows = s.Shadows && inputs.ShadowLight >= 0 && inputs.Shadows is { Active: true, CascadeCount: > 0 } ? inputs.Shadows : null;
         var n = 0;
-        AddTexture(ref n, r, "fogHistory", previous);
+        if (v2 == null) AddTexture(ref n, r, "fogHistory", previous); // v2: a 3D heap slot (no combined slot), at image slot 3
         AddTexture(ref n, r, "shadowMap", shadows != null ? shadows.Atlas.Target.Depth : device.White);
         AddTexture(ref n, r, "yetiIbl", inputs.IblMode > 0 && !inputs.IblAtlas.IsNull ? inputs.IblAtlas : device.White);
-        if (n > 0) cmd.BindTextures(_textures.AsSpan(0, n));
+        if (n > 0 && v2 == null) cmd.BindTextures(_textures.AsSpan(0, n));
         w = _scatter.Begin();
         SetView(ref w, r, view, jitter);
         var dirs = Math.Min(4, Math.Min(inputs.DirDirection.Length, inputs.DirColor.Length));
@@ -393,21 +423,58 @@ internal sealed class FroxelFog
         w.Set(r.Find("prevEye"), new Vector4(p.Eye, history ? s.TemporalBlend : 0f));
         w.Set(r.Find("prevForward"), new Vector4(p.Forward, 0f));
         w.Set(r.Find("prevSlicing"), new Vector4(p.Near, p.SliceScale, p.FirstBoundary, p.Z));
-        cmd.PushUniforms(w.Done());
-        cmd.Dispatch(Groups(gx, 4), Groups(gy, 4), Groups(gz, 4));
+        if (v2 != null)
+        {
+            // The clusters at buffer slots 0-2 (yeti_clusters.glsl's v2 branch), the volumes at image slots 0-3; the
+            // history is sampled through its 3D heap slot with the sampler in push word 2.
+            var k = 0;
+            _v2Storage[k++] = StorageBinding.Of(0, _material);
+            _v2Storage[k++] = StorageBinding.Of(1, _emissive);
+            _v2Storage[k++] = scatterWrites[0];
+            _v2Storage[k++] = StorageBinding.Of(3, previous);
+            if (!inputs.ClusterCells.IsNull)
+            {
+                _v2Storage[k++] = StorageBinding.Of(0, inputs.ClusterLights);
+                _v2Storage[k++] = StorageBinding.Of(1, inputs.ClusterCells);
+                _v2Storage[k++] = StorageBinding.Of(2, inputs.ClusterIndices);
+            }
+            var d2 = v2.Device2;
+            ReadOnlySpan<uint> sampler = [d2.HeapIndexOf(device.GetSampler(Clamped)).Value];
+            _scatter.V2!.Dispatch(cmd, v2, _scatter.Block, _textures.AsSpan(0, n), _v2Storage.AsSpan(0, k), scatterWrites, Groups(gx, 4), Groups(gy, 4),
+                Groups(gz, 4), device.Frame, sampler);
+        }
+        else
+        {
+            cmd.PushUniforms(w.Done());
+            cmd.Dispatch(Groups(gx, 4), Groups(gy, 4), Groups(gz, 4));
+        }
         cmd.EndComputePass();
 
         // 3. Integrate (and the header).
-        cmd.BeginComputePass([StorageBinding.Of(1, _integrated), StorageBinding.Of(0, _header)], "fog integrate");
-        cmd.BindComputePipeline(_integrate.Pipeline);
+        ReadOnlySpan<StorageBinding> integrateWrites = [StorageBinding.Of(1, _integrated), StorageBinding.Of(0, _header)];
+        cmd.BeginComputePass(integrateWrites, "fog integrate");
         _binds[0] = StorageBinding.Of(0, current);
-        cmd.BindStorage(_binds.AsSpan(0, 1));
+        if (v2 == null)
+        {
+            cmd.BindComputePipeline(_integrate.Pipeline);
+            cmd.BindStorage(_binds.AsSpan(0, 1));
+        }
         w = _integrate.Begin();
         r = _integrate.Reflection;
         SetView(ref w, r, view, Vector3.Zero);
         w.Set(r.Find("viewProj"), Matrix4x4.Transpose(view.ViewProjection));
-        cmd.PushUniforms(w.Done());
-        cmd.Dispatch(Groups(gx, 8), Groups(gy, 8));
+        if (v2 != null)
+        {
+            _v2Storage[0] = _binds[0];
+            _v2Storage[1] = integrateWrites[0];
+            _v2Storage[2] = integrateWrites[1];
+            _integrate.V2!.Dispatch(cmd, v2, _integrate.Block, [], _v2Storage.AsSpan(0, 3), integrateWrites, Groups(gx, 8), Groups(gy, 8), 1, device.Frame);
+        }
+        else
+        {
+            cmd.PushUniforms(w.Done());
+            cmd.Dispatch(Groups(gx, 8), Groups(gy, 8));
+        }
         cmd.EndComputePass();
 
         state.Previous = view;
@@ -502,9 +569,15 @@ internal sealed class FroxelFog
             }
             kernels[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
+        // M23b B5a: on the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
+        foreach (var (k, file) in kernels.Zip(KernelFiles))
+            k.V2 = KernelTwin.Create(device, file, k.Reflection, null, NoV2Variable, KernelInclude);
         (_inject, _scatter, _integrate) = (kernels[0], kernels[1], kernels[2]);
         return true;
     }
+
+    /// <summary><c>YETI_DEBUG_NO_V2_FOG=1</c> keeps the fog kernels on the v1 path on the native device (M23b B5a, A/B runs).</summary>
+    public const string NoV2Variable = "YETI_DEBUG_NO_V2_FOG";
 
     /// <summary>The includes the kernels use: the shared fog math, the BRDF helpers and the light clusters.</summary>
     internal static string? KernelInclude(string name) =>
@@ -525,7 +598,11 @@ internal sealed class FroxelFog
                 if (!b.IsNull) _device.Destroy(b);
             foreach (var state in _cameras.Values) FreeCamera(state);
             foreach (var k in (ReadOnlySpan<Kernel?>)[_inject, _scatter, _integrate])
-                if (k != null) _device.Destroy(k.Shader);
+                if (k != null)
+                {
+                    _device.Destroy(k.Shader);
+                    k.V2?.Release(_device);
+                }
         }
         _cameras.Clear();
         _material = _emissive = _integrated = _placeholderVolume = default;

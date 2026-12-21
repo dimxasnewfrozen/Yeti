@@ -66,6 +66,12 @@ public class NativeSpirvValidationTests
             var source = ShaderInterface2.PrepareCompute(Yeti.Graphics.LitShader.ReadResourceRaw(file), "", family.Include, ShaderTarget2.Full);
             Compute(source, file);
         }
+        // M23b B5a: the fog's, foliage's and GPU particles' kernels.
+        foreach (var (file, include) in Yeti.Graphics.BatchInterface2.FeatureKernels())
+        {
+            var family = Yeti.Graphics.BatchInterface2.KernelFamily(file, include);
+            Compute(ShaderInterface2.PrepareCompute(Yeti.Graphics.LitShader.ReadResourceRaw(file), "", family.Include, ShaderTarget2.Full), file);
+        }
         Compute(ShaderInterface2.PrepareCompute(BindlessSelfTest.KernelSource, "#define YETI_HEAP_BUFFERS 1\n", null, ShaderTarget2.Full), "bindless kernel");
         Compute(ShaderInterface2.PrepareCompute(BindlessSelfTest.AddressSource, "", null, ShaderTarget2.Full), "bindless address");
         Compute(ShaderInterface2.PrepareCompute(MeshletSelfTest.CountKernel, "#define YETI_HEAP_BUFFERS 1\n", null, ShaderTarget2.Full), "meshlet count");

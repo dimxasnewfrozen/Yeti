@@ -11,6 +11,16 @@ layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 #include "yeti_brdf.glsl"
 #include "yeti_clusters.glsl"
 
+#ifdef YETI_V2
+// M23b B5a: the v2 kernel (KernelTwin): the volumes through the heap by v1 slot (material 0, emissive 1, scattering 2, the
+// history 3, sampled through its 3D heap slot with the sampler in push word 2), the clusters at buffer slots 0-2, the
+// atlases as the record's combined slots, the rest from the record.
+#define material yetiFogImage3D(0)
+#define emissive yetiFogImage3D(1)
+#define scattering yetiFogImage3D(2)
+#undef fogHistory // the record's include names it as a 2D combined slot
+#define fogHistory sampler3D(yetiHeapTextures3D[yetiDraw.yetiImages[3]], yetiHeapSamplers[yetiPushU32(2)])
+#else
 layout(rgba16f, binding = 0) readonly uniform image3D material;
 layout(rgba16f, binding = 1) readonly uniform image3D emissive;
 layout(rgba16f, binding = 2) writeonly uniform image3D scattering; // rgb: in-scattered light per meter (linear), a: extinction
@@ -37,6 +47,7 @@ uniform mat4 prevViewProj;       // last frame's view-projection of this camera
 uniform vec4 prevEye;            // xyz: last frame's camera position, w: the history's weight (0: none)
 uniform vec4 prevForward;        // xyz: last frame's forward axis
 uniform vec4 prevSlicing;        // last frame's slicing (as slicing), w: its slices
+#endif
 
 float sunShadow(vec3 p)
 {
@@ -86,6 +97,9 @@ vec3 ambientLight()
 
 void main()
 {
+#ifdef YETI_V2
+    fogLoadView();
+#endif
     ivec3 id = ivec3(gl_GlobalInvocationID);
     if (any(greaterThanEqual(id, grid.xyz))) return;
     vec3 p = fogFroxelWorld(id);
