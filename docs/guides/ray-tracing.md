@@ -55,12 +55,17 @@ grass, impostors and volumetric fog.
 Global illumination adds the light that bounces off lit surfaces: the warm glow under a sunlit wall, the dark inside a
 hut, the green tint near grass-covered ground. It works like DDGI (dynamic diffuse global illumination):
 
-- A box of **irradiance probes** surrounds the camera: `ProbeCountX` × `ProbeCountY` × `ProbeCountZ` probes,
+- A box of **irradiance probes** surrounds the camera: `ProbeCountX` Ã— `ProbeCountY` Ã— `ProbeCountZ` probes,
   `ProbeSpacing` meters apart. It moves with the camera in whole steps of the spacing. Probes that fall off one side come
   back on the other and start again.
 - Every frame each probe traces `RaysPerProbe` rays through the scene. A hit is lit by the sun (shadowed by a second ray),
-  plus the probes' own light from the last frame, which gives more than one bounce over time (`MultiBounce`). A ray that
-  hits nothing brings back the sky.
+  plus the probes' own light from the last frame, which gives more than one bounce over time (`MultiBounce`), plus the
+  colour its material emits (`Emission`). A ray that hits nothing brings back the sky.
+- A quarter of each probe's rays (16 of the default 64) are **fixed**: they go the same way every frame and only look
+  about a cell far. They don't feed the probe's light. They tell whether the probe is stuck inside geometry or close to
+  a surface (**relocation** moves it, up to `MaxProbeOffset` of the spacing), and whether any surface is near enough to
+  need it (**classification** turns it off otherwise). An off probe traces only its fixed rays, skips the update and
+  lights nothing, so open sky costs little.
 - Each probe blends what its rays saw into its stored light, keeping `Hysteresis` of the old value. It also keeps how far
   its rays went, so a surface can tell which probes can see it.
 - PBR surfaces in the built-in lit and terrain shaders take their diffuse ambient from the eight probes around them,
@@ -71,7 +76,7 @@ hut, the green tint near grass-covered ground. It works like DDGI (dynamic diffu
 |---|---|---|
 | `Mode` | `Auto` | `Auto`: at Ultra while the scene is on. `On`: at any tier. `Off`: never. |
 | `ProbeSpacing` | 2 m | The distance between probes. Smaller is more detailed and covers less ground. |
-| `ProbeCountX`, `ProbeCountY`, `ProbeCountZ` | 32, 8, 32 | Probes along each axis (2 to 64). The default covers 64 × 16 × 64 m. |
+| `ProbeCountX`, `ProbeCountY`, `ProbeCountZ` | 32, 8, 32 | Probes along each axis (2 to 64). The default covers 64 Ã— 16 Ã— 64 m. |
 | `RaysPerProbe` | 64 | Rays each probe traces every frame (8 to 256). Fewer is cheaper and noisier. |
 | `Hysteresis` | 0.97 | How much of the old light each frame keeps (0 to 0.999). Higher is smoother and slower to follow changes. |
 | `Intensity` | 1 | Multiplies the probes' light on surfaces. |
@@ -79,16 +84,30 @@ hut, the green tint near grass-covered ground. It works like DDGI (dynamic diffu
 | `NormalBias`, `ViewBias` | 0.1 m, 0.3 m | How far a surface's lookup moves off the surface (along its normal and towards the camera), against dark blotches. |
 | `MaxDistance` | 100 m | How far the rays look. A ray that hits nothing by then sees the sky. |
 | `Anchor` | null | Where the box is centred. Null follows the first 3D camera drawn each frame. |
+| `ProbeRelocation` | true | Moves probes out of geometry and away from close surfaces. |
+| `ProbeClassification` | true | Turns off probes inside geometry or with no surface within a cell. |
+| `MaxProbeOffset` | 0.45 | How far relocation may move a probe, as a fraction of the spacing (0 to 0.5). |
+| `ProbeClearance` | 0.25 | How close a surface may be before relocation pushes the probe away, as a fraction of the spacing (0 to 0.5). |
+| `BackfaceThreshold` | 0.25 | The share of fixed rays that must hit back faces for a probe to count as inside geometry (0 to 1). |
+| `UpdatePeriod` | 1 | Every how many frames each probe updates (1 to 8). At 2, half the probes update each frame (interleaved): the rays and the update cost about half, and the light follows changes twice as slowly. Probes that wrap around as the box moves update at once. |
+| `Emission` | true | Whether a ray's hit adds its material's emitted colour (`EmissiveColor` times `EmissiveIntensity`, or a model's emissive factor; emission maps aren't read). |
 
 **What doesn't change:** reflections and other specular light, the Classic lighting model, grass, impostors and custom
-shaders. Point lights, spot lights and emissive surfaces don't light the probes, and grass, particles and skinned models
-don't block their rays.
+shaders. Point and spot lights don't light the probes (only the sun, the sky and emissive surfaces do), and grass,
+particles and skinned models don't block their rays.
 
 **Known limits:**
 
-- **Leaks:** light can still leak through walls thinner than about a tenth of the spacing. Objects close to a probe can
-  also light themselves, which shows as a slightly over-saturated colour. Raising `NormalBias` and `ViewBias` reduces
-  this, at the cost of darkening contacts.
+- **Leaks:** light can still leak through walls thinner than about a tenth of the spacing. Relocation and classification
+  stop probes inside walls and rocks from darkening or tinting the surfaces next to them, but a probe that can't get out
+  within `MaxProbeOffset` is only turned off. Raising `NormalBias` and `ViewBias` reduces leaks, at the cost of darkening
+  contacts.
+- **Small objects:** classification looks with 16 fixed rays, so a probe can miss a thin object (a pole, a fence) in its
+  cell and stay off. Surfaces with no probe on around them keep the usual ambient.
+- **The box is 16 m tall by default:** a camera high above the ground (an overview) has no surfaces in its box, so
+  nothing changes. Raise `ProbeCountY` or the spacing, or set `Anchor` near the ground.
+- **Emitters are sampled by chance:** a small, bright emissive surface is seen by few rays, so its glow on nearby surfaces
+  settles over the hysteresis rather than at once.
 - **The box edge:** surfaces outside the box keep the usual ambient. On a large map, the fade can show as a soft change
   in brightness at a distance.
 - **Lag:** with the default hysteresis the light takes about half a second to follow a sudden change, such as a door
@@ -125,7 +144,8 @@ Measured on an RTX 4060 Laptop GPU at 1600Ã—900, the Showcase at dawn (M23b):
 | Ambient occlusion | 0.12 ms, and GTAO no longer runs |
 | Reflections | 0.09 ms, and SSR (0.12 ms) no longer runs |
 | All three | about +0.6 ms per frame |
-| Global illumination (defaults: 8,192 probes, 64 rays each) | probe rays 0.39 ms, probe update 0.68 ms, the lit pass +0.7 ms: about +1.5 ms per frame |
+| Global illumination (defaults: 8,192 probes, 64 rays each) | probe rays 0.18 ms, probe states 0.01 ms, probe update 0.24 ms, the lit pass +0.49 ms: +0.95 ms GPU, +0.8 ms per frame |
+| Global illumination, `UpdatePeriod` 2 | probe rays about 0.12 ms, probe update about 0.13 ms |
 
 Memory: about 66 MB per million triangles before compaction, roughly half after (the Showcase's 162,000 triangles take
 4.4 MB).
