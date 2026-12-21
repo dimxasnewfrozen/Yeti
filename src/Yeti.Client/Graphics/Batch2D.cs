@@ -114,6 +114,44 @@ internal sealed partial class Batch2D
         }
         """;
 
+    /// <summary>The default shader's name (logs, the seed).</summary>
+    internal const string DefaultProgramName = "batch2d";
+
+    // M23 A6d: the default shader's v2 twin, the same program against shader interface v2 (BatchInterface2): its uniforms
+    // from the draw record, v1's 0..1 depth fix-up (2D in a 3D camera tests depth). DefaultFamily is generated from the v1 text.
+    internal const string DefaultVertex2 = """
+        #version 330
+        #include "yeti_v2_draw.glsl"
+        in vec3 vertexPosition;
+        in vec2 vertexTexCoord;
+        in vec4 vertexColor;
+        out vec2 fragTexCoord;
+        out vec4 fragColor;
+        void main()
+        {
+            fragTexCoord = vertexTexCoord;
+            fragColor = vertexColor;
+            gl_Position = mvp*vec4(vertexPosition, 1.0);
+            gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+        }
+        """;
+
+    internal const string DefaultFragment2 = """
+        #version 330
+        #include "yeti_v2_draw.glsl"
+        in vec2 fragTexCoord;
+        in vec4 fragColor;
+        out vec4 finalColor;
+        void main()
+        {
+            vec4 texelColor = texture(texture0, fragTexCoord);
+            finalColor = texelColor*colDiffuse*fragColor;
+        }
+        """;
+
+    /// <summary>The default shader's record family (generated from its v1 text).</summary>
+    internal static V2DrawInterface DefaultFamily => BatchInterface2.FamilyOfSource(DefaultProgramName, DefaultVertex, DefaultFragment);
+
     private static readonly VertexLayout Layout = new(new VertexStream(Vertex2D.Size, false,
         new VertexAttribute(AttributeLocations.Position, VertexFormat.Float3, 0),
         new VertexAttribute(AttributeLocations.TexCoord, VertexFormat.Float2, 12),
@@ -740,8 +778,9 @@ internal sealed partial class Batch2D
         _device = device;
         _slots.Clear();
         _pipelinesValid = false;
-        _default = GpuProgram.Compile(device, DefaultVertex, DefaultFragment, "", "batch2d", out var log)
+        _default = GpuProgram.Compile(device, DefaultVertex, DefaultFragment, "", DefaultProgramName, out var log)
             ?? throw new InvalidOperationException("raylib's default shader failed to compile: " + log);
+        AttachDefaultTwin(device, _default);
         // The quad indices exist before any pass (M20 E1: SDL3 can't upload inside one): this batch's own for a fixed
         // device, made in the constructor; the window's, made when the device was attached.
         _indices = ReferenceEquals(device, _fixedDevice) ? _ownIndices

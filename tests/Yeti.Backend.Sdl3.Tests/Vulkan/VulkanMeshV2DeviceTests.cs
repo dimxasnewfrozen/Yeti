@@ -649,6 +649,50 @@ public class VulkanMeshV2DeviceTests
         }
     }
 
+    /// <summary>
+    /// M23 A6d: Batch2D's default shader on its v2 twin (sprites, text, UI and shapes), attached when the batch meets the
+    /// full tier. Textured quads in two draw calls, a rotated rectangle, lines (drawn as quads) and a triangle fan draw the
+    /// v1 shader's pixels exactly, with the alpha blending of the 2D state.
+    /// </summary>
+    [Fact]
+    public void The_default_2d_shaders_v2_twin_draws_the_same_pixels_as_v1()
+    {
+        using var device = Make();
+        var batch = new Batch2D(device);
+        var sprite = device.CreateTexture(new TextureDesc(2, 2, TextureFormat.Rgba8, Name: "sprite"));
+        device.UploadTexture(sprite, new TextureRegion(0, 0, 2, 2), [255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 255, 255, 255, 255, 64]);
+        var other = device.CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba8, Name: "other"));
+        device.UploadTexture(other, new TextureRegion(0, 0, 1, 1), [40, 80, 160, 200]);
+        V2Twin? twin = null;
+        ImageData Draw(bool v2)
+        {
+            var target = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget));
+            return Frame(device, cmd =>
+            {
+                var section = Batch2D.ForSurface(RenderSurface.Target(target, default, Size, Size, Size, Size).WithClear(new Color(20, 20, 30, 255)));
+                batch.Begin(section);
+                twin ??= batch.DefaultProgram!.V2;
+                batch.DefaultProgram!.V2 = v2 ? twin : null;
+                Shapes2D.TexturePro(batch, new TextureView(sprite, 2, 2), new Rect(0, 0, 2, 2), new Rect(4, 4, 30, 20), Vector2.Zero, 0f, Color.White);
+                Shapes2D.TexturePro(batch, new TextureView(other, 1, 1), new Rect(0, 0, 1, 1), new Rect(20, 10, 30, 30), new Vector2(15, 15), 30f, new Color(255, 255, 255, 200));
+                Shapes2D.RectanglePro(batch, new Rect(10, 40, 20, 12), new Vector2(10, 6), 15f, new Color(250, 200, 40, 180));
+                Shapes2D.LineEx(batch, new Vector2(2, 60), new Vector2(60, 34), 2f, new Color(255, 255, 255, 255));
+                Shapes2D.CircleV(batch, new Vector2(48, 48), 9f, new Color(90, 220, 255, 150));
+                Shapes2D.CircleLinesV(batch, new Vector2(16, 48), 7f, new Color(255, 120, 200, 255)); // lines: drawn as quads
+                batch.End();
+            }, target);
+        }
+        var a = Draw(v2: false);
+        var drawn = batch.V2DrawCalls;
+        var b = Draw(v2: true);
+        Assert.NotNull(twin);
+        Assert.True(batch.V2DrawCalls > drawn);
+        for (var i = 0; i < a.Pixels.Length; i++)
+            Assert.True(a.Pixels[i] == b.Pixels[i], $"byte {i} (pixel {i / 4 % Size}, {i / 4 / Size}): v1 {a.Pixels[i]}, v2 {b.Pixels[i]}");
+        device.Native.WaitIdle();
+        Assert.True(device.Native.Instance.ValidationErrors == 0, $"{device.Native.Instance.ValidationErrors} Vulkan validation errors (see the log)");
+    }
+
     /// <summary>One frame through a frame recorder (as the renderer records it), then <paramref name="readback"/>'s pixels (an empty image for none).</summary>
     private static ImageData Frame(VulkanGpuDevice device, Action<ICommandList> record, GpuTexture? readback)
     {

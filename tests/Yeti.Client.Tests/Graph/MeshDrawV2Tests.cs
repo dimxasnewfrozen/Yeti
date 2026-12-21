@@ -743,7 +743,7 @@ public class MeshDrawV2Tests
         Assert.Contains("#define bloomTex yetiDrawTexture(1)", family.Glsl, StringComparison.Ordinal);
         Assert.Contains("#define toneMapper (yetiDraw.toneMapper)", family.Glsl, StringComparison.Ordinal);
         Assert.Contains("#define YETI_V2_TARGET 1", family.Include(ShaderPreprocessor.PlatformInclude), StringComparison.Ordinal);
-        Assert.Equal(BatchInterface2.PostFragments.Length, BatchInterface2.PostPrograms().Count());
+        Assert.Equal(BatchInterface2.PostFragments.Length + 1, BatchInterface2.Programs().Count()); // and the default 2D shader
         foreach (var file in BatchInterface2.PostFragments.Append(BatchInterface2.PostVertex))
         {
             Assert.DoesNotContain("YETI_V2", LitShader.ReadResource(file), StringComparison.Ordinal);
@@ -806,6 +806,56 @@ public class MeshDrawV2Tests
         Assert.Equal(new Vector2(1f / 64, 1f / 32), MemoryMarshal.Read<Vector2>(record.AsSpan(layout.OffsetOf("texelSize"))));
         Assert.NotEqual(Matrix4x4.Identity, MemoryMarshal.Read<Matrix4x4>(record.AsSpan(layout.OffsetOf("mvp")))); // the batch's ortho, from the block
         Assert.Equal((int)s.V2.HeapIndexOf(mip).Value, MemoryMarshal.Read<int>(record.AsSpan(layout.OffsetOf("yetiTextures")))); // texture0's slot
+        Assert.Empty(s.Device.Validate());
+    }
+
+    [Fact]
+    public void The_default_2d_shaders_twin_draws_each_draw_call_with_its_texture_and_lines_as_quads_in_ndc()
+    {
+        var s = Make();
+        var batch = new Batch2D(s.Device);
+        var a = s.Device.CreateTexture(new TextureDesc(4, 4, TextureFormat.Rgba8, Name: "glyphs"));
+        var b = s.Device.CreateTexture(new TextureDesc(4, 4, TextureFormat.Rgba8, Name: "sprite"));
+        var target = s.Device.CreateTexture(new TextureDesc(64, 64, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "ui"));
+        var family = Batch2D.DefaultFamily;
+        Assert.Equal(["texture0"], family.Samplers!);
+        Assert.True(family.Layout.IndexOf("mvp") >= 0 && family.Layout.IndexOf("colDiffuse") >= 0);
+        GpuInterop.Recorder = s.Recorder;
+        var records = new List<byte[]>();
+        try
+        {
+            var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
+            s.Recorder.Begin(frame);
+            batch.Begin(Batch2D.ForSurface(RenderSurface.Target(target, default, 64, 64, 64, 64)));
+            var program = batch.DefaultProgram!;
+            program.V2 = new V2Twin(s.V2.CreateShader2(new ShaderDesc2("", "", "batch2d (v2)")).Shader, V2ProgramKind.Plain, false, program, "", family);
+            Shapes2D.TexturePro(batch, new TextureView(a, 4, 4), new Rect(0, 0, 4, 4), new Rect(0, 0, 16, 16), Vector2.Zero, 0f, Color.White);
+            Shapes2D.TexturePro(batch, new TextureView(b, 4, 4), new Rect(0, 0, 4, 4), new Rect(16, 0, 16, 16), Vector2.Zero, 0f, Color.White);
+            Shapes2D.CircleLinesV(batch, new Vector2(40, 40), 8f, Color.White);
+            batch.End();
+            s.Recorder.Execute();
+            foreach (var line in s.V2.Log.Where(l => l.StartsWith("push 0 8 ", StringComparison.Ordinal)))
+            {
+                var words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 8 ".Length..])).ToArray();
+                records.Add(Read(s, words[0], words[1], family.Layout.Size));
+            }
+            s.Device.EndFrame(frame);
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+        }
+        Assert.True(s.Recorder.LastFrameUsedGraph, string.Join("; ", s.Recorder.Graph.Errors));
+        Assert.Equal(3, batch.V2DrawCalls);
+        Assert.DoesNotContain(s.V2.Log, l => l.StartsWith("textures", StringComparison.Ordinal) || l == "uniforms");
+        Assert.Equal(3, records.Count);
+        int Slot0(byte[] r) => MemoryMarshal.Read<int>(r.AsSpan(family.Layout.OffsetOf("yetiTextures")));
+        Matrix4x4 Mvp(byte[] r) => MemoryMarshal.Read<Matrix4x4>(r.AsSpan(family.Layout.OffsetOf("mvp")));
+        Assert.Equal((int)s.V2.HeapIndexOf(a).Value, Slot0(records[0]));
+        Assert.Equal((int)s.V2.HeapIndexOf(b).Value, Slot0(records[1]));
+        Assert.Equal(Mvp(records[0]), Mvp(records[1])); // the surface's ortho
+        Assert.Equal(Matrix4x4.Identity, Mvp(records[2])); // the lines' quads are expanded in NDC, as on v1
+        Assert.Equal(Vector4.One, MemoryMarshal.Read<Vector4>(records[2].AsSpan(family.Layout.OffsetOf("colDiffuse"))));
         Assert.Empty(s.Device.Validate());
     }
 

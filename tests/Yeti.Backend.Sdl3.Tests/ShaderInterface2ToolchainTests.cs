@@ -283,7 +283,7 @@ public class ShaderInterface2ToolchainTests
     public void The_post_passes_v2_twins_compile_for_the_full_tier()
     {
         var native = EnginePrograms.Native().ToList();
-        foreach (var (name, vertex, fragment, defines, include) in Yeti.Graphics.BatchInterface2.PostPrograms())
+        foreach (var (name, vertex, fragment, defines, include) in Yeti.Graphics.BatchInterface2.Programs())
         {
             Assert.Contains(native, p => p.Name == name && p.Include != null);
             var result = NativeShaderCompiler.CompileUncached(Sdl3ShaderSeed.PrepareNative(new NativeSeedProgram(name, vertex, fragment, defines, include)));

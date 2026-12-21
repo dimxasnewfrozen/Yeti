@@ -734,7 +734,7 @@ internal static class LitInterface2
         list.Add(("sky (v2)", Read("sky.vert"), Read("sky.frag"), Defines("", false), Sky.Include));
         list.Add(("sky capture (v2)", Read("sky.vert"), Read("sky.frag"), Defines("", false) + SkyRenderer.CaptureDefine, Sky.Include));
         list.Add(("ibl filter (v2)", Read("sky.vert"), Read("ibl_filter.frag"), Defines("", false), Ibl.Include));
-        list.AddRange(BatchInterface2.PostPrograms());
+        list.AddRange(BatchInterface2.Programs());
         return list;
     }
 

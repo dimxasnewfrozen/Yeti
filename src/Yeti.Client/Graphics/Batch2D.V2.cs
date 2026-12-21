@@ -21,8 +21,25 @@ internal sealed partial class Batch2D
     private readonly byte[] _v2Push = new byte[LitInterface2.PushBytes];
     private byte[] _v2Record = [];
 
+    /// <summary>The default shader on the current device (tests), or null before the first section.</summary>
+    internal GpuProgram? DefaultProgram => _default;
+
     /// <summary>Draw calls made with v2 programs (tests, stats).</summary>
     public int V2DrawCalls { get; private set; }
+
+    /// <summary>
+    /// Compiles the default shader's v2 twin on <paramref name="device"/> at the full tier (sprites, text, UI and shapes then
+    /// draw through it); nothing on other tiers or with <see cref="BatchInterface2.NoV2Batch2DVariable"/>. A twin that fails
+    /// to compile leaves the default shader on v1.
+    /// </summary>
+    private static void AttachDefaultTwin(IGpuDevice device, GpuProgram program)
+    {
+        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2 || LitInterface2.V2Off(BatchInterface2.NoV2Batch2DVariable)) return;
+        var family = DefaultFamily;
+        var result = device2.CreateShader2(new ShaderDesc2(DefaultVertex2, DefaultFragment2, DefaultProgramName + " (v2)", LitInterface2.Defines("", false),
+            family.Include));
+        if (result.Ok) program.V2 = new V2Twin(result.Shader, V2ProgramKind.Plain, false, program, "", family);
+    }
 
     /// <summary>The program's batch twin and the list to draw it through, when this flush takes the v2 path.</summary>
     private static bool UsesV2(GpuProgram program, ICommandList cmd, out V2Twin twin, out ICommandListV2 list)

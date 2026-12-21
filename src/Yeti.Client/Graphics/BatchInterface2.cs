@@ -79,24 +79,33 @@ internal static class BatchInterface2
     /// engine shaders) compiled with <paramref name="defines"/>, generated from their v1 declarations and cached.
     /// </summary>
     /// <exception cref="NotSupportedException">The program declares a uniform type a record can't hold, or a sampler array.</exception>
-    public static V2DrawInterface Family(string vertexFile, string fragmentFile, string defines = "")
+    public static V2DrawInterface Family(string vertexFile, string fragmentFile, string defines = "") =>
+        FamilyOf(fragmentFile, vertexFile + "|" + fragmentFile + "|" + defines, () => LitShader.ReadResource(vertexFile), () => LitShader.ReadResource(fragmentFile), defines);
+
+    /// <summary>
+    /// The record family named <paramref name="name"/> of a batch program given as its v1 sources (<paramref name="vertex"/>,
+    /// <paramref name="fragment"/>: the text v1 compiles, such as Batch2D's default shader), generated once.
+    /// </summary>
+    public static V2DrawInterface FamilyOfSource(string name, string vertex, string fragment) =>
+        FamilyOf(name, "source|" + name, () => vertex, () => fragment, "");
+
+    private static V2DrawInterface FamilyOf(string name, string key, Func<string> vertex, Func<string> fragment, string defines)
     {
-        var key = vertexFile + "|" + fragmentFile + "|" + defines;
         lock (Families)
         {
             if (Families.TryGetValue(key, out var family)) return family;
-            family = Generate(vertexFile, fragmentFile, defines);
+            family = Generate(name, vertex(), fragment(), defines);
             Families[key] = family;
             return family;
         }
     }
 
-    private static V2DrawInterface Generate(string vertexFile, string fragmentFile, string defines)
+    private static V2DrawInterface Generate(string fragmentFile, string vertexSource, string fragmentSource, string defines)
     {
         static string? Include(string name) => GpuProgram.EngineInclude(name, storageBuffers: true, fogVolume: true);
         var conventions = GpuConventions.Native;
-        var vertex = ShaderPreprocessor.Prepare(LitShader.ReadResource(vertexFile), ShaderStage.Vertex, defines, Include, conventions);
-        var fragment = ShaderPreprocessor.Prepare(LitShader.ReadResource(fragmentFile), ShaderStage.Fragment, defines, Include, conventions);
+        var vertex = ShaderPreprocessor.Prepare(vertexSource, ShaderStage.Vertex, defines, Include, conventions);
+        var fragment = ShaderPreprocessor.Prepare(fragmentSource, ShaderStage.Fragment, defines, Include, conventions);
         var reflection = GlslDeclarations.Reflect(vertex, fragment);
         var members = new List<RecordMember>();
         var fromBlock = new List<string>();
@@ -149,11 +158,16 @@ internal static class BatchInterface2
         return LitInterface2.AttachTwin(program, V2ProgramKind.Plain, false, vertexFile, fragmentFile, "", name, log, family, offVariable: offVariable);
     }
 
-    /// <summary>The post stack's v2 programs (name, vertex, fragment, defines, include resolver), as the engine compiles them: what the native seed holds.</summary>
-    public static IEnumerable<(string Name, string Vertex, string Fragment, string Defines, Func<string, string?> Include)> PostPrograms()
+    /// <summary>The batch programs' v2 twins (name, vertex, fragment, defines, include resolver: the post stack's and Batch2D's default shader), as the engine compiles them: what the native seed holds.</summary>
+    public static IEnumerable<(string Name, string Vertex, string Fragment, string Defines, Func<string, string?> Include)> Programs()
     {
         foreach (var fragment in PostFragments)
             yield return (fragment + " (v2)", LitShader.ReadResourceRaw(PostVertex), LitShader.ReadResourceRaw(fragment), LitInterface2.Defines("", false),
                 Family(PostVertex, fragment).Include);
+        yield return (Batch2D.DefaultProgramName + " (v2)", Batch2D.DefaultVertex2, Batch2D.DefaultFragment2, LitInterface2.Defines("", false),
+            Batch2D.DefaultFamily.Include);
     }
+
+    /// <summary><c>YETI_DEBUG_NO_V2_2D=1</c> keeps Batch2D's default shader (sprites, text, UI, shapes, billboards) on the v1 path (M23 A6d, A/B runs).</summary>
+    public const string NoV2Batch2DVariable = "YETI_DEBUG_NO_V2_2D";
 }
