@@ -72,6 +72,7 @@ internal sealed class ClientRunner : IAppRunner
         // S4: GPU resources (textures, targets, meshes, buffers) live on the device, and everything draws on it (S11).
         FrameRecorder? recorder = null;
         var reportFrame = int.TryParse(Environment.GetEnvironmentVariable(FrameGraphReportVariable), out var n) ? n : -1;
+        var passTimes = GpuPassTimes.FromEnvironment();
         if (device != null && platform.HasGpu)
         {
             GpuInterop.Attach(device);
@@ -141,6 +142,11 @@ internal sealed class ClientRunner : IAppRunner
                     if (frame != null && recorder != null)
                     {
                         recorder.Execute(); // the frame's render graph: compiled and run on the device
+                        if (passTimes is { Done: false })
+                        {
+                            passTimes.Collect(recorder.Graph, recorder.Device);
+                            if (passTimes.Done) app.Log.LogInformation("GPU pass times on {Device}: {Report}", device!.Name, passTimes.Report());
+                        }
                         if (++recordedFrames == reportFrame)
                         {
                             app.Log.LogInformation("Frame graph at frame {Frame} on {Device}: {Report}", recordedFrames, device!.Name, recorder.Report());
