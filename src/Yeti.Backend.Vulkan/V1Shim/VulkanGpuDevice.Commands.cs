@@ -781,9 +781,10 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         CloseCompute();
     }
 
-    /// <summary>Closes the compute pass (no barrier).</summary>
+    /// <summary>Closes the compute pass (no barrier but its acceleration-structure work's, M23b B1).</summary>
     private void CloseCompute()
     {
+        FinishStructureWork();
         _inCompute = false;
         Array.Clear(_writeTexture);
         Array.Clear(_writeBuffer);

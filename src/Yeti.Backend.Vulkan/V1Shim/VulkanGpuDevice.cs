@@ -51,6 +51,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     private readonly VkFormat _depth24;
     private readonly int _compressedSupport;
     private readonly HandlePool<ShimBuffer> _buffers;
+    private readonly bool _asInputs; // M23b B1: buffers can feed acceleration-structure builds
     private readonly HandlePool<ShimTexture> _textures;
     private readonly HandlePool<ShimProgram> _shaders;
     private readonly PipelineCache<ShimPipeline> _pipelines;
@@ -87,6 +88,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         _shaders = new HandlePool<ShimProgram>(ReleaseProgram);
         _pipelines = new PipelineCache<ShimPipeline>(CreatePipelineRecord, ReleasePipelineRecord);
         _computePipelines = new HandlePool<ShimCompute>(c => _device.Destroy(c.Native));
+        _structures = new HandlePool<ShimStructure>(ReleaseStructure); // M23b B1
         for (var i = 0; i < _slots.Length; i++) _slots[i] = new SlotState(_ringBytes);
 
         // Depth24 is X8_D24 where the GPU can render and sample it (SDL_gpu's D24_UNORM), else D32F (AMD).
@@ -103,6 +105,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         Name = $"Vulkan ({device.Name})";
         InitBindless(options); // M23 A5: the heap and the one pipeline layout, before any resource
         Caps2 = GraphVk.Caps(caps, Caps.MaxMsaa, device.TimestampsPerFrame, FramePacing.FramesInFlight, _heap.Capacity.Textures);
+        _asInputs = Caps2.Has(GpuFeatures2.RayQuery);
+        InitStructures(); // M23b B1: acceleration structures, when the GPU has them
         Frame = device.Frame;
 
         White = CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba8, Name: "white"));
@@ -199,15 +203,19 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     {
         if (desc.Size <= 0) throw new ArgumentException("A buffer needs a positive size.", nameof(desc));
         if (initial.Length > desc.Size) throw new ArgumentException("More initial data than the buffer holds.", nameof(initial));
-        var native = _device.CreateBuffer((ulong)desc.Size, BufferUsageOf(desc.Usage), BufferMemory.DeviceLocal);
+        var native = _device.CreateBuffer((ulong)desc.Size, BufferUsageOf(desc.Usage, _asInputs), BufferMemory.DeviceLocal);
         var buffer = new GpuBuffer(_buffers.Add(new ShimBuffer(native, desc, RegisterBuffer(native.Handle, desc))));
         // A new buffer has no readers yet, so even inside a pass its data can join the frame's hoisted uploads.
         if (!initial.IsEmpty) RecordBufferUpload(buffer, 0, initial);
         return buffer;
     }
 
-    /// <summary>The Vulkan usage of a v1 buffer: what it asks for, plus transfers (uploads, readbacks for tests).</summary>
-    internal static VkBufferUsageFlags BufferUsageOf(BufferUsage usage)
+    /// <summary>
+    /// The Vulkan usage of a v1 buffer: what it asks for, plus transfers (uploads, readbacks for tests). With
+    /// <paramref name="structureInputs"/> (a GPU with acceleration structures, M23b B1) vertex, index and storage buffers can
+    /// also feed acceleration-structure builds, which read them by device address.
+    /// </summary>
+    internal static VkBufferUsageFlags BufferUsageOf(BufferUsage usage, bool structureInputs = false)
     {
         var flags = VkBufferUsageFlags.TransferDst | VkBufferUsageFlags.TransferSrc;
         // A plain buffer is usable as vertices and indices, as on SDL3.
@@ -216,6 +224,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         if ((usage & BufferUsage.Uniform) != 0) flags |= VkBufferUsageFlags.UniformBuffer;
         if ((usage & BufferUsage.Storage) != 0) flags |= VkBufferUsageFlags.StorageBuffer | VkBufferUsageFlags.ShaderDeviceAddress; // M23 A5: heap buffers have addresses
         if ((usage & BufferUsage.Indirect) != 0) flags |= VkBufferUsageFlags.IndirectBuffer;
+        if (structureInputs && (flags & (VkBufferUsageFlags.VertexBuffer | VkBufferUsageFlags.StorageBuffer)) != 0)
+            flags |= VkBufferUsageFlags.AccelerationStructureBuildInputReadOnlyKHR | VkBufferUsageFlags.ShaderDeviceAddress;
         return flags;
     }
 
@@ -452,6 +462,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         _shaders.Collect(Frame);
         _pipelines.Collect(Frame);
         _computePipelines.Collect(Frame);
+        _structures.Collect(Frame);
     }
 
     /// <inheritdoc />
@@ -467,6 +478,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         finally
         {
             _device.WaitIdle();
+            DisposeStructures(); // M23b B1: before the buffers their storage is in
             _pipelines.Clear();
             _computePipelines.Clear();
             _computeByDesc.Clear();

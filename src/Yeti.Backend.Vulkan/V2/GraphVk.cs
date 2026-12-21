@@ -27,6 +27,7 @@ internal static class GraphVk
         if ((stage & GraphStage.ColorAttachmentOutput) != 0) flags |= VkPipelineStageFlags2.ColorAttachmentOutput;
         if ((stage & GraphStage.ComputeShader) != 0) flags |= VkPipelineStageFlags2.ComputeShader;
         if ((stage & GraphStage.Transfer) != 0) flags |= VkPipelineStageFlags2.AllTransfer;
+        if ((stage & GraphStage.AccelerationStructureBuild) != 0) flags |= VkPipelineStageFlags2.AccelerationStructureBuildKHR;
         return flags;
     }
 
@@ -49,6 +50,9 @@ internal static class GraphVk
         if ((access & GraphAccess.TransferWrite) != 0) flags |= VkAccessFlags2.TransferWrite;
         if ((access & GraphAccess.MemoryRead) != 0) flags |= VkAccessFlags2.MemoryRead;
         if ((access & GraphAccess.MemoryWrite) != 0) flags |= VkAccessFlags2.MemoryWrite;
+        if ((access & GraphAccess.AccelerationStructureRead) != 0) flags |= VkAccessFlags2.AccelerationStructureReadKHR;
+        if ((access & GraphAccess.AccelerationStructureWrite) != 0) flags |= VkAccessFlags2.AccelerationStructureWriteKHR;
+        if ((access & GraphAccess.ShaderRead) != 0) flags |= VkAccessFlags2.ShaderRead;
         return flags;
     }
 

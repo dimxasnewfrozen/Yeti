@@ -15,6 +15,8 @@ internal sealed unsafe partial class VulkanGpuDevice
         public readonly List<RingChunk> Chunks = [];
         public readonly List<VkDescriptorPool> Pools = [];
         public int Pool;
+        public VulkanBuffer Scratch; // M23b B1: acceleration-structure build scratch
+        public ulong ScratchHead;
     }
 
     /// <summary>One ring chunk: a mapped buffer the GPU reads directly, its handle, and its dynamic uniform descriptor set.</summary>
@@ -66,6 +68,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         _cmd = frame.Commands;
         _slot = _slots[frame.Slot];
         _slot.Ring.Reset();
+        _slot.ScratchHead = 0;
         _heap.Collect(_device.CompletedValue()); // M23 A5: heap slots freed in frames the GPU has finished
         foreach (var pool in _slot.Pools) VulkanDevice.Check(_api.vkResetDescriptorPool(pool, VkDescriptorPoolResetFlags.None), "vkResetDescriptorPool");
         _slot.Pool = 0;
@@ -244,7 +247,8 @@ internal sealed unsafe partial class VulkanGpuDevice
         var desc = new BufferDesc((int)size, BufferUsage.Vertex | BufferUsage.Index | BufferUsage.Uniform | BufferUsage.Storage, Dynamic: true, Name: "transient");
         var native = _device.CreateBuffer((ulong)size,
             VkBufferUsageFlags.VertexBuffer | VkBufferUsageFlags.IndexBuffer | VkBufferUsageFlags.UniformBuffer | VkBufferUsageFlags.StorageBuffer
-            | VkBufferUsageFlags.TransferSrc | VkBufferUsageFlags.ShaderDeviceAddress, BufferMemory.Upload); // M23b B0a: records by address
+            | VkBufferUsageFlags.TransferSrc | VkBufferUsageFlags.ShaderDeviceAddress
+            | (_asInputs ? VkBufferUsageFlags.AccelerationStructureBuildInputReadOnlyKHR : 0), BufferMemory.Upload); // M23b B0a: records by address; B1: instances
         var handle = new GpuBuffer(_buffers.Add(new ShimBuffer(native, desc, RegisterBuffer(native.Handle, desc))));
         // The chunk's uniform descriptor: a fixed range, offset per draw (dynamic); allocations leave the range inside the chunk.
         var set = AllocateUniformSet();

@@ -61,12 +61,26 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
         const int chunk = 32;
         var images = stackalloc VkImageMemoryBarrier2[chunk];
         var buffers = stackalloc VkBufferMemoryBarrier2[chunk];
+        var memory = stackalloc VkMemoryBarrier2[chunk];
+        const GraphAccess structureAccess = GraphAccess.AccelerationStructureRead | GraphAccess.AccelerationStructureWrite;
         for (var start = 0; start < barriers.Length; start += chunk)
         {
-            int imageCount = 0, bufferCount = 0;
+            int imageCount = 0, bufferCount = 0, memoryCount = 0;
             for (var i = start; i < Math.Min(barriers.Length, start + chunk); i++)
             {
                 var b = barriers[i];
+                if (b.IsBuffer && ((b.SrcAccess | b.DstAccess) & structureAccess) != 0)
+                {
+                    // M23b B1: an acceleration structure's barrier is a global one (the structures' recommended form).
+                    memory[memoryCount++] = new VkMemoryBarrier2
+                    {
+                        srcStageMask = GraphVk.Stage(b.SrcStage, _meshShaders),
+                        srcAccessMask = GraphVk.Access(b.SrcAccess),
+                        dstStageMask = GraphVk.Stage(b.DstStage, _meshShaders),
+                        dstAccessMask = GraphVk.Access(b.DstAccess),
+                    };
+                    continue;
+                }
                 if (b.IsBuffer)
                 {
                     buffers[bufferCount++] = new VkBufferMemoryBarrier2
@@ -91,6 +105,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
             }
             var dependency = new VkDependencyInfo
             {
+                memoryBarrierCount = (uint)memoryCount,
+                pMemoryBarriers = memory,
                 imageMemoryBarrierCount = (uint)imageCount,
                 pImageMemoryBarriers = images,
                 bufferMemoryBarrierCount = (uint)bufferCount,
@@ -402,6 +418,11 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
         public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws) => device.DrawIndexedIndirectCount(args, count, maxDraws);
 
         public void BindComputePipeline(GpuComputePipeline pipeline) => device.BindComputePipeline(pipeline);
+
+        public void BuildBottomLevel(GpuAccelerationStructure structure, bool update = false) => device.BuildBottomLevel(structure, update);
+
+        public void BuildTopLevel(GpuAccelerationStructure structure, BufferSlice instances, int count, bool update = false) =>
+            device.BuildTopLevel(structure, instances, count, update);
 
         public void Dispatch(int groupsX, int groupsY = 1, int groupsZ = 1) => device.Dispatch(groupsX, groupsY, groupsZ);
 

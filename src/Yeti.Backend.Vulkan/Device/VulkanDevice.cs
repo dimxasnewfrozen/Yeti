@@ -121,7 +121,7 @@ internal readonly record struct VulkanImage(VkImage Handle, VmaAllocation Alloca
 /// </remarks>
 internal sealed unsafe class VulkanDevice : IDisposable
 {
-    private enum ReleaseKind : byte { Buffer, Image, ImageView, QueryPool, Pipeline, PipelineLayout, ShaderModule }
+    private enum ReleaseKind : byte { Buffer, Image, ImageView, QueryPool, Pipeline, PipelineLayout, ShaderModule, AccelerationStructure }
 
     private readonly record struct Release(ReleaseKind Kind, ulong Handle, nint Allocation);
 
@@ -919,6 +919,13 @@ internal sealed unsafe class VulkanDevice : IDisposable
         _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.PipelineLayout, layout.Handle, 0));
     }
 
+    /// <summary>Destroys an acceleration structure (not its buffer) once the GPU is done with it (M23b B1).</summary>
+    public void Destroy(VkAccelerationStructureKHR structure)
+    {
+        if (structure.IsNull) return;
+        _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.AccelerationStructure, structure.Handle, 0));
+    }
+
     /// <summary>Destroys a shader module once the GPU is done with it.</summary>
     public void Destroy(VkShaderModule module)
     {
@@ -1003,6 +1010,9 @@ internal sealed unsafe class VulkanDevice : IDisposable
                 break;
             case ReleaseKind.ShaderModule:
                 Api.vkDestroyShaderModule(new VkShaderModule(item.Handle));
+                break;
+            case ReleaseKind.AccelerationStructure:
+                Api.vkDestroyAccelerationStructureKHR(new VkAccelerationStructureKHR(item.Handle));
                 break;
         }
     }
