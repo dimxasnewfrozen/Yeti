@@ -12,7 +12,9 @@
 //   M23b B0, two-pass Hi-Z occlusion (MeshletOcclusion.cs): 8 and 9 the visibility buffer's address, 10 this draw's first
 //   visibility word (one per meshlet per instance: 1 drawn last frame), 11 the Hi-Z level count, 12 level 0's size
 //   (x | y << 16), 13 and 14 level-0 texels per viewport uv (x, y), 15 and 16 the statistics counters' address
-//   (YETI_MESHLET_STATS), 17.. the levels' heap indices (r32f storage images, the farthest linear view depth).
+//   (YETI_MESHLET_STATS), 17..27 the levels' heap indices (r32f storage images, the farthest linear view depth);
+//   the compute fallback (meshlet_cull.comp): 28 and 29 the indirect arguments' address, 30 this draw's count word there,
+//   31 its first command's word (5 words per VkDrawIndexedIndirectCommand).
 // The two passes (CPU reference: MeshletCulling.TwoPass): the early pass draws the meshlets drawn last frame (or all of
 // them without a history) that pass the frustum and cone tests; the Hi-Z is built from the depth that leaves; the late
 // pass tests every meshlet against it, stores whether it is visible for next frame, and draws the visible ones the early
@@ -30,7 +32,7 @@
 #define YETI_MESHLET_LATE 16u
 #define YETI_MESHLET_NO_HISTORY 32u
 #define YETI_MESHLET_STATS 64u
-#define YETI_MESHLET_MAX_LEVELS 15
+#define YETI_MESHLET_MAX_LEVELS 11
 
 #define YETI_MESHLET_GROUP 32
 #define YETI_MESHLET_MAX_VERTICES 64
@@ -159,6 +161,58 @@ bool yetiMeshletBackfacing(vec4 sphere, vec4 cone, vec3 camera)
 {
     vec3 d = sphere.xyz - camera;
     return cone.w < 1.0 && dot(d, cone.xyz) >= cone.w * length(d) + sphere.w;
+}
+
+// What one pass does with meshlet `index` of instance `instance` (the task stage and the compute fallback share it): the
+// frustum and cone tests, and with two-pass occlusion the history (early) or the Hi-Z test and the new history (late);
+// counted with YETI_MESHLET_STATS. clip, model, camera (in the object's space), cones and scale are the object's
+// (meshlet.task's shared values). True: draw it in this pass.
+bool yetiMeshletDecide(YetiMeshlet m, uint index, uint instance, uint flags, mat4 clip, mat4 model, vec3 camera, bool cones, float scale)
+{
+    bool frustum = (flags & YETI_MESHLET_FRUSTUM) != 0u && yetiMeshletOutsideFrustum(clip, m.sphere);
+    bool cone = !frustum && cones && yetiMeshletBackfacing(m.sphere, m.cone, camera);
+    bool stats = (flags & YETI_MESHLET_STATS) != 0u;
+    if ((flags & (YETI_MESHLET_EARLY | YETI_MESHLET_LATE)) == 0u)
+    {
+        // One pass (no occlusion: shadow atlases, draws that don't write depth).
+        if (stats) yetiMeshletStat(frustum ? YETI_MESHLET_FRUSTUM_CULLED : cone ? YETI_MESHLET_CONE_CULLED : YETI_MESHLET_DRAWN);
+        return !frustum && !cone;
+    }
+    uint slot = yetiPushU32(10) + instance * yetiMeshletCount() + index;
+    // Drawn last frame; without a history (a new view or buffer) every meshlet counts as drawn.
+    bool history = (flags & YETI_MESHLET_NO_HISTORY) != 0u || yetiMeshletHistory(slot) != 0u;
+    if ((flags & YETI_MESHLET_EARLY) != 0u)
+    {
+        bool early = history && !frustum && !cone;
+        if (stats && early) yetiMeshletStat(YETI_MESHLET_DRAWN);
+        return early;
+    }
+    bool visible = !frustum && !cone
+        && !yetiMeshletOccluded((model * vec4(m.sphere.xyz, 1.0)).xyz, m.sphere.w * scale, matView, matProjection * matView);
+    yetiMeshletRemember(slot, visible);
+    // The early pass drew what passed the same tests with a history: draw only the rest.
+    bool late = visible && !history;
+    if (stats)
+    {
+        if (frustum) yetiMeshletStat(YETI_MESHLET_FRUSTUM_CULLED);
+        else if (cone) yetiMeshletStat(YETI_MESHLET_CONE_CULLED);
+        else if (late) yetiMeshletStat(YETI_MESHLET_DRAWN_LATE);
+        else if (!history) yetiMeshletStat(YETI_MESHLET_OCCLUDED);
+    }
+    return late;
+}
+
+// The object's culling values (meshlet.task's shared ones): its model matrix, clip matrix, the camera in its space,
+// whether the cones may cull, and its largest axis scale (a bounding sphere's radius in the world).
+void yetiMeshletObject(uint flags, uint instance, out mat4 model, out mat4 clip, out vec3 camera, out bool cones, out float scale)
+{
+    model = (flags & YETI_MESHLET_INSTANCED) != 0u ? yetiMeshletInstanceMatrix(instance) : matModel;
+    clip = (flags & YETI_MESHLET_INSTANCED) != 0u ? matProjection * matView * model : mvp;
+    // The cone test is affine-invariant for a model matrix that keeps the winding.
+    vec3 eye = -(transpose(mat3(matView)) * matView[3].xyz);
+    camera = (inverse(model) * vec4(eye, 1.0)).xyz;
+    cones = (flags & YETI_MESHLET_CONE) != 0u && determinant(mat3(model)) > 0.0;
+    scale = sqrt(max(dot(model[0].xyz, model[0].xyz), max(dot(model[1].xyz, model[1].xyz), dot(model[2].xyz, model[2].xyz))));
 }
 
 #endif

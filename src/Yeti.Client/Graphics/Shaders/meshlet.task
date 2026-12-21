@@ -30,65 +30,26 @@ void main()
     {
         yetiVisible = 0u;
         yetiPayload.instance = instance;
-        // The object's model matrix and clip matrix, as the vertex path computes them.
-        mat4 model = (flags & YETI_MESHLET_INSTANCED) != 0u ? yetiMeshletInstanceMatrix(instance) : matModel;
+        // The object's matrices, as the vertex path computes them, the camera in its space and its scale.
+        mat4 model, clip;
+        vec3 camera;
+        bool cones;
+        float scale;
+        yetiMeshletObject(flags, instance, model, clip, camera, cones, scale);
         yetiModel = model;
-        yetiClip = (flags & YETI_MESHLET_INSTANCED) != 0u ? matProjection * matView * model : mvp;
-        // The camera in the object's space: the cone test is affine-invariant for a model matrix that keeps the winding.
-        mat3 rotation = mat3(matView);
-        vec3 eye = -(transpose(rotation) * matView[3].xyz);
-        yetiCamera = (inverse(model) * vec4(eye, 1.0)).xyz;
-        yetiCones = (flags & YETI_MESHLET_CONE) != 0u && determinant(mat3(model)) > 0.0;
-        // A bounding sphere's radius in the world: the model matrix's largest axis scale.
-        yetiScale = sqrt(max(dot(model[0].xyz, model[0].xyz), max(dot(model[1].xyz, model[1].xyz), dot(model[2].xyz, model[2].xyz))));
+        yetiClip = clip;
+        yetiCamera = camera;
+        yetiCones = cones;
+        yetiScale = scale;
     }
     barrier();
 
     uint index = yetiPushU32(7) + gl_WorkGroupID.x * uint(YETI_MESHLET_GROUP) + gl_LocalInvocationIndex;
-    if (index < yetiMeshletCount())
+    if (index < yetiMeshletCount()
+        && yetiMeshletDecide(yetiLoadMeshlet(index), index, instance, flags, yetiClip, yetiModel, yetiCamera, yetiCones, yetiScale))
     {
-        YetiMeshlet m = yetiLoadMeshlet(index);
-        bool frustum = (flags & YETI_MESHLET_FRUSTUM) != 0u && yetiMeshletOutsideFrustum(yetiClip, m.sphere);
-        bool cone = !frustum && yetiCones && yetiMeshletBackfacing(m.sphere, m.cone, yetiCamera);
-        bool stats = (flags & YETI_MESHLET_STATS) != 0u;
-        bool draw;
-        if ((flags & (YETI_MESHLET_EARLY | YETI_MESHLET_LATE)) == 0u)
-        {
-            // One pass (no occlusion: shadow atlases, draws that don't write depth).
-            draw = !frustum && !cone;
-            if (stats) yetiMeshletStat(frustum ? YETI_MESHLET_FRUSTUM_CULLED : cone ? YETI_MESHLET_CONE_CULLED : YETI_MESHLET_DRAWN);
-        }
-        else
-        {
-            uint slot = yetiPushU32(10) + instance * yetiMeshletCount() + index;
-            // Drawn last frame; without a history (a new view or buffer) every meshlet counts as drawn.
-            bool history = (flags & YETI_MESHLET_NO_HISTORY) != 0u || yetiMeshletHistory(slot) != 0u;
-            if ((flags & YETI_MESHLET_EARLY) != 0u)
-            {
-                draw = history && !frustum && !cone;
-                if (stats && draw) yetiMeshletStat(YETI_MESHLET_DRAWN);
-            }
-            else
-            {
-                bool visible = !frustum && !cone
-                    && !yetiMeshletOccluded((yetiModel * vec4(m.sphere.xyz, 1.0)).xyz, m.sphere.w * yetiScale, matView, matProjection * matView);
-                yetiMeshletRemember(slot, visible);
-                // The early pass drew what passed the same tests with a history: draw only the rest.
-                draw = visible && !history;
-                if (stats)
-                {
-                    if (frustum) yetiMeshletStat(YETI_MESHLET_FRUSTUM_CULLED);
-                    else if (cone) yetiMeshletStat(YETI_MESHLET_CONE_CULLED);
-                    else if (draw) yetiMeshletStat(YETI_MESHLET_DRAWN_LATE);
-                    else if (!history) yetiMeshletStat(YETI_MESHLET_OCCLUDED);
-                }
-            }
-        }
-        if (draw)
-        {
-            uint slot = atomicAdd(yetiVisible, 1u);
-            yetiPayload.meshlets[slot] = index;
-        }
+        uint slot = atomicAdd(yetiVisible, 1u);
+        yetiPayload.meshlets[slot] = index;
     }
     barrier();
     EmitMeshTasksEXT(yetiVisible, 1u, 1u);
