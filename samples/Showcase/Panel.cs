@@ -17,6 +17,9 @@ internal sealed class PanelState
     public ToneMapper Curve = Yeti.Graphics.ToneMapper.AgX;
     public int AoMode; // 0 GTAO, 1 SSAO, 2 off
     public Entity GpuFoliage, HiZ, Density, FoliageLabel;
+
+    /// <summary>M23 A7: GPU-driven meshlets (the native Vulkan backend with mesh shaders).</summary>
+    public Entity Meshlets;
     public Entity Clustered, Heatmap, Fireflies, LightsLabel;
     public (int Lights, int Views, int Fireflies) ShownLights = (-1, -1, -1);
     public Entity Antialiasing, AntialiasingLabel, Ssr; // M22 S4
@@ -127,6 +130,8 @@ internal static class Panel
             density.AddChild(state.Density);
             state.FoliageLabel = Text(world, "", 15, new Color(170, 180, 195));
             Add(world, right, state.FoliageLabel);
+            // M23 A7: static meshes as GPU-culled meshlets (native Vulkan with mesh shaders; elsewhere the classic path).
+            state.Meshlets = Toggle(world, right, "GPU meshlets (native Vulkan)", a.Resources.Get<MeshletRendering>().Mode != MeshletRenderingMode.Off);
             // M22 S5: clustered lighting (off: the camera's 8 strongest point lights), its heat map, and the firefly lights.
             state.Clustered = Toggle(world, right, "Clustered lighting", lighting.Clustered.Mode != ClusteredLightingMode.Off);
             state.Heatmap = Toggle(world, right, "Light cluster heat map", lighting.Clustered.DebugHeatmap);
@@ -316,6 +321,7 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
             Foliage.SetGpu(App, gpu);
         }
         foliage.HiZCulling = state.HiZ.Get<UiToggle>().Value;
+        App.Resources.Get<MeshletRendering>().Mode = state.Meshlets.Get<UiToggle>().Value ? MeshletRenderingMode.Auto : MeshletRenderingMode.Off;
         foliage.Density = state.Density.Get<UiSlider>().Value;
         var stats = foliage.LastFrame;
         if (stats != state.ShownFoliage && App.Time.Frame % 15 == 0)
