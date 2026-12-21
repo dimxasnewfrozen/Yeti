@@ -271,6 +271,11 @@ jobs:
           grep -q "PASS stripes: one draw read 16 heap textures by non-uniform index" native-selftest.log
           grep -q "PASS heap reuse: slot" native-selftest.log
           grep -q "PASS device address: a kernel read a buffer through its address" native-selftest.log
+          # M23 A7: GPU-driven meshlets: task-shader culling through the payload (lavapipe has VK_EXT_mesh_shader) and a
+          # draw count a kernel wrote, under validation and synchronization validation.
+          grep -q "Meshlet self-test on Vulkan .*Full tier.*PASS" native-selftest.log
+          grep -q "PASS mesh tasks: a task workgroup culled meshlet 2 of 4" native-selftest.log
+          grep -q "PASS indirect count: a kernel wrote the draw count" native-selftest.log
           if ! grep -q "synchronization validation on" native-selftest.log; then
             echo "::error::Synchronization validation was not on for the native device."; exit 1
           fi
