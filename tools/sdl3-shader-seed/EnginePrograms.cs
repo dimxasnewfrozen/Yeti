@@ -114,6 +114,8 @@ internal static class EnginePrograms
             // M22 S4: temporal anti-aliasing (SDL3 only)
             new("taa_resolve.frag", Read("post.vert"), Read("taa_resolve.frag"), ""),
             new("taa_sharpen.frag", Read("post.vert"), Read("taa_sharpen.frag"), ""),
+            // The screen-space occlusion's temporal accumulation (the GTAO flicker fix; cameras with motion vectors)
+            new("ao_temporal.frag", Read("post.vert"), Read("ao_temporal.frag"), ""),
             // GpuParticles (M22 S6)
             new("particles gpu", Read("particles_gpu.vert"), Read("particles_gpu.frag"), ""),
             // FoliagePrograms (M22 S7)
