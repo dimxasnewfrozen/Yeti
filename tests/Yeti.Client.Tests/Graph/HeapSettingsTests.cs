@@ -19,12 +19,12 @@ public class HeapSettingsTests
     [Fact]
     public void The_runner_passes_the_heap_sizes_to_the_device()
     {
-        var config = new WindowConfig { GpuHeapTextures = 1000, GpuHeapSamplers = 32, GpuHeapBuffers = 64, GpuTimestampsPerFrame = 512, ShaderCacheDirectory = "" };
+        var config = new WindowConfig { GpuHeapTextures = 1000, GpuHeapSamplers = 32, GpuHeapBuffers = 64, GpuTimestampsPerFrame = 1024, ShaderCacheDirectory = "" };
 
         var options = ClientRunner.DeviceOptionsFor(config, "Game");
 
         Assert.Equal((1000, 32, 64), (options.HeapTextures, options.HeapSamplers, options.HeapBuffers));
-        Assert.Equal((512, "", "Game"), (options.TimestampsPerFrame, options.ShaderCacheDirectory, options.AppName));
+        Assert.Equal((1024, "", "Game"), (options.TimestampsPerFrame, options.ShaderCacheDirectory, options.AppName));
     }
 
     [Fact]
