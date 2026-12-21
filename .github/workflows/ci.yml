@@ -312,8 +312,9 @@ jobs:
           if grep -i "validation layers\? not found\|VK_LAYER_KHRONOS_validation.*not" selftest.log native-selftest.log smoke.log native-smoke.log; then
             echo "::error::The Vulkan validation layers did not load."; exit 1
           fi
-          # The layer's errors (synchronization hazards included) start "Validation Error"; the native device logs them too.
-          if grep -h "Validation Error\|SYNC-HAZARD" selftest.log native-selftest.log smoke.log native-smoke.log validation.log 2>/dev/null; then
+          # The layer's errors (synchronization hazards included) start "Validation Error"; the native device routes the
+          # layer's errors and warnings to the app log as "Vulkan Validation:" (M23 A7b: those went unnoticed until then).
+          if grep -h "Validation Error\|Validation Warning\|SYNC-HAZARD\|Vulkan Validation:" selftest.log native-selftest.log smoke.log native-smoke.log validation.log 2>/dev/null; then
             echo "::error::Vulkan validation errors (above)."; exit 1
           fi
           echo "No validation errors."
