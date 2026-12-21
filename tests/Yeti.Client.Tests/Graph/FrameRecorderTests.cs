@@ -383,4 +383,35 @@ public class FrameRecorderTests
         Assert.Equal(1, pool.PendingCount); // freed once frame 7 completes, as before
         Assert.False(pool.Destroy(handle, 8)); // destroying twice stays harmless
     }
+
+    [Fact]
+    public void A_dispatch_with_arguments_an_earlier_pass_wrote_gets_an_indirect_barrier_on_the_full_tier()
+    {
+        var s = Make();
+        var args = s.Device.CreateBuffer(new BufferDesc(64, BufferUsage.Storage | BufferUsage.Indirect, Name: "args"));
+        var v2 = new RecordingDevice2(s.Device);
+        var recorder = new FrameRecorder(v2);
+        var cmd = s.Device.BeginFrame(64, 64)!;
+        recorder.Begin(cmd);
+        var reflection = s.Device.Reflect(s.Kernel);
+        var block = new byte[reflection.BlockSize];
+        foreach (var (written, indirect) in new[] { (args, false), (s.Values, true) })
+        {
+            recorder.BeginComputePass([StorageBinding.Of(0, written)], indirect ? "consume" : "count");
+            recorder.BindComputePipeline(s.Compute);
+            recorder.BindStorage([StorageBinding.Of(3, s.Input)]);
+            recorder.PushUniforms(new UniformWriter(s.Kernel, reflection, block).Done());
+            if (indirect) recorder.DispatchIndirect(new BufferSlice(args, 0, 12));
+            else recorder.Dispatch(1);
+            recorder.EndComputePass();
+        }
+        recorder.Execute();
+        s.Device.EndFrame(cmd);
+
+        Assert.True(recorder.LastFrameUsedGraph, string.Join("; ", recorder.Graph.Errors));
+        Assert.Equal("Compute consume: StorageWrite:#2, Indirect:#1", recorder.Graph.DescribePass(1));
+        Assert.Contains(recorder.Graph.BarriersBefore(1).ToArray(), b => b.IsBuffer && (b.SrcAccess & GraphAccess.ShaderStorageWrite) != 0
+            && (b.DstAccess & GraphAccess.IndirectRead) != 0 && (b.DstStage & GraphStage.DrawIndirect) != 0);
+        Assert.Contains("dispatch indirect", v2.Log);
+    }
 }

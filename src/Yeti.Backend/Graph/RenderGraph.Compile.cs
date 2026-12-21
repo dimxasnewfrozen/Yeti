@@ -153,7 +153,8 @@ internal sealed partial class RenderGraph
     private static bool KindAllows(GraphPassKind kind, GraphUsage usage) => usage switch
     {
         GraphUsage.ColorAttachment or GraphUsage.DepthAttachment => kind is GraphPassKind.Render or GraphPassKind.Clear,
-        GraphUsage.DepthRead or GraphUsage.Resolve or GraphUsage.Vertex or GraphUsage.Index or GraphUsage.Indirect => kind == GraphPassKind.Render,
+        GraphUsage.DepthRead or GraphUsage.Resolve or GraphUsage.Vertex or GraphUsage.Index => kind == GraphPassKind.Render,
+        GraphUsage.Indirect => kind is GraphPassKind.Render or GraphPassKind.Compute, // draw or dispatch arguments (M23 A6: recorded DispatchIndirect)
         GraphUsage.StorageWrite => kind == GraphPassKind.Compute,
         GraphUsage.CopySource or GraphUsage.CopyDestination => kind == GraphPassKind.Copy,
         GraphUsage.IslandRead or GraphUsage.IslandWrite => kind == GraphPassKind.Island,

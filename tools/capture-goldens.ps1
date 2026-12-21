@@ -153,6 +153,9 @@ try {
                 continue
             }
             Move-Item -Force $shot (Join-Path $Out "$name.png")
+            # M23 A6: a frame whose render graph didn't compile is drawn without it (and logged once): say so.
+            $recorder = ($r.Out -split "`n") | Where-Object { $_ -match 'Frame recorder:' } | Select-Object -First 1
+            if ($recorder) { Write-Host "warn $name`: $($recorder.Trim())" -ForegroundColor Yellow }
             Write-Host "ok   $name"
         }
     }
