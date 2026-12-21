@@ -153,6 +153,7 @@ internal static unsafe class VulkanProbe
             GraphicsQueueFamily = family,
             CanPresent = canPresent,
             Swapchain = extensions.Contains(Swapchain),
+            DescriptorIndexing = is12 && f12.descriptorIndexing,
             RuntimeDescriptorArray = is12 && f12.runtimeDescriptorArray,
             PartiallyBound = is12 && f12.descriptorBindingPartiallyBound,
             SampledImageUpdateAfterBind = is12 && f12.descriptorBindingSampledImageUpdateAfterBind,

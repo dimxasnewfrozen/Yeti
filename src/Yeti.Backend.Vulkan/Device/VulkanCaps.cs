@@ -123,13 +123,14 @@ internal readonly record struct VulkanCaps(
     }
 
     /// <summary>
-    /// Descriptor indexing at the design D4 level (the bindless heap, M23 A5): runtime arrays, partially bound,
+    /// Descriptor indexing at the design D4 level (the bindless heap, M23 A5): the <c>descriptorIndexing</c> umbrella
+    /// feature the device enables, runtime arrays, partially bound,
     /// update-after-bind for sampled images (and samplers), storage images and storage buffers, updates of unused
     /// descriptors while earlier frames are pending, and non-uniform indexing of sampled images, storage images and
     /// storage buffers. Every baseline GPU class (Turing, RDNA, Xe) and lavapipe has all of them.
     /// </summary>
     public static bool HasBindless(VulkanFeatureSet device) =>
-        device.RuntimeDescriptorArray && device.PartiallyBound && device.SampledImageUpdateAfterBind && device.StorageImageUpdateAfterBind
+        device.DescriptorIndexing && device.RuntimeDescriptorArray && device.PartiallyBound && device.SampledImageUpdateAfterBind && device.StorageImageUpdateAfterBind
         && device.StorageBufferUpdateAfterBind && device.UpdateUnusedWhilePending && device.SampledImageNonUniformIndexing
         && device.StorageBufferNonUniformIndexing && device.StorageImageNonUniformIndexing;
 

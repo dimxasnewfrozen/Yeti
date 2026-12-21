@@ -35,6 +35,12 @@ internal sealed record VulkanDeviceOptions
     /// </summary>
     public string? PipelineCacheFile { get; init; }
 
+    /// <summary>
+    /// Tests only: called right after <c>vkCreateDevice</c>, to inject a failure there (the surface must still be
+    /// destroyed before the instance, so the SDL3 fallback can claim the window).
+    /// </summary>
+    internal Action<VulkanDevice>? AfterLogicalDevice { get; init; }
+
     /// <summary>Options from the process environment: <c>YETI_GPU</c> and <c>YETI_VK_SYNC_VALIDATION</c>.</summary>
     public static VulkanDeviceOptions FromEnvironment(IVulkanWindow? window, bool debug, string? appName, ILogger log) => new()
     {
@@ -229,6 +235,12 @@ internal sealed unsafe class VulkanDevice : IDisposable
     /// <summary>Timestamp queries one frame may record (<see cref="VulkanDeviceOptions.TimestampsPerFrame"/>).</summary>
     public int TimestampsPerFrame => _timestampCapacity;
 
+    /// <summary>Tests: whether <see cref="Dispose"/> destroyed a surface no swapchain had taken.</summary>
+    internal bool SurfaceDestroyed { get; private set; }
+
+    /// <summary>Whether the window's surface was created (until disposal).</summary>
+    internal bool HasSurface => _surface.IsNotNull;
+
     /// <summary>Destroyed objects not released yet.</summary>
     public int PendingReleases => _deferred.Count;
 
@@ -279,6 +291,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
         QueueFamily = (uint)Features.GraphicsQueueFamily;
 
         CreateLogicalDevice(options.Window != null);
+        options.AfterLogicalDevice?.Invoke(this);
         CreateAllocator();
         CreateSync();
         CreatePipelineCache(options.PipelineCacheFile);
@@ -321,7 +334,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
         var f11 = new VkPhysicalDeviceVulkan11Features { shaderDrawParameters = supported11.shaderDrawParameters };
         var f12 = new VkPhysicalDeviceVulkan12Features
         {
-            descriptorIndexing = true,
+            descriptorIndexing = true, // probed: part of the baseline (VulkanCaps.HasBindless)
             runtimeDescriptorArray = true,
             descriptorBindingPartiallyBound = true,
             descriptorBindingSampledImageUpdateAfterBind = true,
@@ -484,14 +497,30 @@ internal sealed unsafe class VulkanDevice : IDisposable
                 data = null;
             }
         }
+        VkPipelineCache cache;
+        VkResult result;
         fixed (byte* bytes = data)
         {
             var info = new VkPipelineCacheCreateInfo { initialDataSize = (nuint)(data?.Length ?? 0), pInitialData = bytes };
-            VkPipelineCache cache;
-            Check(Api.vkCreatePipelineCache(&info, &cache), "vkCreatePipelineCache");
-            PipelineCache = cache;
+            result = Api.vkCreatePipelineCache(&info, &cache);
         }
+        if (result != VkResult.Success && data != null)
+        {
+            // A body the driver rejects (corrupt, truncated) must not cost the device: start empty, as with no file.
+            _log.LogWarning("Native Vulkan: the driver rejected the pipeline cache {File} ({Result}); starting empty.", file, result);
+            PipelineCacheRejected = true;
+            var empty = new VkPipelineCacheCreateInfo();
+            result = Api.vkCreatePipelineCache(&empty, &cache);
+        }
+        Check(result, "vkCreatePipelineCache");
+        PipelineCache = cache;
     }
+
+    /// <summary>Tests: whether the pipeline cache file's data was rejected by the driver at creation (the device started empty).</summary>
+    internal bool PipelineCacheRejected { get; private set; }
+
+    /// <summary>The temporary file the pipeline cache is written to before the rename: per process, so two running games never share one.</summary>
+    internal static string TemporaryCacheFile(string file) => $"{file}.{Environment.ProcessId}.tmp";
 
     /// <summary>Writes the pipeline cache to its file (next to the shader cache); failures are logged, never thrown.</summary>
     private void SavePipelineCache()
@@ -506,7 +535,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
                 if (Api.vkGetPipelineCacheData(PipelineCache, &size, p) != VkResult.Success) return;
             var directory = Path.GetDirectoryName(_pipelineCacheFile);
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-            var temporary = _pipelineCacheFile + ".tmp";
+            var temporary = TemporaryCacheFile(_pipelineCacheFile);
             File.WriteAllBytes(temporary, data.AsSpan(0, (int)size).ToArray());
             File.Move(temporary, _pipelineCacheFile, overwrite: true);
         }
@@ -1009,9 +1038,12 @@ internal sealed unsafe class VulkanDevice : IDisposable
             SavePipelineCache();
             if (PipelineCache.IsNotNull) Api.vkDestroyPipelineCache(PipelineCache);
             PipelineCache = default;
-            _swapchain?.Dispose();
-            _swapchain = null;
-            _surface = default;
+            if (_swapchain != null)
+            {
+                _swapchain.Dispose(); // it owns the surface: destroyed with it
+                _swapchain = null;
+                _surface = default;
+            }
             foreach (ref var slot in _slots.AsSpan())
             {
                 if (slot.Pool.IsNotNull) Api.vkDestroyCommandPool(slot.Pool);
@@ -1025,7 +1057,11 @@ internal sealed unsafe class VulkanDevice : IDisposable
             Api.vkDestroyDevice();
             Handle = default;
         }
-        if (_surface.IsNotNull) InstanceApi.vkDestroySurfaceKHR(_surface);
+        if (_surface.IsNotNull) // no swapchain took it (a failure after vkCreateDevice): it must go before the instance
+        {
+            InstanceApi.vkDestroySurfaceKHR(_surface);
+            SurfaceDestroyed = true;
+        }
         _surface = default;
         Instance.Dispose();
     }

@@ -56,6 +56,9 @@ internal sealed record VulkanFeatureSet
 
     // ---- Vulkan 1.2: descriptor indexing (bindless, design D4)
 
+    /// <summary><c>descriptorIndexing</c>: the umbrella feature the device enables (Vulkan 1.2's features struct).</summary>
+    public bool DescriptorIndexing { get; init; }
+
     /// <summary><c>runtimeDescriptorArray</c>.</summary>
     public bool RuntimeDescriptorArray { get; init; }
 

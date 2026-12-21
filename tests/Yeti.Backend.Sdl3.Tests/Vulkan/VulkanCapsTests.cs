@@ -19,6 +19,7 @@ public class VulkanCapsTests
         GraphicsQueueFamily = 0,
         CanPresent = true,
         Swapchain = true,
+        DescriptorIndexing = true,
         RuntimeDescriptorArray = true,
         PartiallyBound = true,
         SampledImageUpdateAfterBind = true,
@@ -77,6 +78,7 @@ public class VulkanCapsTests
     [InlineData("nonUniform", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")]
     [InlineData("pending", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")] // M23 A5: the heap writes slots while earlier frames are in flight
     [InlineData("storageNonUniform", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")] // M23 A5: the heap's buffers and storage images
+    [InlineData("umbrella", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")] // the descriptorIndexing feature the device enables
     [InlineData("queue", "a graphics and compute queue")]
     [InlineData("swapchain", "VK_KHR_swapchain")]
     [InlineData("present", "presenting to the window")]
@@ -95,6 +97,7 @@ public class VulkanCapsTests
             "nonUniform" => Full() with { SampledImageNonUniformIndexing = false },
             "pending" => Full() with { UpdateUnusedWhilePending = false },
             "storageNonUniform" => Full() with { StorageBufferNonUniformIndexing = false },
+            "umbrella" => Full() with { DescriptorIndexing = false },
             "queue" => Full() with { GraphicsQueueFamily = -1 },
             "swapchain" => Full() with { Swapchain = false },
             _ => Full() with { CanPresent = false },
