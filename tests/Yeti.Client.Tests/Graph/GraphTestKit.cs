@@ -15,6 +15,9 @@ internal static class GraphTestKit
 
     public static readonly GpuCaps2 Portable = GpuCaps2.Portable(Sdl3Caps);
 
+    /// <summary>The full tier with acceleration structures and ray queries (M23b B1).</summary>
+    public static readonly GpuCaps2 FullRayQuery = Full with { Features = Full.Features | GpuFeatures2.RayQuery };
+
     /// <summary>GL 3.3-like: no compute or storage.</summary>
     public static readonly GpuCaps2 Gl = GpuCaps2.Portable(new GpuCaps(8192, 8, TimestampQueries: true, SamplerObjects: true, FramesInFlight: 1, DebugGroups: true));
 
@@ -137,6 +140,46 @@ internal sealed class RecordingDevice2 : IGpuDevice2
 
     public ulong DeviceAddressOf(GpuBuffer buffer) => 0;
 
+    // ---- M23b B1: acceleration structures, faked: each has a recording-device buffer standing for its storage.
+
+    private readonly List<(AccelerationStructureDesc Desc, GpuBuffer Storage, bool Compacted)> _structures = [];
+
+    public GpuAccelerationStructure CreateAccelerationStructure(in AccelerationStructureDesc desc)
+    {
+        if (!Caps2.Has(GpuFeatures2.RayQuery)) throw new NotSupportedException("no acceleration structures");
+        if (desc.Error() is { } error) throw new ArgumentException(error, nameof(desc));
+        var storage = Recording.CreateBuffer(new BufferDesc(256, BufferUsage.Storage, Name: desc.Name));
+        _structures.Add((desc, storage, false));
+        return new GpuAccelerationStructure((uint)_structures.Count);
+    }
+
+    public void Destroy(GpuAccelerationStructure structure) => Log.Add($"destroy structure {structure.Value}");
+
+    public GpuBuffer StorageOf(GpuAccelerationStructure structure) =>
+        structure.IsNull || structure.Value > _structures.Count ? default : _structures[(int)structure.Value - 1].Storage;
+
+    public ReadOnlySpan<AccelerationStructureGeometry> GeometriesOf(GpuAccelerationStructure structure) =>
+        structure.IsNull || structure.Value > _structures.Count ? [] : _structures[(int)structure.Value - 1].Desc.Geometries ?? [];
+
+    public ulong DeviceAddressOf(GpuAccelerationStructure structure) => structure.IsNull ? 0 : 0x1000UL * structure.Value;
+
+    public AccelerationStructureInfo Describe(GpuAccelerationStructure structure)
+    {
+        var (desc, _, compacted) = _structures[(int)structure.Value - 1];
+        return new AccelerationStructureInfo(desc.Level, compacted ? 128UL : 256UL, 64, 64, desc.MaxInstances, compacted, true);
+    }
+
+    /// <summary>Whether <see cref="TryCompact"/> succeeds (tests flip it once the "GPU" has finished a build).</summary>
+    public bool CompactionReady { get; set; }
+
+    public bool TryCompact(GpuAccelerationStructure structure)
+    {
+        var entry = _structures[(int)structure.Value - 1];
+        if (!CompactionReady || entry.Compacted) return false;
+        _structures[(int)structure.Value - 1] = entry with { Compacted = true };
+        return true;
+    }
+
     /// <summary>The v2 programs made (M23 A6c: the recording device compiles nothing; a v2 program is an empty v1 one).</summary>
     public HashSet<GpuShader> Programs2 { get; } = [];
 
@@ -187,6 +230,9 @@ internal sealed class RecordingDevice2 : IGpuDevice2
         public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws) =>
             owner.Log.Add($"draw indexed indirect count {args.Buffer.Value} {count.Buffer.Value}@{count.Offset} max {maxDraws}");
         public void BindComputePipeline(GpuComputePipeline pipeline) => owner.Log.Add("compute pipeline");
+        public void BuildBottomLevel(GpuAccelerationStructure structure, bool update = false) => owner.Log.Add($"build bottom {structure.Value}{(update ? " update" : "")}");
+        public void BuildTopLevel(GpuAccelerationStructure structure, BufferSlice instances, int count, bool update = false) =>
+            owner.Log.Add($"build top {structure.Value} {count}{(update ? " update" : "")}");
         public void Dispatch(int groupsX, int groupsY = 1, int groupsZ = 1) => owner.Log.Add("dispatch");
         public void DispatchIndirect(BufferSlice args) => owner.Log.Add("dispatch indirect");
         public void CopyTexture(in TextureCopy copy) => owner.Log.Add("copy texture");
