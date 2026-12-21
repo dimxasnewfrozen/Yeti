@@ -21,7 +21,11 @@ internal static class MeshletSelfTest
 {
     private const int Size = 64;
 
-    /// <summary>Word 0: the visibility mask of the 4 meshlets (bit k: column k is drawn).</summary>
+    /// <summary>
+    /// Word 4: the visibility mask of the 4 meshlets (bit k: column k is drawn). The colour is at words 0..3: lavapipe
+    /// (Mesa 26.2) reads zeros for a graphics pipeline's push constants when no stage reads from offset 0, so each case's
+    /// fragment stage starts there.
+    /// </summary>
     internal const string Task = """
         layout(local_size_x = 4) in;
         struct Columns { uint columns[4]; };
@@ -32,13 +36,13 @@ internal static class MeshletSelfTest
             if (gl_LocalInvocationIndex == 0u) visible = 0u;
             barrier();
             uint column = gl_LocalInvocationIndex;
-            if ((yetiPushU32(0) & (1u << column)) != 0u) payload.columns[atomicAdd(visible, 1u)] = column;
+            if ((yetiPushU32(4) & (1u << column)) != 0u) payload.columns[atomicAdd(visible, 1u)] = column;
             barrier();
             EmitMeshTasksEXT(visible, 1u, 1u);
         }
         """;
 
-    /// <summary>One column per mesh workgroup (a quad of 4 vertices, 2 triangles), coloured by words 4..7.</summary>
+    /// <summary>One column per mesh workgroup (a quad of 4 vertices, 2 triangles), coloured by words 0..3.</summary>
     internal const string Mesh = """
         layout(local_size_x = 4) in;
         layout(triangles, max_vertices = 4, max_primitives = 2) out;
@@ -56,7 +60,7 @@ internal static class MeshletSelfTest
 
     internal const string Fragment = """
         out vec4 finalColor;
-        void main() { finalColor = yetiPushVec4(4); }
+        void main() { finalColor = yetiPushVec4(0); }
         """;
 
     internal const string ColumnsVertex = """
@@ -113,7 +117,7 @@ internal static class MeshletSelfTest
     private static void PushColor(ICommandEncoder e)
     {
         var color = new Vector4(Ink.R / 255f, Ink.G / 255f, Ink.B / 255f, 1);
-        e.PushConstants(MemoryMarshal.AsBytes(new ReadOnlySpan<Vector4>(in color)), 16);
+        e.PushConstants(MemoryMarshal.AsBytes(new ReadOnlySpan<Vector4>(in color)), 0);
     }
 
     /// <summary>Which of the 4 columns of <paramref name="image"/> hold the ink (the rest must be clear).</summary>
@@ -166,7 +170,7 @@ internal static class MeshletSelfTest
         {
             var e = ctx.Encoder;
             e.BindPipeline(pipeline);
-            Push(e, 0, 0b1011);
+            Push(e, 4, 0b1011);
             PushColor(e);
             e.DrawMeshTasks(1);
         }).Color(output, LoadOp.Clear, StoreOp.Store, default);
