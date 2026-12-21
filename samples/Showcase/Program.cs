@@ -17,6 +17,8 @@ using Yeti.Graphics;
 //   --classic                start with Lighting.Model = Classic
 //   --dof                    start with depth of field on (auto focus)
 //   --cpu-foliage, --no-hiz  start with foliage on the CPU, or the GPU's Hi-Z occlusion culling off (A/B comparisons)
+//   --meshlets on|off        GPU meshlets on native Vulkan (default off, the engine's default; on: built at load, so the
+//                            panel's toggle can compare them)
 //   --fireflies N            light N fireflies (0..1000, default 600)
 //   --no-clustered           start with clustered lighting off (the uniform path: 8 point lights per camera)
 //   --heatmap                start with the light clusters' heat map on
@@ -37,7 +39,8 @@ using Yeti.Graphics;
 //                            YETI_DEBUG_FIXED_DELTA, e.g. 0.0333333 for 30 fps, so frames step evenly however slow the save is)
 //   --smoke N                save showcase-smoke.png after N seconds and exit
 //   --smoke-frames N         save showcase-smoke.png at frame N with a fixed frame time (golden screenshots) and exit
-//   --backend raylib|sdl3    the client backend; the showcase defaults to sdl3 (Vulkan, or Metal on macOS)
+//   --backend vulkan|sdl3|raylib  the client backend; default: the engine's (native Vulkan on Windows and Linux, SDL3 on
+//                            macOS; raylib lacks most of the showcase's features)
 //   --window WxH, --msaa N   the window's size and multisampling (samples/Shared/WindowArgs.cs)
 var options = ShowcaseOptions.Parse(args);
 var screenshot = "showcase-smoke.png";
@@ -53,13 +56,12 @@ var golden = args.Contains(Yeti.Samples.SmokeFrames.Flag);
 
 // The player's graphics settings (the panel's quality row); goldens ignore them.
 if (!golden)
-    app.AddPlugin(new GraphicsSettingsPlugin { Backends = { ["sdl3"] = Yeti.Backend.Sdl3.Sdl3Backend.Create } });
+    app.AddPlugin(new GraphicsSettingsPlugin());
 var config = new WindowConfig { Width = 1280, Height = 720, Title = "Yeti: Showcase" };
 if (options.FrameTimes > 0 || options.Measure != null) config = config with { VSync = false, TargetFps = 0 };
-if (Yeti.Samples.WindowArgs.ParseBackend(args) == null) config = config with { Backend = Yeti.Backend.Sdl3.Sdl3Backend.Create() }; // sdl3 by default
 if (options.Bench > 0) config = config with { VSync = false, TargetFps = 0 };
-// GPU meshlets (native Vulkan, opt-in in the engine): on here so the panel can compare them; read at mesh upload.
-app.Resources.Insert(new MeshletRendering { Mode = MeshletRenderingMode.Auto });
+// GPU meshlets (native Vulkan, opt-in in the engine; --meshlets on builds them so the panel can compare): read at mesh upload.
+app.Resources.Insert(new MeshletRendering { Mode = options.Meshlets ? MeshletRenderingMode.Auto : MeshletRenderingMode.Off });
 app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(config, args)))
     .AddPlugin(new Yeti.UI.Settings.SettingsMenuPlugin());
 
@@ -140,6 +142,7 @@ namespace Showcase
         public bool Dof;
         public bool CpuFoliage;
         public bool NoHiZ;
+        public bool Meshlets;
         public int Fireflies = 600;
         public bool NoClustered;
         public bool Heatmap;
@@ -166,6 +169,7 @@ namespace Showcase
                 Dof = args.Contains("--dof"),
                 CpuFoliage = args.Contains("--cpu-foliage"),
                 NoHiZ = args.Contains("--no-hiz"),
+                Meshlets = After("--meshlets") == "on",
                 Fireflies = After("--fireflies") is { } f ? int.Parse(f, CultureInfo.InvariantCulture) : 600,
                 NoClustered = args.Contains("--no-clustered"),
                 Heatmap = args.Contains("--heatmap"),
