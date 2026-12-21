@@ -134,6 +134,9 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
       - name: Install xvfb and Mesa (software OpenGL)
         run: |
+          # Only Ubuntu's own archive is needed: a third-party list on the runner image (packages.microsoft.com) has failed
+          # with 403 and stopped the update, so drop those before updating.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends xvfb xauth libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 \
             libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6 libasound2t64 || \
@@ -205,6 +208,9 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
       - name: Install lavapipe and the Vulkan validation layers
         run: |
+          # Only Ubuntu's own archive is needed: a third-party list on the runner image (packages.microsoft.com) has failed
+          # with 403 and stopped the update, so drop those before updating.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers vulkan-validationlayers libvulkan1 vulkan-tools libx11-6
           ls /usr/share/vulkan/icd.d/ /usr/share/vulkan/explicit_layer.d/
@@ -504,6 +510,9 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
       - name: Install xvfb and Mesa (software OpenGL)
         run: |
+          # Only Ubuntu's own archive is needed: a third-party list on the runner image (packages.microsoft.com) has failed
+          # with 403 and stopped the update, so drop those before updating.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends xvfb xauth libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 \
             libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6
@@ -542,6 +551,9 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
       - name: Install xvfb and Mesa (software OpenGL)
         run: |
+          # Only Ubuntu's own archive is needed: a third-party list on the runner image (packages.microsoft.com) has failed
+          # with 403 and stopped the update, so drop those before updating.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends xvfb xauth libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 \
             libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6
