@@ -8,7 +8,15 @@
 //   count, triangle count
 // Push words (after the draw record's 0 and 1, yeti_v2_draw.glsl):
 //   2 the meshlet buffer's heap index, 3 its meshlet count, 4 flags (YETI_MESHLET_*), 5 and 6 the instance buffer and
-//   its first word (instanced draws: 18 words per instance, InstanceData), 7 the first meshlet of this dispatch.
+//   its first word (instanced draws: 18 words per instance, InstanceData), 7 the first meshlet of this dispatch;
+//   M23b B0, two-pass Hi-Z occlusion (MeshletOcclusion.cs): 8 and 9 the visibility buffer's address, 10 this draw's first
+//   visibility word (one per meshlet per instance: 1 drawn last frame), 11 the Hi-Z level count, 12 level 0's size
+//   (x | y << 16), 13 and 14 level-0 texels per viewport uv (x, y), 15 and 16 the statistics counters' address
+//   (YETI_MESHLET_STATS), 17.. the levels' heap indices (r32f storage images, the farthest linear view depth).
+// The two passes (CPU reference: MeshletCulling.TwoPass): the early pass draws the meshlets drawn last frame (or all of
+// them without a history) that pass the frustum and cone tests; the Hi-Z is built from the depth that leaves; the late
+// pass tests every meshlet against it, stores whether it is visible for next frame, and draws the visible ones the early
+// pass didn't. Same tests in both, so every visible meshlet draws exactly once and nothing pops.
 // Culling (CPU reference: MeshletCulling.cs, which the tests compare): the frustum in the object's own space (the planes
 // of mvp, so any affine model matrix works), the normal cone in the object's space (meshoptimizer's sphere form, from
 // the camera's position there; only when the pipeline culls back faces and the model matrix keeps the winding).
@@ -18,6 +26,11 @@
 #define YETI_MESHLET_FRUSTUM 1u
 #define YETI_MESHLET_CONE 2u
 #define YETI_MESHLET_INSTANCED 4u
+#define YETI_MESHLET_EARLY 8u
+#define YETI_MESHLET_LATE 16u
+#define YETI_MESHLET_NO_HISTORY 32u
+#define YETI_MESHLET_STATS 64u
+#define YETI_MESHLET_MAX_LEVELS 15
 
 #define YETI_MESHLET_GROUP 32
 #define YETI_MESHLET_MAX_VERTICES 64
@@ -82,6 +95,63 @@ bool yetiMeshletOutsideFrustum(mat4 clip, vec4 sphere)
         if (len > 0.0 && dot(planes[i], p) < -sphere.w * len) return true;
     }
     return false;
+}
+
+// The visibility words and the statistics counters (M23b B0), through their buffer addresses.
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer YetiMeshletWords { uint words[]; };
+
+uint yetiMeshletHistory(uint slot) { return YetiMeshletWords(yetiPushAddress(8)).words[slot]; }
+void yetiMeshletRemember(uint slot, bool visible) { YetiMeshletWords(yetiPushAddress(8)).words[slot] = visible ? 1u : 0u; }
+void yetiMeshletStat(uint counter) { atomicAdd(YetiMeshletWords(yetiPushAddress(15)).words[counter], 1u); }
+
+// The statistics counters (MeshletOcclusion.Counters): drawn by the early (or only) pass, drawn by the late pass, hidden by
+// the Hi-Z, outside the frustum, facing away.
+#define YETI_MESHLET_DRAWN 0u
+#define YETI_MESHLET_DRAWN_LATE 1u
+#define YETI_MESHLET_OCCLUDED 2u
+#define YETI_MESHLET_FRUSTUM_CULLED 3u
+#define YETI_MESHLET_CONE_CULLED 4u
+
+float yetiMeshletHiZ(int level, ivec2 texel) { return yetiImageLoadR32f(yetiPushU32(17 + level), texel); }
+
+// Whether a sphere (world centre, radius) is hidden behind the Hi-Z: its nearest view depth is beyond the farthest depth
+// in the level-texels its screen rectangle covers, at the level where that is at most 2×2 (GPU foliage's test, M22 S7).
+// Conservative: anything near the camera, off screen or wider than the coarsest level counts as visible. viewProjection
+// and view are the draw's (as drawn, so NDC maps to the depth texture's texels as the Hi-Z kernels read it).
+bool yetiMeshletOccluded(vec3 center, float radius, mat4 view, mat4 viewProjection)
+{
+    float nearest = -(view * vec4(center, 1.0)).z - radius;
+    if (nearest <= 0.05) return false;
+    vec4 clip = viewProjection * vec4(center, 1.0);
+    if (clip.w <= 1e-4) return false;
+    vec2 ndc = clip.xy / clip.w;
+    // The rectangle's half size at the sphere's nearest w (a perspective projection grows it there).
+    float wNear = clip.w - radius * length(vec3(viewProjection[0][3], viewProjection[1][3], viewProjection[2][3]));
+    if (wNear <= 1e-4) return false;
+    vec2 extent = radius * vec2(abs(viewProjection[0][0]) + abs(viewProjection[1][0]) + abs(viewProjection[2][0]),
+        abs(viewProjection[0][1]) + abs(viewProjection[1][1]) + abs(viewProjection[2][1])) / wNear;
+    vec2 lo = ndc - extent, hi = ndc + extent;
+    if (any(lessThan(lo, vec2(-1.0))) || any(greaterThan(hi, vec2(1.0)))) return false;
+    vec2 scale = vec2(yetiPushF32(13), yetiPushF32(14));
+    vec2 t0 = (lo * 0.5 + 0.5) * scale, t1 = (hi * 0.5 + 0.5) * scale;
+    ivec2 i0 = ivec2(floor(min(t0, t1))), i1 = ivec2(floor(max(t0, t1)));
+    int levels = int(yetiPushU32(11));
+    int level = 0;
+    while ((i1.x - i0.x > 1 || i1.y - i0.y > 1) && level < levels - 1)
+    {
+        level++;
+        i0 >>= 1;
+        i1 >>= 1;
+    }
+    if (i1.x - i0.x > 1 || i1.y - i0.y > 1) return false;
+    uint packed = yetiPushU32(12);
+    ivec2 size = max(ivec2(int(packed & 0xFFFFu), int(packed >> 16)) >> level, ivec2(1));
+    i0 = clamp(i0, ivec2(0), size - 1);
+    i1 = clamp(i1, ivec2(0), size - 1);
+    float farthest = 0.0;
+    for (int y = i0.y; y <= i1.y; y++)
+        for (int x = i0.x; x <= i1.x; x++) farthest = max(farthest, yetiMeshletHiZ(level, ivec2(x, y)));
+    return nearest > farthest;
 }
 
 // meshoptimizer's cone test (sphere form): every triangle of the meshlet faces away from the camera.
