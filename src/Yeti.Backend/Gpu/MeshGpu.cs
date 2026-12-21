@@ -56,6 +56,9 @@ internal sealed class MeshGpu
     /// <summary>The mesh's meshlet buffer on the native full tier (M23 A7, D-077), or null: it draws through the classic path only.</summary>
     public MeshletGpu? Meshlets;
 
+    /// <summary>The mesh's geometry in the ray-tracing scene (M23b B1, D-077), made when an instance of it first enters the scene; or null.</summary>
+    public RayTracingGeometry? RayTracing;
+
     /// <summary>The attribute format of raylib slot <paramref name="slot"/>.</summary>
     public static VertexFormat SlotFormat(int slot) => slot switch
     {
