@@ -160,7 +160,7 @@ public class PostStackTests
             (e.Enabled, e.MinEv, e.MaxEv, e.SpeedUp, e.SpeedDown, e.Compensation, e.Metering, e.MeterMinEv, e.MeterMaxEv, e.LowPercent, e.HighPercent));
         var ao = new AmbientOcclusion();
         Assert.Equal((false, AmbientOcclusionMethod.Gtao, 0.6f, 1f, true, true, 40f), (ao.Enabled, ao.Method, ao.Radius, ao.Intensity, ao.HalfResolution, ao.Blur, ao.BlurSharpness));
-        Assert.Equal((2, 4, 0.4f, 0.1f, 16, 0.025f), (ao.Slices, ao.Steps, ao.FalloffStart, ao.MaxScreenRadius, ao.Samples, ao.Bias));
+        Assert.Equal((2, 4, 0.4f, 0.1f, 16, 0.025f, 8), (ao.Slices, ao.Steps, ao.FalloffStart, ao.MaxScreenRadius, ao.Samples, ao.Bias, ao.TemporalFrames));
         var dof = new DepthOfField();
         Assert.Equal((false, 10f, 1f, 0.1f, false, 0.012f), (dof.Enabled, dof.FocusDistance, dof.FocusRange, dof.Aperture, dof.AutoFocus, dof.MaxBlur));
         var bloom = new Bloom();

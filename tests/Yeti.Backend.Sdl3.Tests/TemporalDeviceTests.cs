@@ -22,7 +22,7 @@ public sealed class TemporalDeviceTests
         var vert = LitShader.ReadResource("post.vert");
         foreach (var target in (Sdl3ShaderTarget[])[Sdl3ShaderTarget.Spirv, Sdl3ShaderTarget.Msl])
         {
-            foreach (var file in new[] { "taa_resolve.frag", "taa_sharpen.frag" })
+            foreach (var file in new[] { "taa_resolve.frag", "taa_sharpen.frag", "ao_temporal.frag" })
             {
                 var desc = new ShaderDesc(ShaderPreprocessor.Prepare(vert, ShaderStage.Vertex, "", GpuProgram.EngineInclude, GpuConventions.Sdl3),
                     ShaderPreprocessor.Prepare(LitShader.ReadResource(file), ShaderStage.Fragment, "", GpuProgram.EngineInclude, GpuConventions.Sdl3), file);
