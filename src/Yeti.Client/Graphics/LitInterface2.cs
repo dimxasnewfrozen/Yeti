@@ -247,6 +247,13 @@ internal sealed class V2Twin
 
     /// <summary>The v1 program's <see cref="GpuProgram.ViewVersion"/> <see cref="ViewBytes"/> hold; -1: not copied yet.</summary>
     public int ViewVersion = -1;
+
+    /// <summary>
+    /// The twin's mesh-shader variant (M23 A7, <see cref="MeshletRendering"/>): the same fragment stage after the meshlet
+    /// task and mesh stages, reading the same draw records; null where the device has no mesh shaders, meshlets are off, or
+    /// for skinned and non-mesh twins.
+    /// </summary>
+    public GpuShader? Meshlet;
 }
 
 /// <summary>
@@ -434,7 +441,7 @@ internal static class LitInterface2
         DrawInclude => DrawGlsl,
         LitInclude => LitGlsl,
         ShaderPreprocessor.PlatformInclude => Platform,
-        "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or ClusteredLights.IncludeFile or FroxelFog.IncludeFile => LitShader.ReadResourceRaw(name),
+        "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or ClusteredLights.IncludeFile or FroxelFog.IncludeFile or MeshletInclude => LitShader.ReadResourceRaw(name),
         _ => null,
     };
 
@@ -764,6 +771,54 @@ internal static class LitInterface2
             return false;
         }
         program.V2 = new V2Twin(result.Shader, kind, skinned, program, lightDefines, draw);
+        return true;
+    }
+
+    /// <summary>The meshlet stages' shared include (M23 A7).</summary>
+    public const string MeshletInclude = "yeti_meshlet.glsl";
+
+    /// <summary>The define of the meshlet mesh stage's depth-only variant (the shadow programs' meshlet twins).</summary>
+    public const string MeshletDepthDefine = "#define YETI_MESHLET_DEPTH 1\n";
+
+    /// <summary>
+    /// The engine's meshlet programs at <paramref name="lightDefines"/> (M23 A7: name, task, mesh, fragment, defines), as
+    /// <see cref="AttachMeshletTwin"/> compiles them: the lit, shadow and cutout shadow twins' mesh-shader variants. What the
+    /// native seed holds, with <see cref="Include"/>.
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Task, string Mesh, string Fragment, string Defines)> MeshletPrograms(string lightDefines)
+    {
+        string Read(string file) => LitShader.ReadResourceRaw(file);
+        var (task, mesh) = (Read("meshlet.task"), Read("meshlet.mesh"));
+        return
+        [
+            ("lit (meshlets, v2)", task, mesh, Read("lit.frag"), Defines(lightDefines, false)),
+            ("shadow (meshlets, v2)", task, mesh, Read("shadow.frag"), Defines(lightDefines, false) + MeshletDepthDefine),
+            ("shadow cutout (meshlets, v2)", task, mesh, Read("shadow_cutout.frag"), Defines(lightDefines, false) + MeshletDepthDefine),
+        ];
+    }
+
+    /// <summary>
+    /// Compiles the mesh-shader variant of <paramref name="program"/>'s v2 twin (M23 A7, <see cref="V2Twin.Meshlet"/>):
+    /// the meshlet task and mesh stages (the depth-only mesh stage for <see cref="V2ProgramKind.Depth"/>) with
+    /// <paramref name="fragmentFile"/>, at <paramref name="lightDefines"/>. Only for a non-skinned mesh twin, on a device
+    /// with mesh shaders, while meshlets are on (<see cref="GpuInterop.Meshlets"/>); a failed compile is logged and the twin
+    /// keeps the classic path.
+    /// </summary>
+    public static bool AttachMeshletTwin(GpuProgram program, string fragmentFile, string lightDefines, string name, Microsoft.Extensions.Logging.ILogger? log)
+    {
+        if (program.V2 is not { Skinned: false } twin || !ReferenceEquals(twin.DrawInterface, Mesh) || twin.Kind == V2ProgramKind.Plain) return false;
+        if (GpuInterop.Meshlets is not { Enabled: true } || !GpuInterop.HasDevice || !GpuInterop.MeshletsSupported(GpuInterop.Device)) return false;
+        var device = (IGpuDevice2)GpuInterop.Device;
+        var defines = Defines(lightDefines, false) + (twin.Kind == V2ProgramKind.Depth ? MeshletDepthDefine : "");
+        var result = device.CreateShader2(new ShaderDesc2("", LitShader.ReadResourceRaw(fragmentFile), name, defines, Include,
+            MeshSource: LitShader.ReadResourceRaw("meshlet.mesh"), TaskSource: LitShader.ReadResourceRaw("meshlet.task")));
+        if (!result.Ok)
+        {
+            if (log != null)
+                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(log, "The meshlet variant of the {Name} shader failed to compile; it draws on the classic path. {Log}", name, result.Log);
+            return false;
+        }
+        twin.Meshlet = result.Shader;
         return true;
     }
 

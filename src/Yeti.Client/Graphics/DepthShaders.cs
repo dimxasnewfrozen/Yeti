@@ -64,7 +64,8 @@ internal sealed class DepthShaders(Lighting lighting, Shaders shaders, Time time
         if (!Ok) log.LogWarning("The built-in shadow depth shader failed to compile; shadows are off. {Log}", glsl);
         _builtIn = new DepthProgram(shader ?? GpuProgram.Fallback("shadow"));
         // M23 A6c: on the native device's full tier the built-in depth shaders draw through their v2 twins (LitInterface2).
-        LitInterface2.AttachTwin(_builtIn.Program, V2ProgramKind.Depth, false, "shadow.vert", "shadow.frag", _defines, "shadow (v2)", log);
+        if (LitInterface2.AttachTwin(_builtIn.Program, V2ProgramKind.Depth, false, "shadow.vert", "shadow.frag", _defines, "shadow (v2)", log))
+            LitInterface2.AttachMeshletTwin(_builtIn.Program, "shadow.frag", _defines, "shadow (meshlets, v2)", log); // M23 A7
         var white = GpuInterop.HasDevice ? GpuInterop.Device.White : default;
         _material = DrawMaterial.Default(white); // raylib's LoadMaterialDefault: the white texture on map 0
         var cutout = GpuProgram.Compile(LitShader.ReadResource("shadow.vert"), LitShader.ReadResource("shadow_cutout.frag"), _defines, "shadow cutout", out glsl);
@@ -73,7 +74,8 @@ internal sealed class DepthShaders(Lighting lighting, Shaders shaders, Time time
         else
         {
             _cutout = new DepthProgram(cutout);
-            LitInterface2.AttachTwin(cutout, V2ProgramKind.Depth, false, "shadow.vert", "shadow_cutout.frag", _defines, "shadow cutout (v2)", log);
+            if (LitInterface2.AttachTwin(cutout, V2ProgramKind.Depth, false, "shadow.vert", "shadow_cutout.frag", _defines, "shadow cutout (v2)", log))
+                LitInterface2.AttachMeshletTwin(cutout, "shadow_cutout.frag", _defines, "shadow cutout (meshlets, v2)", log); // M23 A7
         }
         _cutoutMaterial = DrawMaterial.Default(white);
         _loaded = true;

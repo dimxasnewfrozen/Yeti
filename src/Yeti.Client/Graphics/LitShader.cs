@@ -300,7 +300,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     public InstancedDrawer Instancer { get; } = new();
 
     /// <summary>Mesh drawing on the device inside a camera's pass (M19 S7a): what lit mesh, model and instanced draws go through.</summary>
-    public MeshDraw MeshDraw { get; } = new();
+    public MeshDraw MeshDraw { get; } = new() { Stats = stats, Meshlets = GpuInterop.Meshlets };
 
     /// <summary>The entities' last transforms, for motion vectors (M22 S4; the client plugin shares its resource).</summary>
     public MotionVectors Motion { get; set; } = new();
@@ -323,7 +323,10 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         _builtIn = new LitProgram(program ?? GpuProgram.Fallback("lit"));
         // M23 A6c: on the native device's full tier the built-in lit shader draws through its v2 twin (LitInterface2).
         if (LitInterface2.AttachTwin(_builtIn.Program, V2ProgramKind.Lit, false, "lit.vert", "lit.frag", defines, "lit (v2)", log))
+        {
             MeshDraw.V2Black = GpuInterop.CreateTexture(1, 1, TextureFormat.Rgba8, [0, 0, 0, 255], default, name: "v2 unbound unit");
+            LitInterface2.AttachMeshletTwin(_builtIn.Program, "lit.frag", defines, "lit (meshlets, v2)", log); // M23 A7
+        }
         _material = DrawMaterial.Default(White); // raylib's LoadMaterialDefault
         Depth.Load(log);
         Loaded = true;

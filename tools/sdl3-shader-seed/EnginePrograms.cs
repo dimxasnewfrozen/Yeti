@@ -142,5 +142,8 @@ internal static class EnginePrograms
         foreach (var p in Yeti.Backend.Sdl3.Sdl3ShaderSeed.NativePrograms()) yield return p;
         foreach (var (name, vertex, fragment, defines, include) in LitInterface2.AllPrograms(LightDefines()))
             yield return new NativeSeedProgram(name, vertex, fragment, defines, include);
+        // M23 A7: the lit and shadow twins' mesh-shader variants (GPU-driven meshlets).
+        foreach (var (name, task, mesh, fragment, defines) in LitInterface2.MeshletPrograms(LightDefines()))
+            yield return new NativeSeedProgram(name, "", fragment, defines, LitInterface2.Include, mesh, task);
     }
 }

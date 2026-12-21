@@ -178,7 +178,7 @@ public class ShaderInterface2ToolchainTests
         Assert.NotEqual(0, built.Count);
 
         var compiler = new NativeShaderCompiler(cache: null, seed: embedded);
-        foreach (var program in EnginePrograms.Native())
+        foreach (var program in EnginePrograms.Native().Where(p => p.Mesh == null)) // M23 A7: the mesh programs, MeshletToolchainTests
         {
             var result = compiler.Compile(Sdl3ShaderSeed.PrepareNative(program));
             Assert.True(result.Program != null, result.Log);

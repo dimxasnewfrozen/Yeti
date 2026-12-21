@@ -73,6 +73,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var pass = new RenderPass(textures, fonts, meshes, models, shaders, app.Time);
         var pipeline = app.Resources.Insert(new RenderPipeline(pass, app.CreateLogger<RenderPipeline>()));
         var instancing = app.Resources.Insert(new Instancing());
+        // M23 A7 (D-077): GPU-driven meshlets on the native full tier; the meshlet buffers are made as meshes upload.
+        var meshlets = app.Resources.GetOrInsert(() => new MeshletRendering());
+        GpuInterop.Meshlets = meshlets;
         var renderStats = app.Resources.Insert(new RenderStats());
         var lit = new LitShader(lighting, shaders, textures, app.Time, instancing, renderStats);
         // M18: level of detail, billboard impostors and scatter (dense instances).

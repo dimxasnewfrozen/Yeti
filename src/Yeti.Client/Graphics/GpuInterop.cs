@@ -325,9 +325,41 @@ internal static class GpuInterop
                 MemoryMarshal.AsBytes(mesh.Indices.AsSpan(0, count)));
             gpu.IndexCount = count;
         }
+        if (!dynamic) gpu.Meshlets = UploadMeshlets(device, mesh);
         mesh.Gpu = gpu;
         return gpu;
     }
+
+    /// <summary>
+    /// The meshlet rendering settings the uploads follow (M23 A7; the client plugin sets them): null, or a mode of Off, makes
+    /// no meshlet buffers.
+    /// </summary>
+    public static MeshletRendering? Meshlets { get; set; }
+
+    /// <summary>
+    /// The meshlet buffer of a static mesh (M23 A7, D-077) on a device that draws them (the native full tier with mesh
+    /// shaders), when meshlets are on and it has at least <see cref="MeshletRendering.MinTriangles"/> triangles: its
+    /// imported meshlets (<see cref="MeshData.Meshlets"/>, when they fit the mesh shader's limits) or ones built now.
+    /// </summary>
+    private static MeshletGpu? UploadMeshlets(IGpuDevice device, MeshData mesh)
+    {
+        if (Meshlets is not { Enabled: true } settings || !MeshletsSupported(device) || mesh.Vertices == null || mesh.TriangleCount < Math.Max(1, settings.MinTriangles))
+            return null;
+        var data = mesh.Meshlets;
+        if (data == null || data.MaxVertices > MeshletBuilder.MaxVertices || data.MaxTriangles > MeshletBuilder.MaxTriangles)
+            data = mesh.Meshlets = MeshletBuilder.Build(mesh);
+        if (data == null || data.Meshlets.Length == 0) return null;
+        var words = MeshletBuffer.Build(mesh, data, meshIndices: false);
+        var buffer = device.CreateBuffer(new BufferDesc(words.Length * sizeof(uint), BufferUsage.Storage, Name: "meshlets"), MemoryMarshal.AsBytes(words.AsSpan()));
+        var opaque = true;
+        if (mesh.Colors is { } colors)
+            for (var i = 3; i < mesh.VertexCount * 4 && opaque; i += 4) opaque = colors[i] == 255;
+        return new MeshletGpu { Buffer = buffer, Count = data.Meshlets.Length, Imported = data.Imported, Cpu = data, OpaqueColors = opaque };
+    }
+
+    /// <summary>Whether <paramref name="device"/> draws meshlets: contract v2's full tier with mesh shaders.</summary>
+    public static bool MeshletsSupported(IGpuDevice device) =>
+        device is IGpuDevice2 { Caps2.IsFull: true } v2 && v2.Caps2.Has(GpuFeatures2.MeshShaders);
 
     private static void Stream<T>(IGpuDevice device, MeshGpu gpu, int slot, T[]? data, int vertices, bool dynamic) where T : unmanaged
     {
@@ -368,6 +400,7 @@ internal static class GpuInterop
         if (mesh.Gpu is not { } gpu) return;
         foreach (var stream in gpu.Streams) Destroy(stream);
         Destroy(gpu.Indices);
+        if (gpu.Meshlets is { } meshlets) Destroy(meshlets.Buffer);
         mesh.Gpu = null;
     }
 

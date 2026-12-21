@@ -606,6 +606,13 @@ internal sealed partial class MeshDraw
     {
         if (UsesV2(program, out var twin))
         {
+            // M23 A7: a static mesh with meshlets, through the twin's mesh-shader variant (culled per meshlet on the GPU).
+            if (!skinned && UsesMeshlets(twin, mesh, pipeline, albedo, out var meshlets))
+            {
+                DrawMeshletsV2(twin, program, meshlets, pipeline, transform, albedo, textures, default, 0);
+                DeviceDraws++;
+                return;
+            }
             // M23 A6c: the program's v2 twin, its values in a draw record (no uniform push, no texture bindings).
             var v2 = BeginV2Draw(twin, program, mesh, pipeline, transform, albedo, textures, skinned, instanced: false, out _);
             if (mesh.IndexCount > 0) v2.DrawIndexed(mesh.IndexCount);

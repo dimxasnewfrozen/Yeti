@@ -356,6 +356,28 @@ internal sealed partial class MeshDraw
     private int DrawInstancedV2(V2Twin twin, MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
         ReadOnlySpan<InstanceData> instances, int maxPerDraw, bool skinned)
     {
+        if (!skinned)
+        {
+            // M23 A7: instances of a static mesh with meshlets: one task workgroup row per instance, the instances in storage.
+            var desc = Pipeline(program.Handle, mesh.LayoutFor(true, false), twoSided);
+            if (UsesMeshlets(twin, mesh, desc, albedo, out var meshlets))
+            {
+                var cmd0 = _cmd!;
+                var slice = cmd0.Transient(instances.Length * InstanceStride, BufferUsage.Storage, out var bytes);
+                MemoryMarshal.AsBytes(instances).CopyTo(bytes);
+                var perDraw = Math.Clamp(maxPerDraw, 1, MaxMeshletInstancesPerDraw);
+                var meshletCalls = 0;
+                for (var first = 0; first < instances.Length; first += perDraw)
+                {
+                    var count = Math.Min(perDraw, instances.Length - first);
+                    var offset = slice with { Offset = slice.Offset + first * InstanceStride, Size = count * InstanceStride };
+                    DrawMeshletsV2(twin, program, meshlets, desc, Matrix4x4.Identity, albedo, textures, offset, count);
+                    meshletCalls++;
+                }
+                DeviceDraws += meshletCalls;
+                return meshletCalls;
+            }
+        }
         var cmd = BeginV2Draw(twin, program, mesh, Pipeline(program.Handle, mesh.LayoutFor(true, skinned), twoSided), Matrix4x4.Identity, albedo, textures,
             skinned, instanced: true, out var streams);
         var instanceSlice = cmd.Transient(instances.Length * InstanceStride, BufferUsage.Vertex, out var data);
@@ -373,6 +395,118 @@ internal sealed partial class MeshDraw
         }
         DeviceDraws += calls;
         return calls;
+    }
+
+    // ---------------------------------------------------------------- meshlets (M23 A7)
+
+    /// <summary>The most instances one meshlet draw takes (the task workgroups' y dimension, at most 65,535 on every GPU).</summary>
+    public const int MaxMeshletInstancesPerDraw = 65535;
+
+    private readonly byte[] _meshletPush = new byte[MeshletPushBytes];
+
+    /// <summary>The bytes of push constants a meshlet draw sets (words 0–7; yeti_meshlet.glsl).</summary>
+    internal const int MeshletPushBytes = 32;
+
+    /// <summary>The meshlet flags (yeti_meshlet.glsl).</summary>
+    internal const uint MeshletFrustum = 1, MeshletCone = 2, MeshletInstanced = 4;
+
+    /// <summary>The meshlet settings the draws follow (the client plugin's resource); null: no meshlets.</summary>
+    public MeshletRendering? Meshlets { get; set; }
+
+    /// <summary>The frame's counters (meshlet draws and, with <see cref="MeshletRendering.CpuStatistics"/>, culled meshlets).</summary>
+    public RenderStats? Stats { get; set; }
+
+    /// <summary>Meshlet draws made (tests).</summary>
+    public int MeshletDraws { get; private set; }
+
+    /// <summary>
+    /// Whether this draw takes the meshlet path: the twin has a mesh-shader variant, the mesh a meshlet buffer, meshlets are
+    /// on, and the draw is order-independent (an opaque colour and opaque vertex colours: the meshlets of one draw
+    /// rasterize in any order).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool UsesMeshlets(V2Twin twin, MeshGpu mesh, in PipelineDesc pipeline, Color albedo, out MeshletGpu meshlets)
+    {
+        meshlets = mesh.Meshlets!;
+        return twin.Meshlet != null && meshlets != null && meshlets.OpaqueColors && albedo.A == 255 && pipeline.Primitive == Primitive.Triangles
+            && Meshlets is { Enabled: true };
+    }
+
+    /// <summary>
+    /// One meshlet draw (M23 A7): the draw record as the classic v2 path writes it, the mesh-shader pipeline, and push words
+    /// 2–7 naming the meshlet buffer, the culling and (with <paramref name="instanceCount"/> above 0) the instances in
+    /// <paramref name="instances"/>; then one task workgroup per 32 meshlets per instance.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    private void DrawMeshletsV2(V2Twin twin, GpuProgram program, MeshletGpu meshlets, in PipelineDesc v1, in Matrix4x4 transform, Color albedo,
+        ReadOnlySpan<TextureBinding> textures, BufferSlice instances, int instanceCount)
+    {
+        if (!Active) throw new InvalidOperationException("MeshDraw needs a camera on the device (MeshDraw.Active).");
+        OpenSection();
+        var cmd = _cmd!;
+        var list = _v2!;
+        var device = list.Device2;
+        if (_v2CameraDirty) PrepareCameraV2();
+        if (!_v2Declared)
+        {
+            list.UseHeap(_heapUses.AsSpan(0, _heapUseCount));
+            _v2Declared = true;
+        }
+        var instanced = instanceCount > 0;
+        cmd.BindPipeline(list.Device2.GetPipeline2(v1 with
+        {
+            Shader = twin.Meshlet!.Value,
+            Layout = VertexLayout.Empty,
+            FrontCcw = !v1.FrontCcw,
+            Depth = v1.Depth with { Compare = GpuConventions2.Full.DepthCompare(v1.Depth.Compare) },
+        }));
+        var data = _record.AsSpan();
+        FillRecord(twin, program, device, data, transform, albedo, textures, skinned: false, instanced);
+        var draw = _drawArena.Write(cmd, device, _device!.Frame, data);
+        if (twin.Kind == V2ProgramKind.Lit) ViewConstants(twin, program, list);
+
+        var settings = Meshlets!;
+        var flags = settings.FrustumCulling ? MeshletFrustum : 0u;
+        // The cones assume a perspective eye and culled back faces (the view's culling: v1's flipped passes cull the front).
+        var perspective = _view.Projection.M44 == 0;
+        if (settings.ConeCulling && perspective && v1.Cull == _view.Cull && v1.Cull != CullMode.None) flags |= MeshletCone;
+        if (instanced) flags |= MeshletInstanced;
+        var push = MemoryMarshal.Cast<byte, uint>(_meshletPush.AsSpan());
+        push[LitInterface2.DrawBufferWord] = draw.Buffer.Value;
+        push[LitInterface2.DrawIndexWord] = draw.Index;
+        push[2] = device.HeapIndexOf(meshlets.Buffer).Value;
+        push[3] = (uint)meshlets.Count;
+        push[4] = flags;
+        push[5] = instanced ? device.HeapIndexOf(instances.Buffer).Value : 0;
+        push[6] = instanced ? (uint)(instances.Offset / 4) : 0;
+        push[7] = 0;
+        list.PushConstants(_meshletPush);
+        var rows = Math.Max(1, instanceCount);
+        list.DrawMeshTasks((meshlets.Count + 31) / 32, rows);
+        V2Draws++;
+        MeshletDraws++;
+        if (Stats is { } stats)
+        {
+            stats.MeshletDraws++;
+            stats.MeshletsSubmitted += (long)meshlets.Count * rows;
+            if (settings.CpuStatistics && meshlets.Cpu != null && !instanced) CountCulled(stats, meshlets.Cpu, transform, flags);
+        }
+    }
+
+    /// <summary>The CPU reference of the task stage's culling for one draw (<see cref="MeshletRendering.CpuStatistics"/>).</summary>
+    private void CountCulled(RenderStats stats, MeshletData data, in Matrix4x4 transform, uint flags)
+    {
+        var (model, mvp, _) = RaylibMath.MeshMatrices(transform, _view.View, _view.Projection, false);
+        var camera = MeshletCulling.CameraInObject(_view.View, model);
+        var cones = (flags & MeshletCone) != 0 && MeshletCulling.KeepsWinding(model);
+        foreach (ref readonly var m in data.Meshlets.AsSpan())
+        {
+            switch (MeshletCulling.Classify(m, mvp, camera, (flags & MeshletFrustum) != 0, cones))
+            {
+                case MeshletCull.Frustum: stats.MeshletsFrustumCulled++; break;
+                case MeshletCull.Cone: stats.MeshletsConeCulled++; break;
+            }
+        }
     }
 
     /// <summary>

@@ -258,7 +258,11 @@ internal sealed class GpuProgram
     {
         if (!Handle.IsNull && GpuInterop.HasDevice) GpuInterop.Device.Destroy(Handle);
         Handle = default;
-        if (V2 is { } twin && GpuInterop.HasDevice) GpuInterop.Device.Destroy(twin.Shader);
+        if (V2 is { } twin && GpuInterop.HasDevice)
+        {
+            GpuInterop.Device.Destroy(twin.Shader);
+            if (twin.Meshlet is { } meshlet) GpuInterop.Device.Destroy(meshlet); // M23 A7
+        }
         V2 = null;
     }
 }
