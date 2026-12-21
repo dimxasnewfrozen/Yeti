@@ -2,6 +2,38 @@
 
 Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each removal or deprecation is listed here.
 
+## Unreleased (M23b)
+
+### Behaviour changes
+
+- **Native Vulkan is the default backend on Windows and Linux** (D-077 Q4). Leaving `WindowConfig.Backend` out now
+  gives the native Vulkan backend there, and SDL3 (Metal) on macOS; until now it gave raylib. On a GPU below native
+  Vulkan's baseline, or without a Vulkan driver, it logs why and runs SDL3's device on the same window. The picture is
+  the same to the eye (see [Known differences](guides/backends.md#known-differences)), and the advanced visuals that
+  needed SDL3 (clustered lighting, TAA, SSR, volumetric fog, GPU particles and foliage) are now on by default where
+  their `Auto` modes allow. **To keep raylib**, reference `Yeti.Backend.Raylib` and set
+  `Backend = RaylibBackend.Create()`; the samples and `YetiEditor` take `--backend raylib`. See
+  [Choosing a backend](guides/backends.md).
+- **`Yeti.Client` now depends on `Yeti.Backend.Sdl3` and `Yeti.Backend.Vulkan`** (compile-private, like its raylib
+  dependency), so a game gets their native libraries (SDL3, glslang, SPIRV-Cross, VMA); their `buildTransitive`
+  targets keep only the win-x64, linux-x64 and macOS natives in `bin/`. A game that names a backend's type still
+  references that backend's package directly.
+- **`ClientBackends` registers Yeti's three backends by default** (`"vulkan"`, `"sdl3"`, `"raylib"`), so a settings
+  menu with `GraphicsSettingsPlugin` offers the graphics API choice without registering them. Registering one of those
+  names again replaces it.
+- **The native backend** reads the engine shaders' per-draw data as uniform data and its textures through combined
+  image-sampler slots (faster on the GPU; the same pixels), and its baseline adds `uniformBufferStandardLayout`, which
+  every Vulkan 1.3 driver has.
+- **The Showcase sample** runs on the engine's default backend instead of forcing SDL3, and builds GPU meshlets only
+  with `--meshlets on`.
+
+### Added
+
+- **`ClientBackends.Vulkan`, `ClientBackends.Sdl3`** (the backends' names) and **`ClientBackends.Default`** (the
+  default backend's name on this OS).
+- **`YETI_DEBUG_GPU_PASSES=N`**: on the native backend, logs the median GPU time of each render-graph pass over N
+  frames ([Debug switches](guides/backends.md#debug-switches)).
+
 ## Unreleased (M23a)
 
 ### Added
