@@ -1276,3 +1276,14 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **Atlas layout** (refines A6b decision 2): an atlas flips only when all its writers have moved. `yetiNdcToUv` also maps camera images (SSAO, SSR), so the flip then uses a separate atlas-UV helper. The shadow atlas keeps v1's layout for now (terrain, foliage and impostors still write it).
   - **Measured:** Forest overview native 1.27 vs SDL3 1.18 ms (A6b: 1.51 vs 1.36). v2 replay saves 0.07 ms of CPU, but the v2 lit shader costs about 0.08 ms more GPU; tuning is left for later. Showcase is level (9.81 vs 9.76 ms).
 - **meshoptimizer v1.3 approved (the human, 2026-12-21, AGENTS rule 8):** MIT. Vendored C source built per RID by `build-natives.yml` (the ufbx route) and used at import time only, to build meshlets and cone bounds (A7).
+- **A6d addendum (terrain, sky/IBL, post core, 2D on v2):**
+  - **What moved:** on the native full tier, terrain (and its shadow casters), the camera sky, the IBL capture and filter, probe face resampling, the 13 post screen passes, the exposure and SSR kernels, and Batch2D's default shader (sprites, text, UI, shapes, lines) are v2 twins. The Hi-Z kernels stay v1 until B5 (shared with GPU foliage).
+  - **Record families:** terrain, sky and IBL families extend the mesh record and use MeshDraw's writer. Batch families are generated from each program's v1 declarations.
+  - **IBL atlas:** keeps v1's layout. All its writers are v2 twins, but they draw in v1-convention passes.
+  - **Bit-exactness exceptions:** twins that read loop bounds or constants from storage may differ by one rounding step (one fp16 step in the IBL bake, ±1 LSB on blooming particles); tests allow 1 step on ≤0.1 %.
+  - **A/B switches:** `YETI_DEBUG_NO_V2_{MESH,TERRAIN,SKY,POST,2D}`, or `YETI_DEBUG_NO_V2` for all.
+  - **Compute passes:** each dependent dispatch keeps its own graph pass on the full tier, since the graph's barriers do the ordering.
+  - **Measured:**
+    - Goldens: SDL3 and raylib identical. Native within 1 LSB on 4 Forest scenes (embers, fireflies).
+    - Forest overview: native about 0.1 ms slower on the CPU than A6c (batch v2 path, to tune later). SDL3 is 1.18 ms.
+    - Showcase is level.
