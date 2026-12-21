@@ -161,6 +161,63 @@ public class NativeSpirvValidationTests
         Assert.Same(old, SpirvLayout.Fix(old)); // SPIR-V 1.3 has no OpCopyLogical: left alone
     }
 
+    /// <summary>
+    /// M23a review: from SPIR-V 1.4 an entry point lists every global variable it uses, shared memory included. A Workgroup
+    /// array that glslang gave a storage block's <c>ArrayStride</c> (<c>shared uint sums[256]</c> next to a block's
+    /// <c>uint[256]</c>) is moved and stays in the interface list, and the module validates at SPIR-V 1.6.
+    /// </summary>
+    [Fact]
+    public void A_shared_array_beside_a_storage_blocks_array_is_repaired_at_spirv_1_6()
+    {
+        // A storage block reached by address (v2 programs bind nothing else); its uint[256] gets an ArrayStride.
+        const string kernel = """
+            layout(local_size_x = 256) in;
+            layout(buffer_reference, std430, buffer_reference_align = 4) buffer YetiSums { uint values[256]; };
+            shared uint sums[256];
+            void main()
+            {
+                YetiSums block = YetiSums(yetiPushAddress(0));
+                uint i = gl_LocalInvocationID.x;
+                sums[i] = block.values[i];
+                barrier();
+                block.values[i] = sums[255u - i] + sums[i];
+            }
+            """;
+        var source = ShaderInterface2.PrepareCompute(kernel, "", null, ShaderTarget2.Full);
+        var result = NativeShaderCompiler.CompileComputeUncached(new ComputeShaderDesc(source, "shared sums"), validate: true);
+        Assert.True(result.Shader != null, result.Log);
+        var words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(result.Shader!.Code).ToArray();
+        Assert.True(words[1] >= 0x00010400, $"SPIR-V {words[1]:x8}");
+        Assert.Null(SpirvLayout.Find(words));
+        // Before the repair, the entry point's interface list naming 'sums' made Fix leave the module as it was.
+    }
+
+    [Fact]
+    public void A_truncated_module_is_left_as_it_is_rather_than_cut_short()
+    {
+        uint[] module =
+        [
+            0x07230203, 0x00010600, 0, 12, 0,
+            0x00020011, 1,                // OpCapability Shader
+            0x0003000E, 0, 1,             // OpMemoryModel Logical GLSL450
+            0x00040047, 4, 6, 16,         // OpDecorate %4 ArrayStride 16
+            0x00030016, 1, 32,            // %1 = OpTypeFloat 32
+            0x00040015, 2, 32, 0,         // %2 = OpTypeInt 32 0
+            0x0004002B, 2, 3, 4,          // %3 = OpConstant %2 4
+            0x0004001C, 4, 1, 3,          // %4 = OpTypeArray %1 %3
+            0x00040020, 5, 7, 4,          // %5 = OpTypePointer Function %4
+            0x00020013, 6,                // %6 = OpTypeVoid
+            0x00030021, 7, 6,             // %7 = OpTypeFunction %6
+            0x00050036, 6, 8, 0, 7,       // %8 = OpFunction %6 None %7
+            0x000200F8, 9,                // %9 = OpLabel
+            0x0004003B, 5, 10, 7,         // %10 = OpVariable %5 Function
+            0x0004003D, 4, 11, 10,        // %11 = OpLoad %4 %10
+            0x0005003E, 10, 11,           // OpStore %10 %11 claiming 5 words: runs past the end
+        ];
+        Assert.Same(module, SpirvLayout.Fix(module, out var unfixed));
+        Assert.Contains("truncated", unfixed, StringComparison.Ordinal);
+    }
+
     /// <summary>The real case CI found: the lit twin's cascade tints (<c>const vec3 tints[4]</c>) next to the lighting block's <c>vec3[4]</c> arrays.</summary>
     [Fact]
     public void The_lit_twins_local_arrays_come_out_without_a_block_layout()

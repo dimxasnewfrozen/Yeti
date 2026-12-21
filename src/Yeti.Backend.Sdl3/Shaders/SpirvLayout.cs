@@ -20,7 +20,7 @@ namespace Yeti.Backend.Sdl3;
 /// </summary>
 internal static class SpirvLayout
 {
-    private const int OpCapability = 17, OpSource = 3, OpName = 5, OpMemberName = 6, OpString = 7, OpLine = 8, OpExtInst = 12, OpExecutionMode = 16, OpConstant = 43, OpSpecConstant = 50,
+    private const int OpCapability = 17, OpSource = 3, OpName = 5, OpMemberName = 6, OpString = 7, OpLine = 8, OpExtInst = 12, OpEntryPoint = 15, OpExecutionMode = 16, OpConstant = 43, OpSpecConstant = 50,
         OpVectorShuffle = 79, OpCompositeExtract = 81, OpCompositeInsert = 82, OpSwitch = 251, OpTypeArray = 28, OpTypeRuntimeArray = 29, OpTypeStruct = 30, OpTypePointer = 32, OpConstantComposite = 44,
         OpConstantNull = 46, OpFunction = 54, OpVariable = 59, OpLoad = 61, OpStore = 62, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71,
         OpMemberDecorate = 72, OpCopyLogical = 400;
@@ -40,6 +40,7 @@ internal static class SpirvLayout
         public readonly List<(int At, int Count)> Instructions = [];
         public int FirstFunction = -1;
         public bool ExplicitWorkgroup;
+        public bool Truncated; // an instruction runs past the end (or has no length): the module isn't rewritten
         public uint Version;
 
         public Module(ReadOnlySpan<uint> words)
@@ -49,7 +50,11 @@ internal static class SpirvLayout
             {
                 var count = (int)(words[i] >> 16);
                 var op = (int)(words[i] & 0xFFFF);
-                if (count == 0 || i + count > words.Length) break;
+                if (count == 0 || i + count > words.Length)
+                {
+                    Truncated = true;
+                    break;
+                }
                 Instructions.Add((i, count));
                 var w = words.Slice(i, count);
                 switch (op)
@@ -138,6 +143,12 @@ internal static class SpirvLayout
         unfixed = null;
         if (words.Length < 5) return words;
         var module = new Module(words);
+        if (module.Truncated)
+        {
+            // Rewriting would write back only the whole instructions: a shorter module than the one given.
+            unfixed = "the instruction stream is truncated";
+            return words;
+        }
         if (module.FirstFunction < 0) return words;
         var targets = new List<(uint Id, uint Type, int At)>();
         var insertAt = module.FirstFunction; // new types go before the first moved global variable, or the first function
@@ -176,8 +187,8 @@ internal static class SpirvLayout
             return copy;
         }
 
-        // 1. Check every use first: anything other than whole loads, whole stores and access chains to unlaid-out elements
-        //    leaves the module as it is.
+        // 1. Check every use first: anything other than whole loads, whole stores, access chains to unlaid-out elements and
+        //    an entry point's interface list (every global variable from SPIR-V 1.4; the id stays) leaves the module as it is.
         var targetIds = new HashSet<uint>();
         foreach (var t in targets) targetIds.Add(t.Id);
         foreach (var (at, count) in module.Instructions)
@@ -185,6 +196,7 @@ internal static class SpirvLayout
             var op = (int)(words[at] & 0xFFFF);
             if (op is OpSource or OpString or OpLine or OpName or OpMemberName or OpExecutionMode or OpConstant or OpSpecConstant or OpDecorate or OpMemberDecorate)
                 continue; // debug info, decorations and literals
+            if (op == OpEntryPoint) continue; // the execution model, the function, the name, then interface ids: a moved variable keeps its id
             for (var k = 1; k < count; k++)
             {
                 if (!targetIds.Contains(words[at + k]) || IsLiteral(op, k)) continue;
