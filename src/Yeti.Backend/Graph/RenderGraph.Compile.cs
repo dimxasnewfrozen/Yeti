@@ -108,7 +108,7 @@ internal sealed partial class RenderGraph
                 Error(GraphRule.UnsupportedOnTier, p.Name, GraphError.SkippedPrefix + " the device has no compute (GL 3.3), so the compute pass doesn't run.");
                 continue;
             }
-            int depthUses = 0, width = -1, height = -1, samples = -1;
+            int depthUses = 0, rateUses = 0, width = -1, height = -1, samples = -1;
             for (var u = p.UseStart; u < p.UseStart + p.UseCount; u++)
             {
                 var use = _uses[u];
@@ -123,6 +123,15 @@ internal sealed partial class RenderGraph
                     Error(GraphRule.InvalidDeclaration, p.Name, $"'{NameOf(use.Resource)}' is a transient; an acceleration structure is the device's (import its storage, IGpuDevice2.StorageOf).");
                 if (GraphLayouts.Writes(use.Usage) && r.Imported && (r.Flags & ImportFlags.ReadOnly) != 0)
                     Error(GraphRule.WriteToReadOnly, p.Name, $"'{NameOf(use.Resource)}' is imported read-only.");
+                if (use.Usage == GraphUsage.ShadingRateAttachment)
+                {
+                    // M23b B4: one R8Uint image per pass, on a device with VRS.
+                    if (!_caps.Has(GpuFeatures2.VariableRateShading))
+                        Error(GraphRule.UnsupportedOnTier, p.Name, $"the shading-rate attachment '{NameOf(use.Resource)}': the device has no variable-rate shading (GpuFeatures2.VariableRateShading).");
+                    if (++rateUses > 1) Error(GraphRule.InvalidDeclaration, p.Name, "more than one shading-rate attachment.");
+                    if (r.TextureDesc.Format != TextureFormat.R8Uint)
+                        Error(GraphRule.InvalidDeclaration, p.Name, $"the shading-rate attachment '{NameOf(use.Resource)}' is {r.TextureDesc.Format}, not R8Uint.");
+                }
                 if (use.Usage is GraphUsage.DepthAttachment or GraphUsage.DepthRead && ++depthUses > 1)
                     Error(GraphRule.InvalidDeclaration, p.Name, "more than one depth attachment.");
                 if (use.Usage is GraphUsage.ColorAttachment or GraphUsage.DepthAttachment or GraphUsage.DepthRead)
@@ -165,7 +174,7 @@ internal sealed partial class RenderGraph
     private static bool KindAllows(GraphPassKind kind, GraphUsage usage) => usage switch
     {
         GraphUsage.ColorAttachment or GraphUsage.DepthAttachment => kind is GraphPassKind.Render or GraphPassKind.Clear,
-        GraphUsage.DepthRead or GraphUsage.Resolve or GraphUsage.Vertex or GraphUsage.Index => kind == GraphPassKind.Render,
+        GraphUsage.DepthRead or GraphUsage.Resolve or GraphUsage.Vertex or GraphUsage.Index or GraphUsage.ShadingRateAttachment => kind == GraphPassKind.Render,
         GraphUsage.Indirect => kind is GraphPassKind.Render or GraphPassKind.Compute, // draw or dispatch arguments (M23 A6: recorded DispatchIndirect)
         GraphUsage.StorageWrite => kind == GraphPassKind.Compute,
         // M23b B1: builds run outside render passes (compute passes); ray queries trace in either.
@@ -180,6 +189,7 @@ internal sealed partial class RenderGraph
     {
         depthSampled = (a == GraphUsage.DepthRead && b == GraphUsage.Sampled) || (b == GraphUsage.DepthRead && a == GraphUsage.Sampled);
         if (depthSampled) return false;
+        if (a == GraphUsage.ShadingRateAttachment || b == GraphUsage.ShadingRateAttachment) return true; // M23b B4: its own layout, nothing else in the pass
         if (a is GraphUsage.StorageWrite && b is GraphUsage.StorageRead or GraphUsage.StorageWrite) return false; // read-write storage
         if (b is GraphUsage.StorageWrite && a is GraphUsage.StorageRead) return false;
         var aw = GraphLayouts.Writes(a);
@@ -307,6 +317,7 @@ internal sealed partial class RenderGraph
         GraphUsage.Sampled => TextureUsage.Sampled,
         GraphUsage.StorageRead or GraphUsage.StorageWrite => TextureUsage.Storage,
         GraphUsage.ColorAttachment or GraphUsage.DepthAttachment or GraphUsage.DepthRead or GraphUsage.Resolve => TextureUsage.RenderTarget,
+        GraphUsage.ShadingRateAttachment => TextureUsage.ShadingRate,
         _ => TextureUsage.None, // copies: every texture can be copied
     };
 

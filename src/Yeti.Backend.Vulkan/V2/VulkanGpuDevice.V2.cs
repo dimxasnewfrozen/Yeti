@@ -180,7 +180,25 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
             pColorAttachments = colors,
             pDepthAttachment = _passDepth != null ? &depth : null,
         };
+        // M23b B4: the shading-rate image, in the layout the graph's barrier left it in. Only in a pass with a depth
+        // attachment: NVIDIA's driver (560.94, RTX 4060) reads a depth-less pass's image as zeros and zeroes it (found by the
+        // device self-test), so there the draws' own rates apply alone (the engine's camera passes always have depth).
+        var rates = new VkRenderingFragmentShadingRateAttachmentInfoKHR();
+        _passRates = null;
+        if (!pass.ShadingRate.IsNull && VrsOn && _passDepth != null)
+        {
+            var r = _textures.Get(pass.ShadingRate.Value);
+            _passRates = r;
+            rates = new VkRenderingFragmentShadingRateAttachmentInfoKHR
+            {
+                imageView = r.Attachment,
+                imageLayout = r.Layout,
+                shadingRateAttachmentTexelSize = new VkExtent2D((uint)Caps2.ShadingRateTexelSize, (uint)Caps2.ShadingRateTexelSize),
+            };
+            rendering.pNext = &rates;
+        }
         _api.vkCmdBeginRendering(_cmd, &rendering);
+        ResetShadingRate();
         _inPass = true;
         _begun = true;
         _graphRender = true;
@@ -203,6 +221,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
         _api.vkCmdEndRendering(_cmd);
         _inPass = false;
         _begun = false;
+        _passRates = null;
         _upright = false;
         _graphRender = false;
         _pipeline = null;
@@ -414,6 +433,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
         public void DrawIndexedIndirect(BufferSlice args, int drawCount = 1) => device.DrawIndexedIndirect(args, drawCount);
 
         public void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1) => device.DrawMeshTasks(groupsX, groupsY, groupsZ);
+
+        public void SetShadingRate(ShadingRate rate, ShadingRateCombiner combiner = ShadingRateCombiner.Max) => device.SetShadingRate(rate, combiner);
 
         public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws) => device.DrawIndexedIndirectCount(args, count, maxDraws);
 

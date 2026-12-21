@@ -309,6 +309,14 @@ internal interface ICommandEncoder
     void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1) => throw new NotSupportedException("Mesh shaders are the full tier's (GpuFeatures2.MeshShaders).");
 
     /// <summary>
+    /// The shading rate of the draws that follow in this render pass (M23b B4, <see cref="GpuFeatures2.VariableRateShading"/>):
+    /// <paramref name="rate"/>, combined with the pass's shading-rate image by <paramref name="combiner"/>
+    /// (<see cref="ShadingRates.Effective"/>). Every render pass starts at 1×1 with <see cref="ShadingRateCombiner.Max"/>
+    /// (the image's rate where there is one). Ignored where the device has no VRS (the portable tier).
+    /// </summary>
+    void SetShadingRate(ShadingRate rate, ShadingRateCombiner combiner = ShadingRateCombiner.Max) { }
+
+    /// <summary>
     /// Draws indexed with up to <paramref name="maxDraws"/> commands from <paramref name="args"/>, the count read from
     /// <paramref name="count"/> (a <c>uint</c>) on the GPU (M23 A7: <c>vkCmdDrawIndexedIndirectCount</c>, the meshlet
     /// fallback). Both are declared <see cref="GraphUsage.Indirect"/> reads. Needs <see cref="GpuFeatures2.DrawIndirectCount"/>.
@@ -429,9 +437,13 @@ internal readonly record struct GraphDepthTarget(GpuTexture Texture, LoadOp Load
 /// work): flipped viewports, v1's front faces, standard depth, v1 rectangles. The full tier draws it as its v1 shim
 /// would, without the shim's own barriers; the portable tier draws every pass this way.
 /// </param>
+/// <param name="ShadingRate">
+/// The pass's shading-rate image (M23b B4, <see cref="GraphPassBuilder.ShadingRate"/>; default: none), in the shading-rate
+/// layout. Its texels cover <see cref="GpuCaps2.ShadingRateTexelSize"/>-pixel tiles from the targets' top-left corner.
+/// </param>
 internal readonly record struct GraphRenderPass(
     string? Name, int ColorCount, GraphColorTarget Color0, GraphColorTarget Color1, GraphColorTarget Color2, GraphColorTarget Color3,
-    GraphDepthTarget Depth, int Width, int Height, int Samples, bool V1Conventions = false)
+    GraphDepthTarget Depth, int Width, int Height, int Samples, bool V1Conventions = false, GpuTexture ShadingRate = default)
 {
     /// <summary>The colour attachment at <paramref name="index"/>.</summary>
     public GraphColorTarget Color(int index) => index switch
@@ -520,6 +532,12 @@ internal interface ICommandListV2
     /// M23 A7). Only with <see cref="GpuFeatures2.DrawIndirectCount"/>.
     /// </summary>
     void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws);
+
+    /// <summary>
+    /// The shading rate of the draws that follow in the open render pass (<see cref="ICommandEncoder.SetShadingRate"/>; M23b
+    /// B4). Ignored without <see cref="GpuFeatures2.VariableRateShading"/>.
+    /// </summary>
+    void SetShadingRate(ShadingRate rate, ShadingRateCombiner combiner = ShadingRateCombiner.Max) { }
 
     /// <summary>
     /// Builds or refits a bottom level in the open compute pass (<see cref="ICommandEncoder.BuildBottomLevel"/>; M23b B1).

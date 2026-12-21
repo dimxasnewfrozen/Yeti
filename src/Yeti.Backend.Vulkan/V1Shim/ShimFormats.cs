@@ -19,6 +19,7 @@ internal static class ShimFormats
         TextureFormat.R32F => VkFormat.R32Sfloat,
         TextureFormat.Rg16F => VkFormat.R16G16Sfloat,
         TextureFormat.R8 => VkFormat.R8Unorm,
+        TextureFormat.R8Uint => VkFormat.R8Uint,
         TextureFormat.Depth24 => depth24,
         TextureFormat.Depth32F => VkFormat.D32Sfloat,
         TextureFormat.Bc1 => VkFormat.Bc1RgbaUnormBlock,
@@ -31,7 +32,7 @@ internal static class ShimFormats
     /// <summary>Bytes per texel as stored and read back (D24 is stored in 32 bits).</summary>
     public static int BytesPerTexel(VkFormat format) => format switch
     {
-        VkFormat.R8Unorm => 1,
+        VkFormat.R8Unorm or VkFormat.R8Uint => 1,
         VkFormat.R16G16B16A16Sfloat => 8,
         VkFormat.R32G32B32A32Sfloat => 16,
         _ => 4,
@@ -269,7 +270,8 @@ internal static class ShimFormats
             usage |= desc.Format.IsDepth() ? VkImageUsageFlags.DepthStencilAttachment : VkImageUsageFlags.ColorAttachment;
         // Read-only storage textures are sampled images in the SDL3 toolchain's SPIR-V (ShaderAbi 5), so storage is sampled too.
         if ((desc.Usage & TextureUsage.Storage) != 0) usage |= VkImageUsageFlags.Storage | VkImageUsageFlags.Sampled;
-        if ((usage & (VkImageUsageFlags.Sampled | VkImageUsageFlags.ColorAttachment | VkImageUsageFlags.DepthStencilAttachment | VkImageUsageFlags.Storage)) == 0)
+        if ((desc.Usage & TextureUsage.ShadingRate) != 0) usage |= VkImageUsageFlags.FragmentShadingRateAttachmentKHR; // M23b B4
+        if ((usage & (VkImageUsageFlags.Sampled | VkImageUsageFlags.ColorAttachment | VkImageUsageFlags.DepthStencilAttachment | VkImageUsageFlags.Storage | VkImageUsageFlags.FragmentShadingRateAttachmentKHR)) == 0)
             usage |= VkImageUsageFlags.Sampled;
         return usage;
     }

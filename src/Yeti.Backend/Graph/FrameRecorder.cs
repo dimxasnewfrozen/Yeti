@@ -77,6 +77,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         ViewConstants,
         DrawRecord,
         DrawMeshTasks,
+        ShadingRate,
         DrawIndexedIndirectCount,
         BuildBottomLevel,
         BuildTopLevel,
@@ -479,6 +480,9 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
             b.Color(new GraphTexture(Texture(c.Texture)), c.Load, resolve ? StoreOp.Resolve : c.Store == StoreOp.Resolve ? StoreOp.Store : c.Store, c.ClearColor,
                 resolve ? new GraphTexture(Texture(c.Resolve)) : default);
         }
+        // M23b B4: the shading-rate image, on graph passes of a device with VRS (islands and the portable tier ignore it).
+        if (!island && !pass.ShadingRate.IsNull && _device.Caps2.Has(GpuFeatures2.VariableRateShading))
+            b.ShadingRate(new GraphTexture(Texture(pass.ShadingRate)));
         var d = pass.Depth;
         if (d.Texture.IsNull) return;
         if (island) Declare(b, Texture(d.Texture), GraphUsage.IslandWrite);
@@ -701,6 +705,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                 case Op.ViewConstants: V2Of(list).SetViewConstants(_bytes.AsSpan(cmd.B, cmd.C)); break;
                 case Op.DrawRecord: V2Of(list).SetDrawRecord(_slices[cmd.B]); break;
                 case Op.DrawMeshTasks: V2Of(list).DrawMeshTasks(cmd.A, cmd.B, cmd.C); break;
+                case Op.ShadingRate: V2Of(list).SetShadingRate((ShadingRate)cmd.A, (ShadingRateCombiner)cmd.B); break;
                 case Op.DrawIndexedIndirectCount: V2Of(list).DrawIndexedIndirectCount(_slices[cmd.B], _slices[cmd.B + 1], cmd.A); break;
                 case Op.BuildBottomLevel: V2Of(list).BuildBottomLevel(new GpuAccelerationStructure(cmd.Handle), cmd.A != 0); break;
                 case Op.BuildTopLevel: V2Of(list).BuildTopLevel(new GpuAccelerationStructure(cmd.Handle), _slices[cmd.B], cmd.C, cmd.A != 0); break;
@@ -739,6 +744,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
             case Op.ViewConstants: e.SetViewConstants(_bytes.AsSpan(cmd.B, cmd.C)); break;
             case Op.DrawRecord: e.SetDrawRecord(_slices[cmd.B]); break;
             case Op.DrawMeshTasks: e.DrawMeshTasks(cmd.A, cmd.B, cmd.C); break;
+            case Op.ShadingRate: e.SetShadingRate((ShadingRate)cmd.A, (ShadingRateCombiner)cmd.B); break;
             case Op.DrawIndexedIndirectCount: e.DrawIndexedIndirectCount(_slices[cmd.B], _slices[cmd.B + 1], cmd.A); break;
             case Op.BuildBottomLevel: e.BuildBottomLevel(new GpuAccelerationStructure(cmd.Handle), cmd.A != 0); break;
             case Op.BuildTopLevel: e.BuildTopLevel(new GpuAccelerationStructure(cmd.Handle), _slices[cmd.B], cmd.C, cmd.A != 0); break;
@@ -990,6 +996,16 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         if (!_device.Caps2.Has(GpuFeatures2.MeshShaders)) throw new NotSupportedException("DrawMeshTasks needs GpuFeatures2.MeshShaders.");
         ref var cmd = ref Add(Op.DrawMeshTasks);
         (cmd.A, cmd.B, cmd.C) = (groupsX, groupsY, groupsZ);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>M23b B4: recorded only on a device with VRS (elsewhere nothing: the rate is the pass's default there).</remarks>
+    public void SetShadingRate(ShadingRate rate, ShadingRateCombiner combiner = ShadingRateCombiner.Max)
+    {
+        RequirePass("SetShadingRate");
+        if (!_device.Caps2.Has(GpuFeatures2.VariableRateShading)) return;
+        ref var cmd = ref Add(Op.ShadingRate);
+        (cmd.A, cmd.B) = ((int)rate, (int)combiner);
     }
 
     /// <inheritdoc />

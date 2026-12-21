@@ -306,8 +306,9 @@ internal sealed unsafe partial class VulkanGpuDevice
             depthCompareOp = desc.Depth.Test ? ShimFormats.DepthCompare(desc.Depth.Compare, reverseZ: Conventions.ReverseZ && !program.V2) : VkCompareOp.Always,
         };
         var blend = new VkPipelineColorBlendStateCreateInfo { attachmentCount = colorCount, pAttachments = blends };
-        var dynamicStates = stackalloc VkDynamicState[2] { VkDynamicState.Viewport, VkDynamicState.Scissor };
-        var dynamic = new VkPipelineDynamicStateCreateInfo { dynamicStateCount = 2, pDynamicStates = dynamicStates };
+        // M23b B4: with VRS every pipeline takes its fragment shading rate per draw and may draw in a pass with a shading-rate image.
+        var dynamicStates = stackalloc VkDynamicState[3] { VkDynamicState.Viewport, VkDynamicState.Scissor, VkDynamicState.FragmentShadingRateKHR };
+        var dynamic = new VkPipelineDynamicStateCreateInfo { dynamicStateCount = VrsOn ? 3u : 2u, pDynamicStates = dynamicStates };
         VkPipeline native;
         fixed (byte* main = "main"u8)
         {
@@ -335,6 +336,7 @@ internal sealed unsafe partial class VulkanGpuDevice
                 pColorBlendState = &blend,
                 pDynamicState = &dynamic,
                 layout = program.Layout,
+                flags = VrsOn ? VkPipelineCreateFlags.RenderingFragmentShadingRateAttachmentKHR : 0,
             };
             var result = _api.vkCreateGraphicsPipelines(_device.PipelineCache, 1, &info, &native);
             if (result != VkResult.Success)

@@ -41,7 +41,7 @@ internal readonly record struct GlFormatSupport(bool Bc1, bool Rgtc, bool Bc7)
     /// <summary>Whether <paramref name="format"/> can be created: every uncompressed format, and the compressed ones decided above.</summary>
     public bool Supports(TextureFormat format) => format switch
     {
-        TextureFormat.None => false,
+        TextureFormat.None or TextureFormat.R8Uint => false, // R8Uint: the native device's shading-rate images (M23b B4)
         TextureFormat.Bc1 => Bc1,
         TextureFormat.Bc4 or TextureFormat.Bc5 => Rgtc,
         TextureFormat.Bc7 => Bc7,

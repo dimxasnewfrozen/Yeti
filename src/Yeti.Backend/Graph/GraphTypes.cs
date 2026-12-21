@@ -108,6 +108,12 @@ internal enum GraphUsage : byte
     /// (a top level's bottom levels).
     /// </summary>
     AccelerationStructureRead,
+
+    /// <summary>
+    /// The shading-rate attachment of a render pass (M23b B4, <see cref="GpuFeatures2.VariableRateShading"/>): read by the
+    /// rasterizer in the fragment-shading-rate stage, in its own layout. Full tier only.
+    /// </summary>
+    ShadingRateAttachment,
 }
 
 /// <summary>Pipeline stages, backend-agnostic: the synchronization2 stages the graph's barriers name (the native device maps them one to one).</summary>
@@ -149,6 +155,9 @@ internal enum GraphStage
 
     /// <summary>Acceleration-structure builds, updates and copies (M23b B1).</summary>
     AccelerationStructureBuild = 1 << 10,
+
+    /// <summary>The rasterizer reading a render pass's shading-rate attachment (M23b B4).</summary>
+    FragmentShadingRateAttachment = 1 << 11,
 }
 
 /// <summary>Memory accesses, backend-agnostic (synchronization2 access flags).</summary>
@@ -212,6 +221,9 @@ internal enum GraphAccess
     /// <summary>Shader reads of any kind: what an acceleration-structure build's reads of its input buffers are (M23b B1).</summary>
     ShaderRead = 1 << 17,
 
+    /// <summary>Shading-rate attachment reads (M23b B4).</summary>
+    FragmentShadingRateAttachmentRead = 1 << 18,
+
     /// <summary>Every write access above.</summary>
     AnyWrite = ShaderStorageWrite | ColorAttachmentWrite | DepthStencilWrite | TransferWrite | MemoryWrite | AccelerationStructureWrite,
 }
@@ -245,6 +257,9 @@ internal enum GraphLayout : byte
 
     /// <summary>Handed to the presentation engine.</summary>
     Present,
+
+    /// <summary>A render pass's shading-rate attachment (M23b B4: <c>FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL</c>).</summary>
+    ShadingRateAttachment,
 }
 
 /// <summary>
@@ -303,7 +318,7 @@ internal static class GraphLayouts
     /// </summary>
     public static GraphLayout Resting(in TextureDesc desc)
     {
-        if ((desc.Usage & TextureUsage.Storage) != 0) return GraphLayout.General;
+        if ((desc.Usage & (TextureUsage.Storage | TextureUsage.ShadingRate)) != 0) return GraphLayout.General; // M23b B4: shading-rate images too
         var sampled = (desc.Usage & TextureUsage.Sampled) != 0 && Math.Max(1, desc.SampleCount) == 1;
         if (!sampled && (desc.Usage & TextureUsage.RenderTarget) != 0)
             return desc.Format.IsDepth() ? GraphLayout.DepthAttachment : GraphLayout.ColorAttachment;
@@ -349,6 +364,8 @@ internal static class GraphLayouts
             GraphUsage.AccelerationStructureWrite => (GraphStage.AccelerationStructureBuild,
                 GraphAccess.AccelerationStructureWrite | GraphAccess.AccelerationStructureRead, resting),
             GraphUsage.AccelerationStructureRead => (shaders | GraphStage.AccelerationStructureBuild, GraphAccess.AccelerationStructureRead, resting),
+            // M23b B4: always its own layout (General isn't one a shading-rate attachment may be in on every driver's fast path).
+            GraphUsage.ShadingRateAttachment => (GraphStage.FragmentShadingRateAttachment, GraphAccess.FragmentShadingRateAttachmentRead, GraphLayout.ShadingRateAttachment),
             _ => (GraphStage.AllCommands, GraphAccess.MemoryRead | GraphAccess.MemoryWrite, resting), // IslandWrite
         };
     }

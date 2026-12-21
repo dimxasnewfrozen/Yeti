@@ -65,7 +65,12 @@ internal enum GpuFeatures2
     /// <summary>Ray tracing pipelines (optional).</summary>
     RayTracingPipeline = 1 << 12,
 
-    /// <summary>Variable-rate shading with an attachment (optional; lavapipe has none).</summary>
+    /// <summary>
+    /// Variable-rate shading (optional; lavapipe has none; M23b B4): a render pass may attach a shading-rate image
+    /// (<see cref="RenderPassDesc.ShadingRate"/>, <see cref="GraphPassBuilder.ShadingRate"/>) and draws may set their own rate
+    /// (<see cref="ICommandEncoder.SetShadingRate"/>). <see cref="GpuCaps2.ShadingRateTexelSize"/> and
+    /// <see cref="GpuCaps2.ShadingRates"/> say how.
+    /// </summary>
     VariableRateShading = 1 << 13,
 }
 
@@ -89,9 +94,18 @@ internal enum GpuFeatures2
 /// How many heap textures a v2 program can reach: the whole heap on the full tier (one draw may index any of them), the
 /// units one draw binds on the portable tier (<see cref="ShaderInterface2.PortableTextures"/>).
 /// </param>
+/// <param name="ShadingRateTexelSize">
+/// M23b B4: the pixels on a side of the tile one shading-rate image texel covers (a power of two the device supports, 16
+/// where it can; 0 without <see cref="GpuFeatures2.VariableRateShading"/>).
+/// </param>
+/// <param name="ShadingRates">The fragment sizes the device supports on single-sampled targets (None without VRS).</param>
+/// <param name="ShadingRateMinMax">
+/// Whether a draw's rate and the image's combine with <see cref="ShadingRateCombiner.Min"/>/<see cref="ShadingRateCombiner.Max"/>
+/// (<c>fragmentShadingRateNonTrivialCombinerOps</c>); without it they become <see cref="ShadingRateCombiner.Replace"/>.
+/// </param>
 internal readonly record struct GpuCaps2(
     GpuTier Tier, GpuFeatures2 Features, int MaxTextureSize, int MaxMsaa, int TimestampsPerFrame, int FramesInFlight, int MaxPushConstantBytes,
-    int HeapTextures = 0)
+    int HeapTextures = 0, int ShadingRateTexelSize = 0, ShadingRateSet ShadingRates = ShadingRateSet.None, bool ShadingRateMinMax = false)
 {
     /// <summary>Whether every flag in <paramref name="features"/> is set.</summary>
     public bool Has(GpuFeatures2 features) => (Features & features) == features;

@@ -273,6 +273,11 @@ internal sealed class ClientRunner : IAppRunner
         app.Log.LogInformation("Ray query self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
             device.Name, v2.Caps2.Tier, v2.Caps2.Features, rays.Passed ? "PASS" : "FAIL", rays.Report);
         if (!rays.Passed) Environment.ExitCode = 1;
+        // M23b B4 (D-077): variable-rate shading (devices with GpuFeatures2.VariableRateShading; skipped elsewhere).
+        var vrs = ShadingRateSelfTest.Execute(v2, _window.Width, _window.Height);
+        app.Log.LogInformation("Variable-rate shading self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
+            device.Name, v2.Caps2.Tier, v2.Caps2.Features, vrs.Passed ? "PASS" : "FAIL", vrs.Report);
+        if (!vrs.Passed) Environment.ExitCode = 1;
     }
 
     /// <summary>

@@ -515,9 +515,14 @@ internal readonly record struct DepthAttachment(GpuTexture Texture, LoadOp Load 
 /// <param name="Color2">Third.</param>
 /// <param name="Color3">Fourth.</param>
 /// <param name="Name">A debug label.</param>
+/// <param name="ShadingRate">
+/// M23b B4: a shading-rate image (<see cref="TextureUsage.ShadingRate"/>) the pass's draws shade at, on a device with
+/// <see cref="GpuFeatures2.VariableRateShading"/>, when the frame recorder replays the pass as a graph render pass (the
+/// native full tier). Default none. The portable tier, the v1 shim's own passes and islands ignore it.
+/// </param>
 internal readonly record struct RenderPassDesc(
     int ColorCount, ColorAttachment Color0, DepthAttachment Depth = default, ColorAttachment Color1 = default,
-    ColorAttachment Color2 = default, ColorAttachment Color3 = default, string? Name = null)
+    ColorAttachment Color2 = default, ColorAttachment Color3 = default, string? Name = null, GpuTexture ShadingRate = default)
 {
     /// <summary>The colour attachment at <paramref name="index"/> (0..3).</summary>
     public ColorAttachment Color(int index) => index switch

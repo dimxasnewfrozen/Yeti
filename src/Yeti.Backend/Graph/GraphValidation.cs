@@ -177,6 +177,8 @@ internal sealed class CheckedEncoder(RenderGraph graph) : ICommandEncoder
     /// <inheritdoc />
     public void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1) => _inner.DrawMeshTasks(groupsX, groupsY, groupsZ);
 
+    public void SetShadingRate(ShadingRate rate, ShadingRateCombiner combiner = ShadingRateCombiner.Max) => _inner.SetShadingRate(rate, combiner);
+
     /// <inheritdoc />
     public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws)
     {

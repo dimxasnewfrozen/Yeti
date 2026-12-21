@@ -150,6 +150,8 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         Array.Clear(_passColor);
         Array.Clear(_passResolve);
         _passDepth = null;
+        _passRates = null; // M23b B4: the v1 shim ignores RenderPassDesc.ShadingRate
+        (_rate, _rateCombiner) = (ShadingRate.Rate1x1, ShadingRateCombiner.Max);
         _passWindow = pass.IsSwapchain;
         if (_passWindow)
         {
@@ -259,6 +261,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         };
         _api.vkCmdBeginRendering(_cmd, &rendering);
         _begun = true;
+        ApplyShadingRate(); // M23b B4: the shim's passes have no shading-rate image; the draws' own rates still apply
         if (_passWindow) _windowResolved = false;
         ApplyViewport();
         ApplyScissor();

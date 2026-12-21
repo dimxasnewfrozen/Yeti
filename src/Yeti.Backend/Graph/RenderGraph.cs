@@ -455,6 +455,17 @@ internal readonly struct GraphPassBuilder
         return this;
     }
 
+    /// <summary>
+    /// Attaches <paramref name="rates"/> as the pass's shading-rate image (M23b B4; render passes on a device with
+    /// <see cref="GpuFeatures2.VariableRateShading"/>): an <see cref="TextureFormat.R8Uint"/> texture, one texel per
+    /// <see cref="GpuCaps2.ShadingRateTexelSize"/>-pixel tile. The graph moves it into the shading-rate layout before the pass.
+    /// </summary>
+    public GraphPassBuilder ShadingRate(GraphTexture rates)
+    {
+        _graph.Declare(_pass, rates.Id - 1, GraphUsage.ShadingRateAttachment);
+        return this;
+    }
+
     /// <summary>Declares a read of <paramref name="texture"/> (sampled by default; <see cref="GraphUsage.StorageRead"/> or <see cref="GraphUsage.CopySource"/>).</summary>
     public GraphPassBuilder Read(GraphTexture texture, GraphUsage usage = GraphUsage.Sampled)
     {
