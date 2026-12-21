@@ -84,6 +84,7 @@ internal static class GraphVk
         if (caps.Has(NativeCaps.Bindless)) features |= GpuFeatures2.Bindless;
         if (caps.Has(NativeCaps.DeviceAddress)) features |= GpuFeatures2.DeviceAddress;
         if (caps.Has(NativeCaps.DrawIndirectCount)) features |= GpuFeatures2.DrawIndirectCount;
+        if (caps.Has(NativeCaps.IndirectFirstInstance)) features |= GpuFeatures2.IndirectFirstInstance;
         if (caps.Has(NativeCaps.Timestamps)) features |= GpuFeatures2.Timestamps;
         if (caps.Has(NativeCaps.MeshShaders)) features |= GpuFeatures2.MeshShaders;
         if (caps.Has(NativeCaps.RayQuery)) features |= GpuFeatures2.RayQuery;

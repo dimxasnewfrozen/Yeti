@@ -645,6 +645,28 @@ internal static class LitInterface2
     public static readonly V2DrawInterface Ibl = new("ibl", IblDrawLayout, [.. SurfaceFromBlock, "mode", "roughness", "sourceSize", "samples"], DrawTextures,
         DrawSkip);
 
+    /// <summary>
+    /// The foliage programs' draw record (M23b B5a; foliage.vert with lit.frag, shadow.frag and shadow_cutout.frag): the
+    /// mesh record, then the wind and the interactors as <c>FoliagePrograms.SetWind</c> writes them into the v1 block.
+    /// </summary>
+    public static readonly Std430Layout FoliageDrawLayout = new("YetiDrawRecord",
+    [
+        .. DrawLayout.Members,
+        new("foliageWind", UniformType.Vec4),
+        new("foliageWave", UniformType.Vec4),
+        new("foliageBend", UniformType.Vec4),
+        new("foliageWindStep", UniformType.Float),
+        new("foliageInteractorCount", UniformType.Int),
+        new("foliageInteractors", UniformType.Vec4, 32),
+        new("foliageInteractorStrength", UniformType.Vec4, 8),
+    ]);
+
+    /// <summary>The foliage programs' draw record (M23b B5a): <see cref="FoliageDrawLayout"/>.</summary>
+    public static readonly V2DrawInterface Foliage = new("foliage", FoliageDrawLayout,
+        [.. SurfaceFromBlock, "foliageWind", "foliageWave", "foliageBend", "foliageWindStep", "foliageInteractorCount", "foliageInteractors",
+            "foliageInteractorStrength"],
+        DrawTextures, DrawSkip);
+
     /// <summary>The terrain programs' draw record (M23 A6d): <see cref="TerrainDrawLayout"/>.</summary>
     public static readonly V2DrawInterface Terrain = new("terrain", TerrainDrawLayout,
         [.. SurfaceFromBlock, "terrainOrigin", "terrainBlend", "terrainBaseColor", "layerCount", "terrainCell", "terrainSamples", "terrainSplatScale",
@@ -843,6 +865,11 @@ internal static class LitInterface2
         list.Add(("sky (v2)", Read("sky.vert"), Read("sky.frag"), Defines("", false), Sky.Include));
         list.Add(("sky capture (v2)", Read("sky.vert"), Read("sky.frag"), Defines("", false) + SkyRenderer.CaptureDefine, Sky.Include));
         list.Add(("ibl filter (v2)", Read("sky.vert"), Read("ibl_filter.frag"), Defines("", false), Ibl.Include));
+        // M23b B5a: the foliage programs (FoliagePrograms).
+        list.Add(("foliage (v2)", Read("foliage.vert"), Read("lit.frag"), Defines(lightDefines, false), Foliage.Include));
+        list.Add(("foliage depth (v2)", Read("foliage.vert"), Read("shadow.frag"), Defines(lightDefines, false) + FoliagePrograms.ShadowDefine, Foliage.Include));
+        list.Add(("foliage depth cutout (v2)", Read("foliage.vert"), Read("shadow_cutout.frag"), Defines(lightDefines, false) + FoliagePrograms.ShadowDefine,
+            Foliage.Include));
         list.AddRange(BatchInterface2.Programs());
         return list;
     }

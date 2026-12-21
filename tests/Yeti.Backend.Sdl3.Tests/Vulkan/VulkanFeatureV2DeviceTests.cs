@@ -2,6 +2,8 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Yeti.Backend.Vulkan;
 using Yeti.Graphics;
+using Yeti.Scatter;
+using Yeti.Terrains;
 
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
@@ -169,6 +171,94 @@ public class VulkanFeatureV2DeviceTests
         Assert.Equal(volume1, volume2);
         Assert.Equal(header1, header2);
         device.Destroy(copy.Shader);
+        NoValidationErrors(device);
+    }
+    [Fact]
+    public void The_foliage_kernels_v2_twins_place_the_same_instances_and_args_carry_each_slots_first_instance()
+    {
+        using var device = Make();
+        var data = new TerrainData(33, 33, new Vector2(32), 40f, chunkSize: 16);
+        for (var z = 0; z < 33; z++)
+            for (var x = 0; x < 33; x++) data.SetHeight(x, z, 5f + MathF.Sin(x * 0.3f) * 0.8f + MathF.Cos(z * 0.25f) * 0.6f);
+        data.MarkHeightsChanged();
+        var origin = new Vector3(-10, 1, 4);
+        var eye = origin + new Vector3(14, 6, 15);
+        var quad = new MeshGpu { VertexCount = 4, IndexCount = 6, IndexFormat = IndexFormat.UInt16 };
+
+        (List<float[]>[] Slots, uint[] Args, GpuFoliage.SlotInfo[] Info, bool FirstInArgs, int Dispatches) Run(bool v1) => With(GpuFoliage.NoV2Variable, v1, () =>
+        {
+            var gpu = new GpuFoliage(new FoliageSettings()) { DeviceSource = () => device, Warning = m => Assert.Fail(m) };
+            try
+            {
+                var state = new FoliageLayerState { OnGpu = true, Terrain = data, Ring = 14f, Density = 3f, ProtoCount = 2 };
+                var rules = state.Rules;
+                rules.Terrain = data;
+                rules.Origin = origin;
+                rules.TileSize = 8f;
+                rules.Seed = 1234;
+                rules.Set(new ScatterBrushSettings { Density = 3f, SlopeMax = 35f, ScaleMin = 0.7f, ScaleMax = 1.3f, AlignToNormal = 0.4f }, 1f);
+                Assert.True(rules.SetWeights([new FoliagePrototype { Weight = 3f }, new FoliagePrototype { Weight = 1f }]));
+                for (var i = 0; i < 2; i++)
+                {
+                    var p = state.Protos[i];
+                    p.Valid = true;
+                    p.Bounds = new ScatterBounds
+                    {
+                        Valid = true, Center = new Vector3(0, 0.4f, 0), Radius = 0.5f, DrawDistance = float.PositiveInfinity,
+                        DrawDistanceSquared = float.PositiveInfinity, FadeStart = float.PositiveInfinity,
+                    };
+                    p.MeshLevels = 1;
+                    p.SlotCount = 2; // + an impostor slot drawn with the quad, so each slot has a draw
+                    p.Share = i == 0 ? 0.75f : 0.25f;
+                }
+                var view = Matrix4x4.CreateLookAt(eye + new Vector3(0, 60, 0), eye, -Vector3.UnitZ) * Matrix4x4.CreateOrthographic(80, 80, 1f, 200f);
+                Frame(device, cmd =>
+                {
+                    Assert.True(gpu.Prepare(cmd, [state], quad, null, null));
+                    gpu.Cull(cmd, new GpuFoliage.View { Camera = 3, Eye = eye, ViewProjection = view, ProjScale = 1f, LodEnabled = true, ForceLevel = -1, LodBias = 1f });
+                });
+                var counters = MemoryMarshal.Cast<byte, uint>(device.ReadBufferForTests(gpu.Buffers.Counters, 0, gpu.Slots.Length * 4)).ToArray();
+                var slots = new List<float[]>[gpu.Slots.Length];
+                for (var s = 0; s < slots.Length; s++)
+                {
+                    var info = gpu.Slots[s];
+                    var n = (int)Math.Min(counters[s], (uint)info.Capacity);
+                    slots[s] = [];
+                    if (n == 0) continue;
+                    var floats = MemoryMarshal.Cast<byte, float>(device.ReadBufferForTests(gpu.Buffers.Instances, info.Base * GpuFoliage.InstanceStride, n * GpuFoliage.InstanceStride));
+                    for (var i = 0; i < n; i++) slots[s].Add(floats.Slice(i * 18, 18).ToArray());
+                    slots[s].Sort((a, b) => a[12] != b[12] ? a[12].CompareTo(b[12]) : a[14].CompareTo(b[14])); // the GPU appends in any order
+                }
+                var args = MemoryMarshal.Cast<byte, uint>(device.ReadBufferForTests(gpu.Buffers.Args, 0, gpu.DrawCount * IndirectArgs.DrawIndexedBytes)).ToArray();
+                return (slots, args, gpu.Slots.ToArray(), gpu.FirstInstanceInArgs, gpu.V2Dispatches);
+            }
+            finally
+            {
+                gpu.Unload();
+            }
+        });
+
+        var a = Run(v1: true);
+        var b = Run(v1: false);
+        Assert.False(a.FirstInArgs);
+        Assert.Equal(0, a.Dispatches);
+        Assert.True(b.FirstInArgs);
+        Assert.Equal(3, b.Dispatches); // reset, place (one layer), args
+        Assert.True(a.Slots.Sum(s => s.Count) > 100, "instances placed");
+        Assert.Equal(a.Slots.Length, b.Slots.Length);
+        for (var s = 0; s < a.Slots.Length; s++)
+        {
+            Assert.Equal(a.Slots[s].Count, b.Slots[s].Count);
+            for (var i = 0; i < a.Slots[s].Count; i++) Assert.Equal(a.Slots[s][i], b.Slots[s][i]);
+        }
+        // Indexed arguments: index count, instance count, first index, vertex offset, first instance (v1: 0; v2: the slot's base).
+        for (var d = 0; d < a.Args.Length / 5; d++)
+        {
+            Assert.Equal(a.Args.AsSpan(d * 5, 4).ToArray(), b.Args.AsSpan(d * 5, 4).ToArray());
+            Assert.Equal(0u, a.Args[d * 5 + 4]);
+        }
+        foreach (var info in b.Info)
+            for (var d = info.FirstDraw; d < info.FirstDraw + info.DrawCount; d++) Assert.Equal((uint)info.Base, b.Args[d * 5 + 4]);
         NoValidationErrors(device);
     }
 }

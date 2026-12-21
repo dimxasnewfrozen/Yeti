@@ -720,6 +720,7 @@ internal sealed partial class MeshDraw
     public int DrawInstancedIndirect(MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
         BufferSlice instances, BufferSlice args)
     {
+        if (UsesV2(program, out var twin)) return DrawInstancedIndirectV2(twin, mesh, program, albedo, textures, twoSided, instances, args); // M23b B5a
         var cmd = Begin(Pipeline(program.Handle, mesh.LayoutFor(true, false), twoSided), mesh, textures, false, out var streams);
         _slices[0] = instances;
         cmd.BindVertexBuffers(streams, _slices.AsSpan(0, 1));

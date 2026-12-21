@@ -45,6 +45,16 @@ internal sealed class FoliagePrograms
             cutout?.Release();
             return false;
         }
+        // M23b B5a: on the native device's full tier the three programs draw through their v2 twins (LitInterface2.Foliage:
+        // the mesh record plus the wind). Their lit twin has no ray-traced variant, so foliage keeps its shadow maps and
+        // image-based ambient there, as on v1.
+        if (LitInterface2.AttachTwin(lit, V2ProgramKind.Lit, false, VertexFile, "lit.frag", defines, "foliage (v2)", null, LitInterface2.Foliage,
+                offVariable: GpuFoliage.NoV2Variable))
+            lit.V2!.Source = null;
+        LitInterface2.AttachTwin(depth, V2ProgramKind.Depth, false, VertexFile, "shadow.frag", defines, "foliage depth (v2)", null, LitInterface2.Foliage,
+            ShadowDefine, GpuFoliage.NoV2Variable);
+        LitInterface2.AttachTwin(cutout, V2ProgramKind.Depth, false, VertexFile, "shadow_cutout.frag", defines, "foliage depth cutout (v2)", null,
+            LitInterface2.Foliage, ShadowDefine, GpuFoliage.NoV2Variable);
         Lit = lit;
         Depth = new DepthProgram(depth);
         Cutout = new DepthProgram(cutout);
@@ -55,8 +65,11 @@ internal sealed class FoliagePrograms
     /// <summary>The lit program with this pass's view uniforms (through <paramref name="lit"/>).</summary>
     public LitProgram? UseLit(LitShader lit) => Lit is { } p ? lit.Use(p) : null;
 
-    /// <summary>Pushes the wind, the interactors and one prototype's bend to <paramref name="program"/> (a foliage program).</summary>
-    public static void SetWind(GpuProgram program, in FoliageFrame frame, FoliageInteraction interaction, float response, float bendHeight)
+    /// <summary>
+    /// Pushes the wind, the interactors and one prototype's bend to <paramref name="program"/> (a foliage program), or with
+    /// <paramref name="stage"/> (M23b B5a: a v2 twin draws it) only keeps them in its block for the twin's draw record.
+    /// </summary>
+    public static void SetWind(GpuProgram program, in FoliageFrame frame, FoliageInteraction interaction, float response, float bendHeight, bool stage = false)
     {
         var w = program.Begin();
         w.Set(program.Find("foliageWind"), frame.Wind);
@@ -72,7 +85,8 @@ internal sealed class FoliagePrograms
             for (var i = 0; i < count; i++) strengths[i >> 2] = Set(strengths[i >> 2], i & 3, interaction.Strengths[i]);
             w.SetArray(program.Find("foliageInteractorStrength"), strengths[..((count + 3) / 4)]);
         }
-        program.Push(w);
+        if (stage) program.Stage(w);
+        else program.Push(w);
 
         static Vector4 Set(Vector4 v, int i, float value)
         {
@@ -740,6 +754,10 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
         if (slot == proto.MeshLevels && proto.Atlas != null) _batches.Add(owner, LodBatchType.Impostor, proto.Atlas.Id, 0, proto.Atlas, world, color);
     }
 
+    /// <summary>Sets a foliage program's wind for <paramref name="proto"/> (staged for its v2 twin when the camera draws v2 programs, M23b B5a).</summary>
+    private void SetWind(GpuProgram program, FoliageProto proto) =>
+        FoliagePrograms.SetWind(program, _frame, _interaction, proto.Response, proto.BendHeight, program.V2 != null && _shader.MeshDraw.DrawsV2);
+
     /// <summary>Draws one slot of a prototype: a mesh level, a model level or the impostor, from CPU instances or a GPU list.</summary>
     private void DrawSlot(FoliageProto proto, int slot, bool depth, ReadOnlySpan<InstanceData> items, in IndirectInstances indirect, bool gpu, ImpostorAtlas? atlas)
     {
@@ -793,7 +811,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
                 }
                 program = dp.Program;
                 canInstance = dp.CanInstance;
-                FoliagePrograms.SetWind(program, _frame, _interaction, proto.Response, proto.BendHeight);
+                SetWind(program, proto);
             }
         }
         else
@@ -804,7 +822,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
             lit.ApplyUniforms(lp, material.Uniforms, ref m);
             program = lp.Program;
             canInstance = lp.CanInstance;
-            if (!custom && _programs.Lit != null) FoliagePrograms.SetWind(program, _frame, _interaction, proto.Response, proto.BendHeight);
+            if (!custom && _programs.Lit != null) SetWind(program, proto);
         }
         if (gpu) LodDrawIndirect.Instanced(lit, mesh, m, program, canInstance, indirect, material.TwoSided);
         else LodDraw.Instanced(lit, mesh, m, program, canInstance, items, material.TwoSided);
@@ -854,7 +872,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
                         dm.Maps[DrawMaterial.Albedo].Color = new Color(255, 255, 255, albedo.Color.A);
                     }
                     material = dm;
-                    FoliagePrograms.SetWind(dp.Program, _frame, _interaction, proto.Response, proto.BendHeight);
+                    SetWind(dp.Program, proto);
                 }
                 program = dp.Program;
                 canInstance = dp.CanInstance;
@@ -866,7 +884,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
                 if (!surface.Uniforms.IsEmpty) lit.ApplyUniforms(lp, surface.Uniforms, ref material);
                 program = lp.Program;
                 canInstance = lp.CanInstance;
-                if (!custom && _programs.Lit != null) FoliagePrograms.SetWind(program, _frame, _interaction, proto.Response, proto.BendHeight);
+                if (!custom && _programs.Lit != null) SetWind(program, proto);
             }
             if (gpu) LodDrawIndirect.Instanced(lit, model.Meshes[i], material, program, canInstance, source, twoSided);
             else LodDraw.Instanced(lit, model.Meshes[i], material, program, canInstance, items, twoSided);

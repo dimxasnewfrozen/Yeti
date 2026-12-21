@@ -221,11 +221,13 @@ internal static class BatchInterface2
 
     /// <summary>
     /// The feature kernels that dispatch through v2 twins on the full tier since M23b B5a, each with the include resolver
-    /// its v1 compile uses (<see cref="KernelTwin.Create"/>): the volumetric fog's.
+    /// its v1 compile uses (<see cref="KernelTwin.Create"/>): the volumetric fog's, GPU foliage's (with the Hi-Z kernels
+    /// the reflections and meshlet occlusion share).
     /// </summary>
     public static IEnumerable<(string File, Func<string, string?>? Include)> FeatureKernels()
     {
         foreach (var file in FroxelFog.KernelFiles) yield return (file, FroxelFog.KernelInclude);
+        foreach (var file in GpuFoliage.KernelFiles) yield return (file, null);
     }
 
     /// <summary>The post stack's kernels that dispatch through v2 twins on the full tier (the exposure histogram meter, the reflection trace).</summary>

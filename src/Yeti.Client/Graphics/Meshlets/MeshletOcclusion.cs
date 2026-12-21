@@ -178,10 +178,16 @@ internal sealed class MeshletOcclusion
             }
         }
         var kernel = _depth!;
-        cmd.BeginComputePass([StorageBinding.Of(0, view.HiZ[0])], LevelNames[0]);
-        cmd.BindComputePipeline(kernel.Pipeline);
+        var reduce = _reduce!;
+        var v2 = kernel.V2 != null && reduce.V2 != null && cmd is ICommandListV2 { DrawsV2: true } list ? list : null; // M23b B5a
+        ReadOnlySpan<StorageBinding> level0 = [StorageBinding.Of(0, view.HiZ[0])];
+        cmd.BeginComputePass(level0, LevelNames[0]);
         var unit = kernel.Reflection.FindTexture("sceneDepth");
-        if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, depth)]);
+        if (v2 == null)
+        {
+            cmd.BindComputePipeline(kernel.Pipeline);
+            if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, depth)]);
+        }
         Matrix4x4.Invert(Matrix4x4.Transpose(view.Projection), out var inverse);
         var u = kernel.Begin();
         u.Set(kernel.Find("source"), vp.X, vp.Y, vp.Width, vp.Height);
@@ -189,23 +195,34 @@ internal sealed class MeshletOcclusion
         u.Set(kernel.Find("inverseProjection"), Matrix4x4.Transpose(inverse));
         u.Set(kernel.Find("block"), Block);
         u.Set(kernel.Find("nearest"), 0);
-        cmd.PushUniforms(u.Done());
-        cmd.Dispatch((w0 + 7) / 8, (h0 + 7) / 8);
+        if (v2 != null)
+            kernel.V2!.Dispatch(cmd, v2, kernel.Block, [new TextureBinding(unit, depth)], level0, level0, (w0 + 7) / 8, (h0 + 7) / 8, 1, device.Frame);
+        else
+        {
+            cmd.PushUniforms(u.Done());
+            cmd.Dispatch((w0 + 7) / 8, (h0 + 7) / 8);
+        }
         cmd.EndComputePass();
-        var reduce = _reduce!;
+        Span<StorageBinding> storage = stackalloc StorageBinding[2];
         for (var k = 1; k < levels; k++)
         {
             var (sw, sh) = LevelSize(view, k - 1);
             var (w, h) = LevelSize(view, k);
-            cmd.BeginComputePass([StorageBinding.Of(0, view.HiZ[k])], LevelNames[k]);
-            cmd.BindComputePipeline(reduce.Pipeline);
-            cmd.BindStorage([StorageBinding.Of(1, view.HiZ[k - 1])]);
+            storage[0] = StorageBinding.Of(0, view.HiZ[k]);
+            storage[1] = StorageBinding.Of(1, view.HiZ[k - 1]);
+            cmd.BeginComputePass(storage[..1], LevelNames[k]);
             var r = reduce.Begin();
             r.Set(reduce.Find("sourceSize"), sw, sh);
             r.Set(reduce.Find("size"), w, h);
             r.Set(reduce.Find("nearest"), 0);
-            cmd.PushUniforms(r.Done());
-            cmd.Dispatch((w + 7) / 8, (h + 7) / 8);
+            if (v2 != null) reduce.V2!.Dispatch(cmd, v2, reduce.Block, [], storage, storage[..1], (w + 7) / 8, (h + 7) / 8, 1, device.Frame);
+            else
+            {
+                cmd.BindComputePipeline(reduce.Pipeline);
+                cmd.BindStorage(storage[1..]);
+                cmd.PushUniforms(r.Done());
+                cmd.Dispatch((w + 7) / 8, (h + 7) / 8);
+            }
             cmd.EndComputePass();
         }
         Builds++;
@@ -277,6 +294,8 @@ internal sealed class MeshletOcclusion
                 return false;
             }
             programs[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
+            // M23b B5a: on the native device's full tier the pyramid's kernels dispatch through their v2 twins.
+            programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null, GpuFoliage.NoV2Variable);
         }
         (_depth, _reduce) = (programs[0], programs[1]);
         return true;
@@ -333,9 +352,16 @@ internal sealed class MeshletOcclusion
 
         public UniformWriter Begin() => new(shader, Reflection, _block);
 
+        /// <summary>The uniform values as last written (what the v2 twin's record copies).</summary>
+        public ReadOnlySpan<byte> Block => _block;
+
+        /// <summary>The kernel's v2 twin on the full tier (M23b B5a), or null.</summary>
+        public KernelTwin? V2 { get; set; }
+
         public void Release(IGpuDevice device)
         {
             if (!shader.IsNull) device.Destroy(shader);
+            V2?.Release(device);
         }
     }
 }

@@ -20,6 +20,9 @@ namespace Yeti.Graphics;
 /// <para><b>SDL_gpu limits (D-076 S1 addendum).</b> The arguments live in their own Storage|Indirect buffer; the instance
 /// lists (Storage|Vertex) have one graphics use, as instance streams; storage binds whole (a draw slot is a range of the
 /// vertex binding instead); firstInstance is 0.</para>
+/// <para><b>Native full tier (M23b B5a).</b> The kernels dispatch through their v2 twins (<see cref="KernelTwin"/>: one
+/// record each, buffers and Hi-Z levels through the heap); the graph's barriers order the passes. The arguments carry each
+/// slot's first instance, so every draw binds the whole instance buffer (<see cref="Source"/>).</para>
 /// </remarks>
 internal sealed class GpuFoliage
 {
@@ -115,13 +118,38 @@ internal sealed class GpuFoliage
     /// <summary>The GPU buffers (tests).</summary>
     internal (GpuBuffer Instances, GpuBuffer Counters, GpuBuffer Args) Buffers => (_instances, _counters, _argsBuffer);
 
-    /// <summary>The instances and arguments of slot <paramref name="slot"/>'s draws (its first; a model's meshes follow).</summary>
+    /// <summary>
+    /// The instances and arguments of slot <paramref name="slot"/>'s draws (its first; a model's meshes follow): the slot's
+    /// range of the instance buffer, or (M23b B5a) the whole buffer when the v2 kernels wrote each draw's first instance.
+    /// </summary>
     public IndirectInstances Source(int slot)
     {
         ref readonly var s = ref _slotInfo[slot];
-        return new IndirectInstances(new BufferSlice(_instances, s.Base * InstanceStride, Math.Max(1, s.Capacity) * InstanceStride),
-            new BufferSlice(_argsBuffer, s.FirstDraw * IndirectArgs.DrawIndexedBytes, IndirectArgs.DrawIndexedBytes));
+        var instances = FirstInstanceInArgs
+            ? new BufferSlice(_instances, 0, Math.Max(1, _instanceCapacity) * InstanceStride)
+            : new BufferSlice(_instances, s.Base * InstanceStride, Math.Max(1, s.Capacity) * InstanceStride);
+        return new IndirectInstances(instances, new BufferSlice(_argsBuffer, s.FirstDraw * IndirectArgs.DrawIndexedBytes, IndirectArgs.DrawIndexedBytes));
     }
+
+    /// <summary>
+    /// Whether the last <see cref="Cull"/> ran the v2 kernels (M23b B5a, the native full tier): the arguments then hold each
+    /// slot's first instance and draws bind the whole instance buffer.
+    /// </summary>
+    public bool FirstInstanceInArgs { get; private set; }
+
+    /// <summary>The dispatches the kernels' v2 twins made (M23b B5a; tests and stats).</summary>
+    internal int V2Dispatches
+    {
+        get
+        {
+            var n = 0;
+            foreach (var p in (ReadOnlySpan<Program?>)[_hizDepth, _hizReduce, _reset, _place, _args]) n += p?.V2?.Dispatches ?? 0;
+            return n;
+        }
+    }
+
+    /// <summary><c>YETI_DEBUG_NO_V2_FOLIAGE=1</c> keeps the foliage kernels and programs on the v1 path on the native device (M23b B5a, A/B runs).</summary>
+    public const string NoV2Variable = "YETI_DEBUG_NO_V2_FOLIAGE";
 
     // ---------------------------------------------------------------- per frame
 
@@ -361,19 +389,32 @@ internal sealed class GpuFoliage
         if (_slotCount == 0 || _place == null || _device == null) return 0;
         var device = _device;
         var before = ComputePasses;
-        LastHiZ = _settings.HiZCulling && _depthCamera == view.Camera && _depthFrame == device.Frame - 1 && !_depth.IsNull && BuildHiZ(cmd);
+        // M23b B5a: the v2 twins on the full tier (all five, or none), where indirect draws may start past instance 0.
+        var v2 = cmd is ICommandListV2 { DrawsV2: true } list && list.Device2.Caps2.Has(GpuFeatures2.IndirectFirstInstance) && _hizDepth!.V2 != null && _hizReduce!.V2 != null && _reset!.V2 != null && _place.V2 != null
+            && _args!.V2 != null ? list : null;
+        FirstInstanceInArgs = v2 != null;
+        LastHiZ = _settings.HiZCulling && _depthCamera == view.Camera && _depthFrame == device.Frame - 1 && !_depth.IsNull && BuildHiZ(cmd, v2);
 
         Begin(cmd, "foliage reset", Of(SlotCounters, _counters));
-        cmd.BindComputePipeline(_reset!.Pipeline);
-        var r = _reset.Begin();
+        var r = _reset!.Begin();
         r.Set(_reset.Find("slotCount"), _slotCount);
-        cmd.PushUniforms(r.Done());
-        cmd.Dispatch((_slotCount + Group - 1) / Group);
+        if (v2 != null)
+        {
+            ReadOnlySpan<StorageBinding> counters = [Of(SlotCounters, _counters)];
+            _reset.V2!.Dispatch(cmd, v2, _reset.Block, [], counters, counters, (_slotCount + Group - 1) / Group, 1, 1, device.Frame);
+        }
+        else
+        {
+            cmd.BindComputePipeline(_reset.Pipeline);
+            cmd.PushUniforms(r.Done());
+            cmd.Dispatch((_slotCount + Group - 1) / Group);
+        }
         cmd.EndComputePass();
 
-        Begin(cmd, "foliage place", Of(SlotCounters, _counters), Of(SlotInstances, _instances));
+        ReadOnlySpan<StorageBinding> placeWrites = [Of(SlotCounters, _counters), Of(SlotInstances, _instances)];
+        Begin(cmd, "foliage place", placeWrites);
         var place = _place;
-        cmd.BindComputePipeline(place.Pipeline);
+        if (v2 == null) cmd.BindComputePipeline(place.Pipeline);
         long candidates = 0;
         var frustum = Frustum.From(view.ViewProjection);
         Span<Vector4> planes = [frustum.Left, frustum.Right, frustum.Bottom, frustum.Top, frustum.Near, frustum.Far];
@@ -392,7 +433,7 @@ internal sealed class GpuFoliage
             _binds[n++] = Of(SlotSlots, _slots);
             for (var k = 0; k < FoliageSettings.HiZLevels; k++)
                 _binds[n++] = StorageBinding.Of(k, LastHiZ && !_hiz[k].IsNull ? _hiz[k] : _hizDummy);
-            cmd.BindStorage(_binds.AsSpan(0, n));
+            if (v2 == null) cmd.BindStorage(_binds.AsSpan(0, n));
 
             var w = place.Begin();
             w.SetArray(place.Find("frustum"), planes);
@@ -422,22 +463,40 @@ internal sealed class GpuFoliage
             WritePrototypes(ref w, place, layer);
             w.Set(place.Find("hizOn"), LastHiZ ? 1 : 0);
             if (LastHiZ) WriteHiZ(ref w, place);
-            cmd.PushUniforms(w.Done());
-            cmd.Dispatch((cells * cells + Group - 1) / Group, (int)tiles);
+            if (v2 != null)
+            {
+                _binds[n++] = placeWrites[0];
+                _binds[n++] = placeWrites[1];
+                place.V2!.Dispatch(cmd, v2, place.Block, [], _binds.AsSpan(0, n), placeWrites, (cells * cells + Group - 1) / Group, (int)tiles, 1, device.Frame);
+            }
+            else
+            {
+                cmd.PushUniforms(w.Done());
+                cmd.Dispatch((cells * cells + Group - 1) / Group, (int)tiles);
+            }
         }
         cmd.EndComputePass();
         Candidates = candidates;
 
-        Begin(cmd, "foliage args", Of(SlotArgs, _argsBuffer));
-        cmd.BindComputePipeline(_args!.Pipeline);
+        ReadOnlySpan<StorageBinding> argsWrites = [Of(SlotArgs, _argsBuffer)];
+        Begin(cmd, "foliage args", argsWrites);
         _binds[0] = Of(SlotSlots, _slots);
         _binds[1] = Of(SlotCounters, _counters);
         _binds[2] = Of(SlotDraws, _draws);
-        cmd.BindStorage(_binds.AsSpan(0, 3));
-        var a = _args.Begin();
+        var a = _args!.Begin();
         a.Set(_args.Find("drawCount"), _drawCount);
-        cmd.PushUniforms(a.Done());
-        cmd.Dispatch(Math.Max(1, (_drawCount + Group - 1) / Group));
+        if (v2 != null)
+        {
+            _binds[3] = argsWrites[0];
+            _args.V2!.Dispatch(cmd, v2, _args.Block, [], _binds.AsSpan(0, 4), argsWrites, Math.Max(1, (_drawCount + Group - 1) / Group), 1, 1, device.Frame);
+        }
+        else
+        {
+            cmd.BindComputePipeline(_args.Pipeline);
+            cmd.BindStorage(_binds.AsSpan(0, 3));
+            cmd.PushUniforms(a.Done());
+            cmd.Dispatch(Math.Max(1, (_drawCount + Group - 1) / Group));
+        }
         cmd.EndComputePass();
         CulledCamera = view.Camera;
         return ComputePasses - before;
@@ -518,7 +577,7 @@ internal sealed class GpuFoliage
         _depthHeight = desc.Height;
     }
 
-    private bool BuildHiZ(ICommandList cmd)
+    private bool BuildHiZ(ICommandList cmd, ICommandListV2? v2)
     {
         var device = _device!;
         var vp = _depthViewport;
@@ -536,10 +595,14 @@ internal sealed class GpuFoliage
                 _hiz[k] = device.CreateTexture(new TextureDesc(w, h, TextureFormat.R32F, TextureUsage.Storage, Name: HiZNames[k]));
             }
         }
-        Begin(cmd, HiZNames[0], StorageBinding.Of(0, _hiz[0]));
-        cmd.BindComputePipeline(_hizDepth!.Pipeline);
-        var unit = _hizDepth.Reflection.FindTexture("sceneDepth");
-        if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, _depth)]);
+        ReadOnlySpan<StorageBinding> level0 = [StorageBinding.Of(0, _hiz[0])];
+        Begin(cmd, HiZNames[0], level0);
+        var unit = _hizDepth!.Reflection.FindTexture("sceneDepth");
+        if (v2 == null)
+        {
+            cmd.BindComputePipeline(_hizDepth.Pipeline);
+            if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, _depth)]);
+        }
         Matrix4x4.Invert(_depthProjection, out var inverse);
         var u = _hizDepth.Begin();
         u.Set(_hizDepth.Find("source"), vp.X, vp.Y, vp.Width, vp.Height);
@@ -547,23 +610,37 @@ internal sealed class GpuFoliage
         u.Set(_hizDepth.Find("inverseProjection"), Matrix4x4.Transpose(inverse));
         u.Set(_hizDepth.Find("block"), 4); // M22 S4: the kernels are shared with the reflections' nearest-depth pyramid
         u.Set(_hizDepth.Find("nearest"), 0);
-        cmd.PushUniforms(u.Done());
-        cmd.Dispatch((w0 + 7) / 8, (h0 + 7) / 8);
+        if (v2 != null)
+            _hizDepth.V2!.Dispatch(cmd, v2, _hizDepth.Block, [new TextureBinding(unit, _depth)], level0, level0, (w0 + 7) / 8, (h0 + 7) / 8, 1, device.Frame);
+        else
+        {
+            cmd.PushUniforms(u.Done());
+            cmd.Dispatch((w0 + 7) / 8, (h0 + 7) / 8);
+        }
         cmd.EndComputePass();
         for (var k = 1; k < _hiz.Length; k++)
         {
             var (sw, sh) = HiZSize(k - 1);
             var (w, h) = HiZSize(k);
-            Begin(cmd, HiZNames[k], StorageBinding.Of(0, _hiz[k]));
-            cmd.BindComputePipeline(_hizReduce!.Pipeline);
+            ReadOnlySpan<StorageBinding> level = [StorageBinding.Of(0, _hiz[k])];
+            Begin(cmd, HiZNames[k], level);
             _binds[0] = StorageBinding.Of(1, _hiz[k - 1]);
-            cmd.BindStorage(_binds.AsSpan(0, 1));
-            var r = _hizReduce.Begin();
+            var r = _hizReduce!.Begin();
             r.Set(_hizReduce.Find("sourceSize"), sw, sh);
             r.Set(_hizReduce.Find("size"), w, h);
             r.Set(_hizReduce.Find("nearest"), 0);
-            cmd.PushUniforms(r.Done());
-            cmd.Dispatch((w + 7) / 8, (h + 7) / 8);
+            if (v2 != null)
+            {
+                _binds[1] = level[0];
+                _hizReduce.V2!.Dispatch(cmd, v2, _hizReduce.Block, [], _binds.AsSpan(0, 2), level, (w + 7) / 8, (h + 7) / 8, 1, device.Frame);
+            }
+            else
+            {
+                cmd.BindComputePipeline(_hizReduce.Pipeline);
+                cmd.BindStorage(_binds.AsSpan(0, 1));
+                cmd.PushUniforms(r.Done());
+                cmd.Dispatch((w + 7) / 8, (h + 7) / 8);
+            }
             cmd.EndComputePass();
         }
         return true;
@@ -613,6 +690,9 @@ internal sealed class GpuFoliage
             }
             programs[i] = new Program(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
+        // M23b B5a: on the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
+        for (var i = 0; i < programs.Length; i++)
+            programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null, NoV2Variable);
         (_hizDepth, _hizReduce, _reset, _place, _args) = (programs[0], programs[1], programs[2], programs[3], programs[4]);
         return true;
     }
@@ -657,19 +737,24 @@ internal sealed class GpuFoliage
     /// <summary>A compiled kernel with its uniform block.</summary>
     private sealed class Program(GpuShader shader, ShaderReflection reflection, GpuComputePipeline pipeline)
     {
-        private readonly byte[] _block = new byte[Math.Max(16, reflection.BlockSize)];
-
         public GpuShader Shader { get; } = shader;
         public ShaderReflection Reflection { get; } = reflection;
         public GpuComputePipeline Pipeline { get; } = pipeline;
 
+        /// <summary>The uniform block (what a v2 twin's record copies).</summary>
+        public byte[] Block { get; } = new byte[Math.Max(16, reflection.BlockSize)];
+
+        /// <summary>The kernel's v2 twin on the full tier (M23b B5a), or null.</summary>
+        public KernelTwin? V2 { get; set; }
+
         public int Find(string name) => Reflection.Find(name);
 
-        public UniformWriter Begin() => new(Shader, Reflection, _block);
+        public UniformWriter Begin() => new(Shader, Reflection, Block);
 
         public void Release(IGpuDevice device)
         {
             if (!Shader.IsNull) device.Destroy(Shader);
+            V2?.Release(device);
         }
     }
 }

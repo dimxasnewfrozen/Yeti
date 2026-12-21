@@ -181,9 +181,9 @@ internal sealed partial class PostProcessor
             kernels[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
         (_hizDepthKernel, _hizReduceKernel, _ssrKernel) = (kernels[0], kernels[1], kernels[2]);
-        // M23 A6d: on the native device's full tier the trace dispatches through its v2 twin (KernelTwin). The Hi-Z kernels
-        // are shared with the GPU foliage, which stays on v1 until B5; the trace reads their levels through the heap.
-        _ssrKernel.V2 = KernelTwin.Create(device, TemporalKernelFiles[2], _ssrKernel.Reflection, log);
+        // M23 A6d: on the native device's full tier the trace dispatches through its v2 twin (KernelTwin); since M23b B5a the
+        // Hi-Z kernels (shared with GPU foliage and meshlet occlusion) do too.
+        for (var i = 0; i < kernels.Length; i++) kernels[i].V2 = KernelTwin.Create(device, TemporalKernelFiles[i], kernels[i].Reflection, log);
     }
 
     private void UnloadTemporal()
@@ -479,35 +479,54 @@ internal sealed partial class PostProcessor
 
         // The pyramid: level 0 the nearest linear depth of each pixel, then 2x2 reductions.
         var depthKernel = _hizDepthKernel!;
-        cmd.BeginComputePass([StorageBinding.Of(0, state.HiZ[0])], HiZNames[0]);
+        var reduce = _hizReduceKernel!;
+        var hiz2 = depthKernel.V2 != null && reduce.V2 != null && cmd is ICommandListV2 { DrawsV2: true } hizList ? hizList : null; // M23b B5a
+        ReadOnlySpan<StorageBinding> level0 = [StorageBinding.Of(0, state.HiZ[0])];
+        cmd.BeginComputePass(level0, HiZNames[0]);
         TemporalPasses++;
-        cmd.BindComputePipeline(depthKernel.Pipeline);
         var unit = depthKernel.Reflection.FindTexture("sceneDepth");
-        if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, b.SceneDepth, _pointClamp)]);
+        if (hiz2 == null)
+        {
+            cmd.BindComputePipeline(depthKernel.Pipeline);
+            if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, b.SceneDepth, _pointClamp)]);
+        }
         var u = depthKernel.Begin();
         u.Set(depthKernel.Find("source"), x, y, w, h);
         u.Set(depthKernel.Find("size"), w, h);
         u.Set(depthKernel.Find("inverseProjection"), Matrix4x4.Transpose(inverse));
         u.Set(depthKernel.Find("block"), 1);
         u.Set(depthKernel.Find("nearest"), 1);
-        cmd.PushUniforms(u.Done());
-        cmd.Dispatch((w + 7) / 8, (h + 7) / 8);
+        if (hiz2 != null)
+            depthKernel.V2!.Dispatch(cmd, hiz2, depthKernel.Block, [new TextureBinding(unit, b.SceneDepth, _pointClamp)], level0, level0, (w + 7) / 8, (h + 7) / 8, 1,
+                GpuInterop.Device.Frame);
+        else
+        {
+            cmd.PushUniforms(u.Done());
+            cmd.Dispatch((w + 7) / 8, (h + 7) / 8);
+        }
         cmd.EndComputePass();
-        var reduce = _hizReduceKernel!;
+        Span<StorageBinding> reduceStorage = stackalloc StorageBinding[2];
         for (var k = 1; k < SsrHiZLevels; k++)
         {
             var (sw, sh) = HiZSize(state, k - 1);
             var (lw, lh) = HiZSize(state, k);
-            cmd.BeginComputePass([StorageBinding.Of(0, state.HiZ[k])], HiZNames[k]);
+            reduceStorage[0] = StorageBinding.Of(0, state.HiZ[k]);
+            reduceStorage[1] = StorageBinding.Of(1, state.HiZ[k - 1]);
+            cmd.BeginComputePass(reduceStorage[..1], HiZNames[k]);
             TemporalPasses++;
-            cmd.BindComputePipeline(reduce.Pipeline);
-            cmd.BindStorage([StorageBinding.Of(1, state.HiZ[k - 1])]);
             var ru = reduce.Begin();
             ru.Set(reduce.Find("sourceSize"), sw, sh);
             ru.Set(reduce.Find("size"), lw, lh);
             ru.Set(reduce.Find("nearest"), 1);
-            cmd.PushUniforms(ru.Done());
-            cmd.Dispatch((lw + 7) / 8, (lh + 7) / 8);
+            if (hiz2 != null)
+                reduce.V2!.Dispatch(cmd, hiz2, reduce.Block, [], reduceStorage, reduceStorage[..1], (lw + 7) / 8, (lh + 7) / 8, 1, GpuInterop.Device.Frame);
+            else
+            {
+                cmd.BindComputePipeline(reduce.Pipeline);
+                cmd.BindStorage(reduceStorage[1..]);
+                cmd.PushUniforms(ru.Done());
+                cmd.Dispatch((lw + 7) / 8, (lh + 7) / 8);
+            }
             cmd.EndComputePass();
         }
 

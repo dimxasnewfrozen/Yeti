@@ -72,6 +72,12 @@ internal enum GpuFeatures2
     /// <see cref="GpuCaps2.ShadingRates"/> say how.
     /// </summary>
     VariableRateShading = 1 << 13,
+
+    /// <summary>
+    /// Indirect draw arguments may start past instance 0 (<c>drawIndirectFirstInstance</c>; M23b B5a: GPU foliage draws its
+    /// slots from one instance buffer). SDL_gpu's indirect draws start at 0.
+    /// </summary>
+    IndirectFirstInstance = 1 << 14,
 }
 
 /// <summary>

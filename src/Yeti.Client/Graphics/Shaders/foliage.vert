@@ -18,9 +18,12 @@ in vec3 vertexNormal;
 in vec4 vertexColor;
 in vec4 vertexTangent;    // xyz tangent, w the bitangent's sign; (0,0,0,1) when the mesh has none
 
+#ifndef YETI_V2
 uniform int lodFade;      // 1 in LOD draws: the instance alpha is a crossfade code (see lit.frag), not a tint
 #endif
+#endif
 
+#ifndef YETI_V2 // M23b B5a: the v2 twins read these from their draw record (LitInterface2.Foliage)
 uniform vec4 foliageWind;      // xy: the wind direction on XZ (unit), z: strength (m), w: time (s)
 uniform vec4 foliageWave;      // x: wave angular frequency (rad/s), y: wave number (rad/m), z: gust strength (m), w: gust angular frequency (rad/s)
 uniform vec4 foliageBend;      // x: wind response (1 / stiffness), y: bend height (object space, > 0), z: gust wave number (rad/m), w: largest bend (m)
@@ -29,6 +32,7 @@ uniform vec4 foliageInteractors[32];       // xyz position, w radius
 uniform vec4 foliageInteractorStrength[8]; // the 32 strengths (m), four per vec4
 #if defined(YETI_GBUFFER) && !defined(SHADOW_PASS)
 uniform float foliageWindStep;             // M22 S4: seconds since last frame's wind (0: no history, camera motion only)
+#endif
 #endif
 
 #ifndef SHADOW_PASS
@@ -119,4 +123,8 @@ void main()
 #endif
     fragTexCoord = vertexTexCoord;
     gl_Position = instancing != 0 ? matProjection * (matView * world) : mvp * vec4(position, 1.0);
+#ifdef YETI_V2
+    // M23b B5a: v1's 0..1 depth fix-up (yetiClipPosition's), so the twin stores exactly what the v1 program stores.
+    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+#endif
 }

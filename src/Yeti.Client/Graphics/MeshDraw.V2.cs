@@ -30,6 +30,7 @@ internal sealed partial class MeshDraw
     private readonly HeapUse[] _heapUses = new HeapUse[20];
     private int _heapUseCount;
     private readonly byte[] _record = new byte[LitInterface2.DrawLayout.Size]; // built here, copied into the ring at once
+    private byte[] _familyData = []; // the record of a family that extends the mesh record (M23b B5a: foliage)
     private V2Twin? _passView; // the twin whose view constants the open pass has, and their version
     private int _passViewVersion;
 
@@ -187,9 +188,13 @@ internal sealed partial class MeshDraw
         if (mesh.IndexCount > 0 && !mesh.Indices.IsNull)
             cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
 
-        var data = _record.AsSpan();
+        // M23b B5a: a family that extends the mesh record (foliage's wind) writes a longer record into its own arena.
+        var family = twin.DrawInterface;
+        var mesh0 = ReferenceEquals(family, LitInterface2.Mesh);
+        if (!mesh0 && _familyData.Length != family.Layout.Size) _familyData = new byte[family.Layout.Size];
+        var data = mesh0 ? _record.AsSpan() : _familyData.AsSpan();
         FillRecord(twin, program, device, data, transform, albedo, textures, skinned, instanced);
-        var draw = _drawArena.Write(cmd, device, _device!.Frame, data);
+        var draw = (mesh0 ? _drawArena : ArenaFor(family)).Write(cmd, device, _device!.Frame, data);
 
         if (twin.Kind == V2ProgramKind.Lit) ViewConstants(twin, program, list);
         list.SetDrawRecord(draw.Slice); // M23b B0a: the vertex and fragment stages read it as a uniform; no push constants
@@ -341,6 +346,23 @@ internal sealed partial class MeshDraw
         push[LitInterface2.TerrainChunkWord + 1] = word3;
         _v2!.PushConstants(_customPush);
         _v2.SetDrawRecord(_customRecord.Slice);
+    }
+
+    /// <summary>
+    /// <see cref="DrawInstancedIndirect"/> with the program's v2 twin (M23b B5a, GPU foliage): one draw record, the instances
+    /// in their stream, the count (and on the native full tier the first instance) from the arguments.
+    /// </summary>
+    private int DrawInstancedIndirectV2(V2Twin twin, MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
+        BufferSlice instances, BufferSlice args)
+    {
+        var cmd = BeginV2Draw(twin, program, mesh, Pipeline(program.Handle, mesh.LayoutFor(true, false), twoSided), Matrix4x4.Identity, albedo, textures,
+            skinned: false, instanced: true, out var streams);
+        _slices[0] = instances;
+        cmd.BindVertexBuffers(streams, _slices.AsSpan(0, 1));
+        if (mesh.IndexCount > 0) cmd.DrawIndexedIndirect(args);
+        else cmd.DrawIndirect(args);
+        DeviceDraws++;
+        return 1;
     }
 
     /// <summary><see cref="DrawInstanced"/> with the program's v2 twin: one draw record for the batch, the instances in their stream.</summary>

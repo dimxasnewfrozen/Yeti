@@ -64,7 +64,7 @@ internal sealed partial class MeshDraw
     private bool UsesCulled(V2Twin twin, MeshGpu mesh, in PipelineDesc pipeline, Color albedo, out MeshletGpu meshlets)
     {
         meshlets = mesh.Meshlets!;
-        return !_cullShader.IsNull && !_depthOnly && twin.Kind == V2ProgramKind.Lit && meshlets is { IndexOffset: >= 0, OpaqueColors: true } && albedo.A == 255
+        return !_cullShader.IsNull && !_depthOnly && twin.Kind == V2ProgramKind.Lit && ReferenceEquals(twin.DrawInterface, LitInterface2.Mesh) && meshlets is { IndexOffset: >= 0, OpaqueColors: true } && albedo.A == 255
             && pipeline.Primitive == Primitive.Triangles && Meshlets is { Enabled: true } && _v2!.Device2.Caps2.Has(GpuFeatures2.DrawIndirectCount);
     }
 

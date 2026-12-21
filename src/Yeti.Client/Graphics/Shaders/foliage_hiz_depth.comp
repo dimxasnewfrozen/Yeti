@@ -5,6 +5,11 @@
 // M22 S4: shared with the screen-space reflections, which build the nearest depth of 1×1 blocks (block, nearest).
 layout(local_size_x = 8, local_size_y = 8) in;
 
+#ifdef YETI_V2
+// M23b B5a: the v2 kernel (KernelTwin): its values and the depth from the record, level 0 through the heap at its v1 slot.
+layout(set = 0, binding = 2, r32f) uniform writeonly image2D yetiHiZLevels[];
+#define level0 (yetiHiZLevels[yetiDraw.yetiImages[0]])
+#else
 uniform sampler2D sceneDepth;
 layout(r32f, binding = 0) writeonly uniform image2D level0;
 
@@ -13,6 +18,7 @@ uniform ivec2 size;             // level 0's size
 uniform mat4 inverseProjection; // the projection it was drawn with, inverted (raylib order)
 uniform int block;              // texels per side of a level-0 texel (0: 4, the foliage's)
 uniform int nearest;            // 1: the nearest depth (reflections), 0: the farthest (occlusion culling)
+#endif
 
 float linearDepth(float d)
 {

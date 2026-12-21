@@ -8,14 +8,38 @@
 // tint with the crossfade code in alpha, a zero bone offset), read by the lit and depth programs as instance streams.
 layout(local_size_x = 64) in;
 
+#ifdef YETI_V2
+// M23b B5a: the v2 kernel (KernelTwin): its values from the record, the buffers and the Hi-Z levels through the heap at
+// their v1 slots.
+#include "yeti_v2_draw.glsl"
+layout(set = 0, binding = 3, std430) readonly buffer YetiFoliageFloats { float values[]; } yetiFoliageFloats[];
+#define heights (yetiFoliageFloats[yetiDraw.yetiBuffers[0]].values)
+#define splat (yetiFoliageFloats[yetiDraw.yetiBuffers[1]].values)
+#define densityMap (yetiFoliageFloats[yetiDraw.yetiBuffers[2]].values)
+#else
 layout(std430, binding = 0) readonly buffer Heights { float heights[]; };
 layout(std430, binding = 1) readonly buffer Splat { float splat[]; };
 layout(std430, binding = 2) readonly buffer DensityMap { float densityMap[]; };
+#endif
 struct Slot
 {
     mat4 pre;   // applied before the instance matrix (a model level's root transform)
     uvec4 info; // x: first instance, y: capacity, z: tint (RGBA8, the alpha replaced by the code), w: unused
 };
+#ifdef YETI_V2
+layout(set = 0, binding = 3, std430) readonly buffer YetiFoliageSlots { Slot slots[]; } yetiFoliageSlots[];
+layout(set = 0, binding = 3, std430) buffer YetiFoliageWords { uint data[]; } yetiFoliageWords[];
+#define slots (yetiFoliageSlots[yetiDraw.yetiBuffers[3]].slots)
+#define counters (yetiFoliageWords[yetiDraw.yetiBuffers[4]].data)
+#define words (yetiFoliageWords[yetiDraw.yetiBuffers[5]].data)
+layout(set = 0, binding = 2, r32f) uniform readonly image2D yetiHiZLevels[];
+#define hiz0 (yetiHiZLevels[yetiDraw.yetiImages[0]])
+#define hiz1 (yetiHiZLevels[yetiDraw.yetiImages[1]])
+#define hiz2 (yetiHiZLevels[yetiDraw.yetiImages[2]])
+#define hiz3 (yetiHiZLevels[yetiDraw.yetiImages[3]])
+#define hiz4 (yetiHiZLevels[yetiDraw.yetiImages[4]])
+#define hiz5 (yetiHiZLevels[yetiDraw.yetiImages[5]])
+#else
 layout(std430, binding = 3) readonly buffer Slots { Slot slots[]; };
 layout(std430, binding = 4) buffer Counters { uint counters[]; };
 layout(std430, binding = 5) buffer Instances { uint words[]; };
@@ -26,7 +50,9 @@ layout(r32f, binding = 2) readonly uniform image2D hiz2;
 layout(r32f, binding = 3) readonly uniform image2D hiz3;
 layout(r32f, binding = 4) readonly uniform image2D hiz4;
 layout(r32f, binding = 5) readonly uniform image2D hiz5;
+#endif
 
+#ifndef YETI_V2
 // The camera.
 uniform vec4 frustum[6];        // inward planes: xyz normal, w distance
 uniform vec4 eye;               // xyz position, w: the projection scale (|P22|) for the screen-size metric
@@ -68,6 +94,7 @@ uniform mat4 hizView;
 uniform vec4 hizUvRect;         // the camera's viewport in the depth texture: uv offset xy, scale zw
 uniform vec4 hizTexels;         // xy: the depth texture's size, zw: the viewport's first texel
 uniform ivec2 hizSize0;         // level 0's size (texels; each covers 4×4 depth texels)
+#endif
 
 uint lowbias(uint x)
 {

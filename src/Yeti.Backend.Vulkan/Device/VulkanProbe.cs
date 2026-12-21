@@ -198,6 +198,7 @@ internal static unsafe class VulkanProbe
             UpdateUnusedWhilePending = is12 && f12.descriptorBindingUpdateUnusedWhilePending,
             BufferDeviceAddress = is12 && f12.bufferDeviceAddress,
             DrawIndirectCount = is12 && f12.drawIndirectCount,
+            DrawIndirectFirstInstance = features.features.drawIndirectFirstInstance,
             TimelineSemaphore = is12 && f12.timelineSemaphore,
             ScalarBlockLayout = is12 && f12.scalarBlockLayout,
             UniformBufferStandardLayout = is12 && f12.uniformBufferStandardLayout,

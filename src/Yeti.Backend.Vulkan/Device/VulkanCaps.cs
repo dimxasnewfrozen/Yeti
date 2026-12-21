@@ -75,6 +75,9 @@ internal enum NativeCaps
 
     /// <summary><c>VK_EXT_memory_budget</c>, through VMA's budget queries.</summary>
     MemoryBudget = 1 << 8,
+
+    /// <summary><c>drawIndirectFirstInstance</c> (M23b B5a).</summary>
+    IndirectFirstInstance = 1 << 9,
 }
 
 /// <summary>
@@ -112,6 +115,7 @@ internal readonly record struct VulkanCaps(
         if (HasBindless(device)) flags |= NativeCaps.Bindless;
         if (device.BufferDeviceAddress) flags |= NativeCaps.DeviceAddress;
         if (device.DrawIndirectCount) flags |= NativeCaps.DrawIndirectCount;
+        if (device.DrawIndirectFirstInstance) flags |= NativeCaps.IndirectFirstInstance;
         if (device.MeshShader) flags |= NativeCaps.MeshShaders;
         // Both RT flags need acceleration structures, and AS building needs device addresses.
         var accel = device.AccelerationStructure && device.BufferDeviceAddress;

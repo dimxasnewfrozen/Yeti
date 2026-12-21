@@ -97,6 +97,9 @@ internal sealed record VulkanFeatureSet
     /// <summary><c>drawIndirectCount</c>.</summary>
     public bool DrawIndirectCount { get; init; }
 
+    /// <summary><c>drawIndirectFirstInstance</c> (core, optional; M23b B5a: indirect arguments may start past instance 0).</summary>
+    public bool DrawIndirectFirstInstance { get; init; }
+
     /// <summary><c>timelineSemaphore</c>.</summary>
     public bool TimelineSemaphore { get; init; }
 
