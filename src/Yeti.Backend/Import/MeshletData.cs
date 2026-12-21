@@ -81,9 +81,6 @@ internal sealed class MeshletData
     /// <summary>Whether the data came from the model file (meshoptimizer at import) rather than the load-time builder.</summary>
     public bool Imported { get; }
 
-    /// <summary>The device side once a client uploaded it, else null.</summary>
-    public MeshletGpu? Gpu { get; set; }
-
     /// <summary>
     /// Checks the data against a mesh of <paramref name="vertexCount"/> vertices: offsets and counts in range, every
     /// vertex index below the count, every corner below its meshlet's vertex count, the limits respected. A file's stream
@@ -164,21 +161,24 @@ internal sealed class MeshletData
     }
 }
 
-/// <summary>The device side of a mesh's meshlets (D-077 A7): one storage buffer each for the records, vertices and triangles.</summary>
+/// <summary>
+/// The device side of a mesh's meshlets (D-077 A7): one storage buffer (the client's meshlet buffer: the meshlets and the
+/// vertex attributes the mesh shader reads), so one heap slot per mesh.
+/// </summary>
 internal sealed class MeshletGpu
 {
-    /// <summary>The <see cref="MeshletRecord"/>s.</summary>
-    public GpuBuffer Meshlets;
-
-    /// <summary>The meshlets' vertex indices.</summary>
-    public GpuBuffer Vertices;
-
-    /// <summary>The meshlets' triangles.</summary>
-    public GpuBuffer Triangles;
+    /// <summary>The meshlet buffer.</summary>
+    public GpuBuffer Buffer;
 
     /// <summary>How many meshlets.</summary>
     public int Count;
 
-    /// <summary>The largest triangle count of any meshlet (sizes the compute fallback's per-meshlet index range).</summary>
-    public int MaxTriangles;
+    /// <summary>Whether they came from the model file (meshoptimizer at import) rather than the load-time builder.</summary>
+    public bool Imported;
+
+    /// <summary>The CPU data the buffer was made from (the CPU statistics' culling reference reads it).</summary>
+    public MeshletData? Cpu;
+
+    /// <summary>Whether every vertex colour is opaque (alpha 255, or no colours): only then may the triangles draw in any order.</summary>
+    public bool OpaqueColors;
 }

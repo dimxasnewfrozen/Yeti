@@ -99,6 +99,8 @@ internal sealed unsafe partial class VulkanGpuDevice
     {
         _device.Destroy(program.Vertex);
         _device.Destroy(program.Fragment);
+        _device.Destroy(program.Task);
+        _device.Destroy(program.Mesh);
         if (!program.V2) _device.Destroy(program.Layout); // v2 programs share contract v2's one layout
     }
 
@@ -162,7 +164,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         if (record.Natives[index].IsNotNull) return record.Natives[index];
         var desc = record.Desc;
         var program = record.Program;
-        var streams = desc.Layout.Streams;
+        var streams = program.MeshProgram ? VertexLayout.Empty.Streams : desc.Layout.Streams; // M23 A7: mesh programs fetch their own vertices
 
         const int maxLocations = 32;
         var bindings = stackalloc VkVertexInputBindingDescription[VertexLayout.MaxStreams + 1];
@@ -188,7 +190,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         }
         var defaultsSlot = streams.Count;
         var usesDefaults = false;
-        foreach (var input in program.Reflection.Inputs)
+        foreach (var input in program.MeshProgram ? [] : program.Reflection.Inputs)
         {
             if ((uint)input.Location >= maxLocations || fed[input.Location]) continue;
             var integer = input.Name is "vertexBoneIndices" or "vertexBoneIds"; // uvec4 inputs (Sdl3ShaderRewrites)
@@ -267,16 +269,23 @@ internal sealed unsafe partial class VulkanGpuDevice
         VkPipeline native;
         fixed (byte* main = "main"u8)
         {
-            var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.Vertex, module = program.Vertex, pName = main };
-            stages[1] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.Fragment, module = program.Fragment, pName = main };
+            var stages = stackalloc VkPipelineShaderStageCreateInfo[3];
+            uint stageCount = 0;
+            if (program.MeshProgram)
+            {
+                // M23 A7: task (optional) and mesh stages instead of the vertex stage; no vertex input or input assembly.
+                if (program.Task.IsNotNull) stages[stageCount++] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.TaskEXT, module = program.Task, pName = main };
+                stages[stageCount++] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.MeshEXT, module = program.Mesh, pName = main };
+            }
+            else stages[stageCount++] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.Vertex, module = program.Vertex, pName = main };
+            stages[stageCount++] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.Fragment, module = program.Fragment, pName = main };
             var info = new VkGraphicsPipelineCreateInfo
             {
                 pNext = &rendering,
-                stageCount = 2,
+                stageCount = stageCount,
                 pStages = stages,
-                pVertexInputState = &vertexInput,
-                pInputAssemblyState = &assembly,
+                pVertexInputState = program.MeshProgram ? null : &vertexInput,
+                pInputAssemblyState = program.MeshProgram ? null : &assembly,
                 pViewportState = &viewport,
                 pRasterizationState = &rasterization,
                 pMultisampleState = &multisample,

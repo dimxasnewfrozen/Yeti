@@ -146,6 +146,113 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
             Sdl3ShaderOrigin.Compiled);
     }
 
+    /// <summary>The mesh-shader compiler options (M23 A7), as they enter the cache key.</summary>
+    public const string MeshOptions = "glsl460;mesh;vulkan1.3;spv1.6;SpvRules|VulkanRules;link+MapIO;opt;contract-v2";
+
+    /// <summary>
+    /// Compiles a prepared mesh-shader program (M23 A7: the task stage, if any, the mesh stage and the fragment stage, from
+    /// <see cref="ShaderInterface2.PrepareMesh"/> and <see cref="ShaderInterface2.Prepare"/>): from the native seed or the
+    /// disk cache when they have it, else with glslang (and stored). The mesh and fragment stages are stored as a program
+    /// (the mesh stage in the vertex slot), the task stage as a compute-format entry under <see cref="TaskKey"/>.
+    /// </summary>
+    public NativeMeshResult CompileMesh(string? task, string mesh, string fragment, string? name)
+    {
+        var key = MeshKey(task, mesh, fragment);
+        var taskKey = TaskKey(key);
+        if (Seed != null && Seed.TryGet(key, out var seeded) && seeded.Target == Sdl3ShaderTarget.Vulkan)
+        {
+            Sdl3CompiledCompute? seededTask = null;
+            if (task == null || Seed.TryGetCompute(taskKey, out seededTask))
+                return new NativeMeshResult(new NativeMeshProgram(seededTask?.Code, seeded.Vertex.Code, seeded.Fragment.Code), "", Sdl3ShaderOrigin.Seed);
+        }
+        if (Cache != null && Cache.TryGet(key, out var cached, out var origin) && cached.Target == Sdl3ShaderTarget.Vulkan)
+        {
+            if (task == null) return new NativeMeshResult(new NativeMeshProgram(null, cached.Vertex.Code, cached.Fragment.Code), "", origin);
+            if (Cache.TryGetCompute(taskKey, out var cachedTask) && cachedTask.Target == Sdl3ShaderTarget.Vulkan)
+                return new NativeMeshResult(new NativeMeshProgram(cachedTask.Code, cached.Vertex.Code, cached.Fragment.Code), "", origin);
+        }
+        var result = CompileMeshUncached(task, mesh, fragment, name);
+        if (result.Program is { } program && Cache != null)
+        {
+            var (stored, storedTask) = ToEntries(program);
+            Cache.Put(key, stored);
+            if (storedTask != null) Cache.PutCompute(taskKey, storedTask);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// A mesh program as the seed and the cache store it: the mesh and fragment stages as a program (the mesh stage in the
+    /// vertex slot) and the task stage, if any, in the compute format.
+    /// </summary>
+    internal static (Sdl3CompiledProgram Program, Sdl3CompiledCompute? Task) ToEntries(NativeMeshProgram program)
+    {
+        var reflection = ShaderReflection.FromLayout([], 0, [], []);
+        var stored = new Sdl3CompiledProgram(new Sdl3CompiledStage(program.Mesh, [], 0), new Sdl3CompiledStage(program.Fragment, [], 0), reflection, Sdl3ShaderTarget.Vulkan);
+        var task = program.Task == null ? null
+            : new Sdl3CompiledCompute(program.Task, Sdl3CompiledStage.SpirvEntryPoint, [], [], [], [], [], 0, ShaderReflection.FromLayout([], 0, [], [], [], (1, 1, 1)),
+                Sdl3ShaderTarget.Vulkan);
+        return (stored, task);
+    }
+
+    /// <summary>The cache key of a prepared mesh program (SHA-256 hex over its own prefix, the target, the compiler and the three sources).</summary>
+    public static string MeshKey(string? task, string mesh, string fragment) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+        "yeti-native-mesh\n" + Sdl3ShaderCompiler.TargetKey(Sdl3ShaderTarget.Vulkan) + "\n" + Sdl3ShaderCompiler.CompilerVersion + "\n" + MeshOptions + "\n"
+        + (task ?? "") + "\0" + mesh + "\0" + fragment)));
+
+    /// <summary>The key the task stage of the mesh program under <paramref name="meshKey"/> is stored under.</summary>
+    public static string TaskKey(string meshKey) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("yeti-native-task\n" + meshKey)));
+
+    /// <summary>Compiles a prepared mesh program with glslang, without any cache: one linked program, so the mesh outputs and fragment inputs match by name.</summary>
+    public static NativeMeshResult CompileMeshUncached(string? task, string mesh, string fragment, string? name)
+    {
+        name ??= "mesh program";
+        if (string.IsNullOrWhiteSpace(mesh) || string.IsNullOrWhiteSpace(fragment)) return FailMesh($"{name}: a stage has no source.");
+        GL.Shader? ts = null;
+        try
+        {
+            if (task != null && (ts = Parse(task, GL.ShaderStage.Task, out var taskError)) == null) return FailMesh($"{name}: task stage: {taskError}");
+            using var ms = Parse(mesh, GL.ShaderStage.Mesh, out var error);
+            if (ms == null) return FailMesh($"{name}: mesh stage: {error}");
+            using var fs = Parse(fragment, GL.ShaderStage.Fragment, out error);
+            if (fs == null) return FailMesh($"{name}: fragment stage: {error}");
+            uint[] taskWords = [], meshWords, fragmentWords;
+            using (var program = new GL.Program())
+            {
+                if (ts != null) program.AddShader(ts);
+                program.AddShader(ms);
+                program.AddShader(fs);
+                if (!program.Link(Messages)) return FailMesh($"{name}: link: " + Log(program.GetInfoLog(), program.GetDebugLog()));
+                using var mapper = new GL.Mapper();
+                using var resolver = new GL.Resolver(program, GL.ShaderStage.Mesh);
+                if (!program.MapIO(mapper, resolver)) return FailMesh($"{name}: I/O mapping: " + Log(program.GetInfoLog(), program.GetDebugLog()));
+                var options = new GL.SPIRVOptions { disableOptimizer = false, optimizeSize = false, generateDebugInfo = false, stripDebugInfo = false };
+                if ((ts != null && (!program.GenerateSPIRV(out taskWords, GL.ShaderStage.Task, options) || taskWords.Length == 0))
+                    || !program.GenerateSPIRV(out meshWords, GL.ShaderStage.Mesh, options) || !program.GenerateSPIRV(out fragmentWords, GL.ShaderStage.Fragment, options)
+                    || meshWords.Length == 0 || fragmentWords.Length == 0)
+                    return FailMesh($"{name}: SPIR-V generation: " + program.GetSPIRVMessages());
+            }
+            try
+            {
+                if (ts != null && Interface(SpirvReflector.Reflect(taskWords), "task") is { } wrongTask) return FailMesh($"{name}: {wrongTask}");
+                if ((Interface(SpirvReflector.Reflect(meshWords), "mesh") ?? Interface(SpirvReflector.Reflect(fragmentWords), "fragment")) is { } wrong)
+                    return FailMesh($"{name}: {wrong}");
+            }
+            catch (InvalidDataException e)
+            {
+                return FailMesh($"{name}: {e.Message}");
+            }
+            byte[] Bytes(uint[] words) => MemoryMarshal.AsBytes(words.AsSpan()).ToArray();
+            return new NativeMeshResult(new NativeMeshProgram(ts != null ? Bytes(taskWords) : null, Bytes(meshWords), Bytes(fragmentWords)), "", Sdl3ShaderOrigin.Compiled);
+        }
+        finally
+        {
+            ts?.Dispose();
+        }
+    }
+
+    private static NativeMeshResult FailMesh(string log) => new(null, log, Sdl3ShaderOrigin.Failed);
+
     /// <summary>
     /// What is wrong with a stage's interface for contract v2's one pipeline layout, or null: every descriptor is one of the
     /// heap's four arrays or the frame block, and the push constants fit in 128 B.
@@ -207,4 +314,14 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
     private static Sdl3ShaderResult Fail(string log) => new(null, log, Sdl3ShaderOrigin.Failed);
 
     private static Sdl3ComputeResult FailCompute(string log) => new(null, log, Sdl3ShaderOrigin.Failed);
+}
+
+/// <summary>A compiled mesh-shader program (M23 A7): SPIR-V 1.6 of the task stage (or null), the mesh stage and the fragment stage.</summary>
+internal sealed record NativeMeshProgram(byte[]? Task, byte[] Mesh, byte[] Fragment);
+
+/// <summary>The outcome of <see cref="NativeShaderCompiler.CompileMesh"/>: the program, or null with the log.</summary>
+internal readonly record struct NativeMeshResult(NativeMeshProgram? Program, string Log, Sdl3ShaderOrigin Origin)
+{
+    /// <summary>Whether it compiled.</summary>
+    public bool Ok => Program != null;
 }

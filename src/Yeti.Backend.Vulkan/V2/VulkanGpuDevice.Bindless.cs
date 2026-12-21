@@ -15,7 +15,8 @@ namespace Yeti.Backend.Vulkan;
 /// </summary>
 internal sealed unsafe partial class VulkanGpuDevice
 {
-    private const VkShaderStageFlags PushStages = VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment | VkShaderStageFlags.Compute;
+    /// <summary>The stages contract v2's push constants and heap reach: vertex, fragment, compute, and task and mesh with mesh shaders (M23 A7).</summary>
+    private VkShaderStageFlags _pushStages = VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment | VkShaderStageFlags.Compute;
 
     private BindlessHeap _heap = null!;
     private VkPipelineLayout _layout2;
@@ -33,6 +34,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     private bool _pushDirty = true, _frameDirty = true;
     private (int Chunk, uint Offset) _frameSlice = (-1, 0);
     private bool _graphicsSetsV2, _computeSetsV2, _pushValid;
+    private bool _meshShaders; // M23 A7: VK_EXT_mesh_shader is on: task and mesh stages in the layout and barriers
 
     /// <summary>The bindless heap (tests read its allocators).</summary>
     internal BindlessHeap Heap => _heap;
@@ -43,9 +45,11 @@ internal sealed unsafe partial class VulkanGpuDevice
     /// <summary>Creates the heap, the one pipeline layout and the full tier's compiler (before any resource exists).</summary>
     private void InitBindless(in DeviceOptions options)
     {
-        _heap = new BindlessHeap(_api, HeapCapacity.For(_device.Features, options.HeapTextures, options.HeapSamplers, options.HeapBuffers));
+        var meshShaders = _meshShaders = _device.Caps.Has(NativeCaps.MeshShaders);
+        if (meshShaders) _pushStages |= VkShaderStageFlags.TaskEXT | VkShaderStageFlags.MeshEXT;
+        _heap = new BindlessHeap(_api, HeapCapacity.For(_device.Features, options.HeapTextures, options.HeapSamplers, options.HeapBuffers), meshShaders);
         var sets = stackalloc VkDescriptorSetLayout[2] { _heap.Layout, SetLayout(SetShape.Uniform) };
-        var push = new VkPushConstantRange { stageFlags = PushStages, offset = 0, size = PushConstants.Bytes };
+        var push = new VkPushConstantRange { stageFlags = _pushStages, offset = 0, size = PushConstants.Bytes };
         var info = new VkPipelineLayoutCreateInfo { setLayoutCount = 2, pSetLayouts = sets, pushConstantRangeCount = 1, pPushConstantRanges = &push };
         VkPipelineLayout layout;
         VulkanDevice.Check(_api.vkCreatePipelineLayout(&info, &layout), "vkCreatePipelineLayout (contract v2)");
@@ -139,6 +143,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     /// <inheritdoc />
     public ShaderResult CreateShader2(in ShaderDesc2 desc)
     {
+        if (desc.IsMesh) return CreateMeshShader2(desc);
         var prepared = new ShaderDesc(
             ShaderInterface2.Prepare(desc.VertexSource, ShaderStage.Vertex, desc.Defines, desc.Include, ShaderTarget2.Full),
             ShaderInterface2.Prepare(desc.FragmentSource, ShaderStage.Fragment, desc.Defines, desc.Include, ShaderTarget2.Full), desc.Name);
@@ -149,6 +154,27 @@ internal sealed unsafe partial class VulkanGpuDevice
         program.Vertex = CreateModule(compiled.Vertex.Code);
         program.Fragment = CreateModule(compiled.Fragment.Code);
         return new ShaderResult(new GpuShader(_shaders.Add(program)), compiled.Reflection, "");
+    }
+
+    /// <summary>
+    /// A mesh-shader program (M23 A7): the task (optional), mesh and fragment stages compiled as one linked program by the
+    /// native toolchain (seeded and cached), with contract v2's one layout.
+    /// </summary>
+    private ShaderResult CreateMeshShader2(in ShaderDesc2 desc)
+    {
+        if (!_meshShaders) return new ShaderResult(default, null, $"{desc.Name}: this GPU has no mesh shaders (VK_EXT_mesh_shader).");
+        var task = desc.TaskSource == null ? null : ShaderInterface2.PrepareMesh(desc.TaskSource, task: true, desc.Defines, desc.Include);
+        var mesh = ShaderInterface2.PrepareMesh(desc.MeshSource!, task: false, desc.Defines, desc.Include);
+        var fragment = ShaderInterface2.Prepare(desc.FragmentSource, ShaderStage.Fragment, desc.Defines, desc.Include, ShaderTarget2.Full);
+        var result = _native.CompileMesh(task, mesh, fragment, desc.Name);
+        if (!result.Ok) return new ShaderResult(default, null, result.Log);
+        var compiled = result.Program!;
+        var reflection = ShaderReflection.FromLayout([], 0, [], []);
+        var program = new ShimProgram { Reflection = reflection, V2 = true, MeshProgram = true, Layout = _layout2, Shadow = new byte[16] };
+        if (compiled.Task != null) program.Task = CreateModule(compiled.Task);
+        program.Mesh = CreateModule(compiled.Mesh);
+        program.Fragment = CreateModule(compiled.Fragment);
+        return new ShaderResult(new GpuShader(_shaders.Add(program)), reflection, "");
     }
 
     /// <inheritdoc />
@@ -206,6 +232,26 @@ internal sealed unsafe partial class VulkanGpuDevice
 
     /// <inheritdoc />
     void ICommandListV2.UseHeap(ReadOnlySpan<HeapUse> uses) => CheckHeapUses(uses);
+
+    /// <inheritdoc />
+    /// <remarks>M23 A7: <c>vkCmdDrawMeshTasksEXT</c> with the bound mesh-shader program.</remarks>
+    public void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1)
+    {
+        if (!_meshShaders) throw new NotSupportedException("DrawMeshTasks: this device has no mesh shaders.");
+        if (_pipeline is not { Program.MeshProgram: true }) throw new InvalidOperationException("DrawMeshTasks needs a mesh-shader program's pipeline bound.");
+        PrepareDraw(false, 0);
+        _api.vkCmdDrawMeshTasksEXT(_cmd, (uint)groupsX, (uint)groupsY, (uint)groupsZ);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>M23 A7: <c>vkCmdDrawIndexedIndirectCount</c> (Vulkan 1.2, baseline on the native device).</remarks>
+    public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws)
+    {
+        var (buffer, offset) = IndirectBuffer(args, "DrawIndexedIndirectCount");
+        var (countBuffer, countOffset) = IndirectBuffer(count, "DrawIndexedIndirectCount (count)");
+        PrepareDraw(true, 0);
+        _api.vkCmdDrawIndexedIndirectCount(_cmd, buffer, offset, countBuffer, countOffset, (uint)Math.Max(0, maxDraws), Backend.IndirectArgs.DrawIndexedBytes);
+    }
 
     /// <inheritdoc />
     /// <remarks>The ring chunk's mapped memory.</remarks>
@@ -312,7 +358,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         }
         if (_pushDirty || !_pushValid)
         {
-            fixed (byte* push = _push) _api.vkCmdPushConstants(_cmd, _layout2, PushStages, 0, PushConstants.Bytes, push);
+            fixed (byte* push = _push) _api.vkCmdPushConstants(_cmd, _layout2, _pushStages, 0, PushConstants.Bytes, push);
             _pushDirty = false;
             _pushValid = true;
         }

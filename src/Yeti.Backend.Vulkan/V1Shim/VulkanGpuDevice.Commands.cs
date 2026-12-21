@@ -508,7 +508,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
             _fragmentSetBound = default;
             _uniformsBound = null;
         }
-        var streams = pipeline.Desc.Layout.Streams;
+        var streams = program.MeshProgram ? VertexLayout.Empty.Streams : pipeline.Desc.Layout.Streams; // M23 A7: mesh programs have no vertex input
         for (var s = 0; s < streams.Count; s++)
         {
             var (buffer, offset) = _vertexWanted[s];

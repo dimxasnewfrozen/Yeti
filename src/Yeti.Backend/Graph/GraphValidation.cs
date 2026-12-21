@@ -172,6 +172,17 @@ internal sealed class CheckedEncoder(RenderGraph graph) : ICommandEncoder
     }
 
     /// <inheritdoc />
+    public void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1) => _inner.DrawMeshTasks(groupsX, groupsY, groupsZ);
+
+    /// <inheritdoc />
+    public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws)
+    {
+        graph.CheckDeclared(args.Buffer, "DrawIndexedIndirectCount");
+        graph.CheckDeclared(count.Buffer, "DrawIndexedIndirectCount");
+        _inner.DrawIndexedIndirectCount(args, count, maxDraws);
+    }
+
+    /// <inheritdoc />
     public void BindComputePipeline(GpuComputePipeline pipeline) => _inner.BindComputePipeline(pipeline);
 
     /// <inheritdoc />

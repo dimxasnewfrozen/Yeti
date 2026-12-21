@@ -71,9 +71,9 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
                 {
                     buffers[bufferCount++] = new VkBufferMemoryBarrier2
                     {
-                        srcStageMask = GraphVk.Stage(b.SrcStage),
+                        srcStageMask = GraphVk.Stage(b.SrcStage, _meshShaders),
                         srcAccessMask = GraphVk.Access(b.SrcAccess),
-                        dstStageMask = GraphVk.Stage(b.DstStage),
+                        dstStageMask = GraphVk.Stage(b.DstStage, _meshShaders),
                         dstAccessMask = GraphVk.Access(b.DstAccess),
                         srcQueueFamilyIndex = QueueFamilyIgnored,
                         dstQueueFamilyIndex = QueueFamilyIgnored,
@@ -85,8 +85,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
                 }
                 var t = _textures.Get(b.Texture.Value);
                 var to = GraphVk.Layout(b.To);
-                images[imageCount++] = ImageBarrier(t, new Transition(GraphVk.Layout(b.From), to, GraphVk.Stage(b.SrcStage), GraphVk.Access(b.SrcAccess),
-                    GraphVk.Stage(b.DstStage), GraphVk.Access(b.DstAccess)));
+                images[imageCount++] = ImageBarrier(t, new Transition(GraphVk.Layout(b.From), to, GraphVk.Stage(b.SrcStage, _meshShaders), GraphVk.Access(b.SrcAccess),
+                    GraphVk.Stage(b.DstStage, _meshShaders), GraphVk.Access(b.DstAccess)));
                 t.Layout = to;
             }
             var dependency = new VkDependencyInfo
@@ -394,6 +394,10 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
         public void DrawIndirect(BufferSlice args, int drawCount = 1) => device.DrawIndirect(args, drawCount);
 
         public void DrawIndexedIndirect(BufferSlice args, int drawCount = 1) => device.DrawIndexedIndirect(args, drawCount);
+
+        public void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1) => device.DrawMeshTasks(groupsX, groupsY, groupsZ);
+
+        public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws) => device.DrawIndexedIndirectCount(args, count, maxDraws);
 
         public void BindComputePipeline(GpuComputePipeline pipeline) => device.BindComputePipeline(pipeline);
 

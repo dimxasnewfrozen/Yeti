@@ -592,6 +592,18 @@ internal sealed class ShimProgram
 
     /// <summary>A contract v2 program (M23 A5): the one pipeline layout (<see cref="Layout"/> is shared, never destroyed with it), no sets of its own.</summary>
     public bool V2;
+
+    /// <summary>
+    /// A mesh-shader program (M23 A7): <see cref="Mesh"/> and <see cref="Fragment"/>, after <see cref="Task"/> when it has one;
+    /// no vertex module, and its pipelines have no vertex input.
+    /// </summary>
+    public bool MeshProgram;
+
+    /// <summary>The task module of a mesh-shader program, if it has one.</summary>
+    public VkShaderModule Task;
+
+    /// <summary>The mesh module of a mesh-shader program.</summary>
+    public VkShaderModule Mesh;
 }
 
 /// <summary>A graphics pipeline: its description, program and the Vulkan pipeline per sample count (1, 2, 4, 8), created on demand.</summary>

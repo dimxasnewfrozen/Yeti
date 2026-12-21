@@ -9,14 +9,18 @@ namespace Yeti.Backend.Vulkan;
 /// </summary>
 internal static class GraphVk
 {
-    /// <summary>The synchronization2 stages of <paramref name="stage"/>.</summary>
-    public static VkPipelineStageFlags2 Stage(GraphStage stage)
+    /// <summary>
+    /// The synchronization2 stages of <paramref name="stage"/>; with <paramref name="meshShaders"/> (M23 A7) the vertex
+    /// shader stage also covers the task and mesh shaders, which read the same heap resources in mesh-shader draws.
+    /// </summary>
+    public static VkPipelineStageFlags2 Stage(GraphStage stage, bool meshShaders = false)
     {
         if ((stage & GraphStage.AllCommands) != 0) return VkPipelineStageFlags2.AllCommands;
         var flags = VkPipelineStageFlags2.None;
         if ((stage & GraphStage.DrawIndirect) != 0) flags |= VkPipelineStageFlags2.DrawIndirect;
         if ((stage & GraphStage.VertexInput) != 0) flags |= VkPipelineStageFlags2.VertexInput;
-        if ((stage & GraphStage.VertexShader) != 0) flags |= VkPipelineStageFlags2.VertexShader;
+        if ((stage & GraphStage.VertexShader) != 0)
+            flags |= VkPipelineStageFlags2.VertexShader | (meshShaders ? VkPipelineStageFlags2.TaskShaderEXT | VkPipelineStageFlags2.MeshShaderEXT : 0);
         if ((stage & GraphStage.FragmentShader) != 0) flags |= VkPipelineStageFlags2.FragmentShader;
         if ((stage & GraphStage.EarlyFragmentTests) != 0) flags |= VkPipelineStageFlags2.EarlyFragmentTests;
         if ((stage & GraphStage.LateFragmentTests) != 0) flags |= VkPipelineStageFlags2.LateFragmentTests;

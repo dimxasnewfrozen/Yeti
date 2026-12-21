@@ -74,6 +74,8 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         PushConstants,
         UseHeap,
         ViewConstants,
+        DrawMeshTasks,
+        DrawIndexedIndirectCount,
     }
 
     private struct Cmd
@@ -488,6 +490,10 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
             case Op.DrawIndirect or Op.DrawIndexedIndirect or Op.DispatchIndirect:
                 if (Dynamic(_slices[c.B].Buffer)) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.Indirect);
                 break;
+            case Op.DrawIndexedIndirectCount: // M23 A7: the commands and their count
+                if (Dynamic(_slices[c.B].Buffer)) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.Indirect);
+                if (Dynamic(_slices[c.B + 1].Buffer)) Declare(b, Buffer(_slices[c.B + 1].Buffer), island ? read : GraphUsage.Indirect);
+                break;
             case Op.UseHeap: // M23 A6c: what v2 draws read through the heap
                 foreach (var u in _heapUses.AsSpan(c.A, c.B))
                 {
@@ -649,6 +655,8 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                 case Op.PushConstants: V2Of(list).PushConstants(_bytes.AsSpan(cmd.B, cmd.C), cmd.A); break;
                 case Op.UseHeap: V2Of(list).UseHeap(_heapUses.AsSpan(cmd.A, cmd.B)); break;
                 case Op.ViewConstants: V2Of(list).SetViewConstants(_bytes.AsSpan(cmd.B, cmd.C)); break;
+                case Op.DrawMeshTasks: V2Of(list).DrawMeshTasks(cmd.A, cmd.B, cmd.C); break;
+                case Op.DrawIndexedIndirectCount: V2Of(list).DrawIndexedIndirectCount(_slices[cmd.B], _slices[cmd.B + 1], cmd.A); break;
             }
         }
     }
@@ -682,6 +690,8 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
             case Op.PushConstants: e.PushConstants(_bytes.AsSpan(cmd.B, cmd.C), cmd.A); break;
             case Op.UseHeap: e.UseHeap(_heapUses.AsSpan(cmd.A, cmd.B)); break;
             case Op.ViewConstants: e.SetViewConstants(_bytes.AsSpan(cmd.B, cmd.C)); break;
+            case Op.DrawMeshTasks: e.DrawMeshTasks(cmd.A, cmd.B, cmd.C); break;
+            case Op.DrawIndexedIndirectCount: e.DrawIndexedIndirectCount(_slices[cmd.B], _slices[cmd.B + 1], cmd.A); break;
             case Op.Timestamp: frame.Timestamp(cmd.A); break;
         }
     }
@@ -920,6 +930,27 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         var start = AddSlices([args]);
         ref var cmd = ref Add(Op.DrawIndexedIndirect);
         (cmd.A, cmd.B) = (drawCount, start);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>M23 A7: replayed as the encoder's (or the native list's) mesh-shader draw.</remarks>
+    public void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1)
+    {
+        RequirePass("DrawMeshTasks");
+        if (!_device.Caps2.Has(GpuFeatures2.MeshShaders)) throw new NotSupportedException("DrawMeshTasks needs GpuFeatures2.MeshShaders.");
+        ref var cmd = ref Add(Op.DrawMeshTasks);
+        (cmd.A, cmd.B, cmd.C) = (groupsX, groupsY, groupsZ);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>M23 A7: both slices are declared indirect reads of the pass when a pass of the frame writes them.</remarks>
+    public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws)
+    {
+        RequirePass("DrawIndexedIndirectCount");
+        if (!_device.Caps2.Has(GpuFeatures2.DrawIndirectCount)) throw new NotSupportedException("DrawIndexedIndirectCount needs GpuFeatures2.DrawIndirectCount.");
+        var start = AddSlices([args, count]);
+        ref var cmd = ref Add(Op.DrawIndexedIndirectCount);
+        (cmd.A, cmd.B) = (maxDraws, start);
     }
 
     private int AddStorage(ReadOnlySpan<StorageBinding> storage)

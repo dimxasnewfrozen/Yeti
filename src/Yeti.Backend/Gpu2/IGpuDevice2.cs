@@ -229,6 +229,21 @@ internal interface ICommandEncoder
     /// <summary>Draws indexed with arguments from a buffer.</summary>
     void DrawIndexedIndirect(BufferSlice args, int drawCount = 1);
 
+    /// <summary>
+    /// Draws a mesh-shader program (M23 A7, D-077: <see cref="ShaderDesc2.MeshSource"/>) with
+    /// <paramref name="groupsX"/> × <paramref name="groupsY"/> × <paramref name="groupsZ"/> task workgroups (mesh workgroups
+    /// when it has no task stage). Needs <see cref="GpuFeatures2.MeshShaders"/> (the full tier).
+    /// </summary>
+    void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1) => throw new NotSupportedException("Mesh shaders are the full tier's (GpuFeatures2.MeshShaders).");
+
+    /// <summary>
+    /// Draws indexed with up to <paramref name="maxDraws"/> commands from <paramref name="args"/>, the count read from
+    /// <paramref name="count"/> (a <c>uint</c>) on the GPU (M23 A7: <c>vkCmdDrawIndexedIndirectCount</c>, the meshlet
+    /// fallback). Both are declared <see cref="GraphUsage.Indirect"/> reads. Needs <see cref="GpuFeatures2.DrawIndirectCount"/>.
+    /// </summary>
+    void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws) =>
+        throw new NotSupportedException("Draw counts from a buffer are the full tier's (GpuFeatures2.DrawIndirectCount).");
+
     /// <summary>Binds a compute pipeline (compute passes).</summary>
     void BindComputePipeline(GpuComputePipeline pipeline);
 
@@ -381,6 +396,18 @@ internal interface ICommandListV2
     /// block at set 1 that a program declares itself (M23 A6c: the lit shaders' per-view lighting). Each pass starts with zeros.
     /// </summary>
     void SetViewConstants(ReadOnlySpan<byte> data);
+
+    /// <summary>
+    /// Draws the bound mesh-shader program in the open render pass (<see cref="ICommandEncoder.DrawMeshTasks"/>; M23 A7). Only
+    /// when <see cref="IGpuDevice2.Caps2"/> has <see cref="GpuFeatures2.MeshShaders"/>.
+    /// </summary>
+    void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1);
+
+    /// <summary>
+    /// Draws indexed with the draw count read from <paramref name="count"/> (<see cref="ICommandEncoder.DrawIndexedIndirectCount"/>;
+    /// M23 A7). Only with <see cref="GpuFeatures2.DrawIndirectCount"/>.
+    /// </summary>
+    void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws);
 }
 
 /// <summary>

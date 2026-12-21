@@ -55,26 +55,30 @@ internal sealed unsafe class BindlessHeap : IDisposable
     private const VkDescriptorBindingFlags Flags =
         VkDescriptorBindingFlags.UpdateAfterBind | VkDescriptorBindingFlags.PartiallyBound | VkDescriptorBindingFlags.UpdateUnusedWhilePending;
 
-    private const VkShaderStageFlags Stages = VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment | VkShaderStageFlags.Compute;
+    private const VkShaderStageFlags BaseStages = VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment | VkShaderStageFlags.Compute;
 
     private readonly VkDeviceApi _api;
     private VkDescriptorPool _pool;
     private VkDescriptorSetLayout _layout;
 
-    /// <summary>Creates the heap's set layout, pool and set on <paramref name="api"/>'s device with <paramref name="capacity"/>.</summary>
-    public BindlessHeap(VkDeviceApi api, HeapCapacity capacity)
+    /// <summary>
+    /// Creates the heap's set layout, pool and set on <paramref name="api"/>'s device with <paramref name="capacity"/>; with
+    /// <paramref name="meshShaders"/> the task and mesh stages see it too (M23 A7).
+    /// </summary>
+    public BindlessHeap(VkDeviceApi api, HeapCapacity capacity, bool meshShaders = false)
     {
         _api = api;
+        var stages = BaseStages | (meshShaders ? VkShaderStageFlags.TaskEXT | VkShaderStageFlags.MeshEXT : VkShaderStageFlags.None);
         Capacity = capacity;
         Textures = new HeapAllocator(capacity.Textures);
         Samplers = new HeapAllocator(capacity.Samplers);
         Buffers = new HeapAllocator(capacity.Buffers);
 
         var bindings = stackalloc VkDescriptorSetLayoutBinding[4];
-        bindings[0] = Binding(ShaderInterface2.TexturesBinding, VkDescriptorType.SampledImage, capacity.Textures);
-        bindings[1] = Binding(ShaderInterface2.SamplersBinding, VkDescriptorType.Sampler, capacity.Samplers);
-        bindings[2] = Binding(ShaderInterface2.ImagesBinding, VkDescriptorType.StorageImage, capacity.Textures);
-        bindings[3] = Binding(ShaderInterface2.BuffersBinding, VkDescriptorType.StorageBuffer, capacity.Buffers);
+        bindings[0] = Binding(ShaderInterface2.TexturesBinding, VkDescriptorType.SampledImage, capacity.Textures, stages);
+        bindings[1] = Binding(ShaderInterface2.SamplersBinding, VkDescriptorType.Sampler, capacity.Samplers, stages);
+        bindings[2] = Binding(ShaderInterface2.ImagesBinding, VkDescriptorType.StorageImage, capacity.Textures, stages);
+        bindings[3] = Binding(ShaderInterface2.BuffersBinding, VkDescriptorType.StorageBuffer, capacity.Buffers, stages);
         var flags = stackalloc VkDescriptorBindingFlags[4] { Flags, Flags, Flags, Flags };
         var bindingFlags = new VkDescriptorSetLayoutBindingFlagsCreateInfo { bindingCount = 4, pBindingFlags = flags };
         var layoutInfo = new VkDescriptorSetLayoutCreateInfo
@@ -104,8 +108,8 @@ internal sealed unsafe class BindlessHeap : IDisposable
         Set = set;
     }
 
-    private static VkDescriptorSetLayoutBinding Binding(int binding, VkDescriptorType type, int count) =>
-        new() { binding = (uint)binding, descriptorType = type, descriptorCount = (uint)count, stageFlags = Stages };
+    private static VkDescriptorSetLayoutBinding Binding(int binding, VkDescriptorType type, int count, VkShaderStageFlags stages) =>
+        new() { binding = (uint)binding, descriptorType = type, descriptorCount = (uint)count, stageFlags = stages };
 
     /// <summary>The arrays' sizes.</summary>
     public HeapCapacity Capacity { get; }

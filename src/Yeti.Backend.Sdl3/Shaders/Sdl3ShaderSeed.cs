@@ -20,7 +20,10 @@ internal sealed record Sdl3SeedProgram(string Name, string Vertex, string Fragme
 /// <param name="Fragment">The fragment stage.</param>
 /// <param name="Defines">Defines both stages get.</param>
 /// <param name="Include">Resolves its <c>#include</c>s as the engine does when it creates it (M23 A6c: the mesh programs' generated includes); null: only <c>yeti.glsl</c>.</param>
-internal sealed record NativeSeedProgram(string Name, string Vertex, string Fragment, string Defines = "", Func<string, string?>? Include = null);
+/// <param name="Mesh">M23 A7: a mesh-shader program's mesh stage (<see cref="ShaderDesc2.MeshSource"/>; <paramref name="Vertex"/> unused).</param>
+/// <param name="Task">M23 A7: its task stage, if any.</param>
+internal sealed record NativeSeedProgram(string Name, string Vertex, string Fragment, string Defines = "", Func<string, string?>? Include = null, string? Mesh = null,
+    string? Task = null);
 
 /// <summary>
 /// The cache seed (docs/design/sdl3-backend.md 3.3): the engine's default programs compiled ahead of time, embedded in
@@ -97,6 +100,25 @@ internal sealed class Sdl3ShaderSeed
     }
 
     /// <summary>
+    /// The task stage stored under <paramref name="key"/> (M23 A7: a mesh program's, in the compute format,
+    /// <see cref="NativeShaderCompiler.TaskKey"/>).
+    /// </summary>
+    public bool TryGetCompute(string key, out Sdl3CompiledCompute shader)
+    {
+        shader = null!;
+        if (!_byKey.TryGetValue(key, out var value)) return false;
+        try
+        {
+            shader = Sdl3CompiledCompute.Deserialize(value);
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// The <see cref="ShaderDesc"/> the client creates for <paramref name="program"/> on SDL3:
     /// <see cref="ShaderPreprocessor.InjectDefines"/> of the vertex defines, then <see cref="ShaderPreprocessor.Prepare"/>
     /// of both stages with <paramref name="include"/> and <see cref="GpuConventions.Sdl3"/>.
@@ -133,6 +155,29 @@ internal sealed class Sdl3ShaderSeed
     }
 
     /// <summary>
+    /// A mesh-shader program's seed entries (M23 A7): the mesh and fragment stages under its name and
+    /// <see cref="NativeShaderCompiler.MeshKey"/>, its task stage under "<c>name (task)</c>" and
+    /// <see cref="NativeShaderCompiler.TaskKey"/>, as <see cref="NativeShaderCompiler.CompileMesh"/> looks them up.
+    /// </summary>
+    private static void AddMesh(SortedDictionary<string, (string, byte[])> byName, NativeSeedProgram p, List<string> errors)
+    {
+        var task = p.Task == null ? null : ShaderInterface2.PrepareMesh(p.Task, task: true, p.Defines, p.Include);
+        var mesh = ShaderInterface2.PrepareMesh(p.Mesh!, task: false, p.Defines, p.Include);
+        var fragment = ShaderInterface2.Prepare(p.Fragment, ShaderStage.Fragment, p.Defines, p.Include, ShaderTarget2.Full);
+        var result = NativeShaderCompiler.CompileMeshUncached(task, mesh, fragment, p.Name);
+        if (result.Program == null)
+        {
+            errors.Add(result.Log);
+            return;
+        }
+        var key = NativeShaderCompiler.MeshKey(task, mesh, fragment);
+        var (program, taskEntry) = NativeShaderCompiler.ToEntries(result.Program);
+        if (!byName.TryAdd(p.Name, (key, program.Serialize()))) errors.Add($"Two native seed programs are called '{p.Name}'.");
+        if (taskEntry != null && !byName.TryAdd(p.Name + " (task)", (NativeShaderCompiler.TaskKey(key), taskEntry.Serialize())))
+            errors.Add($"Two native seed programs are called '{p.Name} (task)'.");
+    }
+
+    /// <summary>
     /// A full-tier program as the native device creates it: <see cref="ShaderInterface2.Prepare"/> for
     /// <see cref="ShaderTarget2.Full"/>, each stage, as <c>CreateShader2</c> does.
     /// </summary>
@@ -164,6 +209,11 @@ internal sealed class Sdl3ShaderSeed
         var byName = new SortedDictionary<string, (string, byte[])>(StringComparer.Ordinal);
         foreach (var p in programs)
         {
+            if (p.Mesh != null)
+            {
+                AddMesh(byName, p, errors);
+                continue;
+            }
             var desc = PrepareNative(p);
             var result = NativeShaderCompiler.CompileUncached(desc);
             if (result.Program == null) errors.Add(result.Log);
