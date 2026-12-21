@@ -56,6 +56,15 @@ jobs:
       - name: Build the FBX native library (Linux, gcc)
         if: runner.os == 'Linux'
         run: bash native/ufbx/build.sh
+      # yeti_meshopt (meshoptimizer v1.3 + Yeti's wrapper, D-077 A7), the same way: import time only, so the meshlet
+      # import and stream tests run on both OSes.
+      - name: Build the meshlet native library (Windows, MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./native/meshoptimizer/build.ps1
+      - name: Build the meshlet native library (Linux, g++)
+        if: runner.os == 'Linux'
+        run: bash native/meshoptimizer/build.sh
       - run: dotnet build -c Release
       - name: Headless dependency check
         run: pwsh tools/check-headless.ps1
@@ -367,6 +376,8 @@ jobs:
           mkdir -p artifacts/macos
       - name: Build the FBX native library (macOS, clang)
         run: bash native/ufbx/build.sh
+      - name: Build the meshlet native library (macOS, clang++)
+        run: bash native/meshoptimizer/build.sh
       - run: dotnet build -c Release
       - name: macOS natives in bin (SDL3, glslang, SPIRV-Cross, raylib; one libSDL3.dylib)
         run: |
