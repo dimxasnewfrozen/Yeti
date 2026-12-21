@@ -152,7 +152,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var compiled = result.Program!;
         var program = new ShimProgram { Program = compiled, Reflection = compiled.Reflection, V2 = true, Layout = _layout2, Shadow = new byte[16] };
         program.Vertex = CreateModule(compiled.Vertex.Code);
-        program.Fragment = CreateModule(compiled.Fragment.Code);
+        SetFragment(program, compiled.Fragment.Code);
         return new ShaderResult(new GpuShader(_shaders.Add(program)), compiled.Reflection, "");
     }
 
@@ -173,7 +173,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var program = new ShimProgram { Reflection = reflection, V2 = true, MeshProgram = true, Layout = _layout2, Shadow = new byte[16] };
         if (compiled.Task != null) program.Task = CreateModule(compiled.Task);
         program.Mesh = CreateModule(compiled.Mesh);
-        program.Fragment = CreateModule(compiled.Fragment);
+        SetFragment(program, compiled.Fragment);
         return new ShaderResult(new GpuShader(_shaders.Add(program)), reflection, "");
     }
 

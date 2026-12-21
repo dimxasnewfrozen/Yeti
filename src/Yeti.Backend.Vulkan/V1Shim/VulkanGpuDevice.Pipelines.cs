@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Vortice.Vulkan;
 using Yeti.Backend.Sdl3;
 
@@ -29,7 +30,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var flip = compiled.Reflection.Find("yetiFragCoordFlip");
         if (flip >= 0) program.FragCoordFlipOffset = compiled.Reflection.Members[flip].Offset;
         program.Vertex = CreateModule(compiled.Vertex.Code);
-        program.Fragment = CreateModule(compiled.Fragment.Code);
+        SetFragment(program, compiled.Fragment.Code);
         CreateLayouts(program);
         return new ShaderResult(new GpuShader(_shaders.Add(program)), compiled.Reflection, "");
     }
@@ -55,11 +56,41 @@ internal sealed unsafe partial class VulkanGpuDevice
         return new ShaderResult(new GpuShader(_shaders.Add(program)), compute.Reflection, "");
     }
 
+    /// <summary>The fragment module of <paramref name="program"/>, with what <see cref="FragmentModule"/> needs to make variants of it.</summary>
+    private void SetFragment(ShimProgram program, byte[] code)
+    {
+        program.Fragment = CreateModule(code);
+        program.FragmentCode = code;
+        program.FragmentOutputCount = FragmentOutputs.Count(MemoryMarshal.Cast<byte, uint>(code));
+    }
+
+    /// <summary>
+    /// The fragment module for a pipeline with <paramref name="colorCount"/> colour attachments (M23 A7b): the program's
+    /// own, or, when it writes more locations than that (the G-buffer-lite outputs in passes without the G-buffer), a
+    /// variant whose extra outputs write nowhere, made once per count (<see cref="FragmentOutputs"/>).
+    /// </summary>
+    private VkShaderModule FragmentModule(ShimProgram program, int colorCount)
+    {
+        if (colorCount >= program.FragmentOutputCount || program.FragmentCode == null || colorCount >= program.FragmentsByCount.Length) return program.Fragment;
+        ref var variant = ref program.FragmentsByCount[colorCount];
+        if (variant.IsNotNull) return variant;
+        var pruned = FragmentOutputs.Prune(MemoryMarshal.Cast<byte, uint>(program.FragmentCode), colorCount);
+        variant = pruned == null ? program.Fragment : CreateModule(MemoryMarshal.AsBytes(pruned.AsSpan()).ToArray());
+        return variant;
+    }
+
+    /// <summary>
+    /// A shader module from SPIR-V. M23 A7b: arrays glslang gave a block's explicit layout in storage that may not have one
+    /// (shared memory in v1 kernels from the SDL3 toolchain, which SDL3 hands to its driver as they are) are repaired first
+    /// (<see cref="SpirvLayout.Fix(uint[])"/>; the native toolchain's own output already is), so the validation layers'
+    /// spirv-val accepts every module. Load time only.
+    /// </summary>
     private VkShaderModule CreateModule(byte[] code)
     {
-        fixed (byte* words = code)
+        var words = SpirvLayout.Fix(MemoryMarshal.Cast<byte, uint>(code).ToArray());
+        fixed (uint* pCode = words)
         {
-            var info = new VkShaderModuleCreateInfo { codeSize = (nuint)code.Length, pCode = (uint*)words };
+            var info = new VkShaderModuleCreateInfo { codeSize = (nuint)(words.Length * 4), pCode = pCode };
             VkShaderModule module;
             VulkanDevice.Check(_api.vkCreateShaderModule(&info, &module), "vkCreateShaderModule");
             return module;
@@ -99,6 +130,8 @@ internal sealed unsafe partial class VulkanGpuDevice
     {
         _device.Destroy(program.Vertex);
         _device.Destroy(program.Fragment);
+        foreach (var variant in program.FragmentsByCount)
+            if (variant.IsNotNull && variant != program.Fragment) _device.Destroy(variant);
         _device.Destroy(program.Task);
         _device.Destroy(program.Mesh);
         if (!program.V2) _device.Destroy(program.Layout); // v2 programs share contract v2's one layout
@@ -171,6 +204,15 @@ internal sealed unsafe partial class VulkanGpuDevice
         var attributes = stackalloc VkVertexInputAttributeDescription[maxLocations];
         uint bindingCount = 0, attributeCount = 0;
         Span<bool> fed = stackalloc bool[maxLocations];
+        // M23 A7b: only the locations the vertex shader reads get attributes (a stream may carry more, e.g. normals for a
+        // depth-only program), which the validation layers report as a performance warning otherwise.
+        Span<bool> consumed = stackalloc bool[maxLocations];
+        foreach (var input in program.MeshProgram ? [] : program.Reflection.Inputs)
+        {
+            var columns = input.Location == AttributeLocations.InstanceTransform ? 4 : 1;
+            for (var column = 0; column < columns; column++)
+                if ((uint)(input.Location + column) < maxLocations) consumed[input.Location + column] = true;
+        }
         for (var s = 0; s < streams.Count; s++)
         {
             var stream = streams[s];
@@ -180,7 +222,7 @@ internal sealed unsafe partial class VulkanGpuDevice
             };
             foreach (var a in stream.Attributes)
             {
-                if ((uint)a.Location >= maxLocations || fed[a.Location]) continue;
+                if ((uint)a.Location >= maxLocations || fed[a.Location] || !consumed[a.Location]) continue;
                 attributes[attributeCount++] = new VkVertexInputAttributeDescription
                 {
                     location = (uint)a.Location, binding = (uint)s, format = ShimFormats.Vertex(a.Format), offset = (uint)a.Offset,
@@ -278,7 +320,7 @@ internal sealed unsafe partial class VulkanGpuDevice
                 stages[stageCount++] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.MeshEXT, module = program.Mesh, pName = main };
             }
             else stages[stageCount++] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.Vertex, module = program.Vertex, pName = main };
-            stages[stageCount++] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.Fragment, module = program.Fragment, pName = main };
+            stages[stageCount++] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.Fragment, module = FragmentModule(program, (int)colorCount), pName = main };
             var info = new VkGraphicsPipelineCreateInfo
             {
                 pNext = &rendering,

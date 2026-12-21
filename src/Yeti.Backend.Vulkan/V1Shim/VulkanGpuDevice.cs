@@ -563,6 +563,18 @@ internal sealed class ShimProgram
     /// <summary>The fragment module (none for compute).</summary>
     public VkShaderModule Fragment;
 
+    /// <summary>The fragment stage's SPIR-V (M23 A7b: for the variants below), or null for compute.</summary>
+    public byte[]? FragmentCode;
+
+    /// <summary>How many colour locations the fragment stage writes (<see cref="FragmentOutputs.Count"/>).</summary>
+    public int FragmentOutputCount;
+
+    /// <summary>
+    /// M23 A7b: fragment modules for passes with fewer colour attachments than <see cref="FragmentOutputCount"/>, by
+    /// attachment count (0..3), made on first use with <see cref="FragmentOutputs.Prune"/>; null entries until then.
+    /// </summary>
+    public VkShaderModule[] FragmentsByCount = new VkShaderModule[4];
+
     /// <summary>The set shapes, by set index (<see cref="ShimLayouts"/>).</summary>
     public SetShape[] Shapes = [];
 
