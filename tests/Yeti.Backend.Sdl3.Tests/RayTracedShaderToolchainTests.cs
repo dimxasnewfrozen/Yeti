@@ -78,6 +78,7 @@ public class RayTracedShaderToolchainTests
     [InlineData(RayTracedFrame.ResolveKernel)]
     [InlineData(RayTracingDebugView.KernelFile)]
     [InlineData(RayTracedFrame.GiTraceKernel)]
+    [InlineData(RayTracedFrame.GiProbesKernel)]
     [InlineData(RayTracedFrame.GiBlendKernel)]
     public void A_ray_tracing_kernel_passes_spirv_validation(string file)
     {

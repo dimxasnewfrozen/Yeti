@@ -65,7 +65,7 @@ public class AccelerationStructureTests
         string[] order = [nameof(RayTracingRecord.Positions), nameof(RayTracingRecord.Normals), nameof(RayTracingRecord.Texcoords), nameof(RayTracingRecord.Indices)];
         for (var k = 0; k < order.Length; k++) Assert.Equal(k * 8, (int)Marshal.OffsetOf<RayTracingRecord>(order[k]));
         string[] words = [nameof(RayTracingRecord.Flags), nameof(RayTracingRecord.BaseColorTexture), nameof(RayTracingRecord.BaseColor), nameof(RayTracingRecord.AlphaCutoff),
-            nameof(RayTracingRecord.VertexCount), nameof(RayTracingRecord.Kind), nameof(RayTracingRecord.Reserved0), nameof(RayTracingRecord.Reserved1)];
+            nameof(RayTracingRecord.VertexCount), nameof(RayTracingRecord.Kind), nameof(RayTracingRecord.Emission0), nameof(RayTracingRecord.Emission1)];
         for (var k = 0; k < words.Length; k++) Assert.Equal(32 + k * 4, (int)Marshal.OffsetOf<RayTracingRecord>(words[k]));
         var shader = LitShader.ReadResourceRaw(RayTracingDebugView.KernelFile);
         Assert.Contains("uvec2 positions;\n    uvec2 normals;\n    uvec2 texcoords;\n    uvec2 indices;\n    uint flags;\n    uint baseColorTexture;", shader.Replace("\r", ""), StringComparison.Ordinal);
