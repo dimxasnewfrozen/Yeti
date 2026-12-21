@@ -43,6 +43,20 @@
 #endif
 #include "yeti_clusters.glsl"
 #include "yeti_fog.glsl"
+#ifdef YETI_RT_SHADOWS
+// M23b B2: the native full tier's ray-traced shadows variant of the built-in lit and terrain shaders (RayTracedShadows).
+#include "yeti_rt.glsl"
+#endif
+
+// What a shader that includes this file discards with: discard, or (M23b B2, the ray-traced shadows variant) demote, so
+// a cut-out pixel stays a helper of its 2x2 quad and the quad's derivatives (the sun's shadow filter) stay defined.
+#ifndef YETI_DISCARD
+#ifdef YETI_RT_SHADOWS
+#define YETI_DISCARD demote
+#else
+#define YETI_DISCARD discard
+#endif
+#endif
 
 #ifndef YETI_V2 // M23 A6c: the engine's v2 programs read these from the view's and the draw's records (yeti_v2_lit.glsl)
 uniform vec3 viewPos;
@@ -198,9 +212,119 @@ int yetiCascadeIndex(vec3 position)
     return k;
 }
 
+#ifdef YETI_RT_SHADOWS
+// ---- ray-traced shadows (M23b B2): the view constants' yetiRt* members (LitInterface2), set by RayTracedFrame ----
+// yetiRtScene: the top level's and the records' addresses; yetiRtSun: tan(half the sun's angle), rays, max distance, the
+// quad filter's strength; yetiRtLocal: the light radius (m), rays, strength; yetiRtFrame.xy: the frame's R2 offset;
+// yetiRtFlags: x the blue-noise texture's combined slot, y 1 the sun traces, 2 local lights trace.
+
+bool yetiRtSunOn() { return (yetiRtFlags.y & 1) != 0; }
+bool yetiRtLocalOn() { return (yetiRtFlags.y & 2) != 0; }
+
+vec4 yetiRtPixelNoise()
+{
+    return texelFetch(yetiHeapCombined[nonuniformEXT(uint(yetiRtFlags.x))], ivec2(gl_FragCoord.xy) & 63, 0);
+}
+
+// How far a shadow ray starts off the surface (m): more with distance (depth precision, coarser terrain far away).
+float yetiRtBias(vec3 position)
+{
+    return 0.01 + 0.002 * length(viewPos - position);
+}
+
+// A quantity of the pixel across its 2x2 quad (fine derivatives): the horizontal, vertical and diagonal neighbours.
+// Exact for any value the four computed (cut-out pixels are demoted, so they stay in the quad as helpers).
+void yetiQuad(vec4 q, out vec4 h, out vec4 v, out vec4 d)
+{
+    float sx = (int(gl_FragCoord.x) & 1) == 0 ? 1.0 : -1.0;
+    float sy = (int(gl_FragCoord.y) & 1) == 0 ? 1.0 : -1.0;
+    vec4 dx = dFdxFine(q);
+    vec4 dy = dFdyFine(q);
+    vec4 dxy = dFdxFine(dy);
+    h = q + sx * dx;
+    v = q + sy * dy;
+    d = q + sx * dx + sy * (dy + sx * dxy);
+}
+
+float yetiRtQuadWeight(vec4 self, vec4 selfN, vec4 other, vec4 otherN, float scale)
+{
+    float plane = abs(dot(selfN.xyz, other.xyz - self.xyz));
+    float facing = max(dot(selfN.xyz, otherN.xyz), 0.0);
+    return otherN.w * exp(-plane / scale) * facing * facing * facing * facing;
+}
+
+// The directional light's visibility at position (1 lit, 0 shadowed): RaysPerPixel rays into the sun's cone, then
+// averaged over the 2x2 quad's similar surfaces. Called in uniform control flow (the quad's derivatives).
+float yetiRtSunVisibility(vec3 position, vec3 n, vec3 l)
+{
+    float visible = 1.0;
+    float alive = 0.0;
+    float ndl = dot(n, l);
+    if (!helperInvocationEXT() && ndl > 0.0)
+    {
+        vec4 noise = yetiRtPixelNoise();
+        // More offset towards the terminator, where a faceted surface's neighbouring faces would shadow it.
+        float bias = yetiRtBias(position) * (1.0 + 3.0 * (1.0 - ndl));
+        vec3 origin = position + n * bias + l * (bias * 0.5);
+        uvec2 tlas = uvec2(yetiRtScene.xy), records = uvec2(yetiRtScene.zw);
+        int rays = max(int(yetiRtSun.y), 1);
+        float lit = 0.0;
+        for (int k = 0; k < 16; k++)
+        {
+            if (k >= rays) break;
+            vec3 dir = yetiRtCone(l, yetiRtSun.x, yetiRtNoise(noise, false, yetiRtFrame.xy, k));
+            if (dot(dir, n) <= 0.0 || !yetiRtOccluded(tlas, records, origin, dir, 0.0, yetiRtSun.z, YETI_RT_SHADOW_RAYS)) lit += 1.0;
+        }
+        visible = lit / float(rays);
+        alive = 1.0;
+    }
+    vec4 self = vec4(position, visible);
+    vec4 selfN = vec4(n, alive);
+    vec4 h, v, d, hn, vn, dn;
+    yetiQuad(self, h, v, d);
+    yetiQuad(selfN, hn, vn, dn);
+    if (alive < 0.5 || yetiRtSun.w <= 0.0) return visible;
+    float scale = 0.02 + 0.01 * length(viewPos - position);
+    float wh = yetiRtQuadWeight(self, selfN, h, hn, scale);
+    float wv = yetiRtQuadWeight(self, selfN, v, vn, scale);
+    float wd = yetiRtQuadWeight(self, selfN, d, dn, scale);
+    float filtered = (visible + wh * h.w + wv * v.w + wd * d.w) / (1.0 + wh + wv + wd);
+    return mix(visible, clamp(filtered, 0.0, 1.0), yetiRtSun.w);
+}
+
+// A point or spot light's visibility at position: LocalRaysPerPixel rays to points of the light's sphere.
+float yetiRtLocalVisibility(vec3 position, vec3 n, vec3 lightPosition)
+{
+    if (helperInvocationEXT()) return 1.0;
+    vec4 noise = yetiRtPixelNoise();
+    vec3 toLight = normalize(lightPosition - position);
+    float bias = yetiRtBias(position) * (1.0 + 3.0 * (1.0 - clamp(dot(n, toLight), 0.0, 1.0)));
+    vec3 origin = position + n * bias + toLight * (bias * 0.5);
+    uvec2 tlas = uvec2(yetiRtScene.xy), records = uvec2(yetiRtScene.zw);
+    vec3 t, b;
+    yetiRtBasis(toLight, t, b);
+    int rays = max(int(yetiRtLocal.y), 1);
+    float lit = 0.0;
+    for (int k = 0; k < 16; k++)
+    {
+        if (k >= rays) break;
+        vec2 disc = yetiRtDisc(yetiRtNoise(noise, true, yetiRtFrame.xy, k)) * yetiRtLocal.x;
+        vec3 target = lightPosition + t * disc.x + b * disc.y;
+        vec3 d = target - origin;
+        float len = length(d);
+        // Stop short of the light itself (and of a source mesh around it that casts nothing).
+        if (len <= 1e-3 || !yetiRtOccluded(tlas, records, origin, d / len, 0.0, max(len - max(yetiRtLocal.x, 0.02), 0.0), YETI_RT_SHADOW_RAYS)) lit += 1.0;
+    }
+    return mix(1.0, lit / float(rays), yetiRtLocal.z);
+}
+#endif
+
 // 1 = fully lit, 0 = fully shadowed by the directional shadow light.
 float yetiDirectionalShadow(vec3 position, vec3 n, vec3 l)
 {
+#ifdef YETI_RT_SHADOWS
+    if (yetiRtSunOn()) return mix(1.0, yetiRtSunVisibility(position, n, l), shadowStrength);
+#endif
     float ndl = clamp(dot(n, l), 0.0, 1.0);
     int k = yetiCascadeIndex(position);
     float lit = yetiCascade(k, position, n, ndl);
@@ -258,6 +382,10 @@ float yetiLocalPcf(vec2 uv01, int tile, float current, float near, float far)
 
 float yetiSpotShadow(int i, vec3 position, vec3 n, vec3 l)
 {
+#ifdef YETI_RT_SHADOWS
+    // The uniform arrays' shadowed spot lights come first, so i is also the light's index (the clusters trace in yetiClusterLight).
+    if (yetiRtLocalOn()) return yetiRtLocalVisibility(position, n, spotPosition[i]);
+#endif
     vec4 prm = spotShadowParams[i];
     float ndl = clamp(dot(n, l), 0.0, 1.0);
     float along = (spotShadowVP[i] * vec4(position, 1.0)).w;
@@ -273,6 +401,9 @@ float yetiSpotShadow(int i, vec3 position, vec3 n, vec3 l)
 
 float yetiPointShadow(int i, vec3 position, vec3 n, vec3 l, vec3 lightPosition)
 {
+#ifdef YETI_RT_SHADOWS
+    if (yetiRtLocalOn()) return yetiRtLocalVisibility(position, n, lightPosition);
+#endif
     vec4 prm = pointShadowParams[i];
     float ndl = clamp(dot(n, l), 0.0, 1.0);
     vec3 d = position - lightPosition;
@@ -310,6 +441,14 @@ bool yetiClusterLight(int li, vec3 position, vec3 n, bool shadowed, out vec3 l, 
     {
         float cone = smoothstep(light.extra.x, light.dirInner.w, dot(-l, light.dirInner.xyz));
         if (cone <= 0.0) return false;
+#ifdef YETI_RT_SHADOWS
+        // M23b B2: every light that casts shadows traces them (extra.y), not only the shadow atlas's few.
+        if (yetiRtLocalOn())
+        {
+            if (shadowed && light.extra.y > 0.5) cone *= yetiRtLocalVisibility(position, n, light.posRange.xyz);
+        }
+        else
+#endif
         if (shadowed)
             for (int s = 0; s < MAX_SHADOW_SPOT; s++)
                 if (s < spotShadowCount && yetiClusterShadow(s, li))
@@ -319,6 +458,12 @@ bool yetiClusterLight(int li, vec3 position, vec3 n, bool shadowed, out vec3 l, 
                 }
         falloff *= cone;
     }
+#ifdef YETI_RT_SHADOWS
+    else if (yetiRtLocalOn())
+    {
+        if (shadowed && light.extra.y > 0.5) falloff *= yetiRtLocalVisibility(position, n, light.posRange.xyz);
+    }
+#endif
     else if (shadowed)
     {
         for (int s = 0; s < MAX_SHADOW_POINT; s++)

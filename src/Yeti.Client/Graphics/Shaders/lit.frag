@@ -147,13 +147,13 @@ void main()
     yetiOutVelocity = vec4(objectUv.z > 0.0 && cameraUv.z > 0.0 ? objectUv.xy - cameraUv.xy : vec2(0.0), 0.0, 1.0);
     yetiOutSurface = vec4(0.5, 0.5, 1.0, 1.0); // not reflective (roughness 1) until the PBR branch says otherwise
 #endif
-    if (fragFade >= 0.0 && yetiFadeDiscard(fragFade)) discard;
+    if (fragFade >= 0.0 && yetiFadeDiscard(fragFade)) YETI_DISCARD; // yeti_lighting.glsl: discard (M23b B2: demote where shadows are ray-traced)
     // The occluder fade samples the noise transposed and offset, so it doesn't correlate with a LOD crossfade's pattern.
-    if (occluderFade > 0.0 && yetiDither(yetiFragCoord().yx + vec2(37.0, 17.0)) > 1.0 - occluderFade) discard;
+    if (occluderFade > 0.0 && yetiDither(yetiFragCoord().yx + vec2(37.0, 17.0)) > 1.0 - occluderFade) YETI_DISCARD;
     vec4 albedo = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
     if (alphaCutoff > 0.0)
     {
-        if (albedo.a < alphaCutoff) discard;
+        if (albedo.a < alphaCutoff) YETI_DISCARD;
         albedo.a = 1.0;
     }
     vec3 color = albedo.rgb;

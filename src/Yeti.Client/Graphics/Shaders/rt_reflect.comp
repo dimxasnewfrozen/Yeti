@@ -1,0 +1,119 @@
+// Ray-traced reflections, the trace (M23b B2, RayTracedReflections; native full tier, ray queries). For each texel of the
+// reflections (full or half resolution), the surface under it from the scene depth and the G-buffer's surface (octahedral
+// world normal, roughness, reflective), then RaysPerPixel rays along GGX samples of its roughness (blue noise, stepped each
+// frame) through the scene. A hit is shaded once, simply: its base colour (texture and tint, linear) lit by the
+// directional light (shadowed by one more ray when asked) and the hemispheric ambient. Writes the reflected light
+// premultiplied by the confidence, and the confidence: 1 on a hit, faded towards the maximum roughness; a miss (the ray
+// escaped) writes 0, so the surface keeps the probes' and the sky's light there. rt_reflect_resolve.comp denoises it.
+//
+// Push words: 0..1 the top level, 2..3 the records, 4..5 the parameters' address (YetiRtReflectParams).
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "yeti_brdf.glsl"
+#include "yeti_rt.glsl"
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer YetiRtReflectParams
+{
+    mat4 inverseViewProjection; // this frame's clip (as drawn) to world
+    vec4 eye;                   // xyz the camera, w the rays' length (m)
+    ivec4 source;               // the viewport in the scene buffer: first pixel, size
+    ivec4 target;               // the viewport in the reflections: first texel, size
+    uvec4 images;               // heap indices: x the scene depth, y the surface, z the output, w the blue-noise texture
+    vec4 frame;                 // xy the frame's R2 offset, z rays per texel, w the maximum roughness
+    vec4 toSun;                 // xyz towards the directional light, w 1 when its light is shadowed by a ray
+    vec4 sunColor;              // rgb the directional light (linear; 0 for none), w the shadow rays' length (m)
+    vec4 ambientUp;             // rgb the ambient light from above (linear)
+    vec4 ambientDown;           // rgb from below; w buffer pixels per texel (1 or 2)
+};
+
+// The light a reflection ray brings back from its hit: simplified hit shading (one bounce).
+vec3 shadeHit(YetiRtReflectParams p, rayQueryEXT query, uvec2 tlas, uvec2 records, vec3 rayDir)
+{
+    YetiRtRecord r = yetiRtRecord(records, uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)));
+    uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
+    vec2 bary = rayQueryGetIntersectionBarycentricsEXT(query, true);
+    uvec3 tri = yetiRtTriangle(r, primitive);
+    mat4x3 toWorld = rayQueryGetIntersectionObjectToWorldEXT(query, true);
+    vec3 p0 = yetiRtPosition(r, tri.x), p1 = yetiRtPosition(r, tri.y), p2 = yetiRtPosition(r, tri.z);
+    vec3 n = cross(p1 - p0, p2 - p0);
+    if (r.normals != uvec2(0u))
+    {
+        vec3 w = yetiRtWeights(bary);
+        vec3 smooth_ = yetiRtNormal(r, tri.x) * w.x + yetiRtNormal(r, tri.y) * w.y + yetiRtNormal(r, tri.z) * w.z;
+        if (dot(smooth_, smooth_) > 1e-12) n = smooth_;
+    }
+    mat3 linear = mat3(toWorld);
+    n = normalize(transpose(inverse(linear)) * n);
+    if (dot(n, rayDir) > 0.0) n = -n; // the side the ray sees
+    vec3 albedo = yetiToLinear(yetiRtBaseColor(r, tri, bary).rgb);
+
+    vec3 light = mix(p.ambientDown.rgb, p.ambientUp.rgb, n.y * 0.5 + 0.5);
+    float ndl = dot(n, p.toSun.xyz);
+    if (ndl > 0.0 && dot(p.sunColor.rgb, p.sunColor.rgb) > 0.0)
+    {
+        float lit = 1.0;
+        if (p.toSun.w > 0.5)
+        {
+            vec3 hit = rayQueryGetIntersectionTEXT(query, true) * rayDir + rayQueryGetWorldRayOriginEXT(query);
+            vec3 origin = hit + n * (0.01 + 0.001 * distance(hit, p.eye.xyz));
+            lit = yetiRtOccluded(tlas, records, origin, p.toSun.xyz, 0.0, p.sunColor.w, YETI_RT_SHADOW_RAYS) ? 0.0 : 1.0;
+        }
+        light += p.sunColor.rgb * (ndl * lit);
+    }
+    return albedo * light;
+}
+
+void main()
+{
+    YetiRtReflectParams p = YetiRtReflectParams(yetiPushAddress(4));
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (id.x >= p.target.z || id.y >= p.target.w) return;
+    ivec2 texel = p.target.xy + id;
+    int scale = int(p.ambientDown.w);
+    ivec2 pixel = min(p.source.xy + id * scale, p.source.xy + p.source.zw - 1);
+    vec4 surface = yetiTexelFetch(p.images.y, pixel, 0);
+    float stored = yetiTexelFetch(p.images.x, pixel, 0).r;
+    float roughness = surface.z;
+    float maxRoughness = max(p.frame.w, 1e-3);
+    if (surface.w < 0.5 || stored <= 0.0 || roughness >= maxRoughness)
+    {
+        yetiImageStoreRgba16f(p.images.z, texel, vec4(0.0));
+        return;
+    }
+    // Native full tier: reverse-Z (stored = 1 - standard depth).
+    vec2 ndc = (vec2(pixel - p.source.xy) + 0.5) / vec2(p.source.zw) * 2.0 - 1.0;
+    vec4 w = p.inverseViewProjection * vec4(ndc, (1.0 - stored) * 2.0 - 1.0, 1.0);
+    vec3 position = w.xyz / w.w;
+    vec3 v = normalize(p.eye.xyz - position);
+    vec3 n = normalize(yetiOctDecode(surface.xy));
+    if (dot(n, v) <= 0.0) n = -n;
+
+    vec4 noise = yetiTexelFetch(p.images.w, texel & 63, 0);
+    float alpha = max(roughness * roughness, 1e-4);
+    vec3 origin = position + n * (0.01 + 0.001 * distance(position, p.eye.xyz));
+    uvec2 tlas = yetiPushAddress(0), records = yetiPushAddress(2);
+    int rays = max(int(p.frame.z), 1);
+    vec3 sum = vec3(0.0);
+    float hits = 0.0;
+    for (int k = 0; k < 8; k++)
+    {
+        if (k >= rays) break;
+        vec3 m = yetiRtGgxNormal(n, v, alpha, yetiRtNoise(noise, false, p.frame.xy, k));
+        vec3 dir = reflect(-v, m);
+        if (dot(dir, n) <= 0.0) dir = reflect(-v, n); // below the surface: the mirror direction
+        rayQueryEXT query;
+        rayQueryInitializeEXT(query, yetiTlas(tlas), gl_RayFlagsNoneEXT, YETI_RT_SURFACE_RAYS, origin, 0.0, dir, p.eye.w);
+        while (rayQueryProceedEXT(query))
+        {
+            if (rayQueryGetIntersectionTypeEXT(query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+            YetiRtRecord r = yetiRtRecord(records, uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)));
+            if (yetiRtSolid(r, uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)), rayQueryGetIntersectionBarycentricsEXT(query, false)))
+                rayQueryConfirmIntersectionEXT(query);
+        }
+        if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) continue;
+        sum += shadeHit(p, query, tlas, records, dir);
+        hits += 1.0;
+    }
+    float confidence = (hits / float(rays)) * (1.0 - smoothstep(0.6 * maxRoughness, maxRoughness, roughness));
+    vec3 colour = hits > 0.0 ? sum / hits : vec3(0.0);
+    yetiImageStoreRgba16f(p.images.z, texel, vec4(colour * confidence, confidence));
+}
