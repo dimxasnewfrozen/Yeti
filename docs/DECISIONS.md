@@ -1375,3 +1375,24 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
     - Alpha-tested tree shadows are scratchy without TAA.
     - Proposals: a depth prepass for a real shadow denoiser, and skipping sun cascades when every receiver traces.
   - **Found while checking (not B2):** after a restart, Windows ran raylib's OpenGL on the Intel UHD iGPU (driver 31.0.101.5187). There every 3D scene is black, with B1's code too, and GL timestamps are read too late for the graph self-test. The B2 checks set a temporary per-app GPU preference (removed afterwards). Logged as a follow-up.
+- **B3a addendum (ray-traced global illumination, the mechanism, 2026-12-21):**
+  - **Settings:** `RayTracing.GlobalIllumination` (`RayTracedGlobalIllumination`), mode `Off`/`Auto`/`On`; `Auto` runs at Ultra only (`RenderQuality.RayTracedGlobalIllumination`), and only while `RayTracing.Mode` is `Auto` (default `Off`). Defaults: probes 2 m apart, 32 × 8 × 32 of them (64 × 16 × 64 m), 64 rays per probe per frame, hysteresis 0.97, intensity 1, multi-bounce 1, normal bias 0.1 m, view bias 0.3 m, rays 100 m long, `Anchor` null (the first 3D camera drawn each frame). Ranges throw `ArgumentOutOfRangeException`. SDL3, raylib and GPUs without ray queries keep the image-based ambient, with one log line.
+  - **Technique (DDGI-style):**
+    - the volume is centred on the anchor in whole cells and stored toroidally (a world cell's slot is the cell mod the counts), so scrolling resets only the probes that wrap;
+    - two compute passes once per frame, at the first 3D camera, outside any pass: the rays (spherical Fibonacci, rotated per frame), then a blend with one workgroup per probe;
+    - hits are shaded like B2's reflections: base colour, the sun with a shadow ray, plus last frame's probe irradiance at the hit (multi-bounce through the feedback), faded to the sky outside the volume. Misses take the IBL sky light, matched to the ambient as the lit shaders match it, or a dome of the hemispheric ambient. A back face of a one-sided surface returns black and a negative distance;
+    - atlases: Rgba16F octahedral irradiance tiles (6×6 plus a mirrored 1-texel border) and distance-moment tiles (14×14 plus a border; distances clamped to 1.5 cell diagonals), blended with the hysteresis. Border texels compute the value of the texel they mirror, so no extra pass is needed;
+    - sampling is a variant of the built-in lit and terrain shaders (`YETI_RT_GI`, no ray queries needed; with ray-traced shadows it combines into a third variant). It takes the 8 surrounding probes with trilinear, wrapped-backface and Chebyshev weights (cubed, crushed below 0.2), after a normal and view bias. It replaces the diffuse indirect term of the PBR model and fades to it over the outermost cell. Specular, Classic shading, grass, impostors and custom shaders are unchanged.
+  - **Measured** (RTX 4060 Laptop, Showcase at dawn, 1600×900, `YETI_DEBUG_GPU_PASSES=300`, one interleaved round):
+    - probe rays 0.39 ms, probe update (blend) 0.68 ms;
+    - camera pass 12.70 → 13.37 ms (the 8-probe lookup);
+    - GPU total 13.84 → 15.65 ms; frame 14.44 → 15.94 ms (+1.5 ms).
+  - **Look (B3a):** in the Showcase's huts view the change is subtle. The plinth's shaded front and the bottoms of the spheres get warm bounce light from the sunlit ground. The rough red sphere becomes more saturated, which is partly self-lighting from probes next to it (a DDGI leak). Huts change by under 1 %. The meadow is grass (foliage shader) and doesn't take GI. There is no visible noise or flicker in the still frame.
+  - **Goldens:** none captured. GI is off by default, and with it off nothing changes: the variant is compiled only when a camera samples the volume, and the new `yetiGi*` view constants are zero. Changes outside the variant: the `YETI_RT_GI` blocks in yeti_lighting.glsl (GL's preprocessing hash updated; GL output unchanged), the seeds rebuilt, and `--rt on` in the Showcase now includes GI.
+  - **Open questions (B3b):**
+    - self-lighting and leaks near objects and thin walls: probe relocation or classification, and tuning the biases and the Chebyshev weights;
+    - spatial denoising, and probes updating in subsets to cut cost;
+    - the blend's cost (`pow` per ray and texel; one workgroup per probe);
+    - emission, point lights and grass don't light the probes;
+    - the look on the Showcase and Forest at dawn, for the human;
+    - validation layers aren't installed on this machine, so the B3a validation run had no layers (no errors logged).

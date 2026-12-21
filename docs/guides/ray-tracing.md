@@ -1,8 +1,9 @@
 # Ray tracing
 
 On the native Vulkan backend, with a GPU that has ray queries (NVIDIA RTX, AMD RX 6000 and later, Intel Arc), Yeti can
-keep the scene in acceleration structures and trace rays for **shadows**, **ambient occlusion** and **reflections**.
-Each effect replaces its raster version where it runs and falls back to that version everywhere else: on SDL3, on
+keep the scene in acceleration structures and trace rays for **shadows**, **ambient occlusion**, **reflections** and
+**global illumination** (bounce light). Each effect replaces its raster version where it runs and falls back to that
+version everywhere else: on SDL3, on
 raylib, and on GPUs without ray tracing. A game that turns ray tracing on still runs, and looks as it did, everywhere.
 
 Ray tracing is **off by default**. It costs GPU memory and time, and the raster effects are good enough for most games.
@@ -20,6 +21,7 @@ app.Resources.Insert(new RayTracing { Mode = RayTracingMode.Auto });
 var rt = app.Resources.Get<RayTracing>();
 rt.Shadows.Mode = RayTracedEffectMode.On;          // every quality tier, not only High and Ultra
 rt.Reflections.Mode = RayTracedEffectMode.Off;     // keep screen-space reflections
+rt.GlobalIllumination.Mode = RayTracedEffectMode.On; // bounce light at every tier, not only Ultra
 Console.WriteLine(rt.Supported ? "ray tracing available" : "raster fallbacks");
 ```
 
@@ -28,7 +30,7 @@ With `Mode = Auto`, each effect decides by its own `Mode`:
 | Effect mode | What it means |
 |---|---|
 | `Off` | Never: the raster version always runs. |
-| `Auto` (default) | By the quality tier ([`RenderQuality`](xref:Yeti.Graphics.RenderQuality)): shadows and occlusion at High and Ultra, reflections at Ultra. |
+| `Auto` (default) | By the quality tier ([`RenderQuality`](xref:Yeti.Graphics.RenderQuality)): shadows and occlusion at High and Ultra, reflections and global illumination at Ultra. |
 | `On` | Whenever the scene is on and the device can trace rays, at any tier. |
 
 When an effect is on but the device can't trace rays, the game logs one line and keeps the raster version.
@@ -40,12 +42,57 @@ When an effect is on but the device can't trace rays, the game logs one line and
 | `Shadows` | Shadow-map lookups in the built-in lit and terrain shaders | Soft shadows from the sun's disc (`SunAngularDiameter`, default 0.53Â°) and from point and spot lights as small spheres (`LightRadius`, default 0.05 m). One ray per pixel by default, shared across each 2Ã—2 pixel quad (`SpatialFilter`), then averaged over frames by TAA. |
 | `AmbientOcclusion` | GTAO and SSAO, for cameras with ambient occlusion | Short rays around each pixel (`Radius`, 0 = the camera's `AmbientOcclusion.Radius`), 2 per pixel at half resolution, with a 16-frame history and the same bilateral blur. Fades out by `MaxDistance` (default 60 m). |
 | `Reflections` | Screen-space reflections | Surfaces rougher than `MaxRoughness` (default 0.6) keep the probes and the sky. Hits are lit by the sun (shadowed by a second ray, `Shadowed`) and the ambient. |
+| `GlobalIllumination` | The diffuse ambient (image-based or hemispheric) of PBR surfaces in the built-in lit and terrain shaders | A grid of irradiance probes around the camera that trace rays every frame. See [Global illumination](#global-illumination). |
 
 `Resolution` (`Auto`, `Half`, `Full`) sets where the occlusion and reflections trace: `Auto` is half resolution, full
 at Ultra.
 
 The shadow maps still render while ray-traced shadows are on, because some shaders keep using them: custom shaders,
 grass, impostors and volumetric fog.
+
+## Global illumination
+
+Global illumination adds the light that bounces off lit surfaces: the warm glow under a sunlit wall, the dark inside a
+hut, the green tint near grass-covered ground. It works like DDGI (dynamic diffuse global illumination):
+
+- A box of **irradiance probes** surrounds the camera: `ProbeCountX` × `ProbeCountY` × `ProbeCountZ` probes,
+  `ProbeSpacing` meters apart. It moves with the camera in whole steps of the spacing. Probes that fall off one side come
+  back on the other and start again.
+- Every frame each probe traces `RaysPerProbe` rays through the scene. A hit is lit by the sun (shadowed by a second ray),
+  plus the probes' own light from the last frame, which gives more than one bounce over time (`MultiBounce`). A ray that
+  hits nothing brings back the sky.
+- Each probe blends what its rays saw into its stored light, keeping `Hysteresis` of the old value. It also keeps how far
+  its rays went, so a surface can tell which probes can see it.
+- PBR surfaces in the built-in lit and terrain shaders take their diffuse ambient from the eight probes around them,
+  weighted by distance, by which side of the surface they are on, and by whether they can see it. Near the edge of the
+  box the probes fade out, and the usual ambient takes over.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `Mode` | `Auto` | `Auto`: at Ultra while the scene is on. `On`: at any tier. `Off`: never. |
+| `ProbeSpacing` | 2 m | The distance between probes. Smaller is more detailed and covers less ground. |
+| `ProbeCountX`, `ProbeCountY`, `ProbeCountZ` | 32, 8, 32 | Probes along each axis (2 to 64). The default covers 64 × 16 × 64 m. |
+| `RaysPerProbe` | 64 | Rays each probe traces every frame (8 to 256). Fewer is cheaper and noisier. |
+| `Hysteresis` | 0.97 | How much of the old light each frame keeps (0 to 0.999). Higher is smoother and slower to follow changes. |
+| `Intensity` | 1 | Multiplies the probes' light on surfaces. |
+| `MultiBounce` | 1 | How much of the probes' own light a hit passes on (0 to 1). 0 keeps a single bounce. |
+| `NormalBias`, `ViewBias` | 0.1 m, 0.3 m | How far a surface's lookup moves off the surface (along its normal and towards the camera), against dark blotches. |
+| `MaxDistance` | 100 m | How far the rays look. A ray that hits nothing by then sees the sky. |
+| `Anchor` | null | Where the box is centred. Null follows the first 3D camera drawn each frame. |
+
+**What doesn't change:** reflections and other specular light, the Classic lighting model, grass, impostors and custom
+shaders. Point lights, spot lights and emissive surfaces don't light the probes, and grass, particles and skinned models
+don't block their rays.
+
+**Known limits:**
+
+- **Leaks:** light can still leak through walls thinner than about a tenth of the spacing. Objects close to a probe can
+  also light themselves, which shows as a slightly over-saturated colour. Raising `NormalBias` and `ViewBias` reduces
+  this, at the cost of darkening contacts.
+- **The box edge:** surfaces outside the box keep the usual ambient. On a large map, the fade can show as a soft change
+  in brightness at a distance.
+- **Lag:** with the default hysteresis the light takes about half a second to follow a sudden change, such as a door
+  opening or the sun jumping.
 
 ## What is in the scene
 
@@ -78,6 +125,7 @@ Measured on an RTX 4060 Laptop GPU at 1600Ã—900, the Showcase at dawn (M23b):
 | Ambient occlusion | 0.12 ms, and GTAO no longer runs |
 | Reflections | 0.09 ms, and SSR (0.12 ms) no longer runs |
 | All three | about +0.6 ms per frame |
+| Global illumination (defaults: 8,192 probes, 64 rays each) | probe rays 0.39 ms, probe update 0.68 ms, the lit pass +0.7 ms: about +1.5 ms per frame |
 
 Memory: about 66 MB per million triangles before compaction, roughly half after (the Showcase's 162,000 triangles take
 4.4 MB).
@@ -96,12 +144,12 @@ Memory: about 66 MB per million triangles before compaction, roughly half after 
 
 | Variable | What it does |
 |---|---|
-| `YETI_DEBUG_RT_EFFECTS=shadows,ao,reflections` | Turns the scene on and sets those effects to `On`, the rest to `Off` (or `all`, `none`): screenshots and A/B measurements of a game that leaves them off. |
+| `YETI_DEBUG_RT_EFFECTS=shadows,ao,reflections,gi` | Turns the scene on and sets those effects to `On`, the rest to `Off` (or `all`, `none`): screenshots and A/B measurements of a game that leaves them off. |
 | `YETI_DEBUG_RT_VIEW=1` | Draws each 3D camera as the rays see the scene, with instances in flat colours, to compare with the raster image. |
 | `YETI_DEBUG_RT_STATS=1` | Logs `RayTracing.Stats`. |
 | `YETI_DEBUG_GPU_PASSES=N` | Logs every render-graph pass's median GPU time over N frames, the ray-traced passes included. |
 
-The Showcase sample takes `--rt on|off|shadows,ao,reflections`, and its panel toggles each effect live.
+The Showcase sample takes `--rt on|off|shadows,ao,reflections,gi`, and its panel toggles each effect live.
 
 ## See also
 
@@ -109,4 +157,5 @@ The Showcase sample takes `--rt on|off|shadows,ao,reflections`, and its panel to
 - [Rendering and shadows](rendering-and-shadows.md): the shadow maps, GTAO and SSR that ray tracing replaces.
 - API: [RayTracing](xref:Yeti.Graphics.RayTracing), [RayTracedShadows](xref:Yeti.Graphics.RayTracedShadows),
   [RayTracedAmbientOcclusion](xref:Yeti.Graphics.RayTracedAmbientOcclusion),
-  [RayTracedReflections](xref:Yeti.Graphics.RayTracedReflections), [RayTracingStats](xref:Yeti.Graphics.RayTracingStats).
+  [RayTracedReflections](xref:Yeti.Graphics.RayTracedReflections),
+  [RayTracedGlobalIllumination](xref:Yeti.Graphics.RayTracedGlobalIllumination), [RayTracingStats](xref:Yeti.Graphics.RayTracingStats).
