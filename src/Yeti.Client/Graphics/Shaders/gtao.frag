@@ -9,6 +9,9 @@
 // ssao_blur.frag denoises it.
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;   // the scene depth
 uniform sampler2D noiseTex;   // 4x4 random rotations in xy
 uniform mat4 projection;      // the camera projection as drawn (Y flipped off-screen)
@@ -24,6 +27,7 @@ uniform int slices;           // 1..4
 uniform int steps;            // 1..16 per side
 uniform float falloffStart;   // fraction of the radius where an occluder's weight starts to fall
 uniform float maxScreenRadius; // fraction of the viewport height
+#endif
 
 out vec4 finalColor;
 

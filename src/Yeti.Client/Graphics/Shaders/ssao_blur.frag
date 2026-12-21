@@ -5,6 +5,9 @@
 // occlusion doesn't bleed across silhouettes. Run twice, horizontally then vertically.
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;   // the occlusion
 uniform sampler2D depthTex;   // the scene depth
 uniform vec2 direction;       // one occlusion texel along the blur axis, in uv
@@ -12,6 +15,7 @@ uniform mat4 invProjection;
 uniform vec4 viewRect;
 uniform float sharpness;      // how strongly depth differences cut the blur
 uniform vec2 depthTexel;      // 1 / depth size
+#endif
 
 out vec4 finalColor;
 

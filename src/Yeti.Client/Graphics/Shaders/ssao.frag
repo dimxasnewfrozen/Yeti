@@ -10,6 +10,9 @@
 // that follow the depth's rounding).
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;   // the scene depth
 uniform sampler2D noiseTex;   // 4x4 random rotations in xy
 uniform vec3 kernel[64];
@@ -24,6 +27,7 @@ uniform float bias;
 uniform float intensity;
 uniform vec3 fog;             // x: 1 when the scene has fog, y: start, z: end (meters from the eye, as yetiFog)
 uniform float depthStep;      // one step of the depth buffer (1 / 2^24 for 24-bit depth)
+#endif
 
 out vec4 finalColor;
 

@@ -522,6 +522,133 @@ public class VulkanMeshV2DeviceTests
         }
     }
 
+    /// <summary>
+    /// M23 A6d: the post stack's screen passes on their v2 twins, attached the way PostProcessor attaches them and drawn
+    /// through <see cref="Batch2D"/> (one draw record per draw call, the textures through the heap by slot). The composite
+    /// (tone mapping, grading, vignette, bloom and dirt on their units), the bloom prefilter, the bokeh gather and the TAA
+    /// sharpen draw the v1 programs' pixels exactly.
+    /// </summary>
+    [Fact]
+    public void The_post_passes_v2_twins_draw_the_same_pixels_as_the_v1_programs()
+    {
+        using var device = Make();
+        GpuInterop.Attach(device);
+        try
+        {
+            var log = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+            // An HDR scene with a gradient, highlights and alpha, and a second texture for the composite's bloom and dirt.
+            var pixels = new Half[Size * Size * 4];
+            for (var y = 0; y < Size; y++)
+                for (var x = 0; x < Size; x++)
+                {
+                    var i = (y * Size + x) * 4;
+                    (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = ((Half)(x / 16f), (Half)(y / 40f), (Half)((x ^ y) % 7 / 3f), (Half)((x + y) % 5 / 4f));
+                }
+            GpuTexture Hdr(string name)
+            {
+                var t = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: name));
+                device.UploadTexture(t, new TextureRegion(0, 0, Size, Size), MemoryMarshal.AsBytes(pixels.AsSpan()));
+                return t;
+            }
+            var scene = Hdr("scene");
+            var bloom = Hdr("bloom");
+            var linear = device.GetSampler(new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp));
+            var batch = new Batch2D(device);
+
+            (string Fragment, Action<GpuProgram> Uniforms, Func<GpuProgram, (int, GpuTexture, GpuSampler)[]> Extras)[] passes =
+            [
+                ("post_final.frag", p =>
+                {
+                    var w = p.Begin();
+                    w.Set(p.Find("bloomEnabled"), 1);
+                    w.Set(p.Find("bloomIntensity"), 0.6f);
+                    w.Set(p.Find("bloomScale"), 1f);
+                    w.Set(p.Find("dirtEnabled"), 1);
+                    w.Set(p.Find("dirtIntensity"), 0.5f);
+                    w.Set(p.Find("exposure"), 1.3f);
+                    w.Set(p.Find("decode"), 1);
+                    w.Set(p.Find("toneMapper"), 4); // AgX
+                    w.Set(p.Find("grading"), 1);
+                    w.Set(p.Find("contrast"), 1.1f);
+                    w.Set(p.Find("saturation"), 0.9f);
+                    w.Set(p.Find("brightness"), 0.05f);
+                    w.Set(p.Find("tint"), new Vector3(1f, 0.95f, 0.9f));
+                    w.Set(p.Find("vignette"), 0.4f);
+                    w.Set(p.Find("vignetteSmoothness"), 0.5f);
+                    w.Set(p.Find("viewRect"), new Vector4(0, 0, 1, 1));
+                    p.Stage(w);
+                }, p => [(p.FindTexture("bloomTex"), bloom, linear), (p.FindTexture("dirtTex"), scene, linear)]),
+                ("bloom_down.frag", p =>
+                {
+                    var w = p.Begin();
+                    w.Set(p.Find("texelSize"), new Vector2(1f / Size, 1f / Size));
+                    w.Set(p.Find("prefilter"), 1);
+                    w.Set(p.Find("threshold"), 0.8f);
+                    w.Set(p.Find("knee"), 0.4f);
+                    w.Set(p.Find("decode"), 1);
+                    p.Stage(w);
+                }, _ => []),
+                ("dof_bokeh.frag", p =>
+                {
+                    var w = p.Begin();
+                    w.Set(p.Find("texel"), new Vector2(1f / Size, 1f / Size));
+                    w.Set(p.Find("maxRadius"), 6f);
+                    w.Set(p.Find("spacing"), 1.2f);
+                    p.Stage(w);
+                }, _ => []),
+                ("taa_sharpen.frag", p =>
+                {
+                    var w = p.Begin();
+                    w.Set(p.Find("viewRect"), new Vector4(0, 0, 1, 1));
+                    w.Set(p.Find("texel"), new Vector2(1f / Size, 1f / Size));
+                    w.Set(p.Find("sharpness"), 0.7f);
+                    w.Set(p.Find("encode"), 1);
+                    p.Stage(w);
+                }, _ => []),
+            ];
+            foreach (var (fragment, uniforms, extras) in passes)
+            {
+                var program = GpuProgram.Compile(LitShader.ReadResource(BatchInterface2.PostVertex), LitShader.ReadResource(fragment), "", fragment, out var glsl)
+                    ?? throw new InvalidOperationException(glsl);
+                Assert.True(BatchInterface2.AttachTwin(program, BatchInterface2.PostVertex, fragment, fragment + " (v2)", log), fragment);
+                var twin = program.V2!;
+                ImageData Draw(bool v2)
+                {
+                    program.V2 = v2 ? twin : null;
+                    var target = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget));
+                    var drawn = batch.V2DrawCalls;
+                    var image = Frame(device, cmd =>
+                    {
+                        uniforms(program);
+                        var section = Batch2D.ForSurface(RenderSurface.Target(target, default, Size, Size, Size, Size).WithClear(null)) with { ExternalPass = true };
+                        cmd.BeginRenderPass(section.Pass);
+                        batch.Begin(section);
+                        batch.SetShader(program);
+                        batch.SetBlend(Batch2D.Blend.None);
+                        foreach (var (unit, texture, sampler) in extras(program)) batch.SetExtraTexture(unit, texture, sampler);
+                        Shapes2D.TexturePro(batch, new TextureView(scene, Size, Size), new Rect(0, 0, Size, Size), new Rect(0, 0, Size, Size), Vector2.Zero, 0f,
+                            Color.White);
+                        batch.End();
+                        cmd.EndRenderPass();
+                    }, target);
+                    Assert.Equal(v2 ? drawn + 1 : drawn, batch.V2DrawCalls);
+                    return image;
+                }
+                var a = Draw(v2: false);
+                var b = Draw(v2: true);
+                Assert.Contains(a.Pixels, v => v != 0);
+                for (var i = 0; i < a.Pixels.Length; i++)
+                    Assert.True(a.Pixels[i] == b.Pixels[i], $"{fragment}: byte {i} (pixel {i / 4 % Size}, {i / 4 / Size}): v1 {a.Pixels[i]}, v2 {b.Pixels[i]}");
+            }
+            device.Native.WaitIdle();
+            Assert.True(device.Native.Instance.ValidationErrors == 0, $"{device.Native.Instance.ValidationErrors} Vulkan validation errors (see the log)");
+        }
+        finally
+        {
+            GpuInterop.Detach(device);
+        }
+    }
+
     /// <summary>One frame through a frame recorder (as the renderer records it), then <paramref name="readback"/>'s pixels (an empty image for none).</summary>
     private static ImageData Frame(VulkanGpuDevice device, Action<ICommandList> record, GpuTexture? readback)
     {

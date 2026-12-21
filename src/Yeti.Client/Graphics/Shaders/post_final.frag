@@ -10,6 +10,9 @@
 // 2D cameras) the curve is applied to display values, as before M22.
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;
 uniform sampler2D bloomTex;
 uniform sampler2D aoTex;       // the occlusion's visibility in red (M18)
@@ -40,6 +43,7 @@ uniform int dofEnabled;
 uniform vec4 dofLens;          // x: focus distance (m; < 0 auto focus), y: focus range, z: aperture · projection y · height / 4, w: max radius (px)
 uniform mat4 invProjection;    // for the depth of field's view distance
 uniform vec2 depthTexel;
+#endif
 
 out vec4 finalColor;
 

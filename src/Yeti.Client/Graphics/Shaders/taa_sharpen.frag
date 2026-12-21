@@ -8,11 +8,15 @@
 // it exactly as they read the scene.
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;   // the resolved history (linear)
 uniform vec4 viewRect;        // the viewport in the buffer: uv min, size
 uniform vec2 texel;           // 1 / buffer size
 uniform float sharpness;      // 0 none .. 1 most
 uniform int encode;
+#endif
 
 out vec4 finalColor;
 

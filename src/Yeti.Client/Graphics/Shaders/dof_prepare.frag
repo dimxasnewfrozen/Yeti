@@ -8,6 +8,9 @@
 // keep their blur.
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;   // the scene colour
 uniform sampler2D depthTex;   // the scene depth
 uniform mat4 invProjection;
@@ -15,6 +18,7 @@ uniform vec4 viewRect;        // the camera's viewport in the buffer: uv min, uv
 uniform vec2 depthTexel;      // 1 / full size
 uniform vec4 dofLens;         // x: focus distance (< 0 auto focus), y: focus range, z: aperture · projection y · height / 4, w: max radius (full px)
 uniform int decode;
+#endif
 
 out vec4 finalColor;
 

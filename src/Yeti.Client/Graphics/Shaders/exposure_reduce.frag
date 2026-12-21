@@ -4,7 +4,11 @@
 // (red: weighted EV, green: weight), 64 -> 16 -> 4 -> 1.
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;   // the level above, four times the size
+#endif
 
 out vec4 finalColor;
 

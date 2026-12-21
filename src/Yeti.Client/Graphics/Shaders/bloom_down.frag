@@ -6,12 +6,16 @@
 // pass of a camera whose post stack works in linear light), the scene's display values are decoded to linear first.
 in vec2 fragTexCoord;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#else
 uniform sampler2D texture0;
 uniform vec2 texelSize;     // of the source
 uniform int prefilter;
 uniform float threshold;
 uniform float knee;         // threshold * soft knee
 uniform int decode;
+#endif
 
 out vec4 finalColor;
 

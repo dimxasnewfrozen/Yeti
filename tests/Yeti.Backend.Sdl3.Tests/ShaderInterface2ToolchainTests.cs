@@ -274,4 +274,21 @@ public class ShaderInterface2ToolchainTests
         Assert.Contains("vec4 fog;", Yeti.Graphics.LitInterface2.Sky.Glsl, StringComparison.Ordinal);
         Assert.Contains("float roughness;", Yeti.Graphics.LitInterface2.Ibl.Glsl, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// M23 A6d: the post stack's screen passes compile as v2 twins for the full tier, each against its generated batch
+    /// family, and the tool's native seed list holds them with their resolvers.
+    /// </summary>
+    [Fact]
+    public void The_post_passes_v2_twins_compile_for_the_full_tier()
+    {
+        var native = EnginePrograms.Native().ToList();
+        foreach (var (name, vertex, fragment, defines, include) in Yeti.Graphics.BatchInterface2.PostPrograms())
+        {
+            Assert.Contains(native, p => p.Name == name && p.Include != null);
+            var result = NativeShaderCompiler.CompileUncached(Sdl3ShaderSeed.PrepareNative(new NativeSeedProgram(name, vertex, fragment, defines, include)));
+            Assert.True(result.Program != null, name + ": " + result.Log);
+            Assert.Contains(result.Program!.Reflection.Inputs, i => i.Name == "vertexTexCoord" && i.Location == AttributeLocations.TexCoord);
+        }
+    }
 }
