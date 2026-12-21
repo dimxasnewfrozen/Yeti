@@ -193,20 +193,25 @@ internal sealed class V2Twin
 {
     /// <summary>
     /// Makes the twin of <paramref name="program"/> (its v1 reflection plans the copies), compiled with the light limits
-    /// in <paramref name="defines"/> (<c>Lighting.FreezeDefines</c>), which size the view constants' arrays.
+    /// in <paramref name="defines"/> (<c>Lighting.FreezeDefines</c>), which size the view constants' arrays, reading the
+    /// draw records of <paramref name="draw"/> (default: <see cref="LitInterface2.Mesh"/>; M23 A6d: the terrain's).
     /// </summary>
-    public V2Twin(GpuShader shader, V2ProgramKind kind, bool skinned, GpuProgram program, string defines)
+    public V2Twin(GpuShader shader, V2ProgramKind kind, bool skinned, GpuProgram program, string defines, V2DrawInterface? draw = null)
     {
         Shader = shader;
         Kind = kind;
         Skinned = skinned;
+        DrawInterface = draw ?? LitInterface2.Mesh;
         if (kind == V2ProgramKind.Lit)
         {
             ViewLayout = LitInterface2.ViewLayout(defines);
             View = new BlockTranscoder(ViewLayout, program.Reflection, LitInterface2.AllMembers(ViewLayout));
         }
-        Draw = new BlockTranscoder(LitInterface2.DrawLayout, program.Reflection, LitInterface2.DrawFromBlock);
+        Draw = new BlockTranscoder(DrawInterface.Layout, program.Reflection, DrawInterface.FromBlock);
     }
+
+    /// <summary>The draw records the twin reads (their layout, the members copied from the v1 block, their GLSL).</summary>
+    public V2DrawInterface DrawInterface { get; }
 
     /// <summary>The view constants' layout at the program's light limits (lit programs, std140), or null.</summary>
     public Std430Layout? ViewLayout { get; }
@@ -231,6 +236,51 @@ internal sealed class V2Twin
 
     /// <summary>The v1 program's <see cref="GpuProgram.ViewVersion"/> <see cref="ViewBytes"/> hold; -1: not copied yet.</summary>
     public int ViewVersion = -1;
+}
+
+/// <summary>
+/// The draw record of a family of v2 engine programs (M23 A6c/A6d): its std430 layout, the members a draw copies from the
+/// v1 program's block (<see cref="BlockTranscoder"/>), and the generated <c>yeti_v2_draw.glsl</c> its programs include
+/// (the struct, the accessor over push words 0–1 and a macro per v1 name). Every family's layout starts with
+/// <see cref="LitInterface2.DrawLayout"/>'s members at the same offsets, so the engine's includes (yeti_vertex.glsl,
+/// yeti_lighting.glsl) and <see cref="MeshDraw"/>'s record writer serve them all; a family appends its own members.
+/// </summary>
+internal sealed class V2DrawInterface
+{
+    private readonly string _extra;
+    private readonly string[] _skip;
+    private string? _glsl;
+
+    /// <summary>A family with <paramref name="layout"/>, copying <paramref name="fromBlock"/> (member names) from the v1 block.</summary>
+    /// <exception cref="ArgumentException"><paramref name="layout"/> doesn't start with the mesh record's members at their offsets.</exception>
+    public V2DrawInterface(string name, Std430Layout layout, IReadOnlyList<string> fromBlock, string extraGlsl, string[] skip)
+    {
+        var mesh = LitInterface2.DrawLayout;
+        for (var i = 0; mesh != null && i < mesh.Members.Count; i++)
+            if (i >= layout.Members.Count || layout.Members[i] != mesh.Members[i] || layout.Offsets[i] != mesh.Offsets[i])
+                throw new ArgumentException($"The {name} draw record must start with the mesh record's members.", nameof(layout));
+        Name = name;
+        Layout = layout;
+        FromBlock = [.. fromBlock.Select(layout.IndexOf)];
+        _extra = extraGlsl;
+        _skip = skip;
+    }
+
+    /// <summary>A label (logs, tests).</summary>
+    public string Name { get; }
+
+    /// <summary>The record's layout.</summary>
+    public Std430Layout Layout { get; }
+
+    /// <summary>The members (indices into <see cref="Layout"/>) a draw copies from the v1 program's block.</summary>
+    public int[] FromBlock { get; }
+
+    /// <summary>The generated <c>yeti_v2_draw.glsl</c> of this family.</summary>
+    public string Glsl => _glsl ??= LitInterface2.RecordGlsl(Layout, "YETI_V2_DRAW_GLSL", "yetiDrawRecords", "yetiDraw", LitInterface2.DrawBufferWord,
+        LitInterface2.DrawIndexWord, _extra, _skip);
+
+    /// <summary>The include resolver of this family's programs: its own <c>yeti_v2_draw.glsl</c>, the rest as <see cref="LitInterface2.Include"/>.</summary>
+    public string? Include(string name) => name == LitInterface2.DrawInclude ? Glsl : LitInterface2.Include(name);
 }
 
 /// <summary>
@@ -301,12 +351,12 @@ internal static class LitInterface2
         new("yetiBuffers", UniformType.Int, Buffers),
     ]);
 
+    /// <summary>The names of the draw record's members copied from the v1 block: the surface's values (the rest the draw computes).</summary>
+    private static readonly string[] SurfaceFromBlock =
+        ["yetiPbr", "yetiEmission", "emissive", "unlit", "alphaCutoff", "occluderFade", "receiveShadows", "yetiPbrMaps", "lodFade", "yetiBoneOffset"];
+
     /// <summary>The draw record's members copied from the v1 block: the surface's values (the rest the draw computes).</summary>
-    public static readonly int[] DrawFromBlock =
-    [
-        .. new[] { "yetiPbr", "yetiEmission", "emissive", "unlit", "alphaCutoff", "occluderFade", "receiveShadows", "yetiPbrMaps", "lodFade", "yetiBoneOffset" }
-            .Select(DrawLayout.IndexOf),
-    ];
+    public static readonly int[] DrawFromBlock = [.. SurfaceFromBlock.Select(DrawLayout.IndexOf)];
 
     private static readonly Dictionary<string, Std430Layout> ViewLayouts = new(StringComparer.Ordinal);
 
@@ -354,11 +404,74 @@ internal static class LitInterface2
         _ => null,
     };
 
-    private static string? _drawGlsl, _litGlsl;
+    private static string? _litGlsl;
 
     /// <summary>The draw record's include: the struct, its heap alias, <c>yetiDraw</c>, and a macro per v1 name it carries.</summary>
-    public static string DrawGlsl => _drawGlsl ??= RecordGlsl(DrawLayout, "YETI_V2_DRAW_GLSL", "yetiDrawRecords", "yetiDraw", DrawBufferWord, DrawIndexWord, DrawTextures,
-        skip: ["yetiTextures", "yetiSamplers", "yetiBuffers", "yetiFogImage", "yetiFragCoordFlip"]);
+    public static string DrawGlsl => Mesh.Glsl;
+
+    /// <summary>The members of the mesh record the generated include doesn't define a macro for (the heap's indices and the row flip).</summary>
+    private static readonly string[] DrawSkip = ["yetiTextures", "yetiSamplers", "yetiBuffers", "yetiFogImage", "yetiFragCoordFlip"];
+
+    /// <summary>The mesh programs' draw record (lit.vert/frag, the shadow shaders): <see cref="DrawLayout"/>.</summary>
+    public static readonly V2DrawInterface Mesh = new("mesh", DrawLayout, SurfaceFromBlock, DrawTextures, DrawSkip);
+
+    /// <summary>
+    /// The push-constant words of a terrain chunk draw (M23 A6d): the chunk's first sample (x, z) as floats, after the
+    /// draw record's words. One record per terrain instance and pass; each chunk pushes its corner.
+    /// </summary>
+    public const int TerrainChunkWord = 2;
+
+    /// <summary>The bytes of push constants a terrain chunk draw sets (words 0–3).</summary>
+    public const int TerrainPushBytes = 16;
+
+    /// <summary>
+    /// The terrain's draw record (M23 A6d; terrain.vert/frag and the terrain depth program): the mesh record, then the
+    /// terrain's per-instance values (as <c>TerrainKind</c> writes them into the v1 block).
+    /// </summary>
+    public static readonly Std430Layout TerrainDrawLayout = new("YetiDrawRecord",
+    [
+        .. DrawLayout.Members,
+        new("terrainOrigin", UniformType.Vec3),
+        new("terrainBlend", UniformType.Float),
+        new("terrainBaseColor", UniformType.Vec3),
+        new("layerCount", UniformType.Int),
+        new("terrainCell", UniformType.Vec2),
+        new("terrainSamples", UniformType.Vec2),
+        new("terrainSplatScale", UniformType.Vec2),
+        new("terrainSplatSize", UniformType.Vec2),
+        new("useNormals", UniformType.Int),
+        new("layerTint", UniformType.Vec4, 8),
+        new("layerParams", UniformType.Vec4, 8),
+    ]);
+
+    // The terrain's samplers by their v1 units (TextureUnits.Terrain*): heights 0, splat 1–2; its chunk corner from push
+    // words 2–3. The layer textures are passed to functions, which Vulkan GLSL can't do with a sampler built from the heap,
+    // so their names are the unit numbers (albedos 3–10, normals 7–10) and terrain.frag's v2 branch builds the sampler.
+    private const string TerrainTextures = DrawTextures + """
+        #define terrainChunk vec2(yetiPushF32(2), yetiPushF32(3))
+        #define terrainHeight yetiDrawTexture(0)
+        #define terrainSplat0 yetiDrawTexture(1)
+        #define terrainSplat1 yetiDrawTexture(2)
+        #define layerAlbedo0 3
+        #define layerAlbedo1 4
+        #define layerAlbedo2 5
+        #define layerAlbedo3 6
+        #define layerAlbedo4 7
+        #define layerAlbedo5 8
+        #define layerAlbedo6 9
+        #define layerAlbedo7 10
+        #define layerNormal0 7
+        #define layerNormal1 8
+        #define layerNormal2 9
+        #define layerNormal3 10
+
+        """;
+
+    /// <summary>The terrain programs' draw record (M23 A6d): <see cref="TerrainDrawLayout"/>.</summary>
+    public static readonly V2DrawInterface Terrain = new("terrain", TerrainDrawLayout,
+        [.. SurfaceFromBlock, "terrainOrigin", "terrainBlend", "terrainBaseColor", "layerCount", "terrainCell", "terrainSamples", "terrainSplatScale",
+            "terrainSplatSize", "useNormals", "layerTint", "layerParams"],
+        TerrainTextures, DrawSkip);
 
     private const string DrawTextures = """
         // The draw's textures, by the v1 unit each name read (TextureUnits), each with the sampler a v1 unit gave it.
@@ -457,7 +570,7 @@ internal static class LitInterface2
         """;
 
     /// <summary>A record's include: the struct, a heap alias of record arrays, the accessor macro over push words, and a macro per member.</summary>
-    private static string RecordGlsl(Std430Layout layout, string guard, string buffers, string accessor, int bufferWord, int indexWord, string extra,
+    internal static string RecordGlsl(Std430Layout layout, string guard, string buffers, string accessor, int bufferWord, int indexWord, string extra,
         string[] skip, string prefix = "")
     {
         var b = new StringBuilder();
@@ -482,6 +595,16 @@ internal static class LitInterface2
     /// for A/B comparisons of the move.
     /// </summary>
     public const string NoV2Variable = "YETI_DEBUG_NO_V2_MESH";
+
+    /// <summary><c>YETI_DEBUG_NO_V2_TERRAIN=1</c> keeps the terrain programs on the v1 path (M23 A6d, A/B runs).</summary>
+    public const string NoV2TerrainVariable = "YETI_DEBUG_NO_V2_TERRAIN";
+
+    /// <summary><c>YETI_DEBUG_NO_V2=1</c> keeps every engine program that moved to v2 on the v1 path (M23 A6d, A/B runs).</summary>
+    public const string NoV2AllVariable = "YETI_DEBUG_NO_V2";
+
+    /// <summary>Whether the v2 move behind <paramref name="variable"/> (or all of them, <see cref="NoV2AllVariable"/>) is switched off for this process.</summary>
+    public static bool V2Off(string variable) =>
+        Environment.GetEnvironmentVariable(NoV2AllVariable) == "1" || Environment.GetEnvironmentVariable(variable) == "1";
 
     /// <summary>
     /// The defines a v2 twin compiles with: the light limits, <c>YETI_GBUFFER</c> (its outputs and motion inputs, as the v1
@@ -510,26 +633,45 @@ internal static class LitInterface2
     }
 
     /// <summary>
+    /// Every v2 engine program of this interface at <paramref name="lightDefines"/> with its include resolver: the mesh
+    /// programs (<see cref="Programs"/>) and since A6d the terrain's (lit and depth). What the native seed holds.
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Vertex, string Fragment, string Defines, Func<string, string?> Include)> AllPrograms(string lightDefines)
+    {
+        string Read(string file) => LitShader.ReadResourceRaw(file);
+        var list = new List<(string, string, string, string, Func<string, string?>)>();
+        foreach (var (name, vertex, fragment, defines) in Programs(lightDefines)) list.Add((name, vertex, fragment, defines, Include));
+        list.Add(("terrain (v2)", Read("terrain.vert"), Read("terrain.frag"), Defines(lightDefines, false), Terrain.Include));
+        list.Add(("terrain depth (v2)", Read("terrain.vert"), Read("shadow.frag"), Defines(lightDefines, false) + TerrainShadowPass, Terrain.Include));
+        return list;
+    }
+
+    /// <summary>The define of the terrain's depth-only variant (terrain.vert compiled for the shadow atlases).</summary>
+    public const string TerrainShadowPass = "#define SHADOW_PASS 1\n";
+
+    /// <summary>
     /// Compiles <paramref name="program"/>'s v2 twin on the attached device when it is at the full tier, and attaches it
     /// (<see cref="GpuProgram.V2"/>): <paramref name="vertexFile"/> and <paramref name="fragmentFile"/> are the v1
-    /// program's embedded GLSL files, read as written (their v2 branches). Nothing on other tiers, with
-    /// <see cref="NoV2Variable"/>, or for a fallback program; a twin that fails to compile is logged and the program stays
-    /// on v1.
+    /// program's embedded GLSL files, read as written (their v2 branches), compiled with <paramref name="extraDefines"/> too
+    /// and reading <paramref name="draw"/>'s records (default <see cref="Mesh"/>). Nothing on other tiers, while
+    /// <paramref name="offVariable"/> or <see cref="NoV2AllVariable"/> is set, or for a fallback program; a twin that fails
+    /// to compile is logged and the program stays on v1.
     /// </summary>
     public static bool AttachTwin(GpuProgram program, V2ProgramKind kind, bool skinned, string vertexFile, string fragmentFile, string lightDefines,
-        string name, Microsoft.Extensions.Logging.ILogger? log)
+        string name, Microsoft.Extensions.Logging.ILogger? log, V2DrawInterface? draw = null, string extraDefines = "", string offVariable = NoV2Variable)
     {
         if (!program.Ok || !GpuInterop.HasDevice || GpuInterop.Device is not IGpuDevice2 { Caps2.IsFull: true } device) return false;
-        if (Environment.GetEnvironmentVariable(NoV2Variable) == "1") return false;
+        if (V2Off(offVariable)) return false;
+        draw ??= Mesh;
         var result = device.CreateShader2(new ShaderDesc2(LitShader.ReadResourceRaw(vertexFile), LitShader.ReadResourceRaw(fragmentFile), name,
-            Defines(lightDefines, skinned), Include));
+            Defines(lightDefines, skinned) + extraDefines, draw.Include));
         if (!result.Ok)
         {
             if (log != null)
                 Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(log, "The v2 variant of the {Name} shader failed to compile; it draws on the v1 path. {Log}", name, result.Log);
             return false;
         }
-        program.V2 = new V2Twin(result.Shader, kind, skinned, program, lightDefines);
+        program.V2 = new V2Twin(result.Shader, kind, skinned, program, lightDefines, draw);
         return true;
     }
 

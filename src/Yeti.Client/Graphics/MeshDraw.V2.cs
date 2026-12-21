@@ -49,6 +49,9 @@ internal sealed partial class MeshDraw
     /// <summary>Mesh draws made with v2 programs (tests and stats).</summary>
     public int V2Draws { get; private set; }
 
+    /// <summary>Whether the open camera's list draws v2 programs (the native full tier): programs with a v2 twin take the v2 path there.</summary>
+    public bool DrawsV2 => _v2 != null;
+
     /// <summary>The draw record arena (tests).</summary>
     internal RecordArena DrawArena => _drawArena;
 
@@ -183,8 +186,28 @@ internal sealed partial class MeshDraw
         if (mesh.IndexCount > 0 && !mesh.Indices.IsNull)
             cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
 
-        var frame = _device!.Frame;
         var data = _record.AsSpan();
+        FillRecord(twin, program, device, data, transform, albedo, textures, skinned, instanced);
+        var draw = _drawArena.Write(cmd, device, _device!.Frame, data);
+
+        if (twin.Kind == V2ProgramKind.Lit) ViewConstants(twin, program, list);
+        var push = MemoryMarshal.Cast<byte, uint>(_push.AsSpan());
+        push[LitInterface2.DrawBufferWord] = draw.Buffer.Value;
+        push[LitInterface2.DrawIndexWord] = draw.Index;
+        list.PushConstants(_push);
+        V2Draws++;
+        return cmd;
+    }
+
+    /// <summary>
+    /// Fills the mesh record's members of <paramref name="data"/> (a record of <paramref name="twin"/>'s layout, which
+    /// starts with them): the matrices, the colour, the values copied from the v1 block (all the family copies), the row
+    /// flip, the motion slot, the fog and the heap indices of the camera's and the draw's textures and buffers.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    private void FillRecord(V2Twin twin, GpuProgram program, IGpuDevice2 device, Span<byte> data, in Matrix4x4 transform, Color albedo,
+        ReadOnlySpan<TextureBinding> textures, bool skinned, bool instanced)
+    {
         data.Clear();
         ref readonly var projection = ref _view.Projection; // v1's matrices: the pass's depth range stores them reversed
         if (instanced)
@@ -225,15 +248,91 @@ internal sealed partial class MeshDraw
             samplers[t.Unit] = (int)(t.Sampler.IsNull ? device.SamplerHeapIndexOf(t.Texture) : device.HeapIndexOf(t.Sampler)).Value;
         }
         _cameraBuffers.CopyTo(MemoryMarshal.Cast<byte, int>(data.Slice(OffBuffers, LitInterface2.Buffers * 4)));
-        var draw = _drawArena.Write(cmd, device, frame, data);
+    }
 
-        if (twin.Kind == V2ProgramKind.Lit) ViewConstants(twin, program, list);
-        var push = MemoryMarshal.Cast<byte, uint>(_push.AsSpan());
-        push[LitInterface2.DrawBufferWord] = draw.Buffer.Value;
-        push[LitInterface2.DrawIndexWord] = draw.Index;
-        list.PushConstants(_push);
+    // ---------------------------------------------------------------- custom geometry (M23 A6d: terrain chunks)
+
+    private V2Twin? _customTwin;
+    private GpuProgram? _customProgram;
+    private RecordRef _customRecord;
+    private byte[] _customData = [];
+    private readonly byte[] _customPush = new byte[LitInterface2.TerrainPushBytes];
+    private readonly List<(V2DrawInterface Interface, RecordArena Arena)> _arenas = [];
+
+    /// <summary>The record arena of <paramref name="family"/>'s draw records (the mesh family's is <see cref="DrawArena"/>).</summary>
+    internal RecordArena ArenaFor(V2DrawInterface family)
+    {
+        if (ReferenceEquals(family, LitInterface2.Mesh)) return _drawArena;
+        foreach (var (f, arena) in _arenas)
+            if (ReferenceEquals(f, family)) return arena;
+        var created = new RecordArena(family.Layout.Size);
+        _arenas.Add((family, created));
+        return created;
+    }
+
+    /// <summary>
+    /// The v2 counterpart of <see cref="BindCustom"/> (M23 A6d): when <paramref name="program"/> has a v2 twin and the open
+    /// camera's list draws v2 programs, binds the twin's pipeline for <paramref name="pipeline"/> (see <see cref="Pipeline2"/>),
+    /// <paramref name="streams"/> from slot 0 and the indices, declares the camera's heap resources, and returns true; the
+    /// caller then writes a record (<see cref="CustomRecordV2"/>) and draws (<see cref="DrawCustomV2"/>). False: nothing is
+    /// bound, draw with <see cref="BindCustom"/>.
+    /// </summary>
+    public bool BindCustomV2(GpuProgram program, in PipelineDesc pipeline, ReadOnlySpan<BufferSlice> streams, BufferSlice indices, IndexFormat format)
+    {
+        if (!UsesV2(program, out var twin)) return false;
+        if (!Active) throw new InvalidOperationException("MeshDraw needs a camera on the device (MeshDraw.Active).");
+        OpenSection();
+        var cmd = _cmd!;
+        var list = _v2!;
+        if (_v2CameraDirty) PrepareCameraV2();
+        if (!_v2Declared)
+        {
+            list.UseHeap(_heapUses.AsSpan(0, _heapUseCount));
+            _v2Declared = true;
+        }
+        cmd.BindPipeline(Pipeline2(twin, pipeline));
+        cmd.BindVertexBuffers(0, streams);
+        if (!indices.Buffer.IsNull) cmd.BindIndexBuffer(indices, format);
+        _customTwin = twin;
+        _customProgram = program;
+        _customRecord = RecordRef.None;
+        return true;
+    }
+
+    /// <summary>
+    /// Writes the draw record of the next <see cref="DrawCustomV2"/> draws (after <see cref="BindCustomV2"/>): the program's
+    /// current block values (what the caller wrote, <see cref="GpuProgram.Stage"/>), the camera's matrices and resources,
+    /// and <paramref name="textures"/> by their v1 units; and the view constants for a lit program. Once per change of the
+    /// values (a terrain instance), not per draw.
+    /// </summary>
+    public void CustomRecordV2(ReadOnlySpan<TextureBinding> textures)
+    {
+        var twin = _customTwin ?? throw new InvalidOperationException("No custom v2 draw is bound (BindCustomV2).");
+        var program = _customProgram!;
+        var device = _v2!.Device2;
+        var size = twin.DrawInterface.Layout.Size;
+        if (_customData.Length != size) _customData = new byte[size];
+        FillRecord(twin, program, device, _customData, Matrix4x4.Identity, Color.White, textures, skinned: false, instanced: false);
+        _customRecord = ArenaFor(twin.DrawInterface).Write(_cmd!, device, _device!.Frame, _customData);
+        if (twin.Kind == V2ProgramKind.Lit) ViewConstants(twin, program, _v2);
+    }
+
+    /// <summary>
+    /// One indexed custom v2 draw with the current record (<see cref="CustomRecordV2"/>): push words 0–1 name the record,
+    /// words 2–3 carry <paramref name="word2"/> and <paramref name="word3"/> (a terrain chunk's corner). Count the draws with
+    /// <see cref="CountDraws"/>.
+    /// </summary>
+    public void DrawCustomV2(int indexCount, int firstIndex, uint word2, uint word3)
+    {
+        if (!_customRecord.IsValid) throw new InvalidOperationException("No custom v2 record is written (CustomRecordV2).");
+        var push = MemoryMarshal.Cast<byte, uint>(_customPush.AsSpan());
+        push[LitInterface2.DrawBufferWord] = _customRecord.Buffer.Value;
+        push[LitInterface2.DrawIndexWord] = _customRecord.Index;
+        push[LitInterface2.TerrainChunkWord] = word2;
+        push[LitInterface2.TerrainChunkWord + 1] = word3;
+        _v2!.PushConstants(_customPush);
+        _cmd!.DrawIndexed(indexCount, 1, firstIndex);
         V2Draws++;
-        return cmd;
     }
 
     /// <summary><see cref="DrawInstanced"/> with the program's v2 twin: one draw record for the batch, the instances in their stream.</summary>

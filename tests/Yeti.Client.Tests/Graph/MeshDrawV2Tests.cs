@@ -474,6 +474,173 @@ public class MeshDrawV2Tests
         Assert.Empty(s.Device.Validate());
     }
 
+    // ------------------------------------------------------------------ terrain (M23 A6d)
+
+    private const string TerrainVertex = """
+        #version 330
+        in vec3 vertexPosition;
+        uniform mat4 matView;
+        uniform mat4 matProjection;
+        uniform sampler2D terrainHeight;
+        uniform vec2 terrainChunk;
+        uniform vec3 terrainOrigin;
+        uniform vec2 terrainCell;
+        void main() { gl_Position = matProjection * (matView * vec4(terrainOrigin + vertexPosition, 1.0)); }
+        """;
+
+    private const string TerrainFragment = """
+        #version 330
+        uniform sampler2D terrainHeight;
+        uniform sampler2D layerAlbedo0;
+        uniform vec4 layerTint[8];
+        uniform int layerCount;
+        uniform vec2 terrainCell;
+        uniform vec3 viewPos;
+        uniform int receiveShadows;
+        out vec4 finalColor;
+        void main() { finalColor = layerTint[0]; }
+        """;
+
+    [Fact]
+    public void The_terrain_record_is_the_mesh_record_then_the_terrains_values()
+    {
+        var mesh = LitInterface2.DrawLayout;
+        var terrain = LitInterface2.TerrainDrawLayout;
+        for (var i = 0; i < mesh.Members.Count; i++) Assert.Equal(mesh.Offsets[i], terrain.Offsets[i]);
+        Assert.Equal(592, terrain.OffsetOf("terrainOrigin"));
+        Assert.Equal(604, terrain.OffsetOf("terrainBlend")); // packs into the vec3's last word
+        Assert.Equal(624, terrain.OffsetOf("terrainCell"));
+        Assert.Equal(672, terrain.OffsetOf("layerTint"));
+        Assert.Equal(800, terrain.OffsetOf("layerParams"));
+        Assert.Equal(928, terrain.Size);
+        var glsl = LitInterface2.Terrain.Glsl;
+        Assert.Contains("#define terrainChunk vec2(yetiPushF32(2), yetiPushF32(3))", glsl, StringComparison.Ordinal);
+        Assert.Contains("#define terrainCell (yetiDraw.terrainCell)", glsl, StringComparison.Ordinal);
+        Assert.Contains("#define terrainHeight yetiDrawTexture(0)", glsl, StringComparison.Ordinal);
+        Assert.Contains("#define layerAlbedo3 6", glsl, StringComparison.Ordinal); // a unit number: terrain.frag's v2 branch builds the sampler
+        Assert.Same(glsl, LitInterface2.Terrain.Include(LitInterface2.DrawInclude));
+        Assert.Same(LitInterface2.LitGlsl, LitInterface2.Terrain.Include(LitInterface2.LitInclude));
+        // A family's record must start with the mesh record (the engine's includes and MeshDraw's writer rely on it).
+        Assert.Throws<ArgumentException>(() => new V2DrawInterface("bad", new Std430Layout("Bad", [new("a", UniformType.Float)]), [], "", []));
+        foreach (var file in new[] { "terrain.vert", "terrain.frag" })
+        {
+            Assert.DoesNotContain("YETI_V2", LitShader.ReadResource(file), StringComparison.Ordinal);
+            Assert.Contains("YETI_V2", LitShader.ReadResourceRaw(file), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Terrain_chunks_draw_with_one_record_per_instance_and_their_corner_in_push_constants()
+    {
+        var s = Make();
+        var terrain = GpuProgram.Compile(s.Device, TerrainVertex, TerrainFragment, "", "terrain", out var log) ?? throw new InvalidOperationException(log);
+        var depth = GpuProgram.Compile(s.Device, TerrainVertex, Fragment, "", "terrain depth", out log) ?? throw new InvalidOperationException(log);
+        terrain.V2 = new V2Twin(s.V2.CreateShader2(new ShaderDesc2("", "", "terrain (v2)")).Shader, V2ProgramKind.Lit, false, terrain, "", LitInterface2.Terrain);
+        depth.V2 = new V2Twin(s.V2.CreateShader2(new ShaderDesc2("", "", "terrain depth (v2)")).Shader, V2ProgramKind.Depth, false, depth, "",
+            LitInterface2.Terrain);
+        // TerrainKind's values wait in the blocks (pushed between frames, or staged in one).
+        terrain.Set(terrain.Find("terrainCell"), new Vector2(2f, 3f));
+        terrain.Set(terrain.Find("layerCount"), 1);
+        terrain.Set(terrain.Find("viewPos"), new Vector3(4, 5, 6));
+        terrain.ViewVersion++;
+        var tint = terrain.Begin();
+        tint.SetArray(terrain.Find("layerTint"), [new Vector4(0.5f, 0.25f, 1f, 1f)]);
+        terrain.Push(tint);
+        depth.Set(depth.Find("terrainCell"), new Vector2(2f, 3f));
+        var heights = s.Device.CreateTexture(new TextureDesc(9, 9, TextureFormat.R32F, Name: "heights"));
+        var albedo = s.Device.CreateTexture(new TextureDesc(4, 4, TextureFormat.Rgba8, Name: "layer"));
+        var tiled = s.Device.GetSampler(SamplerDesc.TiledTrilinear);
+        var vertices = s.Device.CreateBuffer(new BufferDesc(25 * 12, BufferUsage.Vertex, Name: "chunk grid"));
+        var table = TerrainIndexTable.Build(4);
+        var indices = s.Device.CreateBuffer(new BufferDesc(table.Indices.Length * 2, BufferUsage.Index, Name: "chunk indices"));
+        var streams = new BufferSlice[1];
+        TextureBinding[] textures = [new(TextureUnits.TerrainHeight, heights), new(TextureUnits.TerrainAlbedo, albedo, tiled)];
+        var draws = new MeshDraw();
+        GpuInterop.Recorder = s.Recorder;
+        List<(byte[] Draw, byte[]? View, uint X, uint Z)> chunks = [];
+        try
+        {
+            var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
+            s.Recorder.Begin(frame);
+            // The shadow atlas: the depth twin, heights only.
+            Assert.True(ShadowAtlasPass.Begin(draws, s.Device, s.Atlas));
+            ShadowAtlasPass.SetTile(draws, Matrix4x4.CreateLookAt(new Vector3(5, 10, 5), Vector3.Zero, Vector3.UnitY), Matrix4x4.CreateOrthographic(20, 20, 0.1f, 50),
+                ShadowAtlasPass.Tile(0, 2, 512));
+            Assert.True(TerrainKind.BindChunksV2(draws, depth, vertices, 4, indices, table.Indices.Length, streams));
+            draws.CustomRecordV2(textures.AsSpan(0, 1));
+            TerrainKind.DrawChunkV2(draws, table, 4, 1, 2, 0, 0);
+            draws.EndCamera();
+            // The camera: two instances of one terrain, each with its own record; three chunks.
+            Assert.True(draws.BeginCamera(s.Device, s.Color, s.DepthTarget, Target, CameraView(s.Device), fullTarget: true, clearColor: null));
+            draws.SetShadowMaps(s.Atlas, default);
+            Assert.True(TerrainKind.BindChunksV2(draws, terrain, vertices, 4, indices, table.Indices.Length, streams));
+            Stage(terrain, "terrainOrigin", new Vector3(10, 0, 20));
+            draws.CustomRecordV2(textures);
+            TerrainKind.DrawChunkV2(draws, table, 4, 0, 0, 0, 0);
+            TerrainKind.DrawChunkV2(draws, table, 4, 1, 0, 1, 3);
+            Stage(terrain, "terrainOrigin", new Vector3(-10, 0, 20));
+            draws.CustomRecordV2(textures);
+            TerrainKind.DrawChunkV2(draws, table, 4, 0, 1, 0, 0);
+            draws.EndCamera();
+            s.Recorder.Execute();
+            byte[]? view = null;
+            foreach (var line in s.V2.Log)
+            {
+                if (line.StartsWith("render ", StringComparison.Ordinal)) view = null;
+                else if (line.StartsWith("view ", StringComparison.Ordinal)) view = Convert.FromHexString(line["view ".Length..]);
+                else if (line.StartsWith("push 0 16 ", StringComparison.Ordinal))
+                {
+                    var words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 16 ".Length..])).ToArray();
+                    chunks.Add((Read(s, words[0], words[1], LitInterface2.TerrainDrawLayout.Size), view, words[2], words[3]));
+                }
+            }
+            s.Device.EndFrame(frame);
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+        }
+
+        Assert.True(s.Recorder.LastFrameUsedGraph, string.Join("; ", s.Recorder.Graph.Errors));
+        Assert.Equal(4, draws.V2Draws);
+        // No uniform pushes or texture units for the chunks: their values are in the records and push constants.
+        Assert.DoesNotContain(s.V2.Log, l => l.StartsWith("textures", StringComparison.Ordinal) || l == "uniforms");
+        Assert.Equal(4, chunks.Count);
+        var layout = LitInterface2.TerrainDrawLayout;
+        T At<T>(byte[] record, string member, int element = 0) where T : struct =>
+            MemoryMarshal.Read<T>(record.AsSpan(layout.OffsetOf(member) + element * Marshal.SizeOf<T>()));
+        // The shadow tile: the depth twin's record, no view constants.
+        Assert.Null(chunks[0].View);
+        Assert.Equal(new Vector2(2f, 3f), At<Vector2>(chunks[0].Draw, "terrainCell"));
+        Assert.Equal((4f, 8f), (BitConverter.UInt32BitsToSingle(chunks[0].X), BitConverter.UInt32BitsToSingle(chunks[0].Z)));
+        // The camera's chunks: the corner per chunk, the record per instance.
+        Assert.Equal(new[] { (0f, 0f), (4f, 0f), (0f, 4f) }, chunks.Skip(1).Select(c => (BitConverter.UInt32BitsToSingle(c.X), BitConverter.UInt32BitsToSingle(c.Z))));
+        Assert.Equal(chunks[1].Draw, chunks[2].Draw);
+        Assert.Equal(new Vector3(10, 0, 20), At<Vector3>(chunks[1].Draw, "terrainOrigin"));
+        Assert.Equal(new Vector3(-10, 0, 20), At<Vector3>(chunks[3].Draw, "terrainOrigin"));
+        var lit = chunks[1].Draw;
+        Assert.Equal(1, At<int>(lit, "layerCount"));
+        Assert.Equal(new Vector4(0.5f, 0.25f, 1f, 1f), At<Vector4>(lit, "layerTint"));
+        Assert.Equal((int)s.V2.HeapIndexOf(heights).Value, At<int>(lit, "yetiTextures", TextureUnits.TerrainHeight));
+        Assert.Equal((int)s.V2.HeapIndexOf(albedo).Value, At<int>(lit, "yetiTextures", TextureUnits.TerrainAlbedo));
+        Assert.Equal((int)s.V2.HeapIndexOf(tiled).Value, At<int>(lit, "yetiSamplers", TextureUnits.TerrainAlbedo)); // the layer's repeat sampler
+        Assert.Equal((int)s.V2.HeapIndexOf(s.Atlas).Value, At<int>(lit, "yetiTextures", TextureUnits.ShadowMap));
+        var camera = CameraView(s.Device);
+        Assert.Equal(Matrix4x4.Transpose(camera.View), At<Matrix4x4>(lit, "matView"));
+        Assert.NotNull(chunks[1].View);
+        Assert.Equal(new Vector3(4, 5, 6), MemoryMarshal.Read<Vector3>(chunks[1].View.AsSpan(terrain.V2.ViewLayout!.OffsetOf("viewPos"))));
+        Assert.Equal(1, draws.ArenaFor(LitInterface2.Terrain).Slices);
+        Assert.Empty(s.Device.Validate());
+    }
+
+    /// <summary>A value written as TerrainKind writes it in a v2 camera: into the block only (<see cref="GpuProgram.Stage"/>).</summary>
+    private static void Stage(GpuProgram program, string member, Vector3 value)
+    {
+        var w = program.Begin();
+        w.Set(program.Find(member), value);
+        program.Stage(w);
+    }
+
     [Fact]
     public void Programs_without_a_twin_and_lists_that_cant_draw_v2_keep_the_v1_path()
     {

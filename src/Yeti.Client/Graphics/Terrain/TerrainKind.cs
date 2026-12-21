@@ -386,6 +386,13 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
             _app.Log.LogWarning("The built-in terrain shader failed to compile; terrains aren't drawn. {Log}", glsl);
             return false;
         }
+        // M23 A6d: on the native device's full tier the built-in terrain programs draw through their v2 twins: one draw
+        // record per terrain instance and pass (LitInterface2.Terrain), each chunk's corner in push constants.
+        LitInterface2.AttachTwin(_builtIn, V2ProgramKind.Lit, false, "terrain.vert", "terrain.frag", defines, "terrain (v2)", _app.Log,
+            LitInterface2.Terrain, offVariable: LitInterface2.NoV2TerrainVariable);
+        if (_builtInDepth != null)
+            LitInterface2.AttachTwin(_builtInDepth, V2ProgramKind.Depth, false, "terrain.vert", "shadow.frag", defines, "terrain depth (v2)", _app.Log,
+                LitInterface2.Terrain, LitInterface2.TerrainShadowPass, LitInterface2.NoV2TerrainVariable);
         return true;
     }
 
@@ -409,7 +416,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         DrawRunOnDevice(run, lit.Program, lit);
     }
 
-    private static readonly VertexLayout ChunkLayout = new(new VertexStream(3 * sizeof(float), false,
+    internal static readonly VertexLayout ChunkLayout = new(new VertexStream(3 * sizeof(float), false,
         new VertexAttribute(AttributeLocations.Position, VertexFormat.Float3, 0)));
 
     private readonly TextureBinding[] _bindings = new TextureBinding[TextureUnits.Count];
@@ -434,10 +441,13 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         ICommandList? cmd = null;
         var origin = Vector3.Zero;
         var count = 0;
+        // M23 A6d: a program with a v2 twin in a camera that draws v2 programs writes its values into the block only
+        // (Stage): the twin's draw record carries them, so no uniform goes out per terrain or per chunk.
+        var v2 = shader.V2 != null && draws.DrawsV2;
         var view = shader.Begin();
         view.Set(program.View, draws.View.View);
         view.Set(program.Projection, draws.View.Projection);
-        shader.Push(view);
+        Push(shader, view, v2);
         foreach (ref readonly var item in run)
         {
             ref readonly var p = ref payloads[item.Payload];
@@ -445,25 +455,33 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
             {
                 current = p.Terrain;
                 ref readonly var instance = ref _instances[current];
-                if (!ReferenceEquals(instance.Gpu, gpu))
+                var bind = !ReferenceEquals(instance.Gpu, gpu);
+                if (bind)
                 {
                     gpu = instance.Gpu;
                     _bindingCount = 0;
-                    BindTerrain(program, gpu, depth);
-                    var mesh = gpu.Mesh;
-                    cmd = BindChunks(draws, shader, mesh.Vertices, mesh.ChunkSize, mesh.Indices, mesh.Table.Indices.Length, _bindings.AsSpan(0, _bindingCount),
-                        _streams);
+                    BindTerrain(program, gpu, depth, v2);
                 }
                 origin = instance.Origin;
                 var o = shader.Begin();
                 o.Set(program.Origin, origin);
-                shader.Push(o);
+                Push(shader, o, v2);
                 lit?.SetSurface(0f, false, instance.ReceiveShadows);
+                var mesh = gpu!.Mesh;
+                if (v2)
+                {
+                    if (bind) v2 = BindChunksV2(draws, shader, mesh.Vertices, mesh.ChunkSize, mesh.Indices, mesh.Table.Indices.Length, _streams);
+                    if (v2) draws.CustomRecordV2(_bindings.AsSpan(0, _bindingCount)); // one record per instance: origin, surface, textures
+                }
+                if (bind && !v2)
+                    cmd = BindChunks(draws, shader, mesh.Vertices, mesh.ChunkSize, mesh.Indices, mesh.Table.Indices.Length, _bindings.AsSpan(0, _bindingCount),
+                        _streams);
             }
             var data = gpu!.Data;
             int cx = p.Chunk % data.ChunksX, cz = p.Chunk / data.ChunksX;
             var (level, mask) = Level(gpu, origin, camera, cx, cz);
-            DrawChunk(cmd!, shader, program.Chunk, gpu.Mesh.Table, data.ChunkSize, cx, cz, level, mask);
+            if (v2) DrawChunkV2(draws, gpu.Mesh.Table, data.ChunkSize, cx, cz, level, mask);
+            else DrawChunk(cmd!, shader, program.Chunk, gpu.Mesh.Table, data.ChunkSize, cx, cz, level, mask);
             count++;
         }
         draws.CountDraws(count);
@@ -481,6 +499,32 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         streams[0] = new BufferSlice(vertices, 0, (chunkSize + 1) * (chunkSize + 1) * 3 * sizeof(float));
         return draws.BindCustom(draws.Pipeline(shader.Handle, ChunkLayout, twoSided: false), streams.AsSpan(0, 1),
             new BufferSlice(indices, 0, indexCount * sizeof(ushort)), IndexFormat.UInt16, textures);
+    }
+
+    /// <summary>
+    /// The v2 counterpart of <see cref="BindChunks"/> (M23 A6d): binds the chunk grid for <paramref name="shader"/>'s v2 twin
+    /// (<see cref="MeshDraw.BindCustomV2"/>). False when the program or the camera stays on v1 (nothing is bound).
+    /// </summary>
+    internal static bool BindChunksV2(MeshDraw draws, GpuProgram shader, GpuBuffer vertices, int chunkSize, GpuBuffer indices, int indexCount,
+        BufferSlice[] streams)
+    {
+        streams[0] = new BufferSlice(vertices, 0, (chunkSize + 1) * (chunkSize + 1) * 3 * sizeof(float));
+        return draws.BindCustomV2(shader, draws.Pipeline(shader.Handle, ChunkLayout, twoSided: false), streams.AsSpan(0, 1),
+            new BufferSlice(indices, 0, indexCount * sizeof(ushort)), IndexFormat.UInt16);
+    }
+
+    /// <summary>One chunk's v2 draw (M23 A6d): its corner (in samples) in push words 2–3, then the index range of its level and seams.</summary>
+    internal static void DrawChunkV2(MeshDraw draws, TerrainIndexTable table, int chunkSize, int cx, int cz, int level, int mask)
+    {
+        var (offset, indices) = table.Range(level, mask);
+        draws.DrawCustomV2(indices, offset, BitConverter.SingleToUInt32Bits(cx * chunkSize), BitConverter.SingleToUInt32Bits(cz * chunkSize));
+    }
+
+    /// <summary>Pushes <paramref name="w"/>, or with <paramref name="v2"/> only keeps its values in the block for the v2 twin's record.</summary>
+    private static void Push(GpuProgram shader, scoped in UniformWriter w, bool v2)
+    {
+        if (v2) shader.Stage(w);
+        else shader.Push(w);
     }
 
     /// <summary>One chunk's device draw: its corner (<c>terrainChunk</c>, in samples), then the index range of its level and seams.</summary>
@@ -512,10 +556,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         return TerrainLod.LevelAndMask(camera, origin, size, cx, cz, data.ChunksX, data.ChunksZ, gpu.MinY, gpu.MaxY, baseDistance, maxLevel);
     }
 
-    /// <summary>A push from <see cref="BindTerrain"/>.</summary>
-    private static void PushTerrain(GpuProgram shader, scoped in UniformWriter w) => shader.Push(w);
-
-    private void BindTerrain(TerrainProgram program, TerrainGpu gpu, bool depth)
+    private void BindTerrain(TerrainProgram program, TerrainGpu gpu, bool depth, bool v2)
     {
         var data = gpu.Data;
         var shader = program.Program;
@@ -525,7 +566,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         Bind(program.Height, HeightUnit, gpu.HeightTexture);
         if (depth)
         {
-            PushTerrain(shader, w);
+            Push(shader, w, v2);
             return;
         }
 
@@ -568,7 +609,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         w.Set(program.SplatSize, new Vector2(data.SplatWidth, data.SplatDepth));
         var b = Settings.BaseColor;
         w.Set(program.BaseColor, new Vector3(b.R, b.G, b.B) / 255f);
-        PushTerrain(shader, w);
+        Push(shader, w, v2);
     }
 
     /// <summary>
