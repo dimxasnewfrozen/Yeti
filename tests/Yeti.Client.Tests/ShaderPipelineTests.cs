@@ -392,7 +392,9 @@ public class ShaderPipelineTests
     /// and the post shaders that read depth include <c>yeti_platform.glsl</c>; lit.frag's and impostor.frag's dithers read
     /// <c>yetiFragCoord()</c> (GL: <c>gl_FragCoord</c>): GL's text changes, its output doesn't. Updated for M23b B2: lit.frag's
     /// discards go through <c>YETI_DISCARD</c> (yeti_lighting.glsl: <c>discard</c>, or <c>demote</c> in the native ray-traced
-    /// shadows variant); GL's text changes, its output doesn't (GL captures identical to B1's).
+    /// shadows variant); GL's text changes, its output doesn't (GL captures identical to B1's). Updated for M23b B3a:
+    /// yeti_lighting.glsl gained the <c>YETI_RT_GI</c> blocks (the probe volume's include and its use in yetiShadePbr), which
+    /// GL never defines; GL's text changes, its output doesn't.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -417,7 +419,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "FE21DB5331E29606C27F516664D50B5FAF10225B0C75BED8BE309411C59CCA41";
+    private const string GlEngineShadersHash = "72064966ABC58E9DA81D08CFE9887F7A7ED5112ADEABDDEB40DE03EF71883DFA";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()
