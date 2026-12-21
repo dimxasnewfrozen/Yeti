@@ -342,15 +342,16 @@ internal static class LitInterface2
     /// <summary>
     /// The engine's includes as a full-tier v2 mesh program resolves them: the generated <see cref="DrawInclude"/> and
     /// <see cref="LitInclude"/>, the v2 <c>yeti_platform.glsl</c> (<see cref="Platform"/>), and the engine's embedded
-    /// includes with the light clusters and the fog (the native device has storage buffers and 3D storage images); null
-    /// for other names.
+    /// includes as written (their v2 branches), with the light clusters and the fog (the native device has storage buffers
+    /// and 3D storage images); null for other names.
     /// </summary>
     public static string? Include(string name) => name switch
     {
         DrawInclude => DrawGlsl,
         LitInclude => LitGlsl,
         ShaderPreprocessor.PlatformInclude => Platform,
-        _ => GpuProgram.EngineInclude(name, storageBuffers: true, fogVolume: true),
+        "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or ClusteredLights.IncludeFile or FroxelFog.IncludeFile => LitShader.ReadResourceRaw(name),
+        _ => null,
     };
 
     private static string? _drawGlsl, _litGlsl;
@@ -497,7 +498,7 @@ internal static class LitInterface2
     /// </summary>
     public static IReadOnlyList<(string Name, string Vertex, string Fragment, string Defines)> Programs(string lightDefines)
     {
-        string Read(string file) => LitShader.ReadResource(file);
+        string Read(string file) => LitShader.ReadResourceRaw(file);
         return
         [
             ("lit (v2)", Read("lit.vert"), Read("lit.frag"), Defines(lightDefines, false)),
@@ -510,16 +511,18 @@ internal static class LitInterface2
 
     /// <summary>
     /// Compiles <paramref name="program"/>'s v2 twin on the attached device when it is at the full tier, and attaches it
-    /// (<see cref="GpuProgram.V2"/>): <paramref name="vertex"/> and <paramref name="fragment"/> are the v1 program's GLSL
-    /// files. Nothing on other tiers, with <see cref="NoV2Variable"/>, or for a fallback program; a twin that fails to
-    /// compile is logged and the program stays on v1.
+    /// (<see cref="GpuProgram.V2"/>): <paramref name="vertexFile"/> and <paramref name="fragmentFile"/> are the v1
+    /// program's embedded GLSL files, read as written (their v2 branches). Nothing on other tiers, with
+    /// <see cref="NoV2Variable"/>, or for a fallback program; a twin that fails to compile is logged and the program stays
+    /// on v1.
     /// </summary>
-    public static bool AttachTwin(GpuProgram program, V2ProgramKind kind, bool skinned, string vertex, string fragment, string lightDefines, string name,
-        Microsoft.Extensions.Logging.ILogger? log)
+    public static bool AttachTwin(GpuProgram program, V2ProgramKind kind, bool skinned, string vertexFile, string fragmentFile, string lightDefines,
+        string name, Microsoft.Extensions.Logging.ILogger? log)
     {
         if (!program.Ok || !GpuInterop.HasDevice || GpuInterop.Device is not IGpuDevice2 { Caps2.IsFull: true } device) return false;
         if (Environment.GetEnvironmentVariable(NoV2Variable) == "1") return false;
-        var result = device.CreateShader2(new ShaderDesc2(vertex, fragment, name, Defines(lightDefines, skinned), Include));
+        var result = device.CreateShader2(new ShaderDesc2(LitShader.ReadResourceRaw(vertexFile), LitShader.ReadResourceRaw(fragmentFile), name,
+            Defines(lightDefines, skinned), Include));
         if (!result.Ok)
         {
             if (log != null)

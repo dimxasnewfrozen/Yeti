@@ -322,14 +322,21 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
             log.LogWarning("The built-in 3D lighting shader failed to compile; 3D meshes draw unlit. {Log}", glsl);
         _builtIn = new LitProgram(program ?? GpuProgram.Fallback("lit"));
         // M23 A6c: on the native device's full tier the built-in lit shader draws through its v2 twin (LitInterface2).
-        if (LitInterface2.AttachTwin(_builtIn.Program, V2ProgramKind.Lit, false, ReadResource("lit.vert"), ReadResource("lit.frag"), defines, "lit (v2)", log))
+        if (LitInterface2.AttachTwin(_builtIn.Program, V2ProgramKind.Lit, false, "lit.vert", "lit.frag", defines, "lit (v2)", log))
             MeshDraw.V2Black = GpuInterop.CreateTexture(1, 1, TextureFormat.Rgba8, [0, 0, 0, 255], default, name: "v2 unbound unit");
         _material = DrawMaterial.Default(White); // raylib's LoadMaterialDefault
         Depth.Load(log);
         Loaded = true;
     }
 
-    internal static string ReadResource(string file)
+    /// <summary>
+    /// An embedded engine shader as v1 programs compile it: its <c>YETI_V2</c> conditionals resolved for v1
+    /// (<see cref="ShaderPreprocessor.StripV2"/>, M23 A6c), so the text is what it was before the v2 guards.
+    /// </summary>
+    internal static string ReadResource(string file) => ShaderPreprocessor.StripV2(ReadResourceRaw(file));
+
+    /// <summary>An embedded engine shader as written (M23 A6c: what the v2 twins compile, <see cref="LitInterface2"/>).</summary>
+    internal static string ReadResourceRaw(string file)
     {
         var name = "Yeti.Graphics.Shaders." + file;
         using var stream = typeof(LitShader).Assembly.GetManifestResourceStream(name)
@@ -385,7 +392,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
             {
                 _skinnedState = 1;
                 _builtInSkinned = new LitProgram(program);
-                LitInterface2.AttachTwin(program, V2ProgramKind.Lit, true, ReadResource("lit.vert"), ReadResource("lit.frag"), _defines, "lit (skinned, v2)", _log);
+                LitInterface2.AttachTwin(program, V2ProgramKind.Lit, true, "lit.vert", "lit.frag", _defines, "lit (skinned, v2)", _log);
             }
         }
         return _builtInSkinned;

@@ -130,6 +130,20 @@ public class MeshDrawV2Tests
         Assert.Contains("#define YETI_V2_TARGET 1", LitInterface2.Platform, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void V1_compiles_get_the_engine_shaders_with_their_v2_branches_resolved_away()
+    {
+        const string source = "a\n#ifndef YETI_V2 // v1 only\nb\n#else\nB\n#endif\n#ifdef YETI_V2\nc\n#if X\nd\n#endif\n#else\ne\n#endif\n#if Y\nf\n#endif\n";
+        Assert.Equal("a\nb\ne\n#if Y\nf\n#endif\n", ShaderPreprocessor.StripV2(source));
+        Assert.Throws<InvalidDataException>(() => ShaderPreprocessor.StripV2("#ifdef YETI_V2\nx\n"));
+        Assert.Throws<InvalidDataException>(() => ShaderPreprocessor.StripV2("#ifdef YETI_V2\nx\n#elif Z\n#endif\n"));
+        foreach (var file in new[] { "lit.vert", "lit.frag", "shadow_cutout.frag", "yeti_vertex.glsl", "yeti_lighting.glsl", "yeti_clusters.glsl", "yeti_fog.glsl" })
+        {
+            Assert.DoesNotContain("YETI_V2", LitShader.ReadResource(file), StringComparison.Ordinal);
+            Assert.Contains("YETI_V2", LitShader.ReadResourceRaw(file), StringComparison.Ordinal);
+        }
+    }
+
     // ------------------------------------------------------------------ the block copy
 
     [Fact]

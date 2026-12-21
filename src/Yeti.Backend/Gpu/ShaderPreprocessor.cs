@@ -132,6 +132,87 @@ internal static partial class ShaderPreprocessor
         + sourceString.ToString(CultureInfo.InvariantCulture) + "\n";
 
     /// <summary>
+    /// The v1 text of an engine shader that also compiles against shader interface v2 (M23 A6c): every
+    /// <c>#ifdef YETI_V2</c> / <c>#ifndef YETI_V2</c> conditional resolved for a v1 compile, keeping its v1 branch and
+    /// dropping the directive lines and the v2 branch. A v1 program then gets exactly the text it got before the v2 guards
+    /// were added (GL's driver input is pinned to M19's bytes, and the recording device reflects declarations without a
+    /// preprocessor). Other conditionals are kept as written. Pure.
+    /// </summary>
+    /// <exception cref="InvalidDataException">An <c>#elif</c> in a <c>YETI_V2</c> conditional, or one left open.</exception>
+    public static string StripV2(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (!source.Contains(V2Define, StringComparison.Ordinal)) return source;
+        var output = new StringBuilder(source.Length);
+        var stack = new List<(bool V2, bool Keep)>();
+        var dropping = 0; // v2 conditionals on the stack whose current branch is dropped
+        var start = 0;
+        while (start < source.Length)
+        {
+            var end = source.IndexOf('\n', start);
+            var next = end < 0 ? source.Length : end + 1;
+            var line = source.AsSpan(start, next - start);
+            var directive = Directive(line, out var argument);
+            switch (directive)
+            {
+                case "ifdef" or "ifndef" when IsV2(argument):
+                    var keep = directive == "ifndef";
+                    stack.Add((true, keep));
+                    if (!keep) dropping++;
+                    break;
+                case "if" or "ifdef" or "ifndef":
+                    stack.Add((false, true));
+                    if (dropping == 0) output.Append(line);
+                    break;
+                case "else" when stack.Count > 0 && stack[^1].V2:
+                    var top = stack[^1];
+                    dropping += top.Keep ? 1 : -1;
+                    stack[^1] = (true, !top.Keep);
+                    break;
+                case "elif" when stack.Count > 0 && stack[^1].V2:
+                    throw new InvalidDataException("#elif in a YETI_V2 conditional: write #else.");
+                case "endif" when stack.Count > 0:
+                    var popped = stack[^1];
+                    stack.RemoveAt(stack.Count - 1);
+                    if (popped.V2)
+                    {
+                        if (!popped.Keep) dropping--;
+                    }
+                    else if (dropping == 0) output.Append(line);
+                    break;
+                default:
+                    if (dropping == 0) output.Append(line);
+                    break;
+            }
+            start = next;
+        }
+        if (stack.Exists(f => f.V2)) throw new InvalidDataException("A YETI_V2 conditional isn't closed.");
+        return output.ToString();
+    }
+
+    /// <summary>The define shader interface v2 sets (<c>yeti.glsl</c>); <see cref="StripV2"/> resolves conditionals on it.</summary>
+    public const string V2Define = "YETI_V2";
+
+    /// <summary>The preprocessor directive of a line (<c>ifdef</c>, <c>endif</c>, ...) and its first argument, or null.</summary>
+    private static string? Directive(ReadOnlySpan<char> line, out string argument)
+    {
+        argument = "";
+        var t = line.Trim();
+        if (t.Length < 2 || t[0] != '#') return null;
+        t = t[1..].TrimStart();
+        var nameEnd = 0;
+        while (nameEnd < t.Length && char.IsAsciiLetter(t[nameEnd])) nameEnd++;
+        var name = t[..nameEnd].ToString();
+        var rest = t[nameEnd..].TrimStart();
+        var argEnd = 0;
+        while (argEnd < rest.Length && (char.IsAsciiLetterOrDigit(rest[argEnd]) || rest[argEnd] == '_')) argEnd++;
+        argument = rest[..argEnd].ToString();
+        return name;
+    }
+
+    private static bool IsV2(string argument) => argument == V2Define;
+
+    /// <summary>
     /// Replaces each <c>#include "name"</c> line that <paramref name="resolve"/> knows with its text, expanded the same
     /// way, the first time the name appears (later ones become empty lines). Only real directive lines count: the
     /// trimmed line starts with <c>#include</c>, and it is outside a <c>/* */</c> block comment. With

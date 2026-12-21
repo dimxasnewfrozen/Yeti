@@ -390,7 +390,9 @@ public class RenderFixesTests
         var frag = LitShader.ReadResource("lit.frag");
         Assert.Contains("yetiDither", frag);
         Assert.DoesNotContain("yetiBayer", frag);
-        Assert.Contains("gl_FragCoord.yx", frag); // the occluder fade's pattern is decorrelated from the crossfade's
+        // The occluder fade's pattern is decorrelated from the crossfade's (transposed). Updated in M23 A6c: since A6b both read
+        // yetiFragCoord, which keeps the pattern on the native window.
+        Assert.Contains("yetiFragCoord().yx", frag);
     }
 
     // ---------------------------------------------------------------- 11. settings

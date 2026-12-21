@@ -56,7 +56,8 @@ public class VulkanMeshV2DeviceTests
         var vertex = EnginePrograms.Read("lit.vert");
         var fragment = EnginePrograms.Read("lit.frag");
         var program = GpuProgram.Compile(device, vertex, fragment, defines, "lit", out var log) ?? throw new InvalidOperationException(log);
-        var compiled = device.CreateShader2(new ShaderDesc2(vertex, fragment, "lit (v2)", LitInterface2.Defines(defines, false), LitInterface2.Include));
+        var (_, vertex2, fragment2, defines2) = LitInterface2.Programs(defines)[0]; // the files as written: their v2 branches
+        var compiled = device.CreateShader2(new ShaderDesc2(vertex2, fragment2, "lit (v2)", defines2, LitInterface2.Include));
         Assert.True(compiled.Ok, compiled.Log);
         var twin = new V2Twin(compiled.Shader, V2ProgramKind.Lit, false, program, defines);
 

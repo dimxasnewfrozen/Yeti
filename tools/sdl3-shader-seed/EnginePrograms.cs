@@ -21,14 +21,11 @@ internal static class EnginePrograms
     /// <summary>The define of the depth-only variants.</summary>
     public const string ShadowPass = "#define SHADOW_PASS 1\n";
 
-    /// <summary>An embedded engine shader file.</summary>
-    public static string Read(string file)
-    {
-        var name = "Yeti.Graphics.Shaders." + file;
-        using var stream = Client.GetManifestResourceStream(name) ?? throw new InvalidOperationException($"Missing embedded shader '{name}'.");
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    }
+    /// <summary>
+    /// An embedded engine shader file as v1 programs compile it (M23 A6c: its <c>YETI_V2</c> conditionals resolved for v1,
+    /// <c>LitShader.ReadResource</c>); the v2 twins read theirs as written (<c>LitInterface2.Programs</c>).
+    /// </summary>
+    public static string Read(string file) => LitShader.ReadResource(file);
 
     /// <summary>
     /// The engine's includes as an SDL3 device with 3D storage textures resolves them
