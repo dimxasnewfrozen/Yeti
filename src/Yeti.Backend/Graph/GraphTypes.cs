@@ -49,7 +49,10 @@ internal enum GraphUsage : byte
     /// <summary>Read as a read-only storage buffer or image.</summary>
     StorageRead,
 
-    /// <summary>Written (and possibly read) as storage by a compute pass.</summary>
+    /// <summary>
+    /// Written (and possibly read) as storage by a compute pass; or (M23b B0) a storage buffer written by a render pass's
+    /// shaders (the meshlet task stage's visibility), on the full tier.
+    /// </summary>
     StorageWrite,
 
     /// <summary>A colour attachment (written; read too when it loads).</summary>
@@ -296,7 +299,7 @@ internal static class GraphLayouts
             GraphUsage.Sampled => (shaders, GraphAccess.ShaderSampledRead, L(GraphLayout.ShaderReadOnly)),
             GraphUsage.StorageRead => (shaders, GraphAccess.ShaderStorageRead | GraphAccess.ShaderSampledRead, L(GraphLayout.ShaderReadOnly)),
             // A storage write's pass may also sample the texture's other mips (a mip chain built in one pass: M23 A6's recorded compute).
-            GraphUsage.StorageWrite => (GraphStage.ComputeShader, GraphAccess.ShaderStorageRead | GraphAccess.ShaderStorageWrite | GraphAccess.ShaderSampledRead, GraphLayout.General),
+            GraphUsage.StorageWrite => (kind == GraphPassKind.Compute ? GraphStage.ComputeShader : shaders, GraphAccess.ShaderStorageRead | GraphAccess.ShaderStorageWrite | GraphAccess.ShaderSampledRead, GraphLayout.General),
             GraphUsage.ColorAttachment => (GraphStage.ColorAttachmentOutput,
                 GraphAccess.ColorAttachmentWrite | (loads ? GraphAccess.ColorAttachmentRead : GraphAccess.None), L(GraphLayout.ColorAttachment)),
             GraphUsage.Resolve => (GraphStage.ColorAttachmentOutput, GraphAccess.ColorAttachmentWrite, L(GraphLayout.ColorAttachment)),

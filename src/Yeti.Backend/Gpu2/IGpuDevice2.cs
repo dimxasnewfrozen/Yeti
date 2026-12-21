@@ -302,7 +302,10 @@ internal readonly record struct HeapUse(GpuTexture Texture = default, GpuSampler
     /// <summary>A storage buffer read.</summary>
     public static HeapUse Read(GpuBuffer buffer) => new(Buffer: buffer);
 
-    /// <summary>A storage buffer written (and read) by a compute pass.</summary>
+    /// <summary>
+    /// A storage buffer written (and read) by a compute pass; or (M23b B0) by a render pass's shaders through its device
+    /// address (the meshlet task stage's visibility): the frame recorder declares it a storage write of that pass.
+    /// </summary>
     public static HeapUse ReadWrite(GpuBuffer buffer) => new(Buffer: buffer, Write: true);
 
     /// <summary>Whether it names a texture.</summary>

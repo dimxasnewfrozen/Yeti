@@ -385,6 +385,10 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                         if (!w.Buffer.IsNull) _writtenBuffers.Add(w.Buffer.Value);
                     }
                     break;
+                case Op.UseHeap: // M23b B0: a storage buffer a render pass's shaders write (the meshlet visibility)
+                    foreach (var u in _heapUses.AsSpan(cmd.A, cmd.B))
+                        if (u.Write && !u.Buffer.IsNull) _writtenBuffers.Add(u.Buffer.Value);
+                    break;
                 case Op.GenerateMipmaps:
                     _writtenTextures.Add(cmd.Handle);
                     break;
@@ -420,7 +424,9 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         {
             var b = _graph.AddRenderPass(NameOf(kind, start), Body, state).V1Conventions();
             DeclareAttachments(b, _passes[cmds[start].A], island: false);
+            _declaringRender = true;
             for (var c = start; c < end; c++) DeclareReads(b, cmds[c], island: false);
+            _declaringRender = false;
         }
         else
         {
@@ -513,7 +519,8 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                         if (Dynamic(u.Texture))
                             Declare(b, Texture(u.Texture), island || (_device.V1.Describe(u.Texture).Usage & TextureUsage.Sampled) != 0 ? read : GraphUsage.StorageRead);
                     }
-                    else if (Dynamic(u.Buffer)) Declare(b, Buffer(u.Buffer), island ? read : GraphUsage.StorageRead);
+                    else if (u.Write && !island && _declaringRender) Declare(b, Buffer(u.Buffer), GraphUsage.StorageWrite); // M23b B0
+                    else if (Dynamic(u.Buffer)) Declare(b, Buffer(u.Buffer), island ? (u.Write ? GraphUsage.IslandWrite : read) : GraphUsage.StorageRead);
                 }
                 break;
             case Op.BeginCompute when island:
@@ -581,6 +588,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     }
 
     private bool[] _isBuffer = new bool[256];
+    private bool _declaringRender; // a full-tier render segment's reads are being declared (its UseHeap writes become storage writes)
 
     private void Remember(int id, bool buffer)
     {

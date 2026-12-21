@@ -115,7 +115,8 @@ internal sealed partial class RenderGraph
                 var r = _resources[use.Resource];
                 if (r.IsBuffer != IsBufferUsage(use.Usage) && use.Usage is not (GraphUsage.StorageRead or GraphUsage.StorageWrite or GraphUsage.IslandRead or GraphUsage.IslandWrite))
                     Error(GraphRule.InvalidDeclaration, p.Name, $"{use.Usage} of {(r.IsBuffer ? "buffer" : "texture")} '{NameOf(use.Resource)}'.");
-                if (!KindAllows(p.Kind, use.Usage)) Error(GraphRule.InvalidDeclaration, p.Name, $"{use.Usage} of '{NameOf(use.Resource)}' in a {p.Kind} pass.");
+                if (!KindAllows(p.Kind, use.Usage) && !(p.Kind == GraphPassKind.Render && use.Usage == GraphUsage.StorageWrite && r.IsBuffer))
+                    Error(GraphRule.InvalidDeclaration, p.Name, $"{use.Usage} of '{NameOf(use.Resource)}' in a {p.Kind} pass.");
                 if (GraphLayouts.Writes(use.Usage) && r.Imported && (r.Flags & ImportFlags.ReadOnly) != 0)
                     Error(GraphRule.WriteToReadOnly, p.Name, $"'{NameOf(use.Resource)}' is imported read-only.");
                 if (use.Usage is GraphUsage.DepthAttachment or GraphUsage.DepthRead && ++depthUses > 1)
