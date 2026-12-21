@@ -135,9 +135,15 @@ internal static class EnginePrograms
 
     /// <summary>
     /// The full tier's engine programs (M23 A6, D-077 A5 answer 4): every contract v2 program the engine creates on the
-    /// native device with <c>CreateShader2</c>, with the defines it uses there. Until features move to v2 these are the
-    /// device self-test's (the bindless heap's stripes and reverse-Z depth draws), so <c>--device-selftest</c> compiles
-    /// nothing on its first run; each feature that moves adds its programs here.
+    /// native device with <c>CreateShader2</c>, with the defines it uses there: the device self-test's (the bindless heap's
+    /// stripes and reverse-Z depth draws), and since A6c the mesh programs' v2 twins (<c>LitInterface2.Programs</c>, the lit
+    /// and shadow shaders at the default light limits, with its include resolver). Each feature that moves adds its
+    /// programs here.
     /// </summary>
-    public static IEnumerable<NativeSeedProgram> Native() => Yeti.Backend.Sdl3.Sdl3ShaderSeed.NativePrograms();
+    public static IEnumerable<NativeSeedProgram> Native()
+    {
+        foreach (var p in Yeti.Backend.Sdl3.Sdl3ShaderSeed.NativePrograms()) yield return p;
+        foreach (var (name, vertex, fragment, defines) in LitInterface2.Programs(LightDefines()))
+            yield return new NativeSeedProgram(name, vertex, fragment, defines, LitInterface2.Include);
+    }
 }

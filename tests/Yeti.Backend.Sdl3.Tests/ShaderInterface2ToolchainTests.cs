@@ -170,14 +170,15 @@ public class ShaderInterface2ToolchainTests
         var embedded = Sdl3ShaderSeed.Native;
         Assert.True(embedded != null, $"No native seed embedded; run tools/sdl3-shader-seed to write {Sdl3ShaderSeed.NativeRepoPath}.");
         var errors = new List<string>();
-        var built = Sdl3ShaderSeed.BuildNative(Sdl3ShaderSeed.NativePrograms(), errors, EnginePrograms.All(), EnginePrograms.Include);
+        // M23 A6c: the seed also holds the mesh programs' v2 twins (Yeti.Client's LitInterface2), so build from the tool's list.
+        var built = Sdl3ShaderSeed.BuildNative(EnginePrograms.Native(), errors, EnginePrograms.All(), EnginePrograms.Include);
         Assert.Empty(errors);
         var differences = Sdl3ShaderSeed.Compare(embedded!, built);
         Assert.True(differences.Count == 0, "The native seed is stale; run tools/sdl3-shader-seed:\n" + string.Join("\n", differences));
         Assert.NotEqual(0, built.Count);
 
         var compiler = new NativeShaderCompiler(cache: null, seed: embedded);
-        foreach (var program in Sdl3ShaderSeed.NativePrograms())
+        foreach (var program in EnginePrograms.Native())
         {
             var result = compiler.Compile(Sdl3ShaderSeed.PrepareNative(program));
             Assert.True(result.Program != null, result.Log);
@@ -197,5 +198,37 @@ public class ShaderInterface2ToolchainTests
         var other = compiler.Compile(Full("in vec2 vertexPosition; void main() { gl_Position = vec4(vertexPosition, 0.0, 1.0); }",
             "out vec4 finalColor; void main() { finalColor = yetiPushVec4(0); }"));
         Assert.Equal(Sdl3ShaderOrigin.Compiled, other.Origin);
+    }
+    /// <summary>
+    /// M23 A6c: the mesh programs' v2 twins (the built-in lit and shadow shaders compiled against shader interface v2) at
+    /// the default light limits and at other limits, each in the one layout: the records come through the heap's buffer
+    /// array, textures through its sampled images, the fog volume through its storage images.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("#define MAX_DIRECTIONAL 1\n#define MAX_POINT 2\n#define MAX_SPOT 1\n#define MAX_SHADOW_SPOT 1\n#define MAX_SHADOW_POINT 1\n#define MAX_CASCADES 4\n#define MAX_PROBES 4\n")]
+    public void The_mesh_programs_v2_twins_compile_for_the_full_tier_in_the_one_layout(string limits)
+    {
+        var defines = limits.Length > 0 ? limits : EnginePrograms.LightDefines();
+        var programs = Yeti.Graphics.LitInterface2.Programs(defines);
+        Assert.Equal(5, programs.Count);
+        foreach (var (name, vertex, fragment, programDefines) in programs)
+        {
+            var result = NativeShaderCompiler.CompileUncached(Sdl3ShaderSeed.PrepareNative(new NativeSeedProgram(name, vertex, fragment, programDefines,
+                Yeti.Graphics.LitInterface2.Include)));
+            Assert.True(result.Program != null, name + ": " + result.Log);
+            var inputs = result.Program!.Reflection.Inputs;
+            Assert.Contains(inputs, i => i.Name == "vertexPosition" && i.Location == AttributeLocations.Position);
+            if (name.Contains("skinned", StringComparison.Ordinal))
+                Assert.Contains(inputs, i => i.Name == "yetiBoneIndicesU" && i.Location == AttributeLocations.BoneIndices); // integer bone indices
+        }
+    }
+
+    [Fact]
+    public void The_v2_twins_are_in_the_tools_native_seed_list_with_their_include_resolver()
+    {
+        var native = EnginePrograms.Native().ToList();
+        foreach (var name in new[] { "lit (v2)", "lit (skinned, v2)", "shadow (v2)", "shadow cutout (v2)", "shadow (skinned, v2)" })
+            Assert.Contains(native, p => p.Name == name && p.Include != null && p.Defines.Contains("#define YETI_GBUFFER 1", StringComparison.Ordinal));
     }
 }

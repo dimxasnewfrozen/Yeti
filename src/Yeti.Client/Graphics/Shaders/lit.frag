@@ -20,6 +20,7 @@ in vec3 fragNormal;
 in float fragFade;
 in vec4 fragTangent;
 
+#ifndef YETI_V2 // M23 A6c: the engine's v2 program reads these from the draw's record (yeti_v2_draw.glsl)
 uniform sampler2D texture0;
 uniform vec4 colDiffuse;
 uniform float emissive;
@@ -36,6 +37,7 @@ uniform sampler2D yetiEmissionMap;    // unit 5: emitted colour
 uniform vec4 yetiPbr;                 // metallic, roughness, normal scale, occlusion strength
 uniform vec4 yetiEmission;            // rgb: emitted colour (linear, times intensity)
 uniform int yetiPbrMaps;              // bit 1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission
+#endif
 
 #ifdef YETI_GBUFFER
 // M22 S4 (D-076, SDL3): the G-buffer-lite outputs a camera with temporal anti-aliasing or screen-space reflections
@@ -49,7 +51,9 @@ in vec3 yetiPrevObjectClip;     // last frame's clip position of this surface po
 in vec3 yetiPrevCameraClip;     // where the camera's motion alone puts it
 flat in vec4 yetiSsrView;       // the camera's viewport in the reflection texture: uv min, size
 flat in vec2 yetiSsrMode;       // x: 1 when last frame's reflections are bound, y: their intensity
+#ifndef YETI_V2
 uniform sampler2D yetiSsr;      // unit 11: last frame's reflections (rgb premultiplied linear radiance, a confidence)
+#endif
 layout(location = 0) out vec4 finalColor;
 layout(location = 1) out vec4 yetiOutVelocity;
 layout(location = 2) out vec4 yetiOutSurface;

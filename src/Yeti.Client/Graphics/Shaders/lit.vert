@@ -11,7 +11,9 @@ in vec3 vertexNormal;
 in vec4 vertexColor;
 in vec4 vertexTangent;    // xyz tangent, w the bitangent's sign; (0,0,0,1) when the mesh has none
 
+#ifndef YETI_V2
 uniform int lodFade;      // 1 in LOD draws: the instance alpha is a crossfade code (see lit.frag), not a tint
+#endif
 
 out vec3 fragPosition;
 out vec2 fragTexCoord;

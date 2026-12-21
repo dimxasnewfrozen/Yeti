@@ -9,9 +9,11 @@
 //     vec3 yetiFogVolumeApply(vec3 color, vec3 position)  color (display) seen through that fog, as a display colour
 #ifndef YETI_FOG_GLSL
 #define YETI_FOG_GLSL
+#ifndef YETI_V2
 #extension GL_ARB_shader_storage_buffer_object : require
 #extension GL_ARB_shading_language_420pack : require
 #extension GL_ARB_shader_image_load_store : require
+#endif
 #include "yeti_brdf.glsl"
 #define YETI_FOG_VOLUME 1
 
@@ -25,8 +27,15 @@ struct YetiFogView
     ivec4 grid;     // tiles across, tiles up, slices
 };
 
+#ifdef YETI_V2
+// M23 A6c: the engine's v2 programs reach the header and the volume through the heap; the draw's record names them.
+layout(set = 0, binding = 3, std430) readonly buffer YetiFogHeaderHeap { YetiFogView view; } yetiFogHeaderHeap[];
+layout(set = 0, binding = 2, rgba16f) uniform readonly image3D yetiFogVolumeHeap[];
+#define yetiFogView (yetiFogHeaderHeap[yetiDraw.yetiBuffers[3]].view)
+#else
 layout(std430, binding = 12) readonly buffer YetiFogHeader { YetiFogView yetiFogView; };
 layout(rgba16f, binding = 12) readonly uniform image3D yetiFogVolume; // texel z: the fog up to slice boundary z + 1
+#endif
 
 bool yetiFogVolumeActive()
 {
@@ -36,7 +45,11 @@ bool yetiFogVolumeActive()
 vec4 yetiFogTexel(ivec3 c, ivec3 size)
 {
     if (c.z < 0) return vec4(0.0, 0.0, 0.0, 1.0); // boundary 0: no fog yet
+#ifdef YETI_V2
+    return imageLoad(yetiFogVolumeHeap[yetiDraw.yetiFogImage], clamp(c, ivec3(0), size - 1));
+#else
     return imageLoad(yetiFogVolume, clamp(c, ivec3(0), size - 1));
+#endif
 }
 
 vec4 yetiFogAt(vec3 position)

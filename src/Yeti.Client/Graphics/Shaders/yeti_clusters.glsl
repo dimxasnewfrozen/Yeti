@@ -8,9 +8,11 @@
 // range reaches it. A surface finds its cluster from its world position and loops over that list.
 #ifndef YETI_CLUSTERS_GLSL
 #define YETI_CLUSTERS_GLSL
+#ifndef YETI_V2
 #extension GL_ARB_shader_storage_buffer_object : require
 #extension GL_ARB_shading_language_420pack : require
 #extension GL_ARB_shader_image_load_store : require
+#endif
 #define YETI_CLUSTERS 1
 
 // One point or spot light, 64 bytes (std430).
@@ -32,11 +34,22 @@ struct YetiClusterView
     ivec4 shadowLights[6];  // the light index of shadowed spot light i (element i, 0..15) and point light j (16 + j); -1 none
 };
 
+#ifdef YETI_V2
+// M23 A6c: the engine's v2 programs reach the same buffers through the heap; the draw's record names them.
+layout(set = 0, binding = 3, std430) readonly buffer YetiLightsHeap { YetiLight lights[]; } yetiLightsHeap[];
+layout(set = 0, binding = 3, std430) readonly buffer YetiClusterCellsHeap { YetiClusterView view; uvec2 cells[]; } yetiClusterCellsHeap[];
+layout(set = 0, binding = 3, std430) readonly buffer YetiClusterIndicesHeap { uint indices[]; } yetiClusterIndicesHeap[];
+#define yetiLights (yetiLightsHeap[yetiDraw.yetiBuffers[0]].lights)
+#define yetiClusterView (yetiClusterCellsHeap[yetiDraw.yetiBuffers[1]].view)
+#define yetiClusterCells (yetiClusterCellsHeap[yetiDraw.yetiBuffers[1]].cells)
+#define yetiClusterIndices (yetiClusterIndicesHeap[yetiDraw.yetiBuffers[2]].indices)
+#else
 layout(std430, binding = 13) readonly buffer YetiLights { YetiLight yetiLights[]; };
 layout(std430, binding = 14) readonly buffer YetiClusterCells { YetiClusterView yetiClusterView; uvec2 yetiClusterCells[]; }; // per cluster: first index, light count
 layout(std430, binding = 15) readonly buffer YetiClusterIndices { uint yetiClusterIndices[]; };
 
 uniform int yetiClustered;  // 1 while the view lights from its clusters (0: the uniform light arrays)
+#endif
 
 // The cluster that holds a world position: its first light index and its light count (at most the lights per cluster).
 uvec2 yetiClusterAt(vec3 position, vec3 eye, vec3 forward)

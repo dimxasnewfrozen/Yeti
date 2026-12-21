@@ -44,6 +44,7 @@
 #include "yeti_clusters.glsl"
 #include "yeti_fog.glsl"
 
+#ifndef YETI_V2 // M23 A6c: the engine's v2 programs read these from the view's and the draw's records (yeti_v2_lit.glsl)
 uniform vec3 viewPos;
 uniform vec3 viewDir;               // the camera's forward axis, normalized
 uniform vec3 ambient;               // color * intensity: the light from above
@@ -113,6 +114,7 @@ uniform int yetiProbeCount;      // reflection probes affecting this view, small
 uniform vec4 yetiProbeMin[MAX_PROBES];    // box min (world), w: the probe's atlas row
 uniform vec4 yetiProbeMax[MAX_PROBES];    // box max (world), w: blend distance (m)
 uniform vec4 yetiProbeCenter[MAX_PROBES]; // capture position, w: intensity
+#endif
 
 // The roughness a surface without PBR inputs gets in yetiLight (terrain, impostors, decals, custom shaders).
 const float YETI_DEFAULT_ROUGHNESS = 0.8;

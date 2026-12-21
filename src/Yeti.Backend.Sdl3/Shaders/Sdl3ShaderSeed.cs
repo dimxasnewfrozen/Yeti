@@ -19,7 +19,8 @@ internal sealed record Sdl3SeedProgram(string Name, string Vertex, string Fragme
 /// <param name="Vertex">The vertex stage, as <see cref="ShaderDesc2.VertexSource"/>.</param>
 /// <param name="Fragment">The fragment stage.</param>
 /// <param name="Defines">Defines both stages get.</param>
-internal sealed record NativeSeedProgram(string Name, string Vertex, string Fragment, string Defines = "");
+/// <param name="Include">Resolves its <c>#include</c>s as the engine does when it creates it (M23 A6c: the mesh programs' generated includes); null: only <c>yeti.glsl</c>.</param>
+internal sealed record NativeSeedProgram(string Name, string Vertex, string Fragment, string Defines = "", Func<string, string?>? Include = null);
 
 /// <summary>
 /// The cache seed (docs/design/sdl3-backend.md 3.3): the engine's default programs compiled ahead of time, embedded in
@@ -136,8 +137,8 @@ internal sealed class Sdl3ShaderSeed
     /// <see cref="ShaderTarget2.Full"/>, each stage, as <c>CreateShader2</c> does.
     /// </summary>
     public static ShaderDesc PrepareNative(NativeSeedProgram program) => new(
-        ShaderInterface2.Prepare(program.Vertex, ShaderStage.Vertex, program.Defines, null, ShaderTarget2.Full),
-        ShaderInterface2.Prepare(program.Fragment, ShaderStage.Fragment, program.Defines, null, ShaderTarget2.Full), program.Name);
+        ShaderInterface2.Prepare(program.Vertex, ShaderStage.Vertex, program.Defines, program.Include, ShaderTarget2.Full),
+        ShaderInterface2.Prepare(program.Fragment, ShaderStage.Fragment, program.Defines, program.Include, ShaderTarget2.Full), program.Name);
 
     /// <summary>
     /// The full tier's engine programs (M23 A6, D-077 A5 answer 4): every contract v2 program the engine creates on the
