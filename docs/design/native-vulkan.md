@@ -2,6 +2,30 @@
 
 Status: **proposal** (design spike for M23). Author: client-engineer. Date: 2026-12-20. Branch `m23-native-vulkan`.
 
+## Status (M23a)
+
+This design was accepted as D-077. What M23a built, against the plan in section 5, is recorded in D-077's addenda in
+`docs/DECISIONS.md`; the design below is kept as written.
+
+- **Built as designed:** the native device (A2), the v1 shim at parity (A3), contract v2 with the full and portable
+  tiers, the render graph and the portable adapter (A4), the bindless heap and shader interface v2 (A5), and the frame
+  as one render graph on every backend (A6).
+- **A6 was split** into A6 (the frame recorder), A6b (the whole camera chain switched to native conventions at once,
+  because shared images couldn't flip feature by feature), A6c (per-draw storage; mesh/lit and shadows on v2) and A6d
+  (terrain, sky and IBL, the post core and 2D on v2). The Hi-Z kernels, foliage, particles, fog, decals, impostors and
+  user GLSL 330 shaders stay v1 until B5. v2 programs use a finite-far reverse-Z projection while v1 islands share
+  depth (A6b decision 1); atlases keep v1's layout (A6b decision 2, refined in A6c).
+- **A7 is partial:** meshoptimizer import, the `YETI_meshlets` GLB stream and the mesh-shader path with frustum and
+  cone culling are built, but `MeshletRendering` defaults to `Off` (not the design's `Auto`) because it measured slower without
+  Hi-Z. Two-pass Hi-Z occlusion and the compute + `drawIndexedIndirectCount` fallback moved to M23b B0.
+- **A7b** (added): validation fixes found once CI caught the native backend's messages, and a performance
+  investigation. Native is GPU-bound on the v2 twins' fragment stage (Forest about 16 % slower than SDL3; Showcase on
+  par).
+- **Native is opt-in at M23a's merge,** not the default D7 and Q4 planned: the human's rule is to flip only at parity.
+  The fragment-path redesign and the default flip are M23b B0a. `WindowConfig.Backend = null` is still raylib.
+- **Not yet built from this design:** D9's `FrameTimeProbe` GPU-time mode, the documented v2 user shader interface (D8),
+  D7's automatic selection (`Backend = null` picking native where the baseline is met), and VMA memory aliasing for transients (graph phase 2).
+
 **Direction (the human, through the orchestrator, 2026-12-20).** M23 is **renderer v2**, not a third backend bolted on
 beside the others:
 

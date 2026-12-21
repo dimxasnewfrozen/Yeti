@@ -332,13 +332,15 @@ drawn by the built-in lit and shadow shaders, opaque (an albedo alpha of 255 and
 meshlets of one draw rasterize in any order), single or instanced. Everything else keeps the classic path. Set
 `YETI_DEBUG_NO_MESHLETS=1` to switch the path off for a run (A/B comparisons).
 
-Where the meshlets come from: `yeti-import` adds them to `.glb` models at publish (meshoptimizer v1.3 builds them, with
-tight bounds and cones; see [Textures and import](textures-and-import.md#models-meshlets)). A model without them (an
+Where the meshlets come from: `yeti-import` adds them to `.glb` models at publish, as the `YETI_meshlets` glTF
+extension (meshoptimizer v1.3 builds them, with tight bounds and cones; `--no-meshlets` leaves models as they are; see
+[Textures and import](textures-and-import.md#models-meshlets)). A model without them (an
 unimported file in a Debug run, a generated mesh) gets simpler meshlets built when it loads, in index order: the same
 triangles, so the same pixels, but looser bounds that cull less.
 
 Not there yet: occlusion culling of meshlets against last frame's depth (Hi-Z), and the compute-culled
-`DrawIndexedIndirectCount` path for GPUs with the native baseline but no mesh shaders (AMD RDNA1); both are planned.
+`DrawIndexedIndirectCount` path for GPUs with the native baseline but no mesh shaders (AMD RDNA1). Both are planned for
+M23b, and the default will be reconsidered then.
 
 ## What's not there yet
 

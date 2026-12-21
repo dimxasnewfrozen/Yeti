@@ -102,7 +102,9 @@ game. Without it, `.glb` models ship as they are (the build says so) and the ren
 after the files are copied and **before** the asset pack is written:
 
 1. `yeti-import` imports every source in the published `assets/` folder: textures to KTX2, `.fbx` models to `.glb`
-   (with the `yeti_fbx` native under the tool's `runtimes/` folder).
+   (with the `yeti_fbx` native under the tool's `runtimes/` folder), and `.glb` models to `.glb` with a
+   [meshlet stream](#models-meshlets) (`yeti_meshopt`, also under `runtimes/`). Every backend but native Vulkan ignores
+   the stream; `--no-meshlets` leaves `.glb` models as they are when you run the tool by hand.
 2. Each product replaces its source in the output: `textures/rock.png` becomes `textures/rock.png.ktx2`. A texture
    that stays uncompressed keeps its PNG. Sidecars (`*.import.json`) are build input and are removed.
 3. `assets/.yeti/imports.json` maps each source to its product, so the asset key stays the source's path:

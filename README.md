@@ -2,7 +2,7 @@
 
 Yeti is a 2D and 3D game engine for C# and .NET 10, built on an entity component system (ECS). It's an **SDK**: games use only `Yeti.*` APIs, while proven open-source libraries do the work underneath:
 - [Friflo.Engine.ECS](https://github.com/friflo/Friflo.Engine.ECS) for the ECS
-- [raylib](https://www.raylib.com/) for the window, input, audio and the OpenGL context, behind Yeti's own backend layer (Yeti's renderers draw through a GPU device abstraction, D-073); or, opt in, [SDL3](https://libsdl.org/) with its GPU API on Vulkan (D-074; see [Choosing a backend](docs/guides/backends.md))
+- [raylib](https://www.raylib.com/) for the window, input, audio and the OpenGL context, behind Yeti's own backend layer (Yeti's renderers draw through a GPU device abstraction, D-073); or, opt in, [SDL3](https://libsdl.org/) with its GPU API on Vulkan (D-074), or the native Vulkan backend on [Vortice.Vulkan](https://github.com/amerkoleci/Vortice.Vulkan) with a render graph, bindless resources and GPU timestamps (D-077; see [Choosing a backend](docs/guides/backends.md))
 - [Box2D.NET](https://github.com/ikpil/Box2D.NET) and [BepuPhysics v2](https://github.com/bepu/bepuphysics2) for physics
 - [DotTiled](https://github.com/dcronqvist/DotTiled) for Tiled maps
 - [LiteNetLib](https://github.com/RevenantX/LiteNetLib) for networking
@@ -33,6 +33,7 @@ The same game code runs in a window or as a **headless dedicated server** on Win
 | `Yeti.Backend` | the client backend contracts (GPU device, platform, asset importers; internal) and the opaque `ClientBackend` that `WindowConfig.Backend` takes; a recording backend for render tests | ❌ |
 | `Yeti.Backend.Raylib` | the default backend: raylib window, input and audio, the OpenGL 3.3 device, raylib's image, font, model and animation importers; `RaylibBackend.Create()`. Comes with `Yeti.Client` | ❌ |
 | `Yeti.Backend.Sdl3` | the opt-in SDL3 backend (M20): SDL3 window and input, SDL's GPU API on Vulkan (Windows, Linux; Metal on macOS, experimental), GLSL compiled to SPIR-V at run time with a cache, compute shaders and indirect draws for the M22 advanced visuals, glTF and OBJ in C#; audio and decoding stay on raylib. `WindowConfig.Backend = Sdl3Backend.Create()` (a direct reference); the samples take `--backend sdl3`. Raylib stays the default ([Choosing a backend](docs/guides/backends.md)) | ❌ |
+| `Yeti.Backend.Vulkan` | the opt-in native Vulkan backend (M23): SDL3's window and input with Yeti's own Vulkan 1.3 device, a render graph that derives barriers, a bindless heap, GPU timestamps per pass, and mesh-shader meshlets (opt-in). Needs Vulkan 1.3 with descriptor indexing, buffer device addresses and `drawIndirectCount`, and falls back to SDL3 below that; Windows and Linux. `WindowConfig.Backend = VulkanBackend.Create()`; the samples and `YetiEditor` take `--backend vulkan` ([Choosing a backend](docs/guides/backends.md#the-native-vulkan-backend)) | ❌ |
 | `Yeti.Editor` | editor panels used by `YetiEditor` and the in-game editor (Debug builds, **F2**): tile map painting, scripts, data assets, linked prefabs, add-component menu, asset previews, hierarchy, inspector, gizmos, grid snapping, prefab placement, multi-select, copy/paste, align, UI layout editing, scene settings, lighting panel, joint debug view, undo/redo, play/stop, scene open/save, asset browser; extension API for game panels, inspectors, menus and gizmos | ❌ |
 | `Yeti.Testing` | headless test helpers for games and the engine: `TestApp` with deterministic time, simulated input, in-memory assets and saves, scene helpers and assertions; works with any test framework | tests |
 | `Yeti.Build` | build time only: the one-command `YetiPublish` target (self-contained clients per OS, headless servers with a Dockerfile, optional asset packs and zips); ships nothing in the game | build |
@@ -107,6 +108,7 @@ dotnet run --project samples/Platformer.Server           # same game, headless; 
 dotnet run --project samples/Sandbox3D.Client
 dotnet run --project samples/Forest/Forest.Client           # the vertical slice; --smoke-flow plays it through
 dotnet run --project samples/Showcase                    # the M22 advanced visuals (SDL3); --tour, --golden dawn, --measure taa
+dotnet run --project samples/Showcase -- --backend vulkan # the same on the native Vulkan backend (opt-in)
 dotnet run --project samples/Bounce.Server               # then, in two terminals:
 dotnet run --project samples/Bounce.Client -- --connect localhost
 dotnet pack -c Release                                   # -> artifacts/packages/*.nupkg

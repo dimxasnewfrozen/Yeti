@@ -49,7 +49,7 @@ These guides walk you through making games with Yeti. Start at the top if you're
 | [Multiplayer](multiplayer.md) | Server/client/shared projects, replication, prediction (predicted character controllers too), animation parameters, host mode, connect tokens and session salts, timeouts, Run Server + Clients |
 | [Extending Yeti](extending-yeti.md) | Replacing built-in plugins, file providers, asset loaders and their containment, scene value converters, custom rendering, shader includes and texture units |
 | [Testing your game](testing.md) | Headless gameplay tests with `Yeti.Testing`: stepping time, simulated input, in-memory scenes and saves, networked tests over a loopback network |
-| [Choosing a backend](backends.md) | raylib (OpenGL 3.3) or SDL3 (Vulkan, Metal): switching, shaders on SDL3, the shader cache, packaging, macOS, which advanced visuals need SDL3 |
+| [Choosing a backend](backends.md) | raylib (OpenGL 3.3), SDL3 (Vulkan, Metal) or native Vulkan (opt-in): switching, requirements and fallback, shaders on SDL3 and native, the shader cache, packaging, macOS, which advanced visuals need SDL3, debug switches and validation |
 
 ## Reference
 
