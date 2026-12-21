@@ -92,6 +92,10 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         public readonly string[] NormalPath = new string[TerrainData.MaxLayers];
         public ChunkMesh Mesh = null!;
         public float MinY, MaxY;
+        // M23b B1: the ray-tracing scene's grid (positions and 32-bit indices) and its geometry, made from the CPU heights.
+        public RayTracingGeometry? RayTracing;
+        public GpuBuffer RayPositions, RayIndices;
+        public int RayRevision = -1, RayStep;
     }
 
     private sealed class ChunkMesh
@@ -672,9 +676,89 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
 
     // ---------------------------------------------------------------- lifetime
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// One instance per terrain entity (on its first chunk's item), of one geometry per terrain data: the height grid at
+    /// every <see cref="RayTracing.TerrainSampleStep"/>-th sample, remade (and its bottom level rebuilt) when the heights change.
+    /// </remarks>
+    public override void CollectRayTracing(int payload, RayTracingScene scene)
+    {
+        ref readonly var item = ref Payload(payload);
+        if (item.Chunk != 0 || SkipGpu) return;
+        ref readonly var instance = ref _instances[item.Terrain];
+        var gpu = instance.Gpu;
+        var step = scene.Settings.TerrainSampleStep;
+        if (gpu.RayTracing == null || gpu.RayRevision != gpu.Data.HeightRevision || gpu.RayStep != step)
+        {
+            FreeRayTracing(gpu);
+            var (positions, indices) = TerrainGrid(gpu.Data, step);
+            gpu.RayPositions = GpuInterop.Device.CreateBuffer(new BufferDesc(positions.Length * 12, BufferUsage.Vertex, Name: "terrain (ray tracing)"),
+                MemoryMarshal.AsBytes(positions.AsSpan()));
+            gpu.RayIndices = GpuInterop.Device.CreateBuffer(new BufferDesc(indices.Length * 4, BufferUsage.Index, Name: "terrain indices (ray tracing)"),
+                MemoryMarshal.AsBytes(indices.AsSpan()));
+            gpu.RayTracing = new RayTracingGeometry
+            {
+                Geometry = new AccelerationStructureGeometry(new BufferSlice(gpu.RayPositions, 0, positions.Length * 12), 12, positions.Length,
+                    new BufferSlice(gpu.RayIndices, 0, indices.Length * 4), IndexFormat.UInt32, indices.Length / 3),
+            };
+            gpu.RayRevision = gpu.Data.HeightRevision;
+            gpu.RayStep = step;
+        }
+        scene.Add(gpu.RayTracing, Matrix4x4.CreateTranslation(instance.Origin), RayTracingSurface.Opaque, Id, RayTracingMask.Opaque | RayTracingMask.Terrain);
+    }
+
+    /// <summary>
+    /// The height grid of <paramref name="data"/> at every <paramref name="step"/>-th sample on each side (and always the
+    /// last one), in the terrain's own space (sample (0, 0) at the origin, as the vertex shader places it), and two
+    /// triangles per cell, counter-clockwise seen from above.
+    /// </summary>
+    internal static (Vector3[] Positions, uint[] Indices) TerrainGrid(TerrainData data, int step)
+    {
+        static int Count(int samples, int step) => (samples - 1 + step - 1) / step + 1;
+        static int Sample(int i, int samples, int step) => Math.Min(i * step, samples - 1);
+        int nx = Count(data.SamplesX, step), nz = Count(data.SamplesZ, step);
+        var cell = data.CellSize;
+        var positions = new Vector3[nx * nz];
+        for (var z = 0; z < nz; z++)
+            for (var x = 0; x < nx; x++)
+            {
+                int sx = Sample(x, data.SamplesX, step), sz = Sample(z, data.SamplesZ, step);
+                positions[z * nx + x] = new Vector3(sx * cell.X, data.GetHeight(sx, sz), sz * cell.Y);
+            }
+        var indices = new uint[(nx - 1) * (nz - 1) * 6];
+        var k = 0;
+        for (var z = 0; z < nz - 1; z++)
+            for (var x = 0; x < nx - 1; x++)
+            {
+                var a = (uint)(z * nx + x);
+                var b = a + 1;
+                var c = a + (uint)nx;
+                var d = c + 1;
+                // +Z is towards the viewer from above with +X right: (a, c, b) and (b, c, d) wind counter-clockwise seen from +Y.
+                indices[k++] = a;
+                indices[k++] = c;
+                indices[k++] = b;
+                indices[k++] = b;
+                indices[k++] = c;
+                indices[k++] = d;
+            }
+        return (positions, indices);
+    }
+
+    private static void FreeRayTracing(TerrainGpu gpu)
+    {
+        if (gpu.RayTracing is { } geometry) RayTracingScene.Release(geometry);
+        gpu.RayTracing = null;
+        GpuInterop.Destroy(gpu.RayPositions);
+        GpuInterop.Destroy(gpu.RayIndices);
+        gpu.RayPositions = gpu.RayIndices = default;
+        gpu.RayRevision = -1;
+    }
+
     private void Free(int index)
     {
         var gpu = _terrains[index];
+        FreeRayTracing(gpu);
         GpuInterop.Destroy(gpu.HeightTexture);
         GpuInterop.Destroy(gpu.Splat0Texture);
         GpuInterop.Destroy(gpu.Splat1Texture);

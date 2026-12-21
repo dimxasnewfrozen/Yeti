@@ -418,6 +418,7 @@ internal static class GpuInterop
         foreach (var stream in gpu.Streams) Destroy(stream);
         Destroy(gpu.Indices);
         if (gpu.Meshlets is { } meshlets) Destroy(meshlets.Buffer);
+        if (gpu.RayTracing is { } rt) RayTracingScene.Release(rt); // M23b B1: its bottom level
         mesh.Gpu = null;
     }
 

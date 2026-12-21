@@ -549,6 +549,66 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
             if (FoliageMath.Place(rules, x, z, c, out var world, out var prototype)) tile.Add(world, prototype);
     }
 
+    // ---------------------------------------------------------------- ray tracing (M23b B1)
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Sparse layers only (<see cref="RayTracing.FoliageMaxDensity"/>: trees, not grass): the whole layer is placed on the
+    /// CPU by the same rules as the GPU (<see cref="FoliageMath.Place"/>, the exclusions applied, no ring), once while its
+    /// rules hold, and its instances join the scene at level <see cref="RayTracing.LodLevel"/>, at rest (no wind).
+    /// </remarks>
+    public override void CollectRayTracing(int payload, RayTracingScene scene)
+    {
+        var state = Payload(payload).Layer;
+        if (state.Terrain == null || !(state.Density > 0f) || state.Density > scene.Settings.FoliageMaxDensity) return;
+        if (state.RaySignature != state.Signature) PlaceAll(state);
+        for (var i = 0; i < state.RayCount; i++)
+        {
+            var fp = state.Protos[state.RayPrototypes[i]];
+            if (!fp.Valid) continue;
+            ref readonly var prototype = ref fp.Prototype;
+            var slot = Math.Min(scene.Settings.LodLevel, Math.Max(1, fp.MeshLevels) - 1);
+            var level = prototype.Lod.GetLevel(slot);
+            ref readonly var world = ref state.RayWorlds[i];
+            if (level.Model.IsValid)
+            {
+                if (_models.TryGet(level.Model.Id, out var asset))
+                    scene.AddModel(asset, slot, asset.Transform * world, Color.White, prototype.Material.AlphaCutoff, prototype.Material.TwoSided, false, Id);
+            }
+            else if (level.Mesh.IsValid && _meshes.TryGet(level.Mesh.Id, out var mesh, out _))
+                scene.Add(mesh, world, RayTracingScene.SurfaceOf(prototype.Material, _textures), Id);
+        }
+    }
+
+    /// <summary>Places every tile over the layer's terrain for the ray-tracing scene (<see cref="FoliageLayerState.RayWorlds"/>).</summary>
+    internal static void PlaceAll(FoliageLayerState state)
+    {
+        state.RayCount = 0;
+        state.RaySignature = state.Signature;
+        var rules = state.Rules;
+        var data = rules.Terrain;
+        if (data == null) return;
+        var tile = rules.TileSize;
+        int x0 = (int)MathF.Floor(rules.Origin.X / tile), z0 = (int)MathF.Floor(rules.Origin.Z / tile);
+        int x1 = (int)MathF.Ceiling((rules.Origin.X + data.Size.X) / tile), z1 = (int)MathF.Ceiling((rules.Origin.Z + data.Size.Y) / tile);
+        var cells = rules.Cells * rules.Cells;
+        var exclusions = state.ExclusionSpan;
+        for (var z = z0; z < z1; z++)
+            for (var x = x0; x < x1; x++)
+                for (var c = 0; c < cells; c++)
+                {
+                    if (!FoliageMath.Place(rules, x, z, c, out var world, out var prototype)) continue;
+                    if (exclusions.Length > 0 && FoliageMath.Excluded(exclusions, new Vector2(world.M41, world.M43))) continue;
+                    if (state.RayCount == state.RayWorlds.Length)
+                    {
+                        Array.Resize(ref state.RayWorlds, Math.Max(64, state.RayCount * 2));
+                        Array.Resize(ref state.RayPrototypes, state.RayWorlds.Length);
+                    }
+                    state.RayWorlds[state.RayCount] = world;
+                    state.RayPrototypes[state.RayCount++] = (byte)prototype;
+                }
+    }
+
     // ---------------------------------------------------------------- drawing
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);

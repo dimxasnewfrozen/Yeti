@@ -230,6 +230,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                     renderer3D.Gather();
                     gathered3D = true;
                     UploadMotion();
+                    renderer3D.UpdateRayTracing(); // M23b B1: the acceleration structures, once for the world, before any camera
                     renderer3D.PrepareEnvironment(_views.AsSpan(0, viewCount), draw); // M22 S2: the IBL and probe bakes, before any camera
                 }
                 profiling?.Begin(RenderPassTiming.Shadows);
@@ -275,11 +276,13 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                 post.End(settings, output.WithClear(firstClear), drawn);
                 profiling?.End(RenderPassTiming.Post);
                 if (pipeline.HasPasses(RenderStage.AfterPostProcess)) ScreenStage(RenderStage.AfterPostProcess, view, output);
+                if (view.Is3D) renderer3D!.DrawRayTracingDebug(view, output, _batch); // M23b B1: YETI_DEBUG_RT_VIEW
                 continue;
             }
             DrawAny(view, output.WithClear(firstClear));
             ScreenStage(RenderStage.BeforePostProcess, view, output);
             ScreenStage(RenderStage.AfterPostProcess, view, output);
+            if (view.Is3D) renderer3D!.DrawRayTracingDebug(view, output, _batch);
         }
     }
 

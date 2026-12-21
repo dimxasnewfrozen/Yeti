@@ -187,6 +187,16 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimationHitboxSystem(animators, app.Resources), SystemOrder.Late + 5);
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Quality = quality, Streaming = streaming };
+        // M23b B1 (D-077): the ray-tracing scene (off by default; native Vulkan with ray queries).
+        var rayTracing = app.Resources.GetOrInsert(() => new RayTracing());
+        if (Environment.GetEnvironmentVariable(RayTracing.EnableVariable) == "1") rayTracing.Mode = RayTracingMode.Auto; // an A/B switch
+        var rayTracingLog = app.CreateLogger<RayTracing>();
+        renderer3D.RayTracing = new RayTracingScene(rayTracing)
+        {
+            Warning = message => rayTracingLog.LogWarning("{Message}", message),
+            Report = message => rayTracingLog.LogInformation("{Message}", message),
+        };
+        if (RayTracing.DebugView) renderer3D.RayTracingDebug = new RayTracingDebugView { Log = rayTracingLog };
         // M22 S5 (D-076): clustered lighting on devices with compute and storage buffers (SDL3); the uniform arrays elsewhere.
         var lightingLog = app.CreateLogger<Lighting>();
         Action<string> lightingWarning = message => lightingLog.LogWarning("{Message}", message);

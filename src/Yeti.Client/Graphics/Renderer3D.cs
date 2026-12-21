@@ -194,6 +194,13 @@ internal abstract class RenderableKind3D
     public abstract void DrawDepth(ReadOnlySpan<RenderItem3D> run);
 
     /// <summary>
+    /// Adds payload <paramref name="payload"/>'s instances to the ray-tracing scene (M23b B1; <see cref="RayTracingScene.Add(MeshData, in Matrix4x4, in RayTracingSurface, int)"/>):
+    /// called once per frame for every queued item of the kind while the scene is on, not per camera. The default adds
+    /// nothing (particles, trails, foliage and skinned models stay out of the scene).
+    /// </summary>
+    public virtual void CollectRayTracing(int payload, RayTracingScene scene) { }
+
+    /// <summary>
     /// The texture asset id a payload draws with, reported to <see cref="TextureStreaming"/> with its projected size when
     /// it is visible (M21 CT4); 0 for none. The default reports nothing.
     /// </summary>
@@ -277,6 +284,24 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     // M18 (sky, decals): optional stages around the scene, set by ClientPlugin. Additive only.
     /// <summary>Draws a camera's <see cref="Graphics.Sky"/> right after it clears; null for none.</summary>
     internal SkyRenderer? Sky { get; set; }
+
+    /// <summary>The ray-tracing scene (M23b B1), updated once a frame after the gather; null for none.</summary>
+    internal RayTracingScene? RayTracing { get; set; }
+
+    /// <summary>The ray-tracing debug view (M23b B1, <c>YETI_DEBUG_RT_VIEW=1</c>); null without the switch.</summary>
+    internal RayTracingDebugView? RayTracingDebug { get; set; }
+
+    /// <summary>Draws the ray-tracing debug view of <paramref name="view"/> over <paramref name="output"/> (after the camera, outside any pass).</summary>
+    internal void DrawRayTracingDebug(in CameraView view, in RenderSurface output, Batch2D batch)
+    {
+        if (RayTracingDebug != null && RayTracing != null) RayTracingDebug.Draw(view, output, batch, RayTracing);
+    }
+
+    /// <summary>
+    /// Updates the ray-tracing scene from this frame's queue (M23b B1): after <see cref="Gather"/>, outside any pass, before
+    /// the cameras (their ray-traced passes trace it). Does nothing without a scene or while it is off.
+    /// </summary>
+    public void UpdateRayTracing() => RayTracing?.Update(_queue.Items, _kinds);
 
     /// <summary>The 3D batch for the sky, debug shapes, billboards and ribbons on the device (M19 S7d); null: they aren't drawn.</summary>
     internal Batch3D? Batch3D { get; set; }
@@ -477,6 +502,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
     public void Unload()
     {
+        RayTracing?.Release();
+        RayTracingDebug?.Unload();
         Ibl?.Unload();
         Clusters?.Unload();
         Fog?.Unload();
