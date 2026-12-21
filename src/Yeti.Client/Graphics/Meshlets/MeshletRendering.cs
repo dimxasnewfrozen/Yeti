@@ -67,9 +67,15 @@ public sealed class MeshletRendering
     /// <summary>The A/B switch's environment variable: <c>YETI_DEBUG_NO_MESHLETS=1</c> keeps every mesh on the classic path.</summary>
     public const string DisableVariable = "YETI_DEBUG_NO_MESHLETS";
 
+    /// <summary>
+    /// A profiling switch's environment variable: <c>YETI_DEBUG_MESHLET_STATS=1</c> turns <see cref="CpuStatistics"/> on
+    /// (and <c>YETI_DEBUG_FRAME_GRAPH=N</c> then logs frame N's meshlet counters).
+    /// </summary>
+    public const string StatisticsVariable = "YETI_DEBUG_MESHLET_STATS";
+
     /// <summary>Whether meshlets are on for this process (<see cref="Mode"/>, and the A/B switch isn't set).</summary>
     internal bool Enabled => Mode != MeshletRenderingMode.Off && !SwitchedOff;
 
-    /// <summary>Whether <see cref="DisableVariable"/> is set to 1.</summary>
-    internal static bool SwitchedOff => Environment.GetEnvironmentVariable(DisableVariable) == "1";
+    /// <summary>Whether <see cref="DisableVariable"/> was set to 1 when the process first asked (read once: draws check it).</summary>
+    internal static bool SwitchedOff { get; } = Environment.GetEnvironmentVariable(DisableVariable) == "1";
 }

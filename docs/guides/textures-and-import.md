@@ -76,6 +76,26 @@ ship as they are. Most games never call the API: the publish step below does.
 A product's name is its source's plus the product extension: `rock.png` becomes `rock.png.ktx2`. Scenes keep naming
 `textures/rock.png`; the published redirect manifest points that key at the product.
 
+## Models: meshlets
+
+`MeshletProcessor` adds a meshlet stream to `.glb` models (`tree.glb` becomes `tree.glb.glb`): meshoptimizer v1.3
+reorders each primitive's triangles for the vertex cache, cuts them into meshlets of up to 64 vertices and 124 triangles
+and computes their bounding spheres and normal cones, stored as the `YETI_meshlets` extension (listed as used, not
+required, so every glTF reader still loads the file). The native Vulkan backend draws them with mesh shaders
+([Large scenes](large-scenes.md#gpu-driven-meshlets-native-vulkan)); other backends ignore them. `yeti-import` runs it
+by default (`--no-meshlets` turns it off), and the FBX processor adds the stream to the GLB it writes. Primitives under
+`MeshletOptions.MinTriangles` (64) get none, and a model with none ships as it is. The renderer draws meshlets of at
+most 64 vertices and 124 triangles; a stream built with larger limits is replaced at load by the simpler builder.
+
+```csharp
+var pipeline = new ImportPipeline(ImportCache.ForProject(projectDir))
+    .Add(new MeshletProcessor(new MeshletOptions { MaxVertices = 64, MaxTriangles = 124, ConeWeight = 0.25f }));
+```
+
+The native library (`yeti_meshopt`, meshoptimizer's MIT sources plus Yeti's wrapper) is built from source like the FBX
+one (`native/meshoptimizer/build.ps1` or `build.sh`) and ships only in the `Yeti.Import` package and its tool, never in a
+game. Without it, `.glb` models ship as they are (the build says so) and the renderer builds meshlets at load.
+
 ## The publish step
 
 `dotnet publish` (and `YetiPublish`, `publish.ps1`, the editor's Publish) runs `Yeti.Build`'s `YetiImportAssets` target

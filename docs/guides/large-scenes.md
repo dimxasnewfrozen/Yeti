@@ -297,6 +297,46 @@ little more than it does here (their fragment shading is heavier); they pay off 
 real mesh. Culling is per instance on the CPU: a chunk of a few hundred instances takes microseconds, and LOD selection
 and scatter culling allocate nothing.
 
+## GPU-driven meshlets (native Vulkan)
+
+On the native Vulkan backend, when the GPU has mesh shaders (`VK_EXT_mesh_shader`: NVIDIA Turing and newer, AMD RDNA2
+and newer, Intel Arc, lavapipe), static meshes are cut into **meshlets** of up to 64 vertices and 124 triangles. A task
+shader culls each meshlet against the view frustum and, where the material culls back faces, by its normal cone; a mesh
+shader draws the rest with the same lit or shadow fragment shader the classic path uses, so the picture doesn't change,
+only how much of the mesh reaches the rasterizer. On SDL3, raylib and GPUs without mesh shaders every mesh draws through
+the classic path.
+
+```csharp
+// Settings are read when meshes upload: insert your own before ClientPlugin to change the defaults.
+app.Resources.Insert(new MeshletRendering { MinTriangles = 512, ConeCulling = true });
+
+// Later: off and on again at run time (meshes keep their meshlet buffers), and the counters.
+var meshlets = app.Resources.Get<MeshletRendering>();
+meshlets.Mode = MeshletRenderingMode.Off;
+var stats = app.Resources.Get<RenderStats>();
+Console.WriteLine($"{stats.MeshletDraws} meshlet draws, {stats.MeshletsSubmitted} meshlets submitted");
+```
+
+| Setting | Default | What it does |
+|---|---|---|
+| `Mode` | `Auto` | `Auto`: meshlets where the device has mesh shaders; `Off`: always the classic path |
+| `MinTriangles` | 256 | smaller meshes keep the classic path (read at upload) |
+| `FrustumCulling`, `ConeCulling` | `true` | the task shader's two tests |
+| `CpuStatistics` | `false` | also counts frustum- and cone-culled meshlets on the CPU into `RenderStats` (costs CPU time) |
+
+What draws as meshlets: static meshes (no skinning, not rewritten at run time) with at least `MinTriangles` triangles,
+drawn by the built-in lit and shadow shaders, opaque (an albedo alpha of 255 and opaque vertex colours, because the
+meshlets of one draw rasterize in any order), single or instanced. Everything else keeps the classic path. Set
+`YETI_DEBUG_NO_MESHLETS=1` to switch the path off for a run (A/B comparisons).
+
+Where the meshlets come from: `yeti-import` adds them to `.glb` models at publish (meshoptimizer v1.3 builds them, with
+tight bounds and cones; see [Textures and import](textures-and-import.md#models-meshlets)). A model without them (an
+unimported file in a Debug run, a generated mesh) gets simpler meshlets built when it loads, in index order: the same
+triangles, so the same pixels, but looser bounds that cull less.
+
+Not there yet: occlusion culling of meshlets against last frame's depth (Hi-Z), and the compute-culled
+`DrawIndexedIndirectCount` path for GPUs with the native baseline but no mesh shaders (AMD RDNA1); both are planned.
+
 ## What's not there yet
 
 - No octahedral impostors, no impostor depth (they are flat cards), and no saving baked atlases to disk.
@@ -311,4 +351,4 @@ and scatter culling allocate nothing.
 - [GPU particles and foliage](gpu-effects.md): procedural foliage layers, on the CPU or the GPU.
 - [World streaming and scale](world-streaming.md) and [Sky and atmosphere](sky-and-atmosphere.md): per-layer cull distances, streaming, fog and sky for big outdoor scenes.
 - [Navigation](navigation.md) and [Physics](physics.md).
-- API: [LodGroup](xref:Yeti.Graphics.LodGroup), [Lods](xref:Yeti.Graphics.Lods), [Impostors](xref:Yeti.Graphics.Impostors), [ScatterRenderer](xref:Yeti.Graphics.ScatterRenderer), [ScatterData](xref:Yeti.Scatter.ScatterData), [ScatterPlacement](xref:Yeti.Scatter.ScatterPlacement), [ScatterColliders](xref:Yeti.Physics3D.ScatterColliders).
+- API: [MeshletRendering](xref:Yeti.Graphics.MeshletRendering), [LodGroup](xref:Yeti.Graphics.LodGroup), [Lods](xref:Yeti.Graphics.Lods), [Impostors](xref:Yeti.Graphics.Impostors), [ScatterRenderer](xref:Yeti.Graphics.ScatterRenderer), [ScatterData](xref:Yeti.Scatter.ScatterData), [ScatterPlacement](xref:Yeti.Scatter.ScatterPlacement), [ScatterColliders](xref:Yeti.Physics3D.ScatterColliders).

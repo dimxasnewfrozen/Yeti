@@ -141,7 +141,13 @@ internal sealed class ClientRunner : IAppRunner
                     {
                         recorder.Execute(); // the frame's render graph: compiled and run on the device
                         if (++recordedFrames == reportFrame)
+                        {
                             app.Log.LogInformation("Frame graph at frame {Frame} on {Device}: {Report}", recordedFrames, device!.Name, recorder.Report());
+                            // M23 A7: the frame's meshlet counters (culled counts with YETI_DEBUG_MESHLET_STATS=1, the CPU reference).
+                            if (app.Resources.TryGet<RenderStats>(out var stats) && stats.MeshletDraws > 0)
+                                app.Log.LogInformation("Meshlets at frame {Frame}: {Draws} draws, {Submitted} submitted, {Frustum} frustum-culled, {Cone} cone-culled (CPU reference)",
+                                    recordedFrames, stats.MeshletDraws, stats.MeshletsSubmitted, stats.MeshletsFrustumCulled, stats.MeshletsConeCulled);
+                        }
                     }
                     FinishDeviceFrame(device, commands);
                 }

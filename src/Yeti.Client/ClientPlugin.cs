@@ -75,6 +75,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var instancing = app.Resources.Insert(new Instancing());
         // M23 A7 (D-077): GPU-driven meshlets on the native full tier; the meshlet buffers are made as meshes upload.
         var meshlets = app.Resources.GetOrInsert(() => new MeshletRendering());
+        if (Environment.GetEnvironmentVariable(MeshletRendering.StatisticsVariable) == "1") meshlets.CpuStatistics = true; // a profiling switch
         GpuInterop.Meshlets = meshlets;
         var renderStats = app.Resources.Insert(new RenderStats());
         var lit = new LitShader(lighting, shaders, textures, app.Time, instancing, renderStats);
