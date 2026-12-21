@@ -1,0 +1,141 @@
+// Ray-traced global illumination, the probes' rays (M23b B3a, RayTracedGlobalIllumination; native full tier, ray queries).
+// One invocation per ray (x) of each probe (y, the slot's linear index): the ray (a spherical Fibonacci direction rotated
+// by this frame's rotation) goes from the probe through the scene. A hit is shaded simply, as the ray-traced reflections
+// shade theirs: its base colour lit by the directional light (shadowed by one more ray) and by the indirect light there,
+// the probes' last frame's irradiance (more bounces through the feedback, scaled by multi-bounce) faded to the sky's
+// ambient outside the volume. A miss brings back the sky: the image-based sky light (matched to the ambient as the lit
+// shaders match it) or the hemispheric ambient. Writes the radiance and the hit distance (negative on a back face, whose
+// radiance is 0: the probe is probably inside something) for rt_gi_blend.comp.
+//
+// Push words: 0..1 the top level, 2..3 the records, 4..5 the parameters' address (YetiGiParams, yeti_gi.glsl).
+layout(local_size_x = 8, local_size_y = 8) in;
+#define YETI_GI_KERNEL 1
+#include "yeti_brdf.glsl"
+#include "yeti_rt.glsl"
+#include "yeti_gi.glsl"
+
+// The IBL atlas's sky irradiance / pi facing n (row 0's irradiance tile; yeti_lighting.glsl's yetiIblIrradianceRow).
+vec3 iblIrradiance(YetiGiParams p, vec3 n)
+{
+    vec2 px = vec2(128.0, 64.0) + clamp(yetiOctEncode(n) * 32.0, vec2(0.5), vec2(31.5));
+    return textureLod(yetiHeapCombined[nonuniformEXT(p.images.y)], px / vec2(256.0, 128.0 * p.ambientDown.w), 0.0).rgb;
+}
+
+bool iblOn(YetiGiParams p)
+{
+    return p.ambientUp.w > 0.5 && p.images.y != 0u;
+}
+
+// The per-channel scale of the image-based diffuse light (matched to the ambient as yetiShadePbr matches it) and its intensity.
+vec3 iblScale(YetiGiParams p)
+{
+    vec3 scale = vec3(p.sky.x);
+    if (p.ambientUp.w > 1.5)
+    {
+        const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+        vec3 up = iblIrradiance(p, vec3(0.0, 1.0, 0.0));
+        vec3 target = p.ambientUp.rgb;
+        float s = dot(target, luma) / max(dot(up, luma), 1e-4);
+        scale *= min(target / max(up, vec3(1e-4)), vec3(s * 4.0));
+    }
+    return scale;
+}
+
+// The sky's irradiance / pi on a surface facing n: what the lit shaders' ambient gives it without the probes.
+vec3 skyIrradiance(YetiGiParams p, vec3 n, vec3 scale)
+{
+    if (iblOn(p)) return iblIrradiance(p, n) * scale;
+    return mix(p.ambientDown.rgb, p.ambientUp.rgb, n.y * 0.5 + 0.5);
+}
+
+// The sky's radiance along dir: the image-based sky light (its irradiance, a blurred sky), or a dome of the ambient from
+// above over the ambient from below (whose irradiance is the hemispheric ambient's at the poles and the horizon).
+vec3 skyRadiance(YetiGiParams p, vec3 dir, vec3 scale)
+{
+    if (iblOn(p)) return iblIrradiance(p, dir) * scale;
+    return mix(p.ambientDown.rgb, p.ambientUp.rgb, smoothstep(-0.02, 0.02, dir.y));
+}
+
+void main()
+{
+    YetiGiParams p = YetiGiParams(yetiPushAddress(4));
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    int rays = int(p.images.z);
+    ivec3 counts = p.counts.xyz;
+    if (id.x >= rays || id.y >= counts.x * counts.y * counts.z) return;
+    int linear = id.y;
+    ivec3 local = yetiGiMod(yetiGiSlot(linear, counts) - p.cells.xyz, counts);
+    vec3 origin = p.volume.xyz + vec3(local) * p.volume.w;
+    vec3 dir = yetiGiRay(p.rotation, id.x, rays);
+    vec3 scale = iblOn(p) ? iblScale(p) : vec3(1.0);
+    ivec2 texel = yetiGiRayTexel(linear, id.x, rays);
+
+    uvec2 tlas = yetiPushAddress(0), records = yetiPushAddress(2);
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, yetiTlas(tlas), gl_RayFlagsNoneEXT, YETI_RT_SURFACE_RAYS, origin, 0.0, dir, p.blend.z);
+    while (rayQueryProceedEXT(query))
+    {
+        if (rayQueryGetIntersectionTypeEXT(query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+        YetiRtRecord r = yetiRtRecord(records, uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)));
+        if (yetiRtSolid(r, uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)), rayQueryGetIntersectionBarycentricsEXT(query, false)))
+            rayQueryConfirmIntersectionEXT(query);
+    }
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT)
+    {
+        yetiImageStoreRgba16f(p.images.x, texel, vec4(skyRadiance(p, dir, scale), 1e4));
+        return;
+    }
+
+    float t = rayQueryGetIntersectionTEXT(query, true);
+    YetiRtRecord r = yetiRtRecord(records, uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)));
+    uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
+    vec2 bary = rayQueryGetIntersectionBarycentricsEXT(query, true);
+    uvec3 tri = yetiRtTriangle(r, primitive);
+    mat3 linearPart = mat3(rayQueryGetIntersectionObjectToWorldEXT(query, true));
+    vec3 p0 = yetiRtPosition(r, tri.x), p1 = yetiRtPosition(r, tri.y), p2 = yetiRtPosition(r, tri.z);
+    vec3 n = cross(p1 - p0, p2 - p0);
+    bool smoothNormal = false;
+    if (r.normals != uvec2(0u))
+    {
+        vec3 w = yetiRtWeights(bary);
+        vec3 smooth_ = yetiRtNormal(r, tri.x) * w.x + yetiRtNormal(r, tri.y) * w.y + yetiRtNormal(r, tri.z) * w.z;
+        if (dot(smooth_, smooth_) > 1e-12)
+        {
+            n = smooth_;
+            smoothNormal = true;
+        }
+    }
+    n = normalize(transpose(inverse(linearPart)) * n);
+    // A one-sided surface seen from behind (by its shading normal): the probe is probably inside a wall or a rock. It
+    // brings back no light, and a short negative distance (DDGI's convention) for the visibility.
+    if (smoothNormal && (r.flags & 8u) == 0u && dot(n, dir) > 0.0)
+    {
+        yetiImageStoreRgba16f(p.images.x, texel, vec4(0.0, 0.0, 0.0, -0.2 * t));
+        return;
+    }
+    if (dot(n, dir) > 0.0) n = -n;
+    vec3 hit = origin + dir * t;
+    vec3 albedo = yetiToLinear(yetiRtBaseColor(r, tri, bary).rgb);
+
+    // The indirect light at the hit: the probes' (last frame's) faded to the sky's outside the volume.
+    vec3 sky = skyIrradiance(p, n, scale);
+    vec3 light = sky;
+    if (p.images.w != 0u && p.blend.w > 0.0)
+    {
+        float inside;
+        vec3 probes = yetiGiIrradiance(yetiGiOf(p), hit, n, -dir, inside);
+        light = mix(sky, probes, inside * p.blend.w);
+    }
+    float ndl = dot(n, p.toSun.xyz);
+    if (ndl > 0.0 && dot(p.sunColor.rgb, p.sunColor.rgb) > 0.0)
+    {
+        float lit = 1.0;
+        if (p.toSun.w > 0.5)
+        {
+            vec3 from = hit + n * (0.01 + 0.0005 * t);
+            lit = yetiRtOccluded(tlas, records, from, p.toSun.xyz, 0.0, p.sunColor.w, YETI_RT_SHADOW_RAYS) ? 0.0 : 1.0;
+        }
+        light += p.sunColor.rgb * (ndl * lit);
+    }
+    yetiImageStoreRgba16f(p.images.x, texel, vec4(albedo * light, t));
+}

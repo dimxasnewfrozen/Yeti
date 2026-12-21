@@ -47,6 +47,11 @@
 // M23b B2: the native full tier's ray-traced shadows variant of the built-in lit and terrain shaders (RayTracedShadows).
 #include "yeti_rt.glsl"
 #endif
+#ifdef YETI_RT_GI
+// M23b B3a: the native full tier's ray-traced global illumination variant (RayTracedGlobalIllumination): the diffuse
+// indirect light comes from the probe volume (the view constants' yetiGi* members, set by RayTracedFrame).
+#include "yeti_gi.glsl"
+#endif
 
 // What a shader that includes this file discards with: discard, or (M23b B2, the ray-traced shadows variant) demote, so
 // a cut-out pixel stays a helper of its 2x2 quad and the quad's derivatives (the sun's shadow filter) stay defined.
@@ -773,6 +778,16 @@ vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion,
         prefiltered = yetiToLinear(mix(ambientGround, ambient, rdir.y * 0.5 + 0.5));
         brdf = yetiEnvBrdfApprox(nv, r);
     }
+#ifdef YETI_RT_GI
+    if (yetiGiCells.w != 0)
+    {
+        // M23b B3a: the probes' irradiance in place of the sky's and the probes' (or the hemispheric) diffuse ambient,
+        // faded back to it at the volume's edge.
+        float inside;
+        vec3 gi = yetiGiIrradiance(YetiGi(yetiGiVolume, yetiGiCounts, yetiGiCells, yetiGiAtlas, yetiGiBias), position, n, v, inside);
+        irradiance = mix(irradiance, gi * yetiGiBias.z, inside);
+    }
+#endif
 #ifdef YETI_SPECULAR_HOOK
     prefiltered = YETI_SPECULAR_HOOK(prefiltered, r); // M22 S4: lit.frag blends in last frame's screen-space reflections
 #endif
