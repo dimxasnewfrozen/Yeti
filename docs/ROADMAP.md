@@ -453,11 +453,24 @@ Rework the Forest sample so it models a real team's workflow on Yeti. Engineers 
 - [ ] Smoke flow drives the game by components, not coordinates.
 - [ ] README: "how a team works on this" (engineer vs designer roles, the edit, play, tweak, commit loop).
 
+## M24: Foliage, characters and a playable forest hunt (queued 2026-12-21, the human)
+Close the technical gap to an AAA forest shot (the human's reference: a sunlit forest with ferns, light shafts and a hunter with a bow), then prove it with a short playable demo. Most of the look is content and art direction; these are the engine pieces that are actually missing. Native Vulkan first; each falls back quietly elsewhere (D-077).
+- [ ] **Foliage shading:** leaf and grass translucency (sun through thin leaves, two-sided lighting with a thickness term); alpha-to-coverage and distance-aware blade width so cut-out foliage stops shimmering; specular occlusion on foliage.
+- [ ] **Wind:** hierarchical wind (trunk sway, branch bend, leaf flutter) from vertex colours or baked pivots, with gusts; the grass keeps its interaction.
+- [ ] **Character shading:** hair (cards with anisotropic, two-lobe highlights and alpha-to-coverage) and skin (screen-space subsurface scattering with a diffusion profile); eye and cloth parameters on the PBR material.
+- [ ] **Contact shadows:** short screen-space shadow rays for the sun where neither cascades nor ray tracing resolve small contacts.
+- [ ] **Temporal upscaling:** AMD FSR (open source) as a render-resolution option on SDL3 and native, with TAA's jitter and motion vectors; DLSS stays out unless the human approves the SDK (rule 8).
+- [ ] **Texture streaming:** mip streaming within a GPU memory budget, so large sets of high-detail textures fit.
+- [ ] **The demo replaces the Showcase sample (the human, 2026-12-21; working title "Wildwood"):** a short (2–5 minute), playable, third-person forest hunt in that style, fully original (no characters, creatures, names or art from an existing game). A hunter with a bow tracks a creature through a dense, set-dressed sunlit forest (ferns, old trees, light shafts, a clearing), takes it down, and the scene ends. Built the studio way (levels and tuning in the editor, see the Forest rework), with CC0 scanned assets (Poly Haven, ambientCG, Quaternius characters and animations) credited and size-capped. It becomes the pitch video. The Showcase's test-bench tools carry over into the demo as a developer panel (F1): the per-feature toggles, the A/B and GPU-time measurements, `--rt`/`--meshlets` and the fixed golden shots (re-shot in the new scene, re-baselined once with the human's look). Order: after M23b (the human, 2026-12-21).
+- [ ] Docs, goldens for the demo's fixed shots, a review, and a PR merged on green CI with the human's look.
+
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
 
 ## M22 follow-ups
-- [ ] **Grass shimmer:** thin blades alias in motion, and TAA only partly resolves them (found in the Showcase tour recording, 2026-12-20). Fade blades to coverage with distance (alpha-to-coverage or blade-width LOD), and give TAA a stronger history for foliage.
+- [ ] **Grass shimmer:** thin blades alias in motion, and TAA only partly resolves them (found in the Showcase tour recording, 2026-12-20).
+  - **GTAO part fixed (2026-12-21):** most of the flicker on a still camera was the occlusion, which was recomputed after TAA from each frame's jittered depth. It is now averaged over `AmbientOcclusion.TemporalFrames` (default 8) along the motion vectors (D-076 GTAO flicker addendum). In the Showcase's dawn meadow, the pixels changing by more than 20 luma between still frames went from 3.15 % to 0.09 %.
+  - **Remaining:** the blades' own geometric aliasing in motion (not re-checked in the tour). Fade blades to coverage with distance (alpha-to-coverage or blade-width LOD), and give TAA a stronger history for foliage.
 - [ ] **Intel iGPU on OpenGL (found 2026-12-21):** with raylib on Intel UHD (Raptor Lake, driver 31.0.101.5187) every 3D scene is black (2D is fine), and the GL render-graph self-test's timestamps arrive too late. Not caused by M23b (B1's code too). Windows picked the iGPU for GL after a restart; the B2 checks used a temporary per-app GPU preference.
 - [ ] **Showcase tour:** around 43 s the camera passes through a tree. Move that waypoint.
 - [x] **Showcase `--record DIR`:** saves the tour as a frame sequence for the pitch video.
