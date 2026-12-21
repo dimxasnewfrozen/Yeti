@@ -84,7 +84,11 @@ dotnet pack -c Release                                   # engine packages build
   - Don't run checks per step or after each merge.
   - Re-run a check only after it genuinely failed and code changed to fix it, and then re-run only that check.
   - Never re-capture for known noise, such as the Debug `forest-editor` campfire pixels. Record known noise in `yeti-goldens/README.md` instead.
-- Screenshots and benchmarks only when the brief asks for them: one capture, and one interleaved bench round of at most 8 pairs, on a quiet machine. Don't bench while other agents share the GPU.
+- **Expensive visual checks only where they can catch something** (the human, 2026-12-21):
+  - **Goldens:** a step captures goldens only on a backend whose drawing it changes, and only the 2–3 scenes it affects. The full set on every backend runs once, at the milestone's integration. Backends a step doesn't touch are never re-captured.
+  - **Screenshots:** an agent looks at screenshots only when its step adds or changes a visual feature.
+  - **Benchmarks:** only when a decision depends on the number, as one interleaved round (three only for a default flip), on a quiet machine. Don't bench while other agents share the GPU.
+  - **Briefs** list only the checks the step can affect.
 - **Clean up processes.** Stop every process you start (sample servers, login services, clients) before you hand off. Leftover processes lock `bin/` and break the next build.
 
 ## Workflow
