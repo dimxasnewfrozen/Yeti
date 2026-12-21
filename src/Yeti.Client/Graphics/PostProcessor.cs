@@ -535,13 +535,15 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     /// One full-screen pass: a device render pass on <paramref name="target"/> (clearing it first when
     /// <paramref name="clear"/> and the surface carries a clear), in which the batch draws the <paramref name="sourceRect"/>
     /// pixels of <paramref name="source"/> into <paramref name="dest"/> with <paramref name="program"/> and
-    /// <paramref name="blend"/>, plus engine textures (each with its sampler) and an effect's texture uniforms.
+    /// <paramref name="blend"/>, plus engine textures (each with its sampler) and an effect's texture uniforms. A
+    /// <paramref name="name"/> names the pass in the render graph (its GPU time, <c>YETI_DEBUG_GPU_PASSES</c>).
     /// </summary>
     private void Draw(ICommandList cmd, GpuProgram program, in TextureView source, Rect sourceRect, in RenderSurface target, Rect dest,
-        in BlendState blend, bool clear, in MaterialUniforms uniforms, ReadOnlySpan<(int Unit, GpuTexture Texture, GpuSampler Sampler)> extras)
+        in BlendState blend, bool clear, in MaterialUniforms uniforms, ReadOnlySpan<(int Unit, GpuTexture Texture, GpuSampler Sampler)> extras,
+        string? name = null)
     {
         var section = Batch2D.ForSurface(clear ? target : target.WithClear(null)) with { ExternalPass = true };
-        cmd.BeginRenderPass(section.Pass);
+        cmd.BeginRenderPass(name == null ? section.Pass : section.Pass with { Name = name });
         batch.Begin(section);
         batch.SetShader(program);
         batch.SetBlend(blend);
@@ -561,9 +563,9 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
 
     /// <summary>A pass with one engine texture (the common case).</summary>
     private void Draw(ICommandList cmd, GpuProgram program, in TextureView source, in Buffer target, int unit = -1, GpuTexture extra = default,
-        GpuSampler sampler = default) =>
+        GpuSampler sampler = default, string? name = null) =>
         Draw(cmd, program, source, Whole(source), target.Surface, Whole(target.View), Batch2D.Blend.None, clear: false, default,
-            unit >= 0 && !extra.IsNull ? [(unit, extra, sampler.IsNull ? _pointClamp : sampler)] : []);
+            unit >= 0 && !extra.IsNull ? [(unit, extra, sampler.IsNull ? _pointClamp : sampler)] : [], name);
 
     private void SetFinalUniforms(in PostProcess p, Buffers b, int bloomMips, bool ao, bool autoExposure, bool dirt, bool linear, bool dof,
         Vector4 dofLens, in Matrix4x4 inverse, Vector4 viewRect)
@@ -705,7 +707,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             w.Set(g.Find("falloffStart"), float.IsFinite(ao.FalloffStart) ? Math.Clamp(ao.FalloffStart, 0f, 0.99f) : 0.4f);
             w.Set(g.Find("maxScreenRadius"), float.IsFinite(ao.MaxScreenRadius) ? Math.Clamp(ao.MaxScreenRadius, 0.001f, 1f) : 0.1f);
             g.Stage(w);
-            Draw(cmd, g, depth, b.AoA, _unitGtaoNoise, _noise, _pointClamp); // the depth is the source (texture0)
+            Draw(cmd, g, depth, b.AoA, _unitGtaoNoise, _noise, _pointClamp, AoPass); // the depth is the source (texture0)
         }
         else
         {
@@ -724,7 +726,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             w.Set(_locSsaoFog, fog);
             w.Set(_locSsaoDepthStep, DepthStep);
             _ssao.Stage(w);
-            Draw(cmd, _ssao, depth, b.AoA, _unitNoise, _noise, _pointClamp); // the depth is the source (texture0)
+            Draw(cmd, _ssao, depth, b.AoA, _unitNoise, _noise, _pointClamp, AoPass); // the depth is the source (texture0)
         }
         return BlurAo(cmd, ao, b, b.AoA.View, inverse, viewRect, texel, aoWidth, aoHeight);
     }
@@ -743,13 +745,16 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         blur.Set(_locBlurDepthTexel, texel);
         blur.Set(_locBlurDirection, new Vector2(1f / aoWidth, 0f));
         _ssaoBlur.Stage(blur);
-        Draw(cmd, _ssaoBlur, source, b.AoB, _unitBlurDepth, b.SceneDepth);
+        Draw(cmd, _ssaoBlur, source, b.AoB, _unitBlurDepth, b.SceneDepth, name: AoBlurPass);
         blur = _ssaoBlur.Begin();
         blur.Set(_locBlurDirection, new Vector2(0f, 1f / aoHeight));
         _ssaoBlur.Stage(blur);
-        Draw(cmd, _ssaoBlur, b.AoB.View, b.AoA, _unitBlurDepth, b.SceneDepth);
+        Draw(cmd, _ssaoBlur, b.AoB.View, b.AoA, _unitBlurDepth, b.SceneDepth, name: AoBlurPass);
         return b.AoA.Texture;
     }
+
+    /// <summary>The occlusion passes' names in the render graph (their GPU time, <c>YETI_DEBUG_GPU_PASSES</c>).</summary>
+    internal const string AoPass = "ambient occlusion", AoBlurPass = "ambient occlusion blur";
 
     private static bool EnsureAo(Buffers b, bool half)
     {
