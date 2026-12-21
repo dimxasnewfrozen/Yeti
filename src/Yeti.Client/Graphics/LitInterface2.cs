@@ -845,7 +845,7 @@ internal static class LitInterface2
     public static bool AttachMeshletTwin(GpuProgram program, string fragmentFile, string lightDefines, string name, Microsoft.Extensions.Logging.ILogger? log)
     {
         if (program.V2 is not { Skinned: false } twin || !ReferenceEquals(twin.DrawInterface, Mesh) || twin.Kind == V2ProgramKind.Plain) return false;
-        if (GpuInterop.Meshlets is not { Enabled: true } || !GpuInterop.HasDevice || !GpuInterop.MeshletsSupported(GpuInterop.Device)) return false;
+        if (GpuInterop.Meshlets is not { Enabled: true } || !GpuInterop.HasDevice || !GpuInterop.MeshShadersUsable(GpuInterop.Device)) return false;
         var device = (IGpuDevice2)GpuInterop.Device;
         var defines = Defines(lightDefines, false) + (twin.Kind == V2ProgramKind.Depth ? MeshletDepthDefine : "");
         var result = device.CreateShader2(new ShaderDesc2("", LitShader.ReadResourceRaw(fragmentFile), name, defines, Include,
@@ -858,6 +858,32 @@ internal static class LitInterface2
         }
         twin.Meshlet = result.Shader;
         return true;
+    }
+
+    /// <summary>The meshlet fallback's cull kernel (M23b B0).</summary>
+    public const string MeshletCullFile = "meshlet_cull.comp";
+
+    /// <summary>
+    /// Compiles the meshlet compute fallback's cull kernel (M23b B0, <see cref="MeshletCullFile"/>) on a full-tier device
+    /// that draws meshlets without mesh shaders (no mesh shaders, or <see cref="MeshletRendering.FallbackVariable"/>), while
+    /// meshlets are on: null elsewhere, or when it fails (logged; meshes then keep the classic path).
+    /// </summary>
+    public static GpuShader? CompileMeshletCull(string lightDefines, Microsoft.Extensions.Logging.ILogger? log)
+    {
+        if (GpuInterop.Meshlets is not { Enabled: true } || !GpuInterop.HasDevice || !GpuInterop.MeshletsSupported(GpuInterop.Device)
+            || GpuInterop.MeshShadersUsable(GpuInterop.Device))
+            return null;
+        return CompileMeshletCull((IGpuDevice2)GpuInterop.Device, lightDefines, log);
+    }
+
+    /// <summary>Compiles the cull kernel on <paramref name="device"/> (tests call it directly); null when it fails (logged).</summary>
+    public static GpuShader? CompileMeshletCull(IGpuDevice2 device, string lightDefines, Microsoft.Extensions.Logging.ILogger? log)
+    {
+        var result = device.CreateComputeShader2(new ComputeShaderDesc2(LitShader.ReadResourceRaw(MeshletCullFile), "meshlet cull (v2)", Defines(lightDefines, false), Include));
+        if (result.Ok) return result.Shader;
+        if (log != null)
+            Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(log, "The meshlet cull kernel failed to compile; meshes draw on the classic path. {Log}", result.Log);
+        return null;
     }
 
     /// <summary>Every member index of <paramref name="layout"/>.</summary>

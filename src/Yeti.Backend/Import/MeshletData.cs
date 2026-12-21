@@ -181,4 +181,10 @@ internal sealed class MeshletGpu
 
     /// <summary>Whether every vertex colour is opaque (alpha 255, or no colours): only then may the triangles draw in any order.</summary>
     public bool OpaqueColors;
+
+    /// <summary>
+    /// The byte offset of the buffer's index section (the meshlets' triangles as 32-bit mesh vertex indices), which the
+    /// compute + drawIndexedIndirectCount fallback binds as the index buffer (M23b B0); -1 without one (mesh shaders).
+    /// </summary>
+    public int IndexOffset = -1;
 }

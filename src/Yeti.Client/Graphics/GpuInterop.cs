@@ -349,17 +349,34 @@ internal static class GpuInterop
         if (data == null || data.MaxVertices > MeshletBuilder.MaxVertices || data.MaxTriangles > MeshletBuilder.MaxTriangles)
             data = mesh.Meshlets = MeshletBuilder.Build(mesh);
         if (data == null || data.Meshlets.Length == 0) return null;
-        var words = MeshletBuffer.Build(mesh, data, meshIndices: false);
-        var buffer = device.CreateBuffer(new BufferDesc(words.Length * sizeof(uint), BufferUsage.Storage, Name: "meshlets"), MemoryMarshal.AsBytes(words.AsSpan()));
+        // M23b B0: without mesh shaders, the compute fallback draws the meshlets' triangles from the buffer's index section.
+        var fallback = !MeshShadersUsable(device);
+        var words = MeshletBuffer.Build(mesh, data, meshIndices: fallback);
+        var buffer = device.CreateBuffer(new BufferDesc(words.Length * sizeof(uint), fallback ? BufferUsage.Storage | BufferUsage.Index : BufferUsage.Storage,
+            Name: "meshlets"), MemoryMarshal.AsBytes(words.AsSpan()));
         var opaque = true;
         if (mesh.Colors is { } colors)
             for (var i = 3; i < mesh.VertexCount * 4 && opaque; i += 4) opaque = colors[i] == 255;
-        return new MeshletGpu { Buffer = buffer, Count = data.Meshlets.Length, Imported = data.Imported, Cpu = data, OpaqueColors = opaque };
+        return new MeshletGpu
+        {
+            Buffer = buffer, Count = data.Meshlets.Length, Imported = data.Imported, Cpu = data, OpaqueColors = opaque,
+            IndexOffset = fallback ? (int)words[MeshletBuffer.MeshIndices] * sizeof(uint) : -1,
+        };
     }
 
-    /// <summary>Whether <paramref name="device"/> draws meshlets: contract v2's full tier with mesh shaders.</summary>
+    /// <summary>
+    /// Whether <paramref name="device"/> draws meshlets: contract v2's full tier with mesh shaders, or (M23b B0) with draw
+    /// counts from buffers, through the compute + <c>drawIndexedIndirectCount</c> fallback.
+    /// </summary>
     public static bool MeshletsSupported(IGpuDevice device) =>
-        device is IGpuDevice2 { Caps2.IsFull: true } v2 && v2.Caps2.Has(GpuFeatures2.MeshShaders);
+        device is IGpuDevice2 { Caps2.IsFull: true } v2 && (v2.Caps2.Has(GpuFeatures2.MeshShaders) || v2.Caps2.Has(GpuFeatures2.DrawIndirectCount));
+
+    /// <summary>
+    /// Whether <paramref name="device"/> draws meshlets with mesh shaders: the full tier has them and the fallback isn't
+    /// forced (<see cref="MeshletRendering.FallbackVariable"/>). Otherwise the compute fallback draws them.
+    /// </summary>
+    public static bool MeshShadersUsable(IGpuDevice device) =>
+        device is IGpuDevice2 { Caps2.IsFull: true } v2 && v2.Caps2.Has(GpuFeatures2.MeshShaders) && !MeshletRendering.FallbackForced;
 
     private static void Stream<T>(IGpuDevice device, MeshGpu gpu, int slot, T[]? data, int vertices, bool dynamic) where T : unmanaged
     {

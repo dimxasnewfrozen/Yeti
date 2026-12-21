@@ -353,6 +353,7 @@ internal sealed partial class MeshDraw
         BeginV2(cmd, onWindow: false, device.Describe(depth).Height); // M23 A6c
         _occlusionView = null; // M23b B0: atlases draw meshlets in one pass
         _late.Clear();
+        _culled.Clear();
         OcclusionKey = -1;
         var load = _pass;
         _pass = load with { Depth = load.Depth with { Load = LoadOp.Clear, ClearDepth = 1f } };
@@ -613,6 +614,13 @@ internal sealed partial class MeshDraw
     {
         if (UsesV2(program, out var twin))
         {
+            // M23b B0: a static mesh with meshlets on a GPU without mesh shaders: queued for the compute fallback.
+            if (!skinned && UsesCulled(twin, mesh, pipeline, albedo, out var culled))
+            {
+                QueueCulledV2(twin, program, mesh, culled, pipeline, transform, albedo, textures, default, 0);
+                DeviceDraws++;
+                return;
+            }
             // M23 A7: a static mesh with meshlets, through the twin's mesh-shader variant (culled per meshlet on the GPU).
             if (!skinned && UsesMeshlets(twin, mesh, pipeline, albedo, out var meshlets))
             {

@@ -7,9 +7,11 @@ public enum MeshletRenderingMode
     Off,
 
     /// <summary>
-    /// On the native Vulkan backend's full tier when the GPU has mesh shaders (D-077): static, opaque meshes of at least
+    /// On the native Vulkan backend's full tier when the GPU has mesh shaders, or else draw counts from buffers (M23b B0: a
+    /// compute pass culls the meshlets and the classic vertex path draws the survivors with <c>drawIndexedIndirectCount</c>)
+    /// (D-077): static, opaque meshes of at least
     /// <see cref="MeshletRendering.MinTriangles"/> triangles drawn with the built-in lit and shadow shaders are culled per
-    /// meshlet on the GPU. Elsewhere (SDL3, raylib, GPUs without mesh shaders) quietly the classic path. Opt-in: set it
+    /// meshlet on the GPU. Elsewhere (SDL3, raylib, GPUs below that) quietly the classic path. Opt-in: set it
     /// before meshes upload.
     /// </summary>
     Auto,
@@ -98,6 +100,15 @@ public sealed class MeshletRendering
     /// <see cref="MeshletRenderingMode.Auto"/> at startup, for measuring a game that leaves meshlets off.
     /// </summary>
     public const string EnableVariable = "YETI_DEBUG_MESHLETS";
+
+    /// <summary>
+    /// A test switch's environment variable (M23b B0): <c>YETI_DEBUG_MESHLET_FALLBACK=1</c> draws meshlets through the
+    /// compute + <c>drawIndexedIndirectCount</c> fallback even on a GPU with mesh shaders (read once).
+    /// </summary>
+    public const string FallbackVariable = "YETI_DEBUG_MESHLET_FALLBACK";
+
+    /// <summary>Whether <see cref="FallbackVariable"/> was set to 1 when the process first asked.</summary>
+    internal static bool FallbackForced { get; set; } = Environment.GetEnvironmentVariable(FallbackVariable) == "1";
 
     /// <summary>The A/B switch's environment variable: <c>YETI_DEBUG_NO_MESHLETS=1</c> keeps every mesh on the classic path.</summary>
     public const string DisableVariable = "YETI_DEBUG_NO_MESHLETS";

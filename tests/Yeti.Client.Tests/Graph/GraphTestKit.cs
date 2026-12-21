@@ -147,12 +147,19 @@ internal sealed class RecordingDevice2 : IGpuDevice2
         return result;
     }
 
-    public ShaderResult CreateComputeShader2(in ComputeShaderDesc2 desc) => throw new NotSupportedException();
+    /// <summary>M23b B0: a v2 kernel is an empty v1 kernel here (the meshlet fallback's cull kernel in recording tests).</summary>
+    public ShaderResult CreateComputeShader2(in ComputeShaderDesc2 desc)
+    {
+        var result = Recording.CreateComputeShader(new ComputeShaderDesc("#version 450\nlayout(local_size_x = 64) in;\nvoid main() {}\n", desc.Name));
+        Programs2.Add(result.Shader);
+        return result;
+    }
 
     public GpuPipeline GetPipeline2(in PipelineDesc desc) =>
         Programs2.Contains(desc.Shader) ? Recording.GetPipeline(desc) : throw new ArgumentException("GetPipeline2 needs a v2 program.", nameof(desc));
 
-    public GpuComputePipeline GetComputePipeline2(in ComputePipelineDesc desc) => throw new NotSupportedException();
+    public GpuComputePipeline GetComputePipeline2(in ComputePipelineDesc desc) =>
+        Programs2.Contains(desc.Shader) ? Recording.GetComputePipeline(desc) : throw new ArgumentException("GetComputePipeline2 needs a v2 kernel.", nameof(desc));
 
     private sealed class Encoder(RecordingDevice2 owner) : ICommandEncoder
     {

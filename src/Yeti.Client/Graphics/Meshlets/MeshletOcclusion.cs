@@ -25,11 +25,14 @@ internal sealed class MeshletOcclusion
     /// <summary>Depth texels per side of a level-0 Hi-Z texel (GPU foliage's block).</summary>
     public const int Block = 4;
 
-    /// <summary>The most Hi-Z levels (push words 17..31; 15 levels cover 4 × 2^14 pixels).</summary>
-    public const int MaxLevels = 15;
+    /// <summary>The most Hi-Z levels (push words 17..27; 11 levels cover 4 × 2^10 = 4096 pixels per side).</summary>
+    public const int MaxLevels = 11;
 
     /// <summary>The first push word of the occlusion state (yeti_meshlet.glsl).</summary>
     public const int VisibilityWord = 8, BaseWord = 10, LevelsWord = 11, SizeWord = 12, ScaleWord = 13, CountersWord = 15, LevelWord = 17;
+
+    /// <summary>The compute fallback's push words (meshlet_cull.comp): the arguments' address, the draw's count word, its first command's word.</summary>
+    public const int ArgsWord = 28, CountWord = 30, CommandWord = 31;
 
     /// <summary>The statistics counters (yeti_meshlet.glsl's YETI_MESHLET_DRAWN and the rest).</summary>
     public const int Counters = 5;

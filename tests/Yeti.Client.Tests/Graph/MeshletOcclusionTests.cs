@@ -41,7 +41,7 @@ public class MeshletOcclusionTests
     private sealed record Scene(RecordingDevice Device, RecordingDevice2 V2, FrameRecorder Recorder, GpuProgram Lit, GpuProgram Depth, MeshGpu Mesh,
         GpuTexture Color, GpuTexture DepthTarget, GpuTexture Atlas);
 
-    private static Scene Make()
+    private static Scene Make(bool meshShaders = true)
     {
         var device = new RecordingDevice
         {
@@ -49,20 +49,23 @@ public class MeshletOcclusionTests
                 IndirectDraws: true, Textures3D: true),
             Conventions = GpuConventions.Native,
         };
-        var v2 = new RecordingDevice2(device) { Caps2 = GraphTestKit.Full with { Features = GraphTestKit.Full.Features | GpuFeatures2.MeshShaders | GpuFeatures2.DrawIndirectCount } };
+        var v2 = new RecordingDevice2(device)
+        {
+            Caps2 = GraphTestKit.Full with { Features = GraphTestKit.Full.Features | GpuFeatures2.DrawIndirectCount | (meshShaders ? GpuFeatures2.MeshShaders : 0) },
+        };
         GpuProgram Program(string name, V2ProgramKind kind)
         {
             var program = GpuProgram.Compile(device, Vertex, Fragment, "", name, out var log) ?? throw new InvalidOperationException(log);
             program.V2 = new V2Twin(v2.CreateShader2(new ShaderDesc2("", "", name + " (v2)")).Shader, kind, false, program, "")
             {
-                Meshlet = v2.CreateShader2(new ShaderDesc2("", "", name + " (meshlets, v2)")).Shader,
+                Meshlet = meshShaders ? v2.CreateShader2(new ShaderDesc2("", "", name + " (meshlets, v2)")).Shader : null,
             };
             return program;
         }
         var (positions, indices) = Yeti.Tests.Shared.MeshletTestMeshes.Grid(16);
         var data = new MeshData { VertexCount = positions.Length / 3, TriangleCount = indices.Length / 3, Vertices = positions, Indices = [.. indices.Select(i => (ushort)i)] };
         var meshlets = Graphics.MeshletBuilder.Build(data)!;
-        var words = MeshletBuffer.Build(data, meshlets, meshIndices: false);
+        var words = MeshletBuffer.Build(data, meshlets, meshIndices: !meshShaders);
         var mesh = new MeshGpu { VertexCount = data.VertexCount, IndexCount = indices.Length };
         mesh.Streams[0] = device.CreateBuffer(new BufferDesc(positions.Length * 4, BufferUsage.Vertex, Name: "positions"));
         mesh.Indices = device.CreateBuffer(new BufferDesc(indices.Length * 2, BufferUsage.Index, Name: "indices"));
@@ -70,6 +73,7 @@ public class MeshletOcclusionTests
         {
             Buffer = device.CreateBuffer(new BufferDesc(words.Length * 4, BufferUsage.Storage, Name: "meshlets"), MemoryMarshal.AsBytes(words.AsSpan())),
             Count = meshlets.Meshlets.Length, Cpu = meshlets, OpaqueColors = true,
+            IndexOffset = meshShaders ? -1 : (int)words[MeshletBuffer.MeshIndices] * 4,
         };
         return new Scene(device, v2, new FrameRecorder(v2), Program("lit", V2ProgramKind.Lit), Program("shadow", V2ProgramKind.Depth), mesh,
             device.CreateTexture(new TextureDesc(Target.Width, Target.Height, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "scene")),
@@ -176,6 +180,68 @@ public class MeshletOcclusionTests
             Assert.All(pushes, p => Assert.Equal(0u, p[4] & (early | late)));
             Assert.Equal(2, draws.Occlusion.Builds);
             Assert.Equal(1, draws.Occlusion.ViewCount);
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+            draws.Unload();
+        }
+    }
+
+    /// <summary>
+    /// The compute + drawIndexedIndirectCount fallback (no mesh shaders): the camera's meshlet draws are queued; at the end
+    /// of its opaque work one cull pass writes every draw's commands and count, a section draws them with indirect counts
+    /// (the graph's indirect barrier after the compute writes), then the pyramid, a late cull pass and the late draws. The
+    /// atlas keeps the classic path.
+    /// </summary>
+    [Fact]
+    public void The_compute_fallback_culls_in_compute_passes_and_draws_with_indirect_counts()
+    {
+        var s = Make(meshShaders: false);
+        var draws = new MeshDraw { Meshlets = new MeshletRendering { Mode = MeshletRenderingMode.Auto } };
+        draws.MeshletCullKernel = s.V2.CreateComputeShader2(new ComputeShaderDesc2("", "meshlet cull (v2)")).Shader;
+        GpuInterop.Recorder = s.Recorder;
+        try
+        {
+            var count = s.Mesh.Meshlets!.Count;
+            for (var frame = 0; frame < 2; frame++)
+            {
+                s.V2.Log.Clear();
+                Frame(s, draws);
+                Assert.True(s.Recorder.LastFrameUsedGraph, string.Join("; ", s.Recorder.Graph.Errors));
+                Assert.Equal(2 * (frame + 1), draws.CulledDraws); // the single and the instanced draw; not the atlas's
+                Assert.Equal(0, draws.MeshletDraws - draws.CulledDraws);
+                Assert.Equal(0, draws.PendingCulledDraws);
+                Assert.DoesNotContain(s.V2.Log, l => l.StartsWith("draw mesh tasks", StringComparison.Ordinal));
+                var indirect = s.V2.Log.Where(l => l.StartsWith("draw indexed indirect count", StringComparison.Ordinal)).ToList();
+                Assert.Equal(4, indirect.Count); // two draws, early and late
+                Assert.EndsWith($"max {count}", indirect[0], StringComparison.Ordinal);
+                Assert.EndsWith($"max {count * 2}", indirect[1], StringComparison.Ordinal); // two instances
+                // Each draw's push words for the kernel: early then late, with the commands' words after the counts.
+                var pushes = Pushes(s);
+                var cull = pushes; // the atlas draws on the classic path, which pushes nothing (M23b B0a)
+                Assert.Equal(4, cull.Count);
+                Assert.Equal(MeshDraw.MeshletEarly, cull[0][4] & (MeshDraw.MeshletEarly | MeshDraw.MeshletLate));
+                Assert.Equal(MeshDraw.MeshletLate, cull[2][4] & (MeshDraw.MeshletEarly | MeshDraw.MeshletLate));
+                Assert.Equal(cull[0][MeshletOcclusion.CountWord] + 1, cull[1][MeshletOcclusion.CountWord]);
+                Assert.Equal(cull[0][MeshletOcclusion.CountWord] + 2, cull[0][MeshletOcclusion.CommandWord]);
+                Assert.Equal(cull[0][MeshletOcclusion.CommandWord] + (uint)(count * MeshDraw.CommandWords), cull[1][MeshletOcclusion.CommandWord]);
+                Assert.True(cull[2][MeshletOcclusion.CountWord] >= cull[1][MeshletOcclusion.CommandWord] + count * 2 * MeshDraw.CommandWords);
+                Assert.Equal(frame == 0 ? MeshDraw.MeshletNoHistory : 0u, cull[0][4] & MeshDraw.MeshletNoHistory);
+            }
+
+            // The passes: early section, cull, draws, pyramid levels, late cull, late draws.
+            var graph = s.Recorder.Graph;
+            var names = Enumerable.Range(0, graph.PassCount).Select(graph.DescribePass).ToList();
+            var early = names.FindIndex(p => p.StartsWith("Compute meshlet cull:", StringComparison.Ordinal));
+            var late = names.FindIndex(p => p.StartsWith("Compute meshlet cull (late)", StringComparison.Ordinal));
+            Assert.True(early > 0 && late > early, string.Join(" | ", names));
+            Assert.StartsWith("Render camera", names[early + 1], StringComparison.Ordinal);
+            Assert.Contains("Indirect:", names[early + 1], StringComparison.Ordinal);
+            Assert.StartsWith("Compute meshlet hi-z 0", names[early + 2], StringComparison.Ordinal);
+            Assert.StartsWith("Render camera", names[late + 1], StringComparison.Ordinal);
+            Assert.Contains(graph.BarriersBefore(early + 1).ToArray(), b => b.IsBuffer && (b.SrcStage & GraphStage.ComputeShader) != 0
+                && (b.DstStage & GraphStage.DrawIndirect) != 0 && (b.DstAccess & GraphAccess.IndirectRead) != 0);
         }
         finally
         {

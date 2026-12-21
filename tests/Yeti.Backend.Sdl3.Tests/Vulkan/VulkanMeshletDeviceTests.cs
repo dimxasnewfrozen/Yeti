@@ -195,16 +195,27 @@ public class VulkanMeshletDeviceTests
     /// M23b B0: two-pass Hi-Z occlusion. A sphere of meshlets behind a wall (a classic draw), the camera sliding sideways
     /// over five frames (the wall low and to the left, so a flipped pyramid would show): every frame's meshlet image is exactly the classic draw's (no holes, nothing pops in late), the
     /// first frame (no history) draws everything early, later frames cull the meshlets behind the wall (the GPU's
-    /// counters), and every meshlet is accounted for exactly once.
+    /// counters), and every meshlet is accounted for exactly once. Two more spheres are drawn instanced. Through the mesh
+    /// shaders, and through the compute + drawIndexedIndirectCount fallback (forced, as on a GPU without mesh shaders).
     /// </summary>
-    [Fact]
-    public void Two_pass_occlusion_culls_hidden_meshlets_and_keeps_the_classic_pixels_while_the_camera_moves()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Two_pass_occlusion_culls_hidden_meshlets_and_keeps_the_classic_pixels_while_the_camera_moves(bool fallback)
     {
         const int size = 128;
         using var device = Make();
-        if (!device.Caps2.Has(GpuFeatures2.MeshShaders)) Assert.Skip("This GPU has no mesh shaders.");
+        if (!fallback && !device.Caps2.Has(GpuFeatures2.MeshShaders)) Assert.Skip("This GPU has no mesh shaders.");
+        if (fallback && !device.Caps2.Has(GpuFeatures2.DrawIndirectCount)) Assert.Skip("This GPU has no draw counts from buffers.");
         var (program, twin, meshlet) = Lit(device);
-        var sphere = Upload(device, MeshGen.Sphere(1f, 48, 48));
+        var cull = fallback ? LitInterface2.CompileMeshletCull(device, EnginePrograms.LightDefines(), null) : null;
+        Assert.True(!fallback || cull != null, "the cull kernel compiles");
+        var sphere = Upload(device, MeshGen.Sphere(1f, 48, 48), fallback);
+        InstanceData[] instances =
+        [
+            new() { World = Matrix4x4.CreateScale(0.4f) * Matrix4x4.CreateTranslation(0.9f, 0.6f, -0.5f), Color = InstanceData.Pack(new Color(255, 200, 150, 255)) },
+            new() { World = Matrix4x4.CreateScale(0.5f) * Matrix4x4.CreateTranslation(-0.9f, -0.5f, -0.8f), Color = InstanceData.Pack(new Color(120, 255, 180, 255)) },
+        ];
         var wallData = MeshGen.Cube(1.6f, 1.6f, 0.2f);
         var wall = new MeshGpu { VertexCount = wallData.VertexCount, IndexCount = wallData.Indices!.Length };
         wall.Streams[0] = device.CreateBuffer(new BufferDesc(wallData.VertexCount * 12, BufferUsage.Vertex), MemoryMarshal.AsBytes(wallData.Vertices.AsSpan()));
@@ -239,7 +250,8 @@ public class VulkanMeshletDeviceTests
                 recorder.Begin(cmd);
                 foreach (var withMeshlets in new[] { false, true })
                 {
-                    twin.Meshlet = withMeshlets ? meshlet : null;
+                    twin.Meshlet = withMeshlets && !fallback ? meshlet : null;
+                    draws.MeshletCullKernel = withMeshlets && fallback ? cull!.Value : default;
                     draws.OcclusionKey = withMeshlets ? 7 : -1;
                     Assert.True(draws.BeginCamera(device, withMeshlets ? colorB : colorA, withMeshlets ? depthB : depthA, rect, state, fullTarget: true,
                         clearColor: new Color(0, 0, 0, 255), targetClear: new Color(0, 0, 0, 255)));
@@ -247,9 +259,10 @@ public class VulkanMeshletDeviceTests
                     draws.SetFog(fogHeader, fogVolume);
                     draws.Draw(wall, program, wallAt, new Color(90, 120, 200, 255), textures, twoSided: false);
                     draws.Draw(sphere, program, sphereAt, Color.White, textures, twoSided: false);
-                    Assert.Equal(withMeshlets ? 1 : 0, draws.PendingLateDraws);
+                    draws.DrawInstanced(sphere, program, Color.White, textures, twoSided: false, instances, 64);
+                    Assert.Equal(withMeshlets ? 2 : 0, fallback ? draws.PendingCulledDraws : draws.PendingLateDraws);
                     draws.FinishOcclusion();
-                    Assert.Equal(0, draws.PendingLateDraws);
+                    Assert.Equal(0, draws.PendingLateDraws + draws.PendingCulledDraws);
                     draws.EndCamera();
                 }
                 recorder.Execute();
@@ -259,7 +272,7 @@ public class VulkanMeshletDeviceTests
                 cmd.Readback(colorB, i => culled[f] = i);
                 device.EndFrame(cmd); // delivered at a later frame's end
                 var counters = draws.Occlusion!.ReadCounters()!; // waits for this frame
-                Assert.Equal(sphere.Meshlets!.Count, counters.Sum());
+                Assert.Equal(sphere.Meshlets!.Count * 3, counters.Sum());
                 if (frame == 0) Assert.Equal(0, counters[1] + counters[2]); // no history: all drawn early
                 Assert.Equal(frame + 1, draws.Occlusion.Builds); // one pyramid per frame
                 occludedSeen += counters[2];
@@ -324,7 +337,7 @@ public class VulkanMeshletDeviceTests
     }
 
     /// <summary>A mesh's buffers and its meshlet buffer (load-time meshlets), as <c>GpuInterop.UploadMesh</c> makes them.</summary>
-    private static MeshGpu Upload(VulkanGpuDevice device, MeshData data)
+    private static MeshGpu Upload(VulkanGpuDevice device, MeshData data, bool fallback = false)
     {
         var n = data.VertexCount;
         var mesh = new MeshGpu { VertexCount = n }; // raylib's generated sphere is unindexed: drawn as a vertex list
@@ -333,11 +346,13 @@ public class VulkanMeshletDeviceTests
         mesh.Streams[2] = device.CreateBuffer(new BufferDesc(n * 12, BufferUsage.Vertex), MemoryMarshal.AsBytes(data.Normals.AsSpan()));
         var meshlets = Graphics.MeshletBuilder.Build(data)!;
         Assert.True(meshlets.Meshlets.Length > 8, $"{meshlets.Meshlets.Length} meshlets");
-        var words = MeshletBuffer.Build(data, meshlets, meshIndices: false);
+        var words = MeshletBuffer.Build(data, meshlets, meshIndices: fallback);
         mesh.Meshlets = new MeshletGpu
         {
-            Buffer = device.CreateBuffer(new BufferDesc(words.Length * 4, BufferUsage.Storage), MemoryMarshal.AsBytes(words.AsSpan())),
+            Buffer = device.CreateBuffer(new BufferDesc(words.Length * 4, fallback ? BufferUsage.Storage | BufferUsage.Index : BufferUsage.Storage),
+                MemoryMarshal.AsBytes(words.AsSpan())),
             Count = meshlets.Meshlets.Length, Cpu = meshlets, OpaqueColors = true,
+            IndexOffset = fallback ? (int)words[MeshletBuffer.MeshIndices] * 4 : -1,
         };
         return mesh;
     }
