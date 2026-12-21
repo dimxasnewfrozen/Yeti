@@ -1,0 +1,284 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Yeti.Backend;
+
+namespace Yeti.Graphics;
+
+/// <summary>
+/// M23 A6c (D-077 A6 answer 2): mesh draws on v2 programs on the full tier. A program with a v2 twin
+/// (<see cref="GpuProgram.V2"/>: the built-in lit and shadow shaders) drawn through a command list that can draw v2
+/// programs (<see cref="ICommandListV2"/>: the frame recorder on the native device) writes one draw record and, for lit
+/// programs, a view record per view, both in a per-frame storage arena carved from the frame ring
+/// (<see cref="RecordArena"/>), and draws with four words of push constants naming them. Textures, samplers, the light
+/// clusters and the fog are heap indices in the draw record, so there are no per-draw texture bindings, uniform pushes or
+/// descriptor writes; the camera's resources other passes write are declared once per section (<see cref="ICommandListV2.UseHeap"/>).
+/// Everything else (the portable tier, custom user shaders, terrain, foliage) keeps the v1 path.
+/// </summary>
+internal sealed partial class MeshDraw
+{
+    private readonly RecordArena _drawArena = new(LitInterface2.DrawLayout.Size);
+    private RecordArena? _viewArena;
+    private ICommandListV2? _v2;
+    private bool _v2Declared, _v2CameraDirty = true;
+    private readonly int[] _cameraTextures = new int[LitInterface2.Units], _cameraSamplers = new int[LitInterface2.Units];
+    private readonly int[] _cameraBuffers = new int[LitInterface2.Buffers];
+    private int _cameraFog, _cameraWins;
+    private Vector4 _fragCoordFlip = new(1, 0, 0, 0);
+    private readonly HeapUse[] _heapUses = new HeapUse[12];
+    private int _heapUseCount;
+    private readonly byte[] _push = new byte[LitInterface2.PushBytes];
+
+    private static readonly int OffMvp = LitInterface2.DrawLayout.OffsetOf("mvp"), OffModel = LitInterface2.DrawLayout.OffsetOf("matModel"),
+        OffNormal = LitInterface2.DrawLayout.OffsetOf("matNormal"), OffView = LitInterface2.DrawLayout.OffsetOf("matView"),
+        OffProjection = LitInterface2.DrawLayout.OffsetOf("matProjection"), OffColor = LitInterface2.DrawLayout.OffsetOf("colDiffuse"),
+        OffFlip = LitInterface2.DrawLayout.OffsetOf("yetiFragCoordFlip"), OffMotion = LitInterface2.DrawLayout.OffsetOf("yetiMotion"),
+        OffInstancing = LitInterface2.DrawLayout.OffsetOf("instancing"), OffFog = LitInterface2.DrawLayout.OffsetOf("yetiFogImage"),
+        OffTextures = LitInterface2.DrawLayout.OffsetOf("yetiTextures"), OffSamplers = LitInterface2.DrawLayout.OffsetOf("yetiSamplers"),
+        OffBuffers = LitInterface2.DrawLayout.OffsetOf("yetiBuffers");
+
+    /// <summary>
+    /// What an unbound v1 unit reads in a v2 draw: a 1×1 (0, 0, 0, 1) texture, as an unbound GL or SDL3 unit does (set by
+    /// <see cref="LitShader"/> when it compiles v2 twins); default: the heap's slot 0 (white).
+    /// </summary>
+    public GpuTexture V2Black { get; set; }
+
+    /// <summary>Mesh draws made with v2 programs (tests and stats).</summary>
+    public int V2Draws { get; private set; }
+
+    /// <summary>The draw record arena (tests).</summary>
+    internal RecordArena DrawArena => _drawArena;
+
+    /// <summary>A camera or atlas begins on <paramref name="cmd"/>: whether its draws can use v2 twins, and where its window rows count from.</summary>
+    private void BeginV2(ICommandList cmd, bool onWindow, int targetHeight)
+    {
+        _v2 = cmd is ICommandListV2 { DrawsV2: true } v2 ? v2 : null;
+        // yetiFragCoord counts the window's rows from its bottom, as on GL (the native v1 conventions' yetiFragCoordFlip).
+        _fragCoordFlip = onWindow ? new Vector4(-1f, targetHeight, 0, 0) : new Vector4(1f, 0f, 0, 0);
+        _v2CameraDirty = true;
+        _v2Declared = false;
+    }
+
+    /// <summary>The camera's v2-side resources changed (shadow maps, IBL, clusters, fog, reflections, last frame's bones).</summary>
+    private void CameraChangedV2()
+    {
+        _v2CameraDirty = true;
+        _v2Declared = false;
+    }
+
+    /// <summary>The program's v2 twin and the list to draw it through, when this draw takes the v2 path.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool UsesV2(GpuProgram program, out V2Twin twin)
+    {
+        twin = program.V2!;
+        return twin != null && _v2 != null;
+    }
+
+    /// <summary>The v2 pipeline for a v1 description: the twin's program, the full tier's depth compare, and the winding v1's flipped passes give it.</summary>
+    /// <remarks>
+    /// v2 programs draw through an upright viewport onto the same rows v1 programs' flipped viewport puts them on, and the
+    /// device inverts their front face (<see cref="GpuConventions2"/>); flipping <see cref="PipelineDesc.FrontCcw"/> here
+    /// makes the native front face, and so the culled faces and <c>gl_FrontFacing</c>, the same as the v1 twin's.
+    /// </remarks>
+    private GpuPipeline Pipeline2(V2Twin twin, in PipelineDesc v1) =>
+        _v2!.Device2.GetPipeline2(v1 with
+        {
+            Shader = twin.Shader,
+            FrontCcw = !v1.FrontCcw,
+            Depth = v1.Depth with { Compare = GpuConventions2.Full.DepthCompare(v1.Depth.Compare) },
+        });
+
+    /// <summary>Recomputes the camera's heap indices (unbound units read the black texture) and the heap uses to declare.</summary>
+    private void PrepareCameraV2()
+    {
+        var device = _v2!.Device2;
+        var black = V2Black.IsNull ? device.V1.White : V2Black;
+        var blackIndex = (int)device.HeapIndexOf(black).Value;
+        var blackSampler = (int)device.SamplerHeapIndexOf(black).Value;
+        Array.Fill(_cameraTextures, blackIndex);
+        Array.Fill(_cameraSamplers, blackSampler);
+        _heapUseCount = 0;
+        _cameraWins = 0;
+        if (!_depthOnly)
+        {
+            // As BindTextures binds them for v1 draws: the atlases, the IBL, and (G-buffer cameras) the motion data, last
+            // frame's bones and reflections.
+            CameraTexture(device, TextureUnits.ShadowMap, _shadowMap);
+            CameraTexture(device, TextureUnits.LocalShadowMap, _localShadowMap);
+            CameraTexture(device, TextureUnits.Ibl, _ibl);
+            if (!_shadowMap.IsNull) _cameraWins |= 1 << TextureUnits.ShadowMap;
+            if (!_localShadowMap.IsNull) _cameraWins |= 1 << TextureUnits.LocalShadowMap;
+            if (!_ibl.IsNull) _cameraWins |= 1 << TextureUnits.Ibl;
+            if (_gbuffer)
+            {
+                CameraTexture(device, TextureUnits.PreviousBones, _previousBones);
+                CameraTexture(device, TextureUnits.MotionData, _motionData);
+            }
+            CameraTexture(device, TextureUnits.Ssr, _ssr);
+        }
+        Array.Clear(_cameraBuffers);
+        _cameraFog = 0;
+        if (!_depthOnly && !_clusterCells.IsNull)
+        {
+            _cameraBuffers[LitInterface2.ClusterLightsBuffer] = CameraBuffer(device, _clusterLights);
+            _cameraBuffers[LitInterface2.ClusterCellsBuffer] = CameraBuffer(device, _clusterCells);
+            _cameraBuffers[LitInterface2.ClusterIndicesBuffer] = CameraBuffer(device, _clusterIndices);
+        }
+        if (!_depthOnly && !_fogHeader.IsNull)
+        {
+            _cameraBuffers[LitInterface2.FogHeaderBuffer] = CameraBuffer(device, _fogHeader);
+            if (!_fogVolume.IsNull)
+            {
+                _cameraFog = (int)device.HeapIndexOf(_fogVolume).Value;
+                _heapUses[_heapUseCount++] = HeapUse.Sampled(_fogVolume);
+            }
+        }
+        _v2CameraDirty = false;
+    }
+
+    private void CameraTexture(IGpuDevice2 device, int unit, GpuTexture texture)
+    {
+        if (texture.IsNull) return;
+        _cameraTextures[unit] = (int)device.HeapIndexOf(texture).Value;
+        _cameraSamplers[unit] = (int)device.SamplerHeapIndexOf(texture).Value;
+        _heapUses[_heapUseCount++] = HeapUse.Sampled(texture);
+    }
+
+    private int CameraBuffer(IGpuDevice2 device, GpuBuffer buffer)
+    {
+        if (buffer.IsNull) return 0;
+        _heapUses[_heapUseCount++] = HeapUse.Read(buffer);
+        var index = device.HeapIndexOf(buffer);
+        return index.IsValid ? (int)index.Value : 0;
+    }
+
+    /// <summary>
+    /// Writes one v2 draw's record and push constants and binds its pipeline, streams and indices: what
+    /// <see cref="DrawWith"/>, <see cref="DrawInstanced"/> share. <paramref name="instanced"/> draws take their model matrix
+    /// from the instance stream (bound by the caller after <paramref name="nextSlot"/>).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    private ICommandList BeginV2Draw(V2Twin twin, GpuProgram program, MeshGpu mesh, in PipelineDesc v1, in Matrix4x4 transform, Color albedo,
+        ReadOnlySpan<TextureBinding> textures, bool skinned, bool instanced, out int nextSlot)
+    {
+        if (!Active) throw new InvalidOperationException("MeshDraw needs a camera on the device (MeshDraw.Active).");
+        OpenSection();
+        var cmd = _cmd!;
+        var list = _v2!;
+        var device = list.Device2;
+        if (_v2CameraDirty) PrepareCameraV2();
+        if (!_v2Declared)
+        {
+            // Once per section: the resources earlier passes of the frame wrote (the graph's barriers need them declared).
+            list.UseHeap(_heapUses.AsSpan(0, _heapUseCount));
+            _v2Declared = true;
+        }
+        cmd.BindPipeline(Pipeline2(twin, v1));
+        nextSlot = mesh.Bind(_slices, skinned);
+        cmd.BindVertexBuffers(0, _slices.AsSpan(0, nextSlot));
+        if (mesh.IndexCount > 0 && !mesh.Indices.IsNull)
+            cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
+
+        var frame = _device!.Frame;
+        var draw = _drawArena.Allocate(cmd, device, frame, out var data);
+        ref readonly var projection = ref _view.Projection; // v1's matrices: the pass's depth range stores them reversed
+        if (instanced)
+        {
+            Matrix(data, OffMvp, RaylibMath.Multiply(_view.View, projection));
+            Matrix(data, OffModel, Matrix4x4.Identity);
+            Matrix(data, OffNormal, Matrix4x4.Identity);
+        }
+        else
+        {
+            var (model, mvp, normal) = RaylibMath.MeshMatrices(transform, _view.View, projection, twin.Kind == V2ProgramKind.Lit);
+            Matrix(data, OffMvp, mvp);
+            Matrix(data, OffModel, model);
+            Matrix(data, OffNormal, normal);
+        }
+        Matrix(data, OffView, _view.View);
+        Matrix(data, OffProjection, projection);
+        MemoryMarshal.Write(data[OffColor..], new Vector4(albedo.R / 255f, albedo.G / 255f, albedo.B / 255f, albedo.A / 255f));
+        twin.Draw.Copy(program.Block, data); // the surface's values, as LitProgram and DepthShaders wrote them
+        MemoryMarshal.Write(data[OffFlip..], in _fragCoordFlip);
+        MemoryMarshal.Write(data[OffInstancing..], instanced ? 1 : 0);
+        var motion = !_gbuffer || _depthOnly
+            ? new Int4(-1, -1, -1, 0)
+            : new Int4(_motionView, _motion && !instanced ? _previousSlot : -1, _motion && skinned && !instanced && !_previousBones.IsNull ? _previousBoneOffset : -1, 0);
+        MemoryMarshal.Write(data[OffMotion..], in motion);
+        MemoryMarshal.Write(data[OffFog..], _cameraFog);
+
+        var units = MemoryMarshal.Cast<byte, int>(data.Slice(OffTextures, LitInterface2.Units * 4));
+        var samplers = MemoryMarshal.Cast<byte, int>(data.Slice(OffSamplers, LitInterface2.Units * 4));
+        _cameraTextures.CopyTo(units);
+        _cameraSamplers.CopyTo(samplers);
+        foreach (var t in textures)
+        {
+            if ((uint)t.Unit >= LitInterface2.Units || t.Texture.IsNull) continue;
+            // The atlases and the IBL are the camera's when it has them (bound after the draw's own textures on v1, so they win there too).
+            if ((_cameraWins & (1 << t.Unit)) != 0) continue;
+            units[t.Unit] = (int)device.HeapIndexOf(t.Texture).Value;
+            samplers[t.Unit] = (int)(t.Sampler.IsNull ? device.SamplerHeapIndexOf(t.Texture) : device.HeapIndexOf(t.Sampler)).Value;
+        }
+        _cameraBuffers.CopyTo(MemoryMarshal.Cast<byte, int>(data.Slice(OffBuffers, LitInterface2.Buffers * 4)));
+
+        var view = twin.Kind == V2ProgramKind.Lit ? ViewRecord(twin, program, cmd, device, frame) : RecordRef.None;
+        var push = MemoryMarshal.Cast<byte, uint>(_push.AsSpan());
+        push[LitInterface2.DrawBufferWord] = draw.Buffer.Value;
+        push[LitInterface2.DrawIndexWord] = draw.Index;
+        push[LitInterface2.ViewBufferWord] = view.IsValid ? view.Buffer.Value : 0;
+        push[LitInterface2.ViewIndexWord] = view.Index;
+        list.PushConstants(_push);
+        V2Draws++;
+        return cmd;
+    }
+
+    /// <summary><see cref="DrawInstanced"/> with the program's v2 twin: one draw record for the batch, the instances in their stream.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    private int DrawInstancedV2(V2Twin twin, MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
+        ReadOnlySpan<InstanceData> instances, int maxPerDraw, bool skinned)
+    {
+        var cmd = BeginV2Draw(twin, program, mesh, Pipeline(program.Handle, mesh.LayoutFor(true, skinned), twoSided), Matrix4x4.Identity, albedo, textures,
+            skinned, instanced: true, out var streams);
+        var instanceSlice = cmd.Transient(instances.Length * InstanceStride, BufferUsage.Vertex, out var data);
+        MemoryMarshal.AsBytes(instances).CopyTo(data);
+        _slices[0] = instanceSlice;
+        cmd.BindVertexBuffers(streams, _slices.AsSpan(0, 1));
+        var max = Math.Max(1, maxPerDraw);
+        var calls = 0;
+        for (var first = 0; first < instances.Length; first += max)
+        {
+            var count = Math.Min(max, instances.Length - first);
+            if (mesh.IndexCount > 0) cmd.DrawIndexed(mesh.IndexCount, count, firstInstance: first);
+            else cmd.Draw(mesh.VertexCount, count, firstInstance: first);
+            calls++;
+        }
+        DeviceDraws += calls;
+        return calls;
+    }
+
+    /// <summary>The program's view record for this frame, written from its block when the view's uniforms changed.</summary>
+    private RecordRef ViewRecord(V2Twin twin, GpuProgram program, ICommandList cmd, IGpuDevice2 device, long frame)
+    {
+        if (twin.ViewRecord.IsValid && twin.ViewFrame == frame && twin.ViewVersion == program.ViewVersion && ReferenceEquals(twin.ViewList, cmd))
+            return twin.ViewRecord;
+        var layout = twin.ViewLayout!;
+        if (_viewArena == null || _viewArena.Stride != layout.Size) _viewArena = new RecordArena(layout.Size, 16);
+        var record = _viewArena.Allocate(cmd, device, frame, out var data);
+        twin.View!.Copy(program.Block, data);
+        twin.ViewRecord = record;
+        twin.ViewFrame = frame;
+        twin.ViewVersion = program.ViewVersion;
+        twin.ViewList = cmd;
+        return record;
+    }
+
+    private static void Matrix(Span<byte> data, int offset, in Matrix4x4 raylib)
+    {
+        // GLSL's m[c][r] is the raylib-order matrix's M(r+1)(c+1), as the v1 uniform writer stores it.
+        var t = Matrix4x4.Transpose(raylib);
+        MemoryMarshal.Write(data[offset..], in t);
+    }
+
+    /// <summary>An <c>ivec4</c>.</summary>
+    private readonly record struct Int4(int X, int Y, int Z, int W);
+}

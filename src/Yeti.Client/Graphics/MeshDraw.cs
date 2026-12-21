@@ -209,7 +209,7 @@ internal readonly struct ViewState
 /// <para>Every 3D renderer draws here or through <see cref="Batch3D"/> (billboards, trails, the sky and 3D debug shapes);
 /// nothing draws outside a camera on the device (<see cref="Active"/>). Main thread only; allocates nothing per draw.</para>
 /// </remarks>
-internal sealed class MeshDraw
+internal sealed partial class MeshDraw
 {
     /// <summary>The stride of one instance in the per-instance stream (<see cref="InstanceData"/>, <see cref="MeshGpu.InstanceStride"/>).</summary>
     public const int InstanceStride = MeshGpu.InstanceStride;
@@ -308,6 +308,7 @@ internal sealed class MeshDraw
         _cmd = cmd;
         _view = view;
         _inCamera = true;
+        BeginV2(cmd, color.IsNull, target.Height); // M23 A6c
         if (targetClear is { } whole)
         {
             // The first drawing on the target (a post-processing scene buffer, a render target's first camera this
@@ -348,6 +349,7 @@ internal sealed class MeshDraw
         _view = view;
         _inCamera = true;
         _shadowMap = _localShadowMap = default;
+        BeginV2(cmd, onWindow: false, device.Describe(depth).Height); // M23 A6c
         var load = _pass;
         _pass = load with { Depth = load.Depth with { Load = LoadOp.Clear, ClearDepth = 1f } };
         OpenSection();
@@ -395,6 +397,7 @@ internal sealed class MeshDraw
         cmd.SetViewport(_view.Viewport);
         cmd.SetScissor(_view.Scissor);
         _inSection = true;
+        _v2Declared = false; // M23 A6c: each section declares the heap resources its v2 draws read
         if (!_depthOnly && !_clusterCells.IsNull)
         {
             // M22 S5: every yeti_lighting program on a storage device reads the light clusters (placeholders when the
@@ -479,21 +482,34 @@ internal sealed class MeshDraw
     public GpuTexture PreviousBones
     {
         get => _previousBones;
-        set => _previousBones = value;
+        set
+        {
+            if (value != _previousBones) CameraChangedV2();
+            _previousBones = value;
+        }
     }
 
     /// <summary>Last frame's screen-space reflections (unit <see cref="TextureUnits.Ssr"/>, M22 S4) for the open camera, or default for none.</summary>
-    public void SetReflections(GpuTexture reflections) => _ssr = reflections;
+    public void SetReflections(GpuTexture reflections)
+    {
+        if (reflections != _ssr) CameraChangedV2();
+        _ssr = reflections;
+    }
 
     /// <summary>The shadow atlases the lit shaders sample (units 14 and 15), or default for none.</summary>
     public void SetShadowMaps(GpuTexture directional, GpuTexture local)
     {
+        if (directional != _shadowMap || local != _localShadowMap) CameraChangedV2();
         _shadowMap = directional;
         _localShadowMap = local;
     }
 
     /// <summary>The image-based lighting atlas the lit shaders sample (unit 12, M22 S2), or default for none. Kept until changed.</summary>
-    public void SetIbl(GpuTexture atlas) => _ibl = atlas;
+    public void SetIbl(GpuTexture atlas)
+    {
+        if (atlas != _ibl) CameraChangedV2();
+        _ibl = atlas;
+    }
 
     /// <summary>The atlas <see cref="SetIbl"/> set.</summary>
     public GpuTexture Ibl => _ibl;
@@ -507,6 +523,7 @@ internal sealed class MeshDraw
     {
         var changed = lights != _clusterLights || cells != _clusterCells || indices != _clusterIndices;
         (_clusterLights, _clusterCells, _clusterIndices) = (lights, cells, indices);
+        if (changed) CameraChangedV2();
         if (!changed || !_inSection || _depthOnly || cells.IsNull) return;
         _clusterBindings[0] = StorageBinding.Of(ClusteredLights.SlotLights, lights);
         _clusterBindings[1] = StorageBinding.Of(ClusteredLights.SlotCells, cells);
@@ -523,6 +540,7 @@ internal sealed class MeshDraw
     {
         var changed = header != _fogHeader || volume != _fogVolume;
         (_fogHeader, _fogVolume) = (header, volume);
+        if (changed) CameraChangedV2();
         if (!changed || !_inSection || _depthOnly || header.IsNull) return;
         BindFog(_cmd!);
     }
@@ -585,6 +603,15 @@ internal sealed class MeshDraw
     private void DrawWith(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, in PipelineDesc pipeline,
         bool skinned)
     {
+        if (UsesV2(program, out var twin))
+        {
+            // M23 A6c: the program's v2 twin, its values in a draw record (no uniform push, no texture bindings).
+            var v2 = BeginV2Draw(twin, program, mesh, pipeline, transform, albedo, textures, skinned, instanced: false, out _);
+            if (mesh.IndexCount > 0) v2.DrawIndexed(mesh.IndexCount);
+            else v2.Draw(mesh.VertexCount);
+            DeviceDraws++;
+            return;
+        }
         var cmd = Begin(pipeline, mesh, textures, skinned, out _);
         var u = program.MeshUniforms;
         var (model, mvp, normal) = RaylibMath.MeshMatrices(transform, _view.View, _view.Projection, u.Normal >= 0);
@@ -617,6 +644,7 @@ internal sealed class MeshDraw
         ReadOnlySpan<InstanceData> instances, int maxPerDraw, bool skinned = false)
     {
         if (instances.IsEmpty) return 0;
+        if (UsesV2(program, out var twin)) return DrawInstancedV2(twin, mesh, program, albedo, textures, twoSided, instances, maxPerDraw, skinned);
         var cmd = Begin(Pipeline(program.Handle, mesh.LayoutFor(true, skinned), twoSided), mesh, textures, skinned, out var streams);
         var instanceSlice = cmd.Transient(instances.Length * InstanceStride, BufferUsage.Vertex, out var data);
         System.Runtime.InteropServices.MemoryMarshal.AsBytes(instances).CopyTo(data);

@@ -63,12 +63,20 @@ internal sealed class DepthShaders(Lighting lighting, Shaders shaders, Time time
         Ok = shader != null;
         if (!Ok) log.LogWarning("The built-in shadow depth shader failed to compile; shadows are off. {Log}", glsl);
         _builtIn = new DepthProgram(shader ?? GpuProgram.Fallback("shadow"));
+        // M23 A6c: on the native device's full tier the built-in depth shaders draw through their v2 twins (LitInterface2).
+        LitInterface2.AttachTwin(_builtIn.Program, V2ProgramKind.Depth, false, LitShader.ReadResource("shadow.vert"), LitShader.ReadResource("shadow.frag"),
+            _defines, "shadow (v2)", log);
         var white = GpuInterop.HasDevice ? GpuInterop.Device.White : default;
         _material = DrawMaterial.Default(white); // raylib's LoadMaterialDefault: the white texture on map 0
         var cutout = GpuProgram.Compile(LitShader.ReadResource("shadow.vert"), LitShader.ReadResource("shadow_cutout.frag"), _defines, "shadow cutout", out glsl);
         if (cutout == null)
             log.LogWarning("The alpha-cutout shadow shader failed to compile; cutout surfaces cast solid shadows. {Log}", glsl);
-        else _cutout = new DepthProgram(cutout);
+        else
+        {
+            _cutout = new DepthProgram(cutout);
+            LitInterface2.AttachTwin(cutout, V2ProgramKind.Depth, false, LitShader.ReadResource("shadow.vert"), LitShader.ReadResource("shadow_cutout.frag"),
+                _defines, "shadow cutout (v2)", log);
+        }
         _cutoutMaterial = DrawMaterial.Default(white);
         _loaded = true;
     }
@@ -126,6 +134,8 @@ internal sealed class DepthShaders(Lighting lighting, Shaders shaders, Time time
             {
                 _skinnedState = 1;
                 _builtInSkinned = new DepthProgram(shader);
+                LitInterface2.AttachTwin(shader, V2ProgramKind.Depth, true, LitShader.ReadResource("shadow.vert"), LitShader.ReadResource("shadow.frag"), _defines,
+                    "shadow (skinned, v2)", _log);
             }
         }
         return _builtInSkinned;

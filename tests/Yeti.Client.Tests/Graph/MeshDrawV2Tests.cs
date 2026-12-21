@@ -1,0 +1,452 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Yeti.Backend;
+using Yeti.Graphics;
+
+namespace Yeti.Client.Tests.Graph;
+
+/// <summary>
+/// M23 A6c (D-077 A6 answer 2): per-draw storage and the mesh draws on v2 programs. The records' std430 layouts and their
+/// generated GLSL, the copy of a v1 block into a record, the per-frame arena carved from the frame ring, the frame
+/// recorder's v2 commands, and <see cref="MeshDraw"/>'s v2 path on a recording full-tier device: push constants naming
+/// the records, heap indices instead of texture units, no uniform pushes or texture bindings, and the camera's resources
+/// other passes wrote declared to the graph.
+/// </summary>
+[Collection(GpuInteropCollection.Name)]
+public class MeshDrawV2Tests
+{
+    private const string Vertex = """
+        #version 330
+        in vec3 vertexPosition;
+        in vec3 vertexNormal;
+        in mat4 instanceTransform;
+        in vec4 instanceColor;
+        uniform mat4 mvp;
+        uniform mat4 matModel;
+        uniform mat4 matNormal;
+        uniform mat4 matView;
+        uniform mat4 matProjection;
+        uniform int instancing;
+        uniform int yetiBoneOffset;
+        void main() { gl_Position = mvp * vec4(vertexPosition, 1.0); }
+        """;
+
+    private const string Fragment = """
+        #version 330
+        uniform sampler2D texture0;
+        uniform vec4 colDiffuse;
+        uniform float alphaCutoff;
+        uniform float emissive;
+        uniform vec4 yetiPbr;
+        uniform vec3 viewPos;
+        uniform vec3 dirColor[4];
+        uniform float pointRange[8];
+        uniform int dirCount;
+        out vec4 finalColor;
+        void main() { finalColor = colDiffuse; }
+        """;
+
+    private static readonly GpuCaps Sdl3Like = new(8192, 4, TimestampQueries: false, SamplerObjects: true, FramesInFlight: 2, DebugGroups: true,
+        Compute: true, StorageBuffers: true, IndirectDraws: true, Textures3D: true);
+
+    private static readonly RectI Target = new(0, 0, 640, 480);
+
+    // ------------------------------------------------------------------ layouts
+
+    [Fact]
+    public void The_draw_record_has_std430_offsets_and_a_size_that_is_a_multiple_of_16()
+    {
+        var d = LitInterface2.DrawLayout;
+        Assert.Equal(0, d.OffsetOf("mvp"));
+        Assert.Equal(256, d.OffsetOf("matProjection"));
+        Assert.Equal(320, d.OffsetOf("colDiffuse"));
+        Assert.Equal(384, d.OffsetOf("yetiMotion"));
+        Assert.Equal(400, d.OffsetOf("emissive"));
+        Assert.Equal(428, d.OffsetOf("instancing"));
+        Assert.Equal(440, d.OffsetOf("yetiTextures")); // int[16]: stride 4 under std430 (16 under std140)
+        Assert.Equal(504, d.OffsetOf("yetiSamplers"));
+        Assert.Equal(568, d.OffsetOf("yetiBuffers"));
+        Assert.Equal(592, d.Size);
+        Assert.Equal(4, d.Strides[d.IndexOf("yetiTextures")]);
+    }
+
+    [Fact]
+    public void Std430_packs_scalars_after_vec3_strides_vec3_arrays_by_16_and_keeps_macro_sized_arrays_as_arrays()
+    {
+        var layout = new Std430Layout("T",
+        [
+            new("a", UniformType.Vec3),
+            new("b", UniformType.Float), // packs into the vec3's last word
+            new("c", UniformType.Vec3, 2),
+            new("d", UniformType.Float),
+            new("e", UniformType.Vec3, 1, "MAX_E"), // an array of one: 16 bytes, not 12
+            new("f", UniformType.Float, 3),
+            new("g", UniformType.Vec2),
+            new("h", UniformType.Mat4),
+        ]);
+        Assert.Equal([0, 12, 16, 48, 64, 80, 96, 112], layout.Offsets);
+        Assert.Equal(16, layout.Strides[2]);
+        Assert.Equal(4, layout.Strides[5]);
+        Assert.Equal(176, layout.Size);
+        Assert.Contains("vec3 e[MAX_E];", layout.Declaration(), StringComparison.Ordinal);
+        Assert.Contains("float f[3];", layout.Declaration(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_view_record_is_sized_by_the_light_limits_the_defines_set()
+    {
+        var defaults = LitInterface2.ViewLayout("");
+        var small = LitInterface2.ViewLayout("#define MAX_POINT 2\n#define MAX_SPOT 1\n");
+        Assert.Equal(8, defaults.Members[defaults.IndexOf("pointRange")].Count);
+        Assert.Equal(2, small.Members[small.IndexOf("pointRange")].Count);
+        Assert.Equal(1, small.Members[small.IndexOf("spotCone")].Count);
+        Assert.True(small.Size < defaults.Size);
+        // The generated GLSL sizes the arrays by the same macros, so it matches any limits.
+        Assert.Contains("float pointRange[MAX_POINT];", LitInterface2.LitGlsl, StringComparison.Ordinal);
+        Assert.Contains("#define viewPos (yetiLitView.viewPos)", LitInterface2.LitGlsl, StringComparison.Ordinal);
+        Assert.Contains("#define mvp (yetiDraw.mvp)", LitInterface2.DrawGlsl, StringComparison.Ordinal);
+        Assert.Contains("#define shadowMap yetiDrawTexture(14)", LitInterface2.DrawGlsl, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_atlas_layout_stays_v1s_so_yetiNdcToUv_does_not_flip_for_v1_readers()
+    {
+        // D-077 A6b decision 2 flips yetiNdcToUv under YETI_V2_TARGET when an atlas's writer changes the atlas's layout. The
+        // v2 shadow writer keeps it (the light's projection, an upright viewport onto the rows v1's flipped one gives), and
+        // yetiNdcToUv also maps camera images (SSAO, SSR), so the helper stays as it is on every target.
+        var native = ShaderPreprocessor.PlatformSource(GpuConventions.Native);
+        Assert.Contains("#define YETI_V2_TARGET 1", native, StringComparison.Ordinal);
+        Assert.Contains("return ndc * 0.5 + 0.5;", native, StringComparison.Ordinal);
+        Assert.Contains("vec2 yetiNdcToUv(vec2 ndc) { return ndc * 0.5 + 0.5; }", ShaderInterface2.Prelude(ShaderTarget2.Full, compute: false), StringComparison.Ordinal);
+        Assert.DoesNotContain("yetiNdcToUv", LitInterface2.Platform, StringComparison.Ordinal);
+        Assert.Contains("#define YETI_V2_TARGET 1", LitInterface2.Platform, StringComparison.Ordinal);
+    }
+
+    // ------------------------------------------------------------------ the block copy
+
+    [Fact]
+    public void A_v1_blocks_values_land_at_the_records_std430_offsets()
+    {
+        var device = new RecordingDevice { Caps = Sdl3Like };
+        var program = GpuProgram.Compile(device, Vertex, Fragment, "", "lit", out var log) ?? throw new InvalidOperationException(log);
+        var w = program.Begin();
+        w.Set(program.Find("viewPos"), new Vector3(1, 2, 3));
+        w.SetArray(program.Find("dirColor"), [new Vector3(4, 5, 6), new Vector3(7, 8, 9)]);
+        w.SetArray(program.Find("pointRange"), [10f, 11f, 12f]);
+        w.Set(program.Find("dirCount"), 2);
+        program.Push(w);
+
+        var layout = LitInterface2.ViewLayout("");
+        var copy = new BlockTranscoder(layout, program.Reflection, LitInterface2.AllMembers(layout));
+        var record = new byte[layout.Size];
+        copy.Copy(program.Block, record);
+
+        Assert.Equal(4, copy.Count); // the members both have; the rest stay zero
+        Assert.Equal(new Vector3(1, 2, 3), MemoryMarshal.Read<Vector3>(record.AsSpan(layout.OffsetOf("viewPos"))));
+        var dir = layout.OffsetOf("dirColor");
+        Assert.Equal(new Vector3(7, 8, 9), MemoryMarshal.Read<Vector3>(record.AsSpan(dir + 16)));
+        var range = layout.OffsetOf("pointRange");
+        Assert.Equal(12f, MemoryMarshal.Read<float>(record.AsSpan(range + 8))); // std430: 4-byte stride
+        Assert.Equal(2, MemoryMarshal.Read<int>(record.AsSpan(layout.OffsetOf("dirCount"))));
+        Assert.Equal(0f, MemoryMarshal.Read<float>(record.AsSpan(layout.OffsetOf("fogStart"))));
+    }
+
+    // ------------------------------------------------------------------ the arena
+
+    [Theory]
+    [InlineData(0, 592, 0u, 0)]
+    [InlineData(16, 592, 1u, 576)]
+    [InlineData(1184, 592, 2u, 0)]
+    [InlineData(1200, 592, 3u, 576)]
+    public void A_slice_starts_its_records_on_a_multiple_of_the_stride(int offset, int stride, uint index, int skip) =>
+        Assert.Equal((index, skip), RecordArena.Place(offset, stride));
+
+    [Fact]
+    public void The_arena_hands_out_consecutive_records_in_ring_slices_and_starts_over_each_frame()
+    {
+        var device = new RecordingDevice { Caps = Sdl3Like };
+        var v2 = new RecordingDevice2(device);
+        var arena = new RecordArena(64, recordsPerSlice: 3);
+        var cmd = device.BeginFrame(64, 64)!;
+        var refs = new List<RecordRef>();
+        for (var i = 0; i < 5; i++)
+        {
+            refs.Add(arena.Allocate(cmd, v2, device.Frame, out var data));
+            data[0] = (byte)(i + 1);
+        }
+        Assert.Equal(2, arena.Slices);
+        Assert.Equal(refs[0].Index + 1, refs[1].Index);
+        Assert.Equal(refs[1].Index + 1, refs[2].Index);
+        // Each record is where its index says, in the chunk its heap index names.
+        foreach (var (r, i) in refs.Select((r, i) => (r, i)))
+        {
+            var chunk = device.RingBuffers.Select((b, k) => (b, k)).First(x => v2.HeapIndexOf(x.b) == r.Buffer).k;
+            Assert.Equal((byte)(i + 1), device.Ring.Chunk(chunk)[(int)r.Index * 64]);
+        }
+        device.EndFrame(cmd);
+        cmd = device.BeginFrame(64, 64)!;
+        arena.Allocate(cmd, v2, device.Frame, out _);
+        Assert.Equal(1, arena.Count);
+        Assert.Equal(1, arena.Slices);
+        device.EndFrame(cmd);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RecordArena(40));
+    }
+
+    // ------------------------------------------------------------------ the frame recorder
+
+    [Fact]
+    public void The_recorder_replays_v2_commands_and_declares_the_heap_resources_earlier_passes_wrote()
+    {
+        var device = new RecordingDevice { Caps = Sdl3Like };
+        var v2 = new RecordingDevice2(device);
+        var recorder = new FrameRecorder(v2);
+        var atlas = device.CreateTexture(new TextureDesc(64, 64, TextureFormat.Depth24, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "atlas"));
+        var volume = device.CreateTexture(new TextureDesc(4, 4, TextureFormat.Rgba16F, TextureUsage.Storage, Name: "volume", Depth: 2));
+        var scene = device.CreateTexture(new TextureDesc(64, 64, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "scene"));
+        var white = device.White;
+        var frame = device.BeginFrame(64, 64)!;
+        recorder.Begin(frame);
+        Assert.True(recorder.DrawsV2);
+        recorder.BeginRenderPass(new RenderPassDesc(0, default, new DepthAttachment(atlas, LoadOp.Clear), Name: "atlas"));
+        recorder.EndRenderPass();
+        recorder.BeginComputePass([StorageBinding.Of(0, volume)], "fog");
+        recorder.EndComputePass();
+        recorder.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(scene, LoadOp.Clear), default, Name: "camera"));
+        recorder.UseHeap([HeapUse.Sampled(atlas), HeapUse.Sampled(volume), HeapUse.Sampled(white)]);
+        recorder.PushConstants([1, 0, 0, 0, 2, 0, 0, 0], 8);
+        recorder.EndRenderPass();
+        recorder.Execute();
+        device.EndFrame(frame);
+
+        Assert.True(recorder.LastFrameUsedGraph, string.Join("; ", recorder.Graph.Errors));
+        Assert.Equal(1, recorder.LastPushConstants);
+        // The atlas is sampled, the storage-only volume read as storage (imageLoad, the general layout); white isn't dynamic.
+        Assert.Contains("Render camera [v1]: ColorAttachment:scene, Sampled:atlas, StorageRead:volume", Enumerable.Range(0, recorder.Graph.PassCount)
+            .Select(recorder.Graph.DescribePass));
+        Assert.Contains("heap 3", v2.Log);
+        Assert.Contains("push 8 8 0100000002000000", v2.Log);
+    }
+
+    [Fact]
+    public void A_frame_drawn_straight_needs_a_list_that_draws_v2_and_the_portable_tier_has_none()
+    {
+        var device = new RecordingDevice { Caps = Sdl3Like };
+        var target = device.CreateTexture(new TextureDesc(8, 8, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget));
+        Assert.False(new FrameRecorder(new PortableGpuDevice(device)).DrawsV2);
+        var recorder = new FrameRecorder(new RecordingDevice2(device)) { Direct = true };
+        var frame = device.BeginFrame(8, 8)!;
+        recorder.Begin(frame);
+        recorder.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(target), default));
+        recorder.PushConstants([0, 0, 0, 0]);
+        recorder.EndRenderPass();
+        // The recording device is a v1 device: v2 draws recorded for the full tier can't replay to it.
+        Assert.Throws<InvalidOperationException>(recorder.Execute);
+        device.EndFrame(frame);
+    }
+
+    // ------------------------------------------------------------------ MeshDraw's v2 path
+
+    private sealed class Scene
+    {
+        public required RecordingDevice Device { get; init; }
+        public required RecordingDevice2 V2 { get; init; }
+        public required FrameRecorder Recorder { get; init; }
+        public required GpuProgram Lit { get; init; }
+        public required GpuProgram Depth { get; init; }
+        public required MeshGpu Mesh { get; init; }
+        public required GpuTexture Atlas { get; init; }
+        public required GpuTexture Color { get; init; }
+        public required GpuTexture DepthTarget { get; init; }
+    }
+
+    private static Scene Make()
+    {
+        var device = new RecordingDevice { Caps = Sdl3Like, Conventions = GpuConventions.Native };
+        var v2 = new RecordingDevice2(device);
+        var lit = GpuProgram.Compile(device, Vertex, Fragment, "", "lit", out var log) ?? throw new InvalidOperationException(log);
+        var depth = GpuProgram.Compile(device, Vertex, Fragment, "", "shadow", out log) ?? throw new InvalidOperationException(log);
+        lit.V2 = new V2Twin(v2.CreateShader2(new ShaderDesc2("", "", "lit (v2)")).Shader, V2ProgramKind.Lit, false, lit, "");
+        depth.V2 = new V2Twin(v2.CreateShader2(new ShaderDesc2("", "", "shadow (v2)")).Shader, V2ProgramKind.Depth, false, depth, "");
+        var mesh = new MeshGpu { VertexCount = 24, IndexCount = 36 };
+        mesh.Streams[0] = device.CreateBuffer(new BufferDesc(24 * 12, BufferUsage.Vertex, Name: "positions"));
+        mesh.Streams[2] = device.CreateBuffer(new BufferDesc(24 * 12, BufferUsage.Vertex, Name: "normals"));
+        mesh.Indices = device.CreateBuffer(new BufferDesc(36 * 2, BufferUsage.Index, Name: "indices"));
+        return new Scene
+        {
+            Device = device,
+            V2 = v2,
+            Recorder = new FrameRecorder(v2),
+            Lit = lit,
+            Depth = depth,
+            Mesh = mesh,
+            Atlas = device.CreateTexture(new TextureDesc(1024, 512, TextureFormat.Depth24, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "atlas")),
+            Color = device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "scene")),
+            DepthTarget = device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Depth24, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "scene depth")),
+        };
+    }
+
+    private static readonly Matrix4x4 Transform = Matrix4x4.Transpose(Matrix4x4.CreateScale(2f, 1f, 0.5f) * Matrix4x4.CreateTranslation(1, 2, 3));
+
+    private static ViewState CameraView(RecordingDevice device) => ViewState.Create(Matrix4x4.CreateLookAt(new Vector3(3, 4, 9), Vector3.Zero, Vector3.UnitY),
+        Matrix4x4.CreatePerspectiveFieldOfView(1f, 4f / 3f, 0.1f, 500f), offscreen: true, device.Conventions, Target, null);
+
+    /// <summary>The draw records of the frame's v2 draws, read back from the ring through their push constants (before the frame ends).</summary>
+    private static List<(byte[] Draw, byte[]? View)> Records(Scene s)
+    {
+        var records = new List<(byte[], byte[]?)>();
+        foreach (var line in s.V2.Log.Where(l => l.StartsWith("push 0 16 ", StringComparison.Ordinal)))
+        {
+            var words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 16 ".Length..])).ToArray();
+            records.Add((Read(s, words[0], words[1], LitInterface2.DrawLayout.Size), words[2] == 0 && words[3] == 0 ? null : Read(s, words[2], words[3], s.Lit.V2!.ViewLayout!.Size)));
+        }
+        return records;
+    }
+
+    private static byte[] Read(Scene s, uint heap, uint index, int stride)
+    {
+        var chunk = s.Device.RingBuffers.Select((b, k) => (b, k)).First(x => s.V2.HeapIndexOf(x.b).Value == heap).k;
+        return s.Device.Ring.Chunk(chunk).AsSpan((int)index * stride, stride).ToArray();
+    }
+
+    private static T At<T>(byte[] record, string member, int element = 0) where T : struct =>
+        MemoryMarshal.Read<T>(record.AsSpan(LitInterface2.DrawLayout.OffsetOf(member) + element * Marshal.SizeOf<T>()));
+
+    [Fact]
+    public void A_lit_draw_with_a_v2_twin_writes_records_and_push_constants_instead_of_uniforms_and_texture_units()
+    {
+        var s = Make();
+        // Values the engine writes between frames (LitShader's upload, a surface's values) wait in the v1 block.
+        s.Lit.Set(s.Lit.Find("alphaCutoff"), 0.25f);
+        s.Lit.Set(s.Lit.Find("viewPos"), new Vector3(1, 2, 3));
+        s.Lit.ViewVersion++;
+        s.Depth.Set(s.Depth.Find("alphaCutoff"), 0.5f);
+        var albedo = s.Device.CreateTexture(new TextureDesc(4, 4, TextureFormat.Rgba8, Name: "albedo"));
+        var draws = new MeshDraw();
+        GpuInterop.Recorder = s.Recorder;
+        List<(byte[] Draw, byte[]? View)> records;
+        try
+        {
+            var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
+            s.Recorder.Begin(frame);
+            Assert.True(ShadowAtlasPass.Begin(draws, s.Device, s.Atlas));
+            ShadowAtlasPass.SetTile(draws, Matrix4x4.CreateLookAt(new Vector3(5, 10, 5), Vector3.Zero, Vector3.UnitY), Matrix4x4.CreateOrthographic(20, 20, 0.1f, 50),
+                ShadowAtlasPass.Tile(0, 2, 512));
+            draws.Draw(s.Mesh, s.Depth, Transform, Color.White, [new TextureBinding(TextureUnits.Albedo, s.Device.White)], twoSided: false);
+            draws.EndCamera();
+            Assert.True(draws.BeginCamera(s.Device, s.Color, s.DepthTarget, Target, CameraView(s.Device), fullTarget: true, clearColor: new Color(10, 20, 30)));
+            draws.SetShadowMaps(s.Atlas, default);
+            draws.Draw(s.Mesh, s.Lit, Transform, new Color(255, 128, 0), [new TextureBinding(TextureUnits.Albedo, albedo)], twoSided: false);
+            draws.Draw(s.Mesh, s.Lit, Transform, new Color(255, 128, 0), [new TextureBinding(TextureUnits.Albedo, albedo)], twoSided: false);
+            draws.EndCamera();
+            s.Recorder.Execute();
+            records = Records(s);
+            s.Device.EndFrame(frame);
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+        }
+
+        Assert.True(s.Recorder.LastFrameUsedGraph, string.Join("; ", s.Recorder.Graph.Errors));
+        Assert.Equal(3, draws.V2Draws);
+        Assert.Equal(3, s.Recorder.LastPushConstants);
+        // No per-draw texture units or uniform blocks: the draws' values are in their records.
+        Assert.DoesNotContain(s.V2.Log, l => l.StartsWith("textures", StringComparison.Ordinal) || l == "uniforms");
+        // The camera's pass declares the atlas the shadow pass wrote, though no v1 binding names it.
+        Assert.Contains(Enumerable.Range(0, s.Recorder.Graph.PassCount).Select(s.Recorder.Graph.DescribePass),
+            p => p.StartsWith("Render camera", StringComparison.Ordinal) && p.Contains("Sampled:atlas", StringComparison.Ordinal));
+
+        Assert.Equal(3, records.Count);
+        var (shadow, shadowView) = records[0];
+        Assert.Null(shadowView); // depth programs read no view record
+        Assert.Equal(0.5f, At<float>(shadow, "alphaCutoff"));
+        var (lit, view) = records[1];
+        Assert.NotNull(view);
+        Assert.Equal(new Vector3(1, 2, 3), MemoryMarshal.Read<Vector3>(view.AsSpan(s.Lit.V2!.ViewLayout!.OffsetOf("viewPos"))));
+        Assert.Equal(records[1].View, records[2].View); // both lit draws name one view record
+        // The matrices are v1's, stored as GLSL reads them (the transpose of raylib's order).
+        var camera = CameraView(s.Device);
+        var (_, mvp, _) = RaylibMath.MeshMatrices(Transform, camera.View, camera.Projection, true);
+        Assert.Equal(Matrix4x4.Transpose(mvp), At<Matrix4x4>(lit, "mvp"));
+        Assert.Equal(new Vector4(1f, 128 / 255f, 0f, 1f), At<Vector4>(lit, "colDiffuse"));
+        Assert.Equal(0.25f, At<float>(lit, "alphaCutoff"));
+        Assert.Equal(0, At<int>(lit, "instancing"));
+        Assert.Equal(new Vector4(1, 0, 0, 0), At<Vector4>(lit, "yetiFragCoordFlip")); // an off-screen target counts rows as GL does
+        Assert.Equal((int)s.V2.HeapIndexOf(albedo).Value, At<int>(lit, "yetiTextures", TextureUnits.Albedo));
+        Assert.Equal((int)s.V2.HeapIndexOf(s.Atlas).Value, At<int>(lit, "yetiTextures", TextureUnits.ShadowMap));
+        Assert.Equal((int)s.V2.HeapIndexOf(s.Device.White).Value, At<int>(lit, "yetiTextures", TextureUnits.Ibl)); // unbound: the black placeholder (white without one)
+        Assert.Equal(-1, At<int>(lit, "yetiMotion")); // no G-buffer
+        Assert.Empty(s.Device.Validate());
+    }
+
+    [Fact]
+    public void Instanced_and_skinned_v2_draws_carry_their_flags_bones_and_motion()
+    {
+        var s = Make();
+        s.Lit.Set(s.Lit.Find("yetiBoneOffset"), 42);
+        var bones = s.Device.CreateTexture(new TextureDesc(768, 1, TextureFormat.Rgba32F, Name: "bones"));
+        var previous = s.Device.CreateTexture(new TextureDesc(768, 1, TextureFormat.Rgba32F, Name: "previous bones"));
+        var velocity = s.Device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Rg16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "velocity"));
+        var surface = s.Device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "surface"));
+        var motion = s.Device.CreateTexture(new TextureDesc(256, 4, TextureFormat.Rgba32F, Name: "motion"));
+        s.Mesh.Bones = s.Device.CreateBuffer(new BufferDesc(24 * MeshGpu.BoneStride, BufferUsage.Vertex, Name: "bone stream"));
+        var draws = new MeshDraw();
+        GpuInterop.Recorder = s.Recorder;
+        List<(byte[] Draw, byte[]? View)> records;
+        try
+        {
+            var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
+            s.Recorder.Begin(frame);
+            Assert.True(draws.BeginCamera(s.Device, s.Color, s.DepthTarget, Target, CameraView(s.Device), fullTarget: true, clearColor: null,
+                gbuffer: new GBufferTargets(velocity, surface, MotionView: 8, MotionData: motion)));
+            draws.PreviousBones = previous;
+            Span<InstanceData> instances = stackalloc InstanceData[3];
+            for (var i = 0; i < instances.Length; i++) instances[i] = new InstanceData { World = Matrix4x4.CreateTranslation(i, 0, 0), Color = InstanceData.Pack(Color.White) };
+            Assert.Equal(2, draws.DrawInstanced(s.Mesh, s.Lit, Color.White, [], twoSided: false, instances, maxPerDraw: 2));
+            draws.BeginMotion(previousSlot: 12, previousBoneOffset: 7);
+            draws.Draw(s.Mesh, s.Lit, Transform, Color.White, [new TextureBinding(TextureUnits.Bones, bones)], twoSided: false, skinned: true);
+            draws.EndMotion();
+            draws.EndCamera();
+            s.Recorder.Execute();
+            records = Records(s);
+            s.Device.EndFrame(frame);
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+        }
+
+        Assert.True(s.Recorder.LastFrameUsedGraph, string.Join("; ", s.Recorder.Graph.Errors));
+        Assert.Equal(2, records.Count); // one record for the batch's two draw calls, one for the skinned draw
+        var instanced = records[0].Draw;
+        Assert.Equal(1, At<int>(instanced, "instancing"));
+        Assert.Equal(new[] { 8, -1, -1, 0 }, Enumerable.Range(0, 4).Select(i => At<int>(instanced, "yetiMotion", i))); // the camera's motion only
+        var skinned = records[1].Draw;
+        Assert.Equal(0, At<int>(skinned, "instancing"));
+        Assert.Equal(42, At<int>(skinned, "yetiBoneOffset"));
+        Assert.Equal((int)s.V2.HeapIndexOf(bones).Value, At<int>(skinned, "yetiTextures", TextureUnits.Bones));
+        Assert.Equal((int)s.V2.HeapIndexOf(previous).Value, At<int>(skinned, "yetiTextures", TextureUnits.PreviousBones));
+        Assert.Equal((int)s.V2.HeapIndexOf(motion).Value, At<int>(skinned, "yetiTextures", TextureUnits.MotionData));
+        Assert.Equal(new[] { 8, 12, 7, 0 }, Enumerable.Range(0, 4).Select(i => At<int>(skinned, "yetiMotion", i)));
+        Assert.Contains(s.V2.Log, l => l.StartsWith("render camera 3", StringComparison.Ordinal)); // the G-buffer pass: three colour targets
+        Assert.Empty(s.Device.Validate());
+    }
+
+    [Fact]
+    public void Programs_without_a_twin_and_lists_that_cant_draw_v2_keep_the_v1_path()
+    {
+        var s = Make();
+        var custom = GpuProgram.Compile(s.Device, Vertex, Fragment, "", "custom", out var log) ?? throw new InvalidOperationException(log);
+        var draws = new MeshDraw();
+        var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
+        // Straight to the recording device (no recorder): a v1 list.
+        Assert.True(draws.BeginCamera(s.Device, s.Color, s.DepthTarget, Target, CameraView(s.Device), fullTarget: true, clearColor: null));
+        draws.Draw(s.Mesh, s.Lit, Transform, Color.White, [new TextureBinding(TextureUnits.Albedo, s.Device.White)], twoSided: false);
+        draws.Draw(s.Mesh, custom, Transform, Color.White, [new TextureBinding(TextureUnits.Albedo, s.Device.White)], twoSided: false);
+        draws.EndCamera();
+        s.Device.EndFrame(frame);
+        Assert.Equal(0, draws.V2Draws);
+        Assert.Equal(2, draws.DeviceDraws);
+        Assert.Equal(2, s.Device.Commands.Count(c => c.Kind == RecordedKind.BindTextures));
+    }
+}

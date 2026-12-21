@@ -27,5 +27,7 @@
     <InternalsVisibleTo Include="Yeti.Backend.Raylib.Tests" />
     <!-- The editor renders through its own camera (Cameras.Override) and picks with the renderers' bounds. -->
     <InternalsVisibleTo Include="Yeti.Editor" />
+    <!-- M23 A6c: the shader seed tool compiles the mesh programs' v2 twins (LitInterface2) into the native seed. -->
+    <InternalsVisibleTo Include="Sdl3ShaderSeed" />
   </ItemGroup>
 </Project>

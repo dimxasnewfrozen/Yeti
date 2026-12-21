@@ -321,6 +321,9 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         if (program == null)
             log.LogWarning("The built-in 3D lighting shader failed to compile; 3D meshes draw unlit. {Log}", glsl);
         _builtIn = new LitProgram(program ?? GpuProgram.Fallback("lit"));
+        // M23 A6c: on the native device's full tier the built-in lit shader draws through its v2 twin (LitInterface2).
+        if (LitInterface2.AttachTwin(_builtIn.Program, V2ProgramKind.Lit, false, ReadResource("lit.vert"), ReadResource("lit.frag"), defines, "lit (v2)", log))
+            MeshDraw.V2Black = GpuInterop.CreateTexture(1, 1, TextureFormat.Rgba8, [0, 0, 0, 255], default, name: "v2 unbound unit");
         _material = DrawMaterial.Default(White); // raylib's LoadMaterialDefault
         Depth.Load(log);
         Loaded = true;
@@ -382,6 +385,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
             {
                 _skinnedState = 1;
                 _builtInSkinned = new LitProgram(program);
+                LitInterface2.AttachTwin(program, V2ProgramKind.Lit, true, ReadResource("lit.vert"), ReadResource("lit.frag"), _defines, "lit (skinned, v2)", _log);
             }
         }
         return _builtInSkinned;
@@ -635,6 +639,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     private void Upload(LitProgram p)
     {
         p.Stamp = _stamp;
+        p.Program.ViewVersion++; // M23 A6c: a v2 twin writes its view record again
         var w = p.Program.Begin();
         w.Set(p.ViewPos, _viewPos);
         w.Set(p.ViewDir, _viewDir);
@@ -730,6 +735,8 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     {
         if (!Loaded) return;
         _material = default;
+        if (!MeshDraw.V2Black.IsNull && GpuInterop.HasDevice) GpuInterop.Device.Destroy(MeshDraw.V2Black);
+        MeshDraw.V2Black = default;
         _builtIn!.Program.Release();
         _builtIn = null;
         _builtInSkinned?.Program.Release();

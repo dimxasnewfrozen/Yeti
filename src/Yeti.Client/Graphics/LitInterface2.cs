@@ -1,0 +1,570 @@
+using System.Globalization;
+using System.Text;
+using Yeti.Backend;
+
+namespace Yeti.Graphics;
+
+/// <summary>One member of a v2 record (<see cref="Std430Layout"/>): a GLSL name, its type and its array length (1: not an array).</summary>
+/// <param name="Name">The GLSL name, also the name of the v1 uniform it carries (when it has one).</param>
+/// <param name="Type">Its type (<see cref="UniformType.Float"/>, <see cref="UniformType.Int"/>, vectors, <see cref="UniformType.Mat4"/>).</param>
+/// <param name="Count">The array length (1: a plain member).</param>
+/// <param name="CountMacro">The GLSL macro the declaration's length names (a light limit such as <c>MAX_POINT</c>), or null for the number.</param>
+internal readonly record struct RecordMember(string Name, UniformType Type, int Count = 1, string? CountMacro = null);
+
+/// <summary>
+/// A GLSL struct laid out with std430's rules (M23 A6c): the offsets and the size the C# writers use, and the struct's
+/// declaration, generated from the same member list so the two never disagree. Scalars align to 4, <c>vec2</c> to 8,
+/// <c>vec3</c>, <c>vec4</c> and <c>mat4</c> to 16; an array's stride is its element's size rounded up to its alignment
+/// (so <c>vec3[]</c> has 16, <c>float[]</c> 4); the struct's size is rounded up to 16. Pure.
+/// </summary>
+internal sealed class Std430Layout
+{
+    private readonly Dictionary<string, int> _byName = new(StringComparer.Ordinal);
+
+    /// <summary>Lays out <paramref name="members"/> as the struct <paramref name="name"/>.</summary>
+    public Std430Layout(string name, IReadOnlyList<RecordMember> members)
+    {
+        Name = name;
+        Members = members;
+        Offsets = new int[members.Count];
+        Strides = new int[members.Count];
+        var offset = 0;
+        for (var i = 0; i < members.Count; i++)
+        {
+            var m = members[i];
+            var (size, align) = SizeAlign(m.Type);
+            var array = IsArray(m);
+            var stride = array ? Align(size, align) : size;
+            offset = Align(offset, align);
+            Offsets[i] = offset;
+            Strides[i] = stride;
+            offset += array ? stride * m.Count : size;
+            _byName.Add(m.Name, i);
+        }
+        Size = Align(offset, 16);
+    }
+
+    /// <summary>The struct's GLSL name.</summary>
+    public string Name { get; }
+
+    /// <summary>The members, in order.</summary>
+    public IReadOnlyList<RecordMember> Members { get; }
+
+    /// <summary>Each member's byte offset.</summary>
+    public int[] Offsets { get; }
+
+    /// <summary>Each member's array stride (its size when it isn't an array).</summary>
+    public int[] Strides { get; }
+
+    /// <summary>The struct's size: the stride of an array of it.</summary>
+    public int Size { get; }
+
+    /// <summary>The offset of the member called <paramref name="name"/>.</summary>
+    /// <exception cref="KeyNotFoundException">No such member.</exception>
+    public int OffsetOf(string name) => Offsets[_byName[name]];
+
+    /// <summary>The index of the member called <paramref name="name"/>, or -1.</summary>
+    public int IndexOf(string name) => _byName.TryGetValue(name, out var i) ? i : -1;
+
+    /// <summary>Whether <paramref name="member"/> is declared as an array (a length above 1, or one a macro names, which may be 1).</summary>
+    public static bool IsArray(in RecordMember member) => member.Count > 1 || member.CountMacro != null;
+
+    /// <summary>The size and alignment of one element of <paramref name="type"/> under std430.</summary>
+    public static (int Size, int Align) SizeAlign(UniformType type) => type switch
+    {
+        UniformType.Float or UniformType.Int => (4, 4),
+        UniformType.Vec2 or UniformType.IVec2 => (8, 8),
+        UniformType.Vec3 or UniformType.IVec3 => (12, 16),
+        UniformType.Vec4 or UniformType.IVec4 => (16, 16),
+        UniformType.Mat4 => (64, 16),
+        _ => throw new NotSupportedException($"No std430 record member of type {type}."),
+    };
+
+    private static int Align(int value, int align) => (value + align - 1) / align * align;
+
+    /// <summary>The GLSL type name of <paramref name="type"/>.</summary>
+    public static string Glsl(UniformType type) => type switch
+    {
+        UniformType.Float => "float",
+        UniformType.Int => "int",
+        UniformType.Vec2 => "vec2",
+        UniformType.Vec3 => "vec3",
+        UniformType.Vec4 => "vec4",
+        UniformType.IVec2 => "ivec2",
+        UniformType.IVec3 => "ivec3",
+        UniformType.IVec4 => "ivec4",
+        UniformType.Mat4 => "mat4",
+        _ => throw new NotSupportedException($"No GLSL record member of type {type}."),
+    };
+
+    /// <summary>The struct's GLSL declaration (std430 by its use in a buffer block).</summary>
+    public string Declaration()
+    {
+        var b = new StringBuilder();
+        b.Append("struct ").Append(Name).Append("\n{\n");
+        foreach (var m in Members)
+        {
+            b.Append("    ").Append(Glsl(m.Type)).Append(' ').Append(m.Name);
+            if (IsArray(m))
+                b.Append('[').Append(m.CountMacro ?? m.Count.ToString(CultureInfo.InvariantCulture)).Append(']');
+            b.Append(";\n");
+        }
+        b.Append("};\n");
+        return b.ToString();
+    }
+}
+
+/// <summary>
+/// Copies the values of a v1 uniform block into a v2 record, member by member and by name (M23 A6c): the engine keeps
+/// writing its v1 programs' blocks as before (<see cref="LitShader"/>'s per-view upload, a surface's per-draw values), and
+/// a v2 draw carries the same values in its records, so both paths light a surface from the same numbers. Members the v1
+/// program doesn't have stay zero, as an unset uniform is. The copy plan is made once per program; copying allocates
+/// nothing.
+/// </summary>
+internal sealed class BlockTranscoder
+{
+    private readonly (int Src, int Dst, int Bytes, int Count, int SrcStride, int DstStride)[] _plan;
+
+    /// <summary>The plan for <paramref name="members"/> (indices into <paramref name="layout"/>) from <paramref name="reflection"/>'s block.</summary>
+    public BlockTranscoder(Std430Layout layout, ShaderReflection reflection, ReadOnlySpan<int> members)
+    {
+        var plan = new List<(int, int, int, int, int, int)>(members.Length);
+        foreach (var i in members)
+        {
+            var m = layout.Members[i];
+            var v1 = reflection.Find(m.Name);
+            if (v1 < 0) continue;
+            var u = reflection.Members[v1];
+            if (u.Type != m.Type) continue; // a mismatched declaration counts as none, as a mismatched glUniform did nothing
+            var bytes = Std430Layout.SizeAlign(m.Type).Size;
+            var count = Math.Min(m.Count, Math.Max(1, u.ArrayLength));
+            plan.Add((u.Offset, layout.Offsets[i], bytes, count, u.ArrayLength > 1 ? u.Stride : bytes, layout.Strides[i]));
+        }
+        _plan = [.. plan];
+    }
+
+    /// <summary>The members copied (tests).</summary>
+    public int Count => _plan.Length;
+
+    /// <summary>Copies the planned members from <paramref name="block"/> (the v1 program's block) into <paramref name="record"/>.</summary>
+    public void Copy(ReadOnlySpan<byte> block, Span<byte> record)
+    {
+        foreach (var (src, dst, bytes, count, srcStride, dstStride) in _plan)
+        {
+            if (count == 1)
+            {
+                block.Slice(src, bytes).CopyTo(record.Slice(dst, bytes));
+                continue;
+            }
+            for (var k = 0; k < count; k++) block.Slice(src + k * srcStride, bytes).CopyTo(record.Slice(dst + k * dstStride, bytes));
+        }
+    }
+}
+
+/// <summary>What a v2 twin program draws (<see cref="V2Twin"/>).</summary>
+internal enum V2ProgramKind
+{
+    /// <summary>The built-in lit shader (lit.vert, lit.frag): reads the draw's and the view's records.</summary>
+    Lit,
+
+    /// <summary>A built-in shadow depth shader (shadow.vert with shadow.frag or shadow_cutout.frag): reads the draw's record.</summary>
+    Depth,
+}
+
+/// <summary>
+/// The v2 program an engine program draws with on the full tier (M23 A6c, D-077): the same GLSL compiled against shader
+/// interface v2 (<see cref="LitInterface2"/>), with the transcoders that carry the v1 program's per-view and per-draw
+/// uniform values into its records, and its view record cached for the frame.
+/// </summary>
+internal sealed class V2Twin
+{
+    /// <summary>
+    /// Makes the twin of <paramref name="program"/> (its v1 reflection plans the copies), compiled with the light limits
+    /// in <paramref name="defines"/> (<c>Lighting.FreezeDefines</c>), which size the view record's arrays.
+    /// </summary>
+    public V2Twin(GpuShader shader, V2ProgramKind kind, bool skinned, GpuProgram program, string defines)
+    {
+        Shader = shader;
+        Kind = kind;
+        Skinned = skinned;
+        if (kind == V2ProgramKind.Lit)
+        {
+            ViewLayout = LitInterface2.ViewLayout(defines);
+            View = new BlockTranscoder(ViewLayout, program.Reflection, LitInterface2.AllMembers(ViewLayout));
+        }
+        Draw = new BlockTranscoder(LitInterface2.DrawLayout, program.Reflection, LitInterface2.DrawFromBlock);
+    }
+
+    /// <summary>The view record's layout at the program's light limits (lit programs), or null.</summary>
+    public Std430Layout? ViewLayout { get; }
+
+    /// <summary>The v2 program (<see cref="IGpuDevice2.CreateShader2"/>).</summary>
+    public GpuShader Shader { get; }
+
+    /// <summary>What it draws.</summary>
+    public V2ProgramKind Kind { get; }
+
+    /// <summary>Whether it is a skinned variant.</summary>
+    public bool Skinned { get; }
+
+    /// <summary>The view record's copy from the v1 block (lit programs), or null.</summary>
+    public BlockTranscoder? View { get; }
+
+    /// <summary>The draw record's per-surface values from the v1 block.</summary>
+    public BlockTranscoder Draw { get; }
+
+    /// <summary>The view record written for <see cref="ViewVersion"/> in <see cref="ViewFrame"/>, if any.</summary>
+    public RecordRef ViewRecord = RecordRef.None;
+
+    /// <summary>The v1 program's <see cref="GpuProgram.ViewVersion"/> the view record holds.</summary>
+    public int ViewVersion = -1;
+
+    /// <summary>The device frame the view record was written in (the ring starts over each frame).</summary>
+    public long ViewFrame = -1;
+
+    /// <summary>The command list the view record was written through (its ring).</summary>
+    public object? ViewList;
+}
+
+/// <summary>
+/// Shader interface v2 for the engine's mesh programs (M23 A6c, D-077 A6 answer 2; docs/design/native-vulkan.md D4, D8):
+/// the lit and shadow shaders compiled for the full tier read their per-draw values from a draw record and their per-view
+/// lighting from a view record, both std430 structs in a per-frame storage buffer carved from the frame ring
+/// (<see cref="RecordArena"/>), named by heap index and record index in push constants: words 0–1 the draw record, 2–3
+/// the view record. Textures, samplers, the light clusters and the fog come through the heap by indices in the draw
+/// record. The GLSL sources are the v1 ones: their uniform declarations sit under <c>#ifndef YETI_V2</c>, and the
+/// includes generated here (<c>yeti_v2_draw.glsl</c>, <c>yeti_v2_lit.glsl</c>, and a v2 <c>yeti_platform.glsl</c>)
+/// define each old name as a macro over the records. Custom user shaders (GLSL 330) keep the v1 path.
+/// </summary>
+/// <remarks>
+/// <para><b>Conventions:</b> v2 programs keep the v1 renderer's matrices (raylib's order and arithmetic, the flipped
+/// camera projection of the native backend) and draw in the frame recorder's v1-convention passes through an upright
+/// viewport, so they land on the same pixels as their v1 twins. Their depth is the finite-far reverse-Z mapping of the
+/// shim's v1 draws (stored = 1 − standard, D-077 A6b decision 1), bit for bit: <c>yetiClipPosition</c> applies v1's 0..1
+/// fix-up and the pass's inverted depth range stores it reversed, because depth-derived effects (AO, fog) amplify any
+/// rounding difference at 24-bit depth.</para>
+/// <para><b>Atlases</b> keep v1's layout (D-077 A6b decision 2): the shadow writer draws with the light's projection as
+/// v1 does, so <c>yetiNdcToUv</c> stays as it is for every reader.</para>
+/// </remarks>
+internal static class LitInterface2
+{
+    /// <summary>The push-constant words of a v2 mesh draw: the draw record's heap buffer and index, the view record's.</summary>
+    public const int DrawBufferWord = 0, DrawIndexWord = 1, ViewBufferWord = 2, ViewIndexWord = 3;
+
+    /// <summary>The bytes of push constants a mesh draw sets (words 0–3).</summary>
+    public const int PushBytes = 16;
+
+    /// <summary>The generated include with the draw record.</summary>
+    public const string DrawInclude = "yeti_v2_draw.glsl";
+
+    /// <summary>The generated include with the view record.</summary>
+    public const string LitInclude = "yeti_v2_lit.glsl";
+
+    /// <summary>The v1 texture units a draw record names, in its <c>yetiTextures</c>/<c>yetiSamplers</c> arrays (unit = index).</summary>
+    public const int Units = TextureUnits.Count;
+
+    /// <summary>The heap buffers a draw record names: the clusters' lights, cells and indices, then the fog's header.</summary>
+    public const int ClusterLightsBuffer = 0, ClusterCellsBuffer = 1, ClusterIndicesBuffer = 2, FogHeaderBuffer = 3, Buffers = 4;
+
+    /// <summary>The draw record (<c>YetiDrawRecord</c>): matrices, colour and surface values, the motion slot, heap indices.</summary>
+    public static readonly Std430Layout DrawLayout = new("YetiDrawRecord",
+    [
+        new("mvp", UniformType.Mat4),
+        new("matModel", UniformType.Mat4),
+        new("matNormal", UniformType.Mat4),
+        new("matView", UniformType.Mat4),
+        new("matProjection", UniformType.Mat4),
+        new("colDiffuse", UniformType.Vec4),
+        new("yetiPbr", UniformType.Vec4),
+        new("yetiEmission", UniformType.Vec4),
+        new("yetiFragCoordFlip", UniformType.Vec4), // xy: yetiFragCoord's y scale and offset (the window counts rows from its bottom)
+        new("yetiMotion", UniformType.IVec4),
+        new("emissive", UniformType.Float),
+        new("unlit", UniformType.Int),
+        new("alphaCutoff", UniformType.Float),
+        new("occluderFade", UniformType.Float),
+        new("receiveShadows", UniformType.Int),
+        new("yetiPbrMaps", UniformType.Int),
+        new("lodFade", UniformType.Int),
+        new("instancing", UniformType.Int),
+        new("yetiBoneOffset", UniformType.Int),
+        new("yetiFogImage", UniformType.Int),
+        new("yetiTextures", UniformType.Int, Units),
+        new("yetiSamplers", UniformType.Int, Units),
+        new("yetiBuffers", UniformType.Int, Buffers),
+    ]);
+
+    /// <summary>The draw record's members copied from the v1 block: the surface's values (the rest the draw computes).</summary>
+    public static readonly int[] DrawFromBlock =
+    [
+        .. new[] { "yetiPbr", "yetiEmission", "emissive", "unlit", "alphaCutoff", "occluderFade", "receiveShadows", "yetiPbrMaps", "lodFade", "yetiBoneOffset" }
+            .Select(DrawLayout.IndexOf),
+    ];
+
+    private static readonly Dictionary<string, Std430Layout> ViewLayouts = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The view record (<c>YetiLitViewRecord</c>, yeti_lighting.glsl's per-view uniforms in their declared types) at the
+    /// light limits <paramref name="defines"/> sets (<c>#define MAX_POINT 8</c> and the like; a limit it doesn't set takes
+    /// yeti_lighting.glsl's default). Cached per defines.
+    /// </summary>
+    public static Std430Layout ViewLayout(string defines)
+    {
+        if (ViewLayouts.TryGetValue(defines, out var layout)) return layout;
+        var limits = Limits(defines);
+        var members = new List<RecordMember>(ViewMembers.Length);
+        foreach (var m in ViewMembers)
+            members.Add(m.CountMacro is { } macro ? m with { Count = limits.TryGetValue(macro, out var n) ? n : m.Count } : m);
+        layout = new Std430Layout("YetiLitViewRecord", members);
+        ViewLayouts[defines] = layout;
+        return layout;
+    }
+
+    /// <summary>The <c>#define NAME number</c> lines of <paramref name="defines"/>.</summary>
+    public static Dictionary<string, int> Limits(string defines)
+    {
+        var limits = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var line in defines.Split('\n'))
+        {
+            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 3 && parts[0] == "#define" && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)) limits[parts[1]] = n;
+        }
+        return limits;
+    }
+
+    /// <summary>
+    /// The engine's includes as a full-tier v2 mesh program resolves them: the generated <see cref="DrawInclude"/> and
+    /// <see cref="LitInclude"/>, the v2 <c>yeti_platform.glsl</c> (<see cref="Platform"/>), and the engine's embedded
+    /// includes with the light clusters and the fog (the native device has storage buffers and 3D storage images); null
+    /// for other names.
+    /// </summary>
+    public static string? Include(string name) => name switch
+    {
+        DrawInclude => DrawGlsl,
+        LitInclude => LitGlsl,
+        ShaderPreprocessor.PlatformInclude => Platform,
+        _ => GpuProgram.EngineInclude(name, storageBuffers: true, fogVolume: true),
+    };
+
+    private static string? _drawGlsl, _litGlsl;
+
+    /// <summary>The draw record's include: the struct, its heap alias, <c>yetiDraw</c>, and a macro per v1 name it carries.</summary>
+    public static string DrawGlsl => _drawGlsl ??= RecordGlsl(DrawLayout, "YETI_V2_DRAW_GLSL", "yetiDrawRecords", "yetiDraw", DrawBufferWord, DrawIndexWord, DrawTextures,
+        skip: ["yetiTextures", "yetiSamplers", "yetiBuffers", "yetiFogImage", "yetiFragCoordFlip"]);
+
+    private const string DrawTextures = """
+        // The draw's textures, by the v1 unit each name read (TextureUnits), each with the sampler a v1 unit gave it.
+        #define yetiDrawTexture(unit) sampler2D(yetiHeapTextures[yetiDraw.yetiTextures[unit]], yetiHeapSamplers[yetiDraw.yetiSamplers[unit]])
+        #define texture0 yetiDrawTexture(0)
+        #define yetiMetalnessMap yetiDrawTexture(1)
+        #define yetiNormalMap yetiDrawTexture(2)
+        #define yetiRoughnessMap yetiDrawTexture(3)
+        #define yetiOcclusionMap yetiDrawTexture(4)
+        #define yetiEmissionMap yetiDrawTexture(5)
+        #define yetiMotionData yetiDrawTexture(9)
+        #define yetiPrevBones yetiDrawTexture(10)
+        #define yetiSsr yetiDrawTexture(11)
+        #define yetiIbl yetiDrawTexture(12)
+        #define yetiBones yetiDrawTexture(13)
+        #define shadowMap yetiDrawTexture(14)
+        #define localShadowMap yetiDrawTexture(15)
+
+        """;
+
+    /// <summary>The view record's include: the struct (arrays sized by the light-limit macros), its heap alias, <c>yetiLitView</c> and the macros.</summary>
+    public static string LitGlsl => _litGlsl ??= RecordGlsl(ViewLayout(""), "YETI_V2_LIT_GLSL", "yetiLitViews", "yetiLitView", ViewBufferWord, ViewIndexWord, "",
+        skip: [], prefix: DefaultLimits);
+
+    private const string DefaultLimits = """
+        #ifndef MAX_DIRECTIONAL
+        #define MAX_DIRECTIONAL 4
+        #endif
+        #ifndef MAX_POINT
+        #define MAX_POINT 8
+        #endif
+        #ifndef MAX_SPOT
+        #define MAX_SPOT 4
+        #endif
+        #ifndef MAX_SHADOW_SPOT
+        #define MAX_SHADOW_SPOT 2
+        #endif
+        #ifndef MAX_SHADOW_POINT
+        #define MAX_SHADOW_POINT 1
+        #endif
+        #ifndef MAX_CASCADES
+        #define MAX_CASCADES 4
+        #endif
+        #ifndef MAX_PROBES
+        #define MAX_PROBES 4
+        #endif
+
+        """;
+
+    /// <summary>
+    /// <c>yeti_platform.glsl</c> for the full tier's v2 mesh programs: the native v1 conventions (<c>YETI_V2_TARGET</c>,
+    /// reverse-Z depth decoded by <c>yetiDepth</c>), with <c>flipFacing</c> from the view record and <c>yetiFragCoord</c>
+    /// through the draw record's flip, so a v2 program dithers, faces and decodes exactly as its v1 twin does in the same
+    /// pass. <c>yetiNdcToUv</c> is the prelude's (the same text as the native v1 one).
+    /// </summary>
+    public const string Platform = """
+        // yeti_platform.glsl for the engine's v2 mesh programs (M23 A6c), generated by Yeti: the native backend's conventions.
+        #ifndef YETI_PLATFORM_GLSL
+        #define YETI_PLATFORM_GLSL
+        #include "yeti_v2_draw.glsl"
+        #include "yeti_v2_lit.glsl"
+        // YETI_V2_TARGET: the native backend's full tier (M23): reverse-Z depth targets, every camera image top row first.
+        #define YETI_V2_TARGET 1
+        float yetiDepth(float stored)
+        {
+            return 1.0 - stored;
+        }
+        #ifdef YETI_FRAGMENT
+        vec4 yetiV2FragCoord()
+        {
+            vec2 flip = yetiDraw.yetiFragCoordFlip.xy;
+            return vec4(gl_FragCoord.x, gl_FragCoord.y * flip.x + flip.y, yetiDepth(gl_FragCoord.z), gl_FragCoord.w);
+        }
+        #define yetiFragCoord yetiV2FragCoord
+        bool yetiFrontFacing()
+        {
+            return gl_FrontFacing != (flipFacing != 0);
+        }
+        #endif
+        #endif
+
+        """;
+
+    /// <summary>A record's include: the struct, a heap alias of record arrays, the accessor macro over push words, and a macro per member.</summary>
+    private static string RecordGlsl(Std430Layout layout, string guard, string buffers, string accessor, int bufferWord, int indexWord, string extra,
+        string[] skip, string prefix = "")
+    {
+        var b = new StringBuilder();
+        b.Append("// ").Append(accessor).Append(": generated by Yeti (M23 A6c), a record of shader interface v2's engine mesh programs.\n");
+        b.Append("#ifndef ").Append(guard).Append("\n#define ").Append(guard).Append('\n').Append(prefix);
+        b.Append(layout.Declaration());
+        b.Append("layout(set = 0, binding = 3, std430) readonly buffer ").Append(layout.Name).Append("s { ").Append(layout.Name).Append(" records[]; } ")
+            .Append(buffers).Append("[];\n");
+        b.Append("#define ").Append(accessor).Append(" (").Append(buffers).Append("[yetiPushU32(").Append(bufferWord.ToString(CultureInfo.InvariantCulture))
+            .Append(")].records[yetiPushU32(").Append(indexWord.ToString(CultureInfo.InvariantCulture)).Append(")])\n");
+        foreach (var m in layout.Members)
+        {
+            if (Array.IndexOf(skip, m.Name) >= 0) continue;
+            b.Append("#define ").Append(m.Name).Append(" (").Append(accessor).Append('.').Append(m.Name).Append(")\n");
+        }
+        b.Append(extra).Append("#endif\n");
+        return b.ToString();
+    }
+
+    /// <summary>
+    /// <c>YETI_DEBUG_NO_V2_MESH=1</c> keeps the engine's mesh programs on the v1 path on the native device too (no v2 twins):
+    /// for A/B comparisons of the move.
+    /// </summary>
+    public const string NoV2Variable = "YETI_DEBUG_NO_V2_MESH";
+
+    /// <summary>
+    /// The defines a v2 twin compiles with: the light limits, <c>YETI_GBUFFER</c> (its outputs and motion inputs, as the v1
+    /// programs get on every non-GL device; passes without the G-buffer drop the extra outputs) and, for a skinned variant,
+    /// <c>YETI_SKINNING</c>.
+    /// </summary>
+    public static string Defines(string lightDefines, bool skinned) =>
+        lightDefines + "#define " + ShaderPreprocessor.GBufferDefine + " 1\n" + (skinned ? LitShader.SkinningDefine : "");
+
+    /// <summary>
+    /// The engine's v2 mesh programs at <paramref name="lightDefines"/> (name, vertex, fragment, defines), as
+    /// <see cref="LitShader"/> and <see cref="DepthShaders"/> compile them on the full tier: what the native seed holds
+    /// (<c>tools/sdl3-shader-seed</c>), with <see cref="Include"/> as the include resolver.
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Vertex, string Fragment, string Defines)> Programs(string lightDefines)
+    {
+        string Read(string file) => LitShader.ReadResource(file);
+        return
+        [
+            ("lit (v2)", Read("lit.vert"), Read("lit.frag"), Defines(lightDefines, false)),
+            ("lit (skinned, v2)", Read("lit.vert"), Read("lit.frag"), Defines(lightDefines, true)),
+            ("shadow (v2)", Read("shadow.vert"), Read("shadow.frag"), Defines(lightDefines, false)),
+            ("shadow cutout (v2)", Read("shadow.vert"), Read("shadow_cutout.frag"), Defines(lightDefines, false)),
+            ("shadow (skinned, v2)", Read("shadow.vert"), Read("shadow.frag"), Defines(lightDefines, true)),
+        ];
+    }
+
+    /// <summary>
+    /// Compiles <paramref name="program"/>'s v2 twin on the attached device when it is at the full tier, and attaches it
+    /// (<see cref="GpuProgram.V2"/>): <paramref name="vertex"/> and <paramref name="fragment"/> are the v1 program's GLSL
+    /// files. Nothing on other tiers, with <see cref="NoV2Variable"/>, or for a fallback program; a twin that fails to
+    /// compile is logged and the program stays on v1.
+    /// </summary>
+    public static bool AttachTwin(GpuProgram program, V2ProgramKind kind, bool skinned, string vertex, string fragment, string lightDefines, string name,
+        Microsoft.Extensions.Logging.ILogger? log)
+    {
+        if (!program.Ok || !GpuInterop.HasDevice || GpuInterop.Device is not IGpuDevice2 { Caps2.IsFull: true } device) return false;
+        if (Environment.GetEnvironmentVariable(NoV2Variable) == "1") return false;
+        var result = device.CreateShader2(new ShaderDesc2(vertex, fragment, name, Defines(lightDefines, skinned), Include));
+        if (!result.Ok)
+        {
+            if (log != null)
+                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(log, "The v2 variant of the {Name} shader failed to compile; it draws on the v1 path. {Log}", name, result.Log);
+            return false;
+        }
+        program.V2 = new V2Twin(result.Shader, kind, skinned, program, lightDefines);
+        return true;
+    }
+
+    /// <summary>Every member index of <paramref name="layout"/>.</summary>
+    public static int[] AllMembers(Std430Layout layout) => [.. Enumerable.Range(0, layout.Members.Count)];
+
+    /// <summary>The view record's members, with yeti_lighting.glsl's default limits (the counts the defines replace).</summary>
+    private static readonly RecordMember[] ViewMembers =
+    [
+        new("viewPos", UniformType.Vec3),
+        new("viewDir", UniformType.Vec3),
+        new("ambient", UniformType.Vec3),
+        new("ambientGround", UniformType.Vec3),
+        new("time", UniformType.Float),
+        new("flipFacing", UniformType.Int),
+        new("dirCount", UniformType.Int),
+        new("pointCount", UniformType.Int),
+        new("spotCount", UniformType.Int),
+        new("fogEnabled", UniformType.Int),
+        new("fogStart", UniformType.Float),
+        new("fogEnd", UniformType.Float),
+        new("fogColor", UniformType.Vec3),
+        new("shadowLight", UniformType.Int),
+        new("shadowCascades", UniformType.Int),
+        new("shadowBlend", UniformType.Float),
+        new("shadowDebug", UniformType.Int),
+        new("shadowStrength", UniformType.Float),
+        new("shadowDistance", UniformType.Float),
+        new("shadowKernel", UniformType.Int),
+        new("spotShadowCount", UniformType.Int),
+        new("pointShadowCount", UniformType.Int),
+        new("pointShadowScale", UniformType.Float),
+        new("yetiLightModel", UniformType.Int),
+        new("yetiProbeCount", UniformType.Int),
+        new("yetiClustered", UniformType.Int),
+        new("shadowAtlasTexel", UniformType.Vec2),
+        new("localShadowTexel", UniformType.Vec2),
+        new("cascadeSplits", UniformType.Vec4),
+        new("localShadowGrid", UniformType.Vec4),
+        new("localShadowBias", UniformType.Vec4),
+        new("yetiIblParams", UniformType.Vec4),
+        new("dirDirection", UniformType.Vec3, 4, "MAX_DIRECTIONAL"),
+        new("dirColor", UniformType.Vec3, 4, "MAX_DIRECTIONAL"),
+        new("pointPosition", UniformType.Vec3, 8, "MAX_POINT"),
+        new("pointColor", UniformType.Vec3, 8, "MAX_POINT"),
+        new("pointRange", UniformType.Float, 8, "MAX_POINT"),
+        new("spotPosition", UniformType.Vec3, 4, "MAX_SPOT"),
+        new("spotDirection", UniformType.Vec3, 4, "MAX_SPOT"),
+        new("spotColor", UniformType.Vec3, 4, "MAX_SPOT"),
+        new("spotRange", UniformType.Float, 4, "MAX_SPOT"),
+        new("spotCone", UniformType.Vec2, 4, "MAX_SPOT"),
+        new("cascadeVP", UniformType.Mat4, 4, "MAX_CASCADES"),
+        new("cascadeRect", UniformType.Vec4, 4, "MAX_CASCADES"),
+        new("cascadeBias", UniformType.Vec4, 4, "MAX_CASCADES"),
+        new("spotShadowVP", UniformType.Mat4, 2, "MAX_SHADOW_SPOT"),
+        new("spotShadowParams", UniformType.Vec4, 2, "MAX_SHADOW_SPOT"),
+        new("pointShadowParams", UniformType.Vec4, 1, "MAX_SHADOW_POINT"),
+        new("yetiProbeMin", UniformType.Vec4, 4, "MAX_PROBES"),
+        new("yetiProbeMax", UniformType.Vec4, 4, "MAX_PROBES"),
+        new("yetiProbeCenter", UniformType.Vec4, 4, "MAX_PROBES"),
+    ];
+}
