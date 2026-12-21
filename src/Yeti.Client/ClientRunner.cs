@@ -268,6 +268,11 @@ internal sealed class ClientRunner : IAppRunner
         app.Log.LogInformation("Meshlet self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
             device.Name, v2.Caps2.Tier, v2.Caps2.Features, meshlets.Passed ? "PASS" : "FAIL", meshlets.Report);
         if (!meshlets.Passed) Environment.ExitCode = 1;
+        // M23b B1 (D-077): acceleration structures and ray queries (devices with GpuFeatures2.RayQuery; skipped elsewhere).
+        var rays = RayQuerySelfTest.Execute(v2, _window.Width, _window.Height);
+        app.Log.LogInformation("Ray query self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
+            device.Name, v2.Caps2.Tier, v2.Caps2.Features, rays.Passed ? "PASS" : "FAIL", rays.Report);
+        if (!rays.Passed) Environment.ExitCode = 1;
     }
 
     /// <summary>
