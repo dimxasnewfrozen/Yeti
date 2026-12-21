@@ -117,6 +117,10 @@ internal sealed partial class RenderGraph
                     Error(GraphRule.InvalidDeclaration, p.Name, $"{use.Usage} of {(r.IsBuffer ? "buffer" : "texture")} '{NameOf(use.Resource)}'.");
                 if (!KindAllows(p.Kind, use.Usage) && !(p.Kind == GraphPassKind.Render && use.Usage == GraphUsage.StorageWrite && r.IsBuffer))
                     Error(GraphRule.InvalidDeclaration, p.Name, $"{use.Usage} of '{NameOf(use.Resource)}' in a {p.Kind} pass.");
+                if (IsAccelerationStructureUsage(use.Usage) && !_caps.Has(GpuFeatures2.RayQuery))
+                    Error(GraphRule.UnsupportedOnTier, p.Name, $"{use.Usage} of '{NameOf(use.Resource)}': the {_caps.Tier} tier has no acceleration structures (GpuFeatures2.RayQuery).");
+                if (use.Usage == GraphUsage.AccelerationStructureWrite && !r.Imported)
+                    Error(GraphRule.InvalidDeclaration, p.Name, $"'{NameOf(use.Resource)}' is a transient; an acceleration structure is the device's (import its storage, IGpuDevice2.StorageOf).");
                 if (GraphLayouts.Writes(use.Usage) && r.Imported && (r.Flags & ImportFlags.ReadOnly) != 0)
                     Error(GraphRule.WriteToReadOnly, p.Name, $"'{NameOf(use.Resource)}' is imported read-only.");
                 if (use.Usage is GraphUsage.DepthAttachment or GraphUsage.DepthRead && ++depthUses > 1)
@@ -151,7 +155,12 @@ internal sealed partial class RenderGraph
     /// <summary>A resource's name for findings: its own, or <c>#n</c> (made only when a finding needs it, so a clean compile allocates nothing).</summary>
     private string NameOf(int resource) => _resources[resource].Name ?? $"#{resource + 1}";
 
-    private static bool IsBufferUsage(GraphUsage usage) => usage is GraphUsage.Vertex or GraphUsage.Index or GraphUsage.Indirect or GraphUsage.Uniform;
+    private static bool IsBufferUsage(GraphUsage usage) => usage is GraphUsage.Vertex or GraphUsage.Index or GraphUsage.Indirect or GraphUsage.Uniform
+        || IsAccelerationStructureUsage(usage);
+
+    /// <summary>Whether <paramref name="usage"/> is one of M23b B1's acceleration-structure usages (buffers, compute passes; reads in render passes too).</summary>
+    internal static bool IsAccelerationStructureUsage(GraphUsage usage) =>
+        usage is GraphUsage.AccelerationStructureInput or GraphUsage.AccelerationStructureWrite or GraphUsage.AccelerationStructureRead;
 
     private static bool KindAllows(GraphPassKind kind, GraphUsage usage) => usage switch
     {
@@ -159,6 +168,8 @@ internal sealed partial class RenderGraph
         GraphUsage.DepthRead or GraphUsage.Resolve or GraphUsage.Vertex or GraphUsage.Index => kind == GraphPassKind.Render,
         GraphUsage.Indirect => kind is GraphPassKind.Render or GraphPassKind.Compute, // draw or dispatch arguments (M23 A6: recorded DispatchIndirect)
         GraphUsage.StorageWrite => kind == GraphPassKind.Compute,
+        // M23b B1: builds run outside render passes (compute passes); ray queries trace in either.
+        GraphUsage.AccelerationStructureInput or GraphUsage.AccelerationStructureWrite => kind == GraphPassKind.Compute,
         GraphUsage.CopySource or GraphUsage.CopyDestination => kind == GraphPassKind.Copy,
         GraphUsage.IslandRead or GraphUsage.IslandWrite => kind == GraphPassKind.Island,
         _ => kind is GraphPassKind.Render or GraphPassKind.Compute, // Sampled, StorageRead, Uniform

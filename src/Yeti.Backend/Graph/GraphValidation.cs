@@ -146,6 +146,7 @@ internal sealed class CheckedEncoder(RenderGraph graph) : ICommandEncoder
         foreach (var u in uses)
         {
             if (u.IsTexture) graph.CheckDeclared(u.Texture, "UseHeap");
+            else if (u.IsStructure) graph.CheckDeclaredStructure(u.Structure, "UseHeap");
             else graph.CheckDeclared(u.Buffer, "UseHeap");
         }
         _inner.UseHeap(uses);
@@ -182,6 +183,22 @@ internal sealed class CheckedEncoder(RenderGraph graph) : ICommandEncoder
         graph.CheckDeclared(args.Buffer, "DrawIndexedIndirectCount");
         graph.CheckDeclared(count.Buffer, "DrawIndexedIndirectCount");
         _inner.DrawIndexedIndirectCount(args, count, maxDraws);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The structure (by its storage, when the device names one) must be a declared write of the pass.</remarks>
+    public void BuildBottomLevel(GpuAccelerationStructure structure, bool update = false)
+    {
+        graph.CheckDeclaredStructure(structure, "BuildBottomLevel");
+        _inner.BuildBottomLevel(structure, update);
+    }
+
+    /// <inheritdoc />
+    public void BuildTopLevel(GpuAccelerationStructure structure, BufferSlice instances, int count, bool update = false)
+    {
+        graph.CheckDeclaredStructure(structure, "BuildTopLevel");
+        graph.CheckDeclared(instances.Buffer, "BuildTopLevel");
+        _inner.BuildTopLevel(structure, instances, count, update);
     }
 
     /// <inheritdoc />

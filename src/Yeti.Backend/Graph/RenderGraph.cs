@@ -211,6 +211,15 @@ internal sealed partial class RenderGraph
     }
 
     /// <summary>
+    /// Imports an acceleration structure (M23b B1) as the buffer that stands for it (<paramref name="storage"/>, from
+    /// <see cref="IGpuDevice2.StorageOf"/>): declare <see cref="GraphUsage.AccelerationStructureWrite"/> on the pass that
+    /// builds it (<see cref="GraphPassBuilder.Builds"/>) and <see cref="GraphUsage.AccelerationStructureRead"/> on the passes
+    /// that trace it.
+    /// </summary>
+    public GraphBuffer ImportAccelerationStructure(GpuBuffer storage, string? name = null) =>
+        Import(storage, new BufferDesc(1, BufferUsage.None, Name: name), name);
+
+    /// <summary>
     /// Declares a transient texture: the graph makes it (from its pool) for the passes that use it. Its usage is what
     /// <paramref name="desc"/> asks plus what the declarations need; its contents start undefined each frame.
     /// </summary>
@@ -471,6 +480,16 @@ internal readonly struct GraphPassBuilder
     public GraphPassBuilder Write(GraphBuffer buffer, int slot)
     {
         _graph.Declare(_pass, buffer.Id - 1, GraphUsage.StorageWrite, slot: slot);
+        return this;
+    }
+
+    /// <summary>
+    /// Declares that the pass builds, refits or compacts into the acceleration structure <paramref name="structure"/>
+    /// (<see cref="RenderGraph.ImportAccelerationStructure"/>; compute passes, M23b B1).
+    /// </summary>
+    public GraphPassBuilder Builds(GraphBuffer structure)
+    {
+        _graph.Declare(_pass, structure.Id - 1, GraphUsage.AccelerationStructureWrite);
         return this;
     }
 

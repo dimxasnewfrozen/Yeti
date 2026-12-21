@@ -133,6 +133,60 @@ internal interface IGpuDevice2
     /// <summary>The timestamps of the most recent completed frame (v1's <see cref="IGpuDevice.CompletedTimestamps"/>).</summary>
     ReadOnlySpan<GpuTimestamp> CompletedTimestamps { get; }
 
+    /// <summary>
+    /// Makes an acceleration structure (M23b B1, D-077): its storage sized for <paramref name="desc"/> (the driver's build
+    /// sizes), unbuilt. Needs <see cref="GpuFeatures2.RayQuery"/> (the full tier on a GPU with acceleration structures); the
+    /// portable tier has none.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The device has no acceleration structures.</exception>
+    /// <exception cref="ArgumentException"><paramref name="desc"/> is invalid (<see cref="AccelerationStructureDesc.Error"/>).</exception>
+    GpuAccelerationStructure CreateAccelerationStructure(in AccelerationStructureDesc desc) =>
+        throw new NotSupportedException("Acceleration structures are the full tier's (GpuFeatures2.RayQuery).");
+
+    /// <summary>
+    /// Destroys an acceleration structure (and its storage) once the GPU is done with every frame recorded so far. A null
+    /// handle is ignored.
+    /// </summary>
+    void Destroy(GpuAccelerationStructure structure)
+    {
+    }
+
+    /// <summary>What the device made for <paramref name="structure"/>: its size, scratch needs and state.</summary>
+    AccelerationStructureInfo Describe(GpuAccelerationStructure structure) =>
+        throw new NotSupportedException("Acceleration structures are the full tier's (GpuFeatures2.RayQuery).");
+
+    /// <summary>
+    /// The GPU address of <paramref name="structure"/>: what a top level's instances name a bottom level by
+    /// (<see cref="AccelerationStructureInstance.BottomLevelAddress"/>) and what a ray query traces a top level through
+    /// (<c>yetiPushTlas</c> in the shader interface). It changes when the structure is compacted; 0 for a null or destroyed
+    /// handle.
+    /// </summary>
+    ulong DeviceAddressOf(GpuAccelerationStructure structure) => 0;
+
+    /// <summary>
+    /// The buffer that stands for <paramref name="structure"/> in a <see cref="RenderGraph"/> (its storage, imported as a
+    /// buffer): passes declare <see cref="GraphUsage.AccelerationStructureWrite"/> and
+    /// <see cref="GraphUsage.AccelerationStructureRead"/> on it. The handle stays the same when the structure is compacted.
+    /// </summary>
+    GpuBuffer StorageOf(GpuAccelerationStructure structure) => default;
+
+    /// <summary>
+    /// The geometries <paramref name="structure"/> was made with (a bottom level's; empty for a top level or a stale handle):
+    /// the buffers its builds read, which the frame recorder declares when the frame writes them.
+    /// </summary>
+    ReadOnlySpan<AccelerationStructureGeometry> GeometriesOf(GpuAccelerationStructure structure) => [];
+
+    /// <summary>
+    /// Compacts a bottom level built with <see cref="AccelerationStructureFlags.AllowCompaction"/> once its compacted size is
+    /// known (the frame that built it has finished on the GPU, never waited for): a smaller structure is made and the copy
+    /// recorded before the open frame's passes, the old one is freed when the GPU is done with it, and the handle, its
+    /// storage handle and everything else stay valid (<see cref="DeviceAddressOf(GpuAccelerationStructure)"/> changes, so
+    /// call it before writing instances). False when it isn't ready yet, was compacted already, can't be, no frame is
+    /// open, or the driver reports no saving (then nothing is copied, and <see cref="AccelerationStructureInfo.Compacted"/>
+    /// is set all the same, so callers stop asking).
+    /// </summary>
+    bool TryCompact(GpuAccelerationStructure structure) => false;
+
     /// <summary>Opens a debug label (a capture tool's group).</summary>
     void PushLabel(string name);
 
@@ -262,6 +316,26 @@ internal interface ICommandEncoder
     void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws) =>
         throw new NotSupportedException("Draw counts from a buffer are the full tier's (GpuFeatures2.DrawIndirectCount).");
 
+    /// <summary>
+    /// Builds (or with <paramref name="update"/>, refits in place) the bottom level <paramref name="structure"/> from its
+    /// geometries' buffers as they are now (M23b B1; compute passes, declared <see cref="GraphUsage.AccelerationStructureWrite"/>,
+    /// with <see cref="GraphUsage.AccelerationStructureInput"/> for a geometry buffer the frame writes). An update needs
+    /// <see cref="AccelerationStructureFlags.AllowUpdate"/> and an earlier build. Scratch memory is the device's. Builds in
+    /// one pass don't depend on each other; a later build that reads a structure written earlier in the same pass (a top
+    /// level over a bottom level built just before it) is ordered by the device.
+    /// </summary>
+    void BuildBottomLevel(GpuAccelerationStructure structure, bool update = false) =>
+        throw new NotSupportedException("Acceleration structures are the full tier's (GpuFeatures2.RayQuery).");
+
+    /// <summary>
+    /// Builds (or refits) the top level <paramref name="structure"/> from <paramref name="count"/>
+    /// <see cref="AccelerationStructureInstance"/>s in <paramref name="instances"/> (a transient slice, 16-byte aligned, or a
+    /// buffer the frame filled), at most its capacity. An update needs <see cref="AccelerationStructureFlags.AllowUpdate"/>
+    /// and keeps the instance count of the last build. Compute passes; the instances' bottom levels are read.
+    /// </summary>
+    void BuildTopLevel(GpuAccelerationStructure structure, BufferSlice instances, int count, bool update = false) =>
+        throw new NotSupportedException("Acceleration structures are the full tier's (GpuFeatures2.RayQuery).");
+
     /// <summary>Binds a compute pipeline (compute passes).</summary>
     void BindComputePipeline(GpuComputePipeline pipeline);
 
@@ -294,8 +368,19 @@ internal interface ICommandEncoder
 /// <param name="Sampler">Its sampler on the portable tier's unit (default: the texture's own).</param>
 /// <param name="Buffer">A storage buffer.</param>
 /// <param name="Write">The buffer is written (compute).</param>
-internal readonly record struct HeapUse(GpuTexture Texture = default, GpuSampler Sampler = default, GpuBuffer Buffer = default, bool Write = false)
+/// <param name="Structure">A top level traced by ray queries (M23b B1).</param>
+internal readonly record struct HeapUse(GpuTexture Texture = default, GpuSampler Sampler = default, GpuBuffer Buffer = default, bool Write = false,
+    GpuAccelerationStructure Structure = default)
 {
+    /// <summary>
+    /// A top level that ray queries trace (M23b B1; through its address in push constants, <c>yetiPushTlas</c>): the frame
+    /// recorder declares it an <see cref="GraphUsage.AccelerationStructureRead"/> of the pass when the frame builds it.
+    /// </summary>
+    public static HeapUse Traced(GpuAccelerationStructure structure) => new(Structure: structure);
+
+    /// <summary>Whether it names an acceleration structure.</summary>
+    public bool IsStructure => !Structure.IsNull;
+
     /// <summary>A texture sampled (with <paramref name="sampler"/>, or its own sampling).</summary>
     public static HeapUse Sampled(GpuTexture texture, GpuSampler sampler = default) => new(texture, sampler);
 
@@ -435,6 +520,20 @@ internal interface ICommandListV2
     /// M23 A7). Only with <see cref="GpuFeatures2.DrawIndirectCount"/>.
     /// </summary>
     void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws);
+
+    /// <summary>
+    /// Builds or refits a bottom level in the open compute pass (<see cref="ICommandEncoder.BuildBottomLevel"/>; M23b B1).
+    /// Only with <see cref="GpuFeatures2.RayQuery"/>.
+    /// </summary>
+    void BuildBottomLevel(GpuAccelerationStructure structure, bool update = false) =>
+        throw new NotSupportedException("Acceleration structures are the full tier's (GpuFeatures2.RayQuery).");
+
+    /// <summary>
+    /// Builds or refits a top level in the open compute pass (<see cref="ICommandEncoder.BuildTopLevel"/>; M23b B1). Only
+    /// with <see cref="GpuFeatures2.RayQuery"/>.
+    /// </summary>
+    void BuildTopLevel(GpuAccelerationStructure structure, BufferSlice instances, int count, bool update = false) =>
+        throw new NotSupportedException("Acceleration structures are the full tier's (GpuFeatures2.RayQuery).");
 }
 
 /// <summary>

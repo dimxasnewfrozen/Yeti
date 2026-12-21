@@ -304,6 +304,16 @@ internal sealed partial class RenderGraph
         Error(GraphRule.UndeclaredResource, _passes[_currentPass].Name, $"{what} binds '{_resources[owner].Name}', which the pass didn't declare.");
     }
 
+    /// <summary>
+    /// <see cref="CheckDeclared(GpuBuffer, string)"/> for an acceleration structure: through its storage buffer, the
+    /// identity the graph knows it by (M23b B1).
+    /// </summary>
+    internal void CheckDeclaredStructure(GpuAccelerationStructure structure, string what)
+    {
+        if (structure.IsNull || _currentPass < 0 || _context.Device is not { } device) return;
+        CheckDeclared(device.StorageOf(structure), what);
+    }
+
     private bool DeclaresIn(int pass, int resource)
     {
         var p = _passes[pass];
@@ -383,6 +393,9 @@ internal sealed class GraphContext
     /// <summary>The device's v2 conventions.</summary>
     public GpuConventions2 Conventions { get; private set; }
 
+    /// <summary>The device the graph runs on (null between passes).</summary>
+    internal IGpuDevice2? Device { get; private set; }
+
     /// <summary>The render pass's target size (1×1 outside render passes).</summary>
     public int Width { get; private set; } = 1;
 
@@ -422,6 +435,7 @@ internal sealed class GraphContext
         Kind = kind;
         Tier = device.Caps2.Tier;
         Conventions = device.Conventions2;
+        Device = device;
         Width = Height = 1;
         FlippedCopy = false;
     }
@@ -436,5 +450,6 @@ internal sealed class GraphContext
     {
         _encoder = null;
         _island = null;
+        Device = null;
     }
 }

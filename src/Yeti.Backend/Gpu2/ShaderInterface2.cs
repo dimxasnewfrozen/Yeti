@@ -192,7 +192,8 @@ internal static partial class ShaderInterface2
         if (target == ShaderTarget2.Full)
         {
             var stageDefine = stage == ShaderStage.Vertex ? "#define YETI_VERTEX 1\n" : "#define YETI_FRAGMENT 1\n";
-            var text = FullHeader + stageDefine + Defines(defines) + Prelude(ShaderTarget2.Full, compute: false) + "#line 1 0\n" + body;
+            var text = FullHeader + RayQueryHeader(defines) + stageDefine + Defines(defines) + Prelude(ShaderTarget2.Full, compute: false) + RayQueryPrelude(defines)
+                + "#line 1 0\n" + body;
             text = ShaderPreprocessor.ExpandIncludes(text, resolve, lineDirectives: true);
             return stage == ShaderStage.Vertex ? ShaderPreprocessor.AssignLocations(text) : text;
         }
@@ -223,7 +224,8 @@ internal static partial class ShaderInterface2
         var body = StripVersion(source);
         if (target == ShaderTarget2.Full)
         {
-            var text = FullHeader + "#define YETI_COMPUTE 1\n" + Defines(defines) + Prelude(ShaderTarget2.Full, compute: true) + "#line 1 0\n" + body;
+            var text = FullHeader + RayQueryHeader(defines) + "#define YETI_COMPUTE 1\n" + Defines(defines) + Prelude(ShaderTarget2.Full, compute: true)
+                + RayQueryPrelude(defines) + "#line 1 0\n" + body;
             return ShaderPreprocessor.ExpandIncludes(text, resolve, lineDirectives: true);
         }
         var portable = "#version 450\n" + PortableDefines + Defines(defines) + Prelude(ShaderTarget2.Portable, compute: true, HeapBuffers(defines)) + "#line 1 0\n" + body;
@@ -237,6 +239,28 @@ internal static partial class ShaderInterface2
     private static string StripVersion(string source) => VersionRegex().Replace(source, "", 1);
 
     private static string Defines(string defines) => defines.Length == 0 || defines.EndsWith('\n') ? defines : defines + "\n";
+
+    /// <summary>
+    /// Whether a full-tier program traces rays (M23b B1): its defines hold <c>#define YETI_RAY_QUERY 1</c>, which enables
+    /// <c>GL_EXT_ray_query</c> and the <c>yetiPushTlas</c> helper. Needs <see cref="GpuFeatures2.RayQuery"/>; the
+    /// portable tier has no ray queries.
+    /// </summary>
+    public static bool TracesRays(string defines) => RayQueryRegex().IsMatch(defines);
+
+    /// <summary>The extension line a ray-query program needs, right after the version and the interface's own extensions.</summary>
+    private static string RayQueryHeader(string defines) => TracesRays(defines) ? "#extension GL_EXT_ray_query : require\n" : "";
+
+    /// <summary>
+    /// The ray-query helpers (M23b B1): <c>yetiPushTlas(word)</c> is the top level whose device address is in push words
+    /// <c>word</c> and <c>word + 1</c> (<see cref="IGpuDevice2.DeviceAddressOf(GpuAccelerationStructure)"/>; no descriptor:
+    /// the address converts to the structure, <c>OpConvertUToAccelerationStructureKHR</c>).
+    /// </summary>
+    private static string RayQueryPrelude(string defines) => TracesRays(defines)
+        ? "#define yetiPushTlas(word) accelerationStructureEXT(yetiPushAddress(word))\n#define yetiTlas(address) accelerationStructureEXT(address)\n"
+        : "";
+
+    [GeneratedRegex(@"^[ \t]*#[ \t]*define[ \t]+YETI_RAY_QUERY\b", RegexOptions.Multiline)]
+    private static partial Regex RayQueryRegex();
 
     [GeneratedRegex(@"^[ \t]*#[ \t]*define[ \t]+YETI_HEAP_BUFFERS[ \t]+(\d+)", RegexOptions.Multiline)]
     private static partial Regex HeapBuffersRegex();

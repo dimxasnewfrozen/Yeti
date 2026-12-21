@@ -386,6 +386,11 @@ internal sealed class PortableGpuDevice : IGpuDevice2
                     _heapTextures[_heapTextureCount++] = use;
                     continue;
                 }
+                if (use.IsStructure)
+                {
+                    owner.Report(GpuRule.UnsupportedFeature, "a traced acceleration structure on the portable tier (it has none; GpuFeatures2.RayQuery).");
+                    continue;
+                }
                 if (use.Buffer.IsNull) continue;
                 if (owner.V1 is RecordingDevice recording && !recording.IsValid(use.Buffer))
                     recording.Report(GpuRule.StaleHeapIndex, $"UseHeap names a destroyed or stale buffer (0x{use.Buffer.Value:X8}): its heap index is stale.");

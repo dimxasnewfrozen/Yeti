@@ -90,6 +90,24 @@ internal enum GraphUsage : byte
 
     /// <summary>Written in any way by a v1 island.</summary>
     IslandWrite,
+
+    /// <summary>
+    /// A buffer an acceleration-structure build reads (M23b B1): a bottom level's vertex or index buffer, a top level's
+    /// instances. Compute passes.
+    /// </summary>
+    AccelerationStructureInput,
+
+    /// <summary>
+    /// An acceleration structure built, refitted or compacted into (M23b B1; its storage, <see cref="IGpuDevice2.StorageOf"/>).
+    /// Compute passes.
+    /// </summary>
+    AccelerationStructureWrite,
+
+    /// <summary>
+    /// An acceleration structure traced by ray queries (compute and render passes), or read by a build in a compute pass
+    /// (a top level's bottom levels).
+    /// </summary>
+    AccelerationStructureRead,
 }
 
 /// <summary>Pipeline stages, backend-agnostic: the synchronization2 stages the graph's barriers name (the native device maps them one to one).</summary>
@@ -128,6 +146,9 @@ internal enum GraphStage
 
     /// <summary>Every stage (what the v1 world around the graph may do).</summary>
     AllCommands = 1 << 9,
+
+    /// <summary>Acceleration-structure builds, updates and copies (M23b B1).</summary>
+    AccelerationStructureBuild = 1 << 10,
 }
 
 /// <summary>Memory accesses, backend-agnostic (synchronization2 access flags).</summary>
@@ -182,8 +203,17 @@ internal enum GraphAccess
     /// <summary>Any write.</summary>
     MemoryWrite = 1 << 14,
 
+    /// <summary>Acceleration-structure reads: ray queries, and builds reading bottom levels or a source to update or copy (M23b B1).</summary>
+    AccelerationStructureRead = 1 << 15,
+
+    /// <summary>Acceleration-structure writes: builds, updates and copies (M23b B1).</summary>
+    AccelerationStructureWrite = 1 << 16,
+
+    /// <summary>Shader reads of any kind: what an acceleration-structure build's reads of its input buffers are (M23b B1).</summary>
+    ShaderRead = 1 << 17,
+
     /// <summary>Every write access above.</summary>
-    AnyWrite = ShaderStorageWrite | ColorAttachmentWrite | DepthStencilWrite | TransferWrite | MemoryWrite,
+    AnyWrite = ShaderStorageWrite | ColorAttachmentWrite | DepthStencilWrite | TransferWrite | MemoryWrite | AccelerationStructureWrite,
 }
 
 /// <summary>Image layouts, backend-agnostic (the native device maps them to <c>VkImageLayout</c>; the portable tier has none).</summary>
@@ -282,7 +312,7 @@ internal static class GraphLayouts
 
     /// <summary>Whether <paramref name="usage"/> writes the resource.</summary>
     public static bool Writes(GraphUsage usage) => usage is GraphUsage.StorageWrite or GraphUsage.ColorAttachment or GraphUsage.DepthAttachment
-        or GraphUsage.Resolve or GraphUsage.CopyDestination or GraphUsage.IslandWrite;
+        or GraphUsage.Resolve or GraphUsage.CopyDestination or GraphUsage.IslandWrite or GraphUsage.AccelerationStructureWrite;
 
     /// <summary>
     /// The stages, accesses and layout of <paramref name="usage"/> in a pass of <paramref name="kind"/>, for a texture
@@ -313,6 +343,12 @@ internal static class GraphLayouts
             GraphUsage.Indirect => (GraphStage.DrawIndirect, GraphAccess.IndirectRead, resting),
             GraphUsage.Uniform => (shaders, GraphAccess.UniformRead, resting),
             GraphUsage.IslandRead => (GraphStage.AllCommands, GraphAccess.MemoryRead, resting),
+            // M23b B1: builds read their inputs as shader reads in the build stage; a structure written is also read (an
+            // update's source); ray queries read in the pass's shader stages, a build reads bottom levels in its own stage.
+            GraphUsage.AccelerationStructureInput => (GraphStage.AccelerationStructureBuild, GraphAccess.ShaderRead, resting),
+            GraphUsage.AccelerationStructureWrite => (GraphStage.AccelerationStructureBuild,
+                GraphAccess.AccelerationStructureWrite | GraphAccess.AccelerationStructureRead, resting),
+            GraphUsage.AccelerationStructureRead => (shaders | GraphStage.AccelerationStructureBuild, GraphAccess.AccelerationStructureRead, resting),
             _ => (GraphStage.AllCommands, GraphAccess.MemoryRead | GraphAccess.MemoryWrite, resting), // IslandWrite
         };
     }
