@@ -26,6 +26,8 @@
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+    <!-- M23 A7: test meshes for the meshlet builder. -->
+    <Compile Include="../Shared/MeshletTestMeshes.cs" Link="Shared/MeshletTestMeshes.cs" />
     <!-- The samples' window-size and backend flags. -->
     <Compile Include="../../samples/Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
     <!-- M19: the samples' golden-screenshot flag. -->

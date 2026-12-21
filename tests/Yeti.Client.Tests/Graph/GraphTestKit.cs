@@ -171,6 +171,9 @@ internal sealed class RecordingDevice2 : IGpuDevice2
         public void DrawIndexed(int indexCount, int instanceCount = 1, int firstIndex = 0, int baseVertex = 0, int firstInstance = 0) => owner.Log.Add("draw indexed");
         public void DrawIndirect(BufferSlice args, int drawCount = 1) => owner.Log.Add("draw indirect");
         public void DrawIndexedIndirect(BufferSlice args, int drawCount = 1) => owner.Log.Add("draw indexed indirect");
+        public void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1) => owner.Log.Add($"draw mesh tasks {groupsX}x{groupsY}x{groupsZ}");
+        public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws) =>
+            owner.Log.Add($"draw indexed indirect count {args.Buffer.Value} {count.Buffer.Value}@{count.Offset} max {maxDraws}");
         public void BindComputePipeline(GpuComputePipeline pipeline) => owner.Log.Add("compute pipeline");
         public void Dispatch(int groupsX, int groupsY = 1, int groupsZ = 1) => owner.Log.Add("dispatch");
         public void DispatchIndirect(BufferSlice args) => owner.Log.Add("dispatch indirect");

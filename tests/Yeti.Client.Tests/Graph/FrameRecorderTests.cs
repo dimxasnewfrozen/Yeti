@@ -458,6 +458,56 @@ public class FrameRecorderTests
         Assert.False(pool.Destroy(handle, 8)); // destroying twice stays harmless
     }
 
+    /// <summary>
+    /// M23 A7: the meshlet draws record and replay through the graph: a mesh-shader draw as the encoder's DrawMeshTasks, and
+    /// a draw count an earlier compute pass wrote, with its commands, as indirect reads behind an indirect barrier. The
+    /// portable tier (no mesh shaders, no draw counts) refuses both.
+    /// </summary>
+    [Fact]
+    public void Meshlet_draws_replay_on_the_full_tier_with_their_counts_as_indirect_reads()
+    {
+        var s = Make();
+        var args = s.Device.CreateBuffer(new BufferDesc(64, BufferUsage.Storage | BufferUsage.Indirect, Name: "commands"));
+        var count = s.Device.CreateBuffer(new BufferDesc(16, BufferUsage.Storage | BufferUsage.Indirect, Name: "count"));
+        var v2 = new RecordingDevice2(s.Device) { Caps2 = GraphTestKit.Full with { Features = GraphTestKit.Full.Features | GpuFeatures2.MeshShaders | GpuFeatures2.DrawIndirectCount } };
+        var recorder = new FrameRecorder(v2);
+        var cmd = s.Device.BeginFrame(64, 64)!;
+        recorder.Begin(cmd);
+        var reflection = s.Device.Reflect(s.Kernel);
+        recorder.BeginComputePass([StorageBinding.Of(0, args), StorageBinding.Of(1, count)], "cull");
+        recorder.BindComputePipeline(s.Compute);
+        recorder.BindStorage([StorageBinding.Of(3, s.Input)]);
+        recorder.PushUniforms(new UniformWriter(s.Kernel, reflection, new byte[reflection.BlockSize]).Done());
+        recorder.Dispatch(4);
+        recorder.EndComputePass();
+        recorder.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(s.Color), new DepthAttachment(s.Depth), Name: "meshlets"));
+        recorder.BindPipeline(s.Lights);
+        recorder.DrawIndexedIndirectCount(new BufferSlice(args, 0, 64), new BufferSlice(count, 4, 4), 3);
+        recorder.DrawMeshTasks(5, 2);
+        recorder.EndRenderPass();
+        recorder.Execute();
+        s.Device.EndFrame(cmd);
+
+        Assert.True(recorder.LastFrameUsedGraph, string.Join("; ", recorder.Graph.Errors));
+        var pass = recorder.Graph.DescribePass(1);
+        Assert.Contains("Indirect:#", pass, StringComparison.Ordinal);
+        Assert.Equal(2, recorder.Graph.BarriersBefore(1).ToArray().Count(b => b.IsBuffer && (b.SrcAccess & GraphAccess.ShaderStorageWrite) != 0
+            && (b.DstAccess & GraphAccess.IndirectRead) != 0 && (b.DstStage & GraphStage.DrawIndirect) != 0));
+        Assert.Contains($"draw indexed indirect count {args.Value} {count.Value}@4 max 3", v2.Log);
+        Assert.Contains("draw mesh tasks 5x2x1", v2.Log);
+
+        // The portable tier has neither.
+        var portable = new FrameRecorder(new RecordingDevice2(s.Device) { Caps2 = GraphTestKit.Full with { Tier = GpuTier.Portable, Features = GpuFeatures2.Compute } });
+        var cmd2 = s.Device.BeginFrame(64, 64)!;
+        portable.Begin(cmd2);
+        portable.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(s.Color), Name: "portable"));
+        Assert.Throws<NotSupportedException>(() => portable.DrawMeshTasks(1));
+        Assert.Throws<NotSupportedException>(() => portable.DrawIndexedIndirectCount(new BufferSlice(args, 0, 64), new BufferSlice(count, 0, 4), 3));
+        portable.EndRenderPass();
+        portable.Execute();
+        s.Device.EndFrame(cmd2);
+    }
+
     [Fact]
     public void A_dispatch_with_arguments_an_earlier_pass_wrote_gets_an_indirect_barrier_on_the_full_tier()
     {

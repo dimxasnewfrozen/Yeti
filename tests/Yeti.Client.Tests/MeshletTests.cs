@@ -1,0 +1,206 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Yeti.Backend;
+using Yeti.Graphics;
+using Yeti.Tests.Shared;
+
+namespace Yeti.Client.Tests;
+
+/// <summary>
+/// M23 A7 (D-077): the CPU side of GPU-driven meshlets, with no GPU. The load-time builder covers every triangle once
+/// with its winding, within the mesh shader's limits, with bounds that contain the vertices and cones that are
+/// conservative; the meshlet buffer's layout is what yeti_meshlet.glsl reads; the culling reference never culls a meshlet
+/// that has a vertex inside the frustum or a triangle facing the camera; and meshlets are only made where a device draws
+/// them.
+/// </summary>
+public class MeshletTests
+{
+    private static MeshData Grid(int cells)
+    {
+        var (positions, indices) = MeshletTestMeshes.Grid(cells, wave: 0.4f);
+        return new MeshData
+        {
+            VertexCount = positions.Length / 3,
+            TriangleCount = indices.Length / 3,
+            Vertices = positions,
+            Indices = [.. indices.Select(i => (ushort)i)],
+        };
+    }
+
+    private static Vector3 Position(MeshData mesh, uint v) => new(mesh.Vertices![v * 3], mesh.Vertices[v * 3 + 1], mesh.Vertices[v * 3 + 2]);
+
+    private static IEnumerable<(Vector3 A, Vector3 B, Vector3 C)> Triangles(MeshletData data, MeshletRecord m, MeshData mesh)
+    {
+        for (var t = 0u; t < m.TriangleCount; t++)
+        {
+            var packed = data.Triangles[m.TriangleOffset + t];
+            yield return (Position(mesh, data.Vertices[m.VertexOffset + (packed & 0xFF)]), Position(mesh, data.Vertices[m.VertexOffset + (packed >> 8 & 0xFF)]),
+                Position(mesh, data.Vertices[m.VertexOffset + (packed >> 16 & 0xFF)]));
+        }
+    }
+
+    [Fact]
+    public void The_load_time_builder_covers_every_triangle_once_with_its_winding_within_the_limits()
+    {
+        var mesh = Grid(30);
+        var data = Graphics.MeshletBuilder.Build(mesh)!;
+        Assert.False(data.Imported);
+        Assert.True(data.Validate(mesh.VertexCount, out var problem), problem);
+        Assert.Equal(mesh.TriangleCount, data.Triangles.Length);
+        var seen = new HashSet<(uint, uint, uint)>();
+        foreach (var m in data.Meshlets)
+        {
+            Assert.InRange(m.VertexCount, 3u, (uint)Graphics.MeshletBuilder.MaxVertices);
+            Assert.InRange(m.TriangleCount, 1u, (uint)Graphics.MeshletBuilder.MaxTriangles);
+            for (var t = 0u; t < m.TriangleCount; t++)
+            {
+                var packed = data.Triangles[m.TriangleOffset + t];
+                var (a, b, c) = (data.Vertices[m.VertexOffset + (packed & 0xFF)], data.Vertices[m.VertexOffset + (packed >> 8 & 0xFF)],
+                    data.Vertices[m.VertexOffset + (packed >> 16 & 0xFF)]);
+                Assert.True(seen.Add(a <= b && a <= c ? (a, b, c) : b <= a && b <= c ? (b, c, a) : (c, a, b)));
+            }
+        }
+        for (var t = 0; t < mesh.TriangleCount; t++)
+        {
+            uint a = mesh.Indices![t * 3], b = mesh.Indices[t * 3 + 1], c = mesh.Indices[t * 3 + 2];
+            Assert.Contains(a <= b && a <= c ? (a, b, c) : b <= a && b <= c ? (b, c, a) : (c, a, b), seen);
+        }
+        // Deterministic: the same mesh gives the same meshlets.
+        var again = Graphics.MeshletBuilder.Build(mesh)!;
+        Assert.Equal(MemoryMarshal.AsBytes(data.Meshlets.AsSpan()).ToArray(), MemoryMarshal.AsBytes(again.Meshlets.AsSpan()).ToArray());
+        Assert.Equal(data.Vertices, again.Vertices);
+        Assert.Equal(data.Triangles, again.Triangles);
+    }
+
+    [Fact]
+    public void Bounds_contain_the_vertices_and_a_cone_never_hides_a_triangle_that_faces_the_camera()
+    {
+        var mesh = Grid(24);
+        var data = Graphics.MeshletBuilder.Build(mesh)!;
+        var cameras = new List<Vector3>();
+        for (var i = 0; i < 64; i++) cameras.Add(new Vector3(MathF.Sin(i * 1.3f) * 30, MathF.Cos(i * 0.7f) * 20, MathF.Sin(i * 0.37f + 1) * 30) + new Vector3(12, 0, 12));
+        var culledSome = false;
+        foreach (var m in data.Meshlets)
+        {
+            for (var v = 0u; v < m.VertexCount; v++)
+                Assert.True(Vector3.Distance(Position(mesh, data.Vertices[m.VertexOffset + v]), m.Center) <= m.Radius * 1.0001f + 1e-5f);
+            foreach (var camera in cameras)
+            {
+                if (!MeshletCulling.Backfacing(m, camera)) continue;
+                culledSome = true;
+                foreach (var (a, b, c) in Triangles(data, m, mesh))
+                {
+                    var normal = Vector3.Cross(b - a, c - a);
+                    Assert.True(Vector3.Dot(normal, camera - a) <= 1e-4f, $"a culled meshlet has a triangle facing {camera}");
+                }
+            }
+        }
+        Assert.True(culledSome, "the cones culled nothing from below");
+    }
+
+    [Fact]
+    public void The_frustum_test_never_culls_a_meshlet_with_a_vertex_in_view()
+    {
+        var mesh = Grid(24);
+        var data = Graphics.MeshletBuilder.Build(mesh)!;
+        var view = RaylibMath.Load(Matrix4x4.CreateLookAt(new Vector3(12, 3, 12), new Vector3(24, 0, 14), Vector3.UnitY)); // inside, looking along +x
+        var projection = RaylibMath.Load(Matrix4x4.CreatePerspectiveFieldOfView(0.5f, 1.5f, 0.1f, 100f));
+        var world = Matrix4x4.CreateScale(1.2f, 0.8f, 1.1f) * Matrix4x4.CreateRotationY(0.3f);
+        var (_, mvp, _) = RaylibMath.MeshMatrices(Matrix4x4.Transpose(world), view, projection, false); // as a draw record's mvp
+        int culled = 0, kept = 0;
+        foreach (var m in data.Meshlets)
+        {
+            if (!MeshletCulling.OutsideFrustum(mvp, new Vector4(m.Center, m.Radius)))
+            {
+                kept++;
+                continue;
+            }
+            culled++;
+            for (var v = 0u; v < m.VertexCount; v++)
+            {
+                var p = Position(mesh, data.Vertices[m.VertexOffset + v]);
+                // Column vectors: clip = mvp · (p, 1).
+                var clip = new Vector4(
+                    mvp.M11 * p.X + mvp.M12 * p.Y + mvp.M13 * p.Z + mvp.M14,
+                    mvp.M21 * p.X + mvp.M22 * p.Y + mvp.M23 * p.Z + mvp.M24,
+                    mvp.M31 * p.X + mvp.M32 * p.Y + mvp.M33 * p.Z + mvp.M34,
+                    mvp.M41 * p.X + mvp.M42 * p.Y + mvp.M43 * p.Z + mvp.M44);
+                var inside = clip.W > 0 && MathF.Abs(clip.X) <= clip.W && MathF.Abs(clip.Y) <= clip.W && MathF.Abs(clip.Z) <= clip.W;
+                Assert.False(inside, $"a culled meshlet has vertex {p} in view");
+            }
+        }
+        Assert.True(culled > 0 && kept > 0, $"{culled} culled, {kept} kept: the view should cut the grid");
+    }
+
+    [Fact]
+    public void The_camera_in_object_space_matches_the_inverse_model_transform()
+    {
+        var eye = new Vector3(3, 4, -5);
+        var view = RaylibMath.Load(Matrix4x4.CreateLookAt(eye, Vector3.Zero, Vector3.UnitY));
+        var world = Matrix4x4.CreateScale(2f) * Matrix4x4.CreateRotationY(0.8f) * Matrix4x4.CreateTranslation(1, 2, 3);
+        var model = RaylibMath.Load(world);
+        Matrix4x4.Invert(world, out var inverse);
+        var expected = Vector3.Transform(eye, inverse);
+        Assert.True(Vector3.Distance(expected, MeshletCulling.CameraInObject(view, model)) < 1e-4f);
+        Assert.True(MeshletCulling.KeepsWinding(model));
+        Assert.False(MeshletCulling.KeepsWinding(RaylibMath.Load(Matrix4x4.CreateScale(-1, 1, 1))));
+    }
+
+    [Fact]
+    public void The_meshlet_buffer_has_the_layout_the_shaders_read()
+    {
+        var mesh = Grid(12);
+        mesh.TexCoords = new float[mesh.VertexCount * 2];
+        mesh.Colors = new byte[mesh.VertexCount * 4];
+        for (var i = 0; i < mesh.TexCoords.Length; i++) mesh.TexCoords[i] = i * 0.5f;
+        for (var i = 0; i < mesh.Colors.Length; i++) mesh.Colors[i] = (byte)i;
+        var data = Graphics.MeshletBuilder.Build(mesh)!;
+        var words = MeshletBuffer.Build(mesh, data, meshIndices: true);
+        Assert.Equal((uint)data.Meshlets.Length, words[MeshletBuffer.Count]);
+        Assert.Equal((uint)mesh.VertexCount, words[MeshletBuffer.VertexCount]);
+        Assert.Equal((uint)MeshletBuffer.HeaderWords, words[MeshletBuffer.Records]);
+        Assert.Equal(MeshletBuffer.None, words[MeshletBuffer.Normals]);
+        Assert.Equal(MeshletBuffer.None, words[MeshletBuffer.Tangents]);
+        // Record k, word 9: the triangle offset; 10 and 11 the counts.
+        var record = (int)words[MeshletBuffer.Records] + 3 * MeshletBuffer.RecordWords;
+        Assert.Equal(data.Meshlets[3].TriangleOffset, words[record + 9]);
+        Assert.Equal(data.Meshlets[3].VertexCount, words[record + 10]);
+        Assert.Equal(BitConverter.SingleToUInt32Bits(data.Meshlets[3].Radius), words[record + 3]);
+        Assert.Equal(data.Vertices[5], words[words[MeshletBuffer.VertexIndices] + 5]);
+        Assert.Equal(data.Triangles[7], words[words[MeshletBuffer.Triangles] + 7]);
+        Assert.Equal(BitConverter.SingleToUInt32Bits(mesh.Vertices![10]), words[words[MeshletBuffer.Positions] + 10]);
+        Assert.Equal(BitConverter.SingleToUInt32Bits(mesh.TexCoords[9]), words[words[MeshletBuffer.TexCoords] + 9]);
+        Assert.Equal(0x07060504u, words[words[MeshletBuffer.Colors] + 1]);
+        // The fallback's mesh indices: meshlet triangle t as three mesh vertices, from the meshlet's triangle offset × 3.
+        var m = data.Meshlets[2];
+        var packed = data.Triangles[m.TriangleOffset];
+        Assert.Equal(data.Vertices[m.VertexOffset + (packed >> 8 & 0xFF)], words[words[MeshletBuffer.MeshIndices] + m.TriangleOffset * 3 + 1]);
+        Assert.Equal(words.Length, (int)words[MeshletBuffer.MeshIndices] + data.Triangles.Length * 3);
+    }
+
+    [Fact]
+    public void Imported_meshlets_validate_against_their_mesh()
+    {
+        var mesh = Grid(8);
+        var data = Graphics.MeshletBuilder.Build(mesh)!;
+        Assert.True(data.Validate(mesh.VertexCount, out _));
+        Assert.False(data.Validate(mesh.VertexCount - 1, out var problem));
+        Assert.Contains("past the mesh", problem, StringComparison.Ordinal);
+        var broken = new MeshletData([data.Meshlets[0] with { TriangleCount = 999 }], data.Vertices, data.Triangles, 64, 124, imported: true);
+        Assert.False(broken.Validate(mesh.VertexCount, out _));
+    }
+
+    [Fact]
+    public void Meshlets_are_made_only_where_a_device_draws_them()
+    {
+        var device = new RecordingDevice(); // a v1 device: the portable tier
+        Assert.False(GpuInterop.MeshletsSupported(device));
+        var settings = new MeshletRendering();
+        Assert.Equal(MeshletRenderingMode.Auto, settings.Mode);
+        Assert.Equal(256, settings.MinTriangles);
+        Assert.True(settings.Enabled || MeshletRendering.SwitchedOff);
+        settings.Mode = MeshletRenderingMode.Off;
+        Assert.False(settings.Enabled);
+        Assert.Throws<ArgumentOutOfRangeException>(() => settings.MinTriangles = -1);
+    }
+}

@@ -243,6 +243,11 @@ internal sealed class ClientRunner : IAppRunner
         app.Log.LogInformation("Bindless heap and shader interface v2 self-test on {Device} ({Tier} tier, {HeapTextures} heap textures): {Verdict}\n{Report}",
             device.Name, v2.Caps2.Tier, v2.Caps2.HeapTextures, bindless.Passed ? "PASS" : "FAIL", bindless.Report);
         if (!bindless.Passed) Environment.ExitCode = 1;
+        // M23 A7 (D-077): the GPU-driven meshlet paths: task and mesh shaders, draw counts from buffers (full tier).
+        var meshlets = MeshletSelfTest.Execute(v2, _window.Width, _window.Height);
+        app.Log.LogInformation("Meshlet self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
+            device.Name, v2.Caps2.Tier, v2.Caps2.Features, meshlets.Passed ? "PASS" : "FAIL", meshlets.Report);
+        if (!meshlets.Passed) Environment.ExitCode = 1;
     }
 
     /// <summary>
