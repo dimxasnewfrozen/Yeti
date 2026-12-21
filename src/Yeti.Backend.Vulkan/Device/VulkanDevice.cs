@@ -352,7 +352,8 @@ internal sealed unsafe class VulkanDevice : IDisposable
             scalarBlockLayout = f.ScalarBlockLayout,
             uniformBufferStandardLayout = true, // M23b B0a: baseline (std430 draw records as uniforms)
         };
-        var f13 = new VkPhysicalDeviceVulkan13Features { dynamicRendering = true, synchronization2 = true, maintenance4 = true };
+        // M23b B2: demote (core and required in 1.3) keeps ray-traced shadows' cut-out pixels in their quads.
+        var f13 = new VkPhysicalDeviceVulkan13Features { dynamicRendering = true, synchronization2 = true, maintenance4 = true, shaderDemoteToHelperInvocation = true };
         var mesh = new VkPhysicalDeviceMeshShaderFeaturesEXT { taskShader = true, meshShader = true };
         var accel = new VkPhysicalDeviceAccelerationStructureFeaturesKHR { accelerationStructure = true };
         var rayQuery = new VkPhysicalDeviceRayQueryFeaturesKHR { rayQuery = true };

@@ -192,7 +192,7 @@ internal static partial class ShaderInterface2
         if (target == ShaderTarget2.Full)
         {
             var stageDefine = stage == ShaderStage.Vertex ? "#define YETI_VERTEX 1\n" : "#define YETI_FRAGMENT 1\n";
-            var text = FullHeader + RayQueryHeader(defines) + stageDefine + Defines(defines) + Prelude(ShaderTarget2.Full, compute: false) + RayQueryPrelude(defines)
+            var text = FullHeader + RayQueryHeader(defines, fragment: stage == ShaderStage.Fragment) + stageDefine + Defines(defines) + Prelude(ShaderTarget2.Full, compute: false) + RayQueryPrelude(defines)
                 + "#line 1 0\n" + body;
             text = ShaderPreprocessor.ExpandIncludes(text, resolve, lineDirectives: true);
             return stage == ShaderStage.Vertex ? ShaderPreprocessor.AssignLocations(text) : text;
@@ -247,8 +247,15 @@ internal static partial class ShaderInterface2
     /// </summary>
     public static bool TracesRays(string defines) => RayQueryRegex().IsMatch(defines);
 
-    /// <summary>The extension line a ray-query program needs, right after the version and the interface's own extensions.</summary>
-    private static string RayQueryHeader(string defines) => TracesRays(defines) ? "#extension GL_EXT_ray_query : require\n" : "";
+    /// <summary>
+    /// The extension lines a ray-query program needs, right after the version and the interface's own extensions; a
+    /// fragment stage also gets <c>GL_EXT_demote_to_helper_invocation</c> (M23b B2: <c>demote</c> and
+    /// <c>helperInvocationEXT</c>, core in Vulkan 1.3), so a cut-out pixel stays in its quad for the derivatives that
+    /// filter ray-traced shadows.
+    /// </summary>
+    private static string RayQueryHeader(string defines, bool fragment = false) => !TracesRays(defines) ? ""
+        : fragment ? "#extension GL_EXT_ray_query : require\n#extension GL_EXT_demote_to_helper_invocation : require\n"
+        : "#extension GL_EXT_ray_query : require\n";
 
     /// <summary>
     /// The ray-query helpers (M23b B1): <c>yetiPushTlas(word)</c> is the top level whose device address is in push words
