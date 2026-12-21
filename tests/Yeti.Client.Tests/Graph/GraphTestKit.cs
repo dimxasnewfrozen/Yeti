@@ -133,11 +133,20 @@ internal sealed class RecordingDevice2 : IGpuDevice2
 
     public ulong DeviceAddressOf(GpuBuffer buffer) => 0;
 
-    public ShaderResult CreateShader2(in ShaderDesc2 desc) => throw new NotSupportedException();
+    /// <summary>The v2 programs made (M23 A6c: the recording device compiles nothing; a v2 program is an empty v1 one).</summary>
+    public HashSet<GpuShader> Programs2 { get; } = [];
+
+    public ShaderResult CreateShader2(in ShaderDesc2 desc)
+    {
+        var result = Recording.CreateShader(new ShaderDesc("void main() {}", "void main() {}", desc.Name));
+        Programs2.Add(result.Shader);
+        return result;
+    }
 
     public ShaderResult CreateComputeShader2(in ComputeShaderDesc2 desc) => throw new NotSupportedException();
 
-    public GpuPipeline GetPipeline2(in PipelineDesc desc) => throw new NotSupportedException();
+    public GpuPipeline GetPipeline2(in PipelineDesc desc) =>
+        Programs2.Contains(desc.Shader) ? Recording.GetPipeline(desc) : throw new ArgumentException("GetPipeline2 needs a v2 program.", nameof(desc));
 
     public GpuComputePipeline GetComputePipeline2(in ComputePipelineDesc desc) => throw new NotSupportedException();
 
@@ -154,7 +163,7 @@ internal sealed class RecordingDevice2 : IGpuDevice2
         public void BindTextures(ReadOnlySpan<TextureBinding> textures) => owner.Log.Add($"textures {textures.Length}");
         public void BindStorage(ReadOnlySpan<StorageBinding> storage) => owner.Log.Add($"storage {storage.Length}");
         public void PushUniforms(UniformBlock block) => owner.Log.Add("uniforms");
-        public void PushConstants(ReadOnlySpan<byte> data, int offset = 0) => owner.Log.Add($"push {offset} {data.Length}");
+        public void PushConstants(ReadOnlySpan<byte> data, int offset = 0) => owner.Log.Add($"push {offset} {data.Length} {Convert.ToHexString(data)}");
         public void SetFrameConstants(in FrameConstants constants) => owner.Log.Add("frame constants");
         public void UseHeap(ReadOnlySpan<HeapUse> uses) => owner.Log.Add($"heap {uses.Length}");
         public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0) => owner.Log.Add("draw");

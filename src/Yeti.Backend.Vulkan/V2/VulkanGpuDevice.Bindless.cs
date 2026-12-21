@@ -178,6 +178,43 @@ internal sealed unsafe partial class VulkanGpuDevice
         return GetComputePipeline(desc);
     }
 
+    /// <inheritdoc />
+    /// <remarks>Cached per texture (its sampling changes rarely: <see cref="SetTextureSampler"/> forgets it).</remarks>
+    public HeapIndex SamplerHeapIndexOf(GpuTexture texture)
+    {
+        if (!_textures.TryGet(texture.Value, out var t)) return new HeapIndex(0);
+        if (!t.SamplerHeap.IsValid) t.SamplerHeap = HeapIndexOf(GetSampler(t.Sampler));
+        return t.SamplerHeap;
+    }
+
+    // ------------------------------------------------------------------ ICommandListV2, ITransientMemory (M23 A6c)
+
+    /// <inheritdoc />
+    /// <remarks>The native device draws v2 programs in any of its passes (a frame drawn straight, without the graph).</remarks>
+    public bool DrawsV2 => true;
+
+    /// <inheritdoc />
+    public IGpuDevice2 Device2 => this;
+
+    /// <inheritdoc />
+    void ICommandListV2.PushConstants(ReadOnlySpan<byte> data, int offset)
+    {
+        if (!_inPass) throw new InvalidOperationException("PushConstants outside a render pass.");
+        SetPushConstants(data, offset);
+    }
+
+    /// <inheritdoc />
+    void ICommandListV2.UseHeap(ReadOnlySpan<HeapUse> uses) => CheckHeapUses(uses);
+
+    /// <inheritdoc />
+    /// <remarks>The ring chunk's mapped memory.</remarks>
+    public Span<byte> TransientData(BufferSlice slice)
+    {
+        var b = _buffers.Get(slice.Buffer.Value);
+        if ((ulong)slice.Offset + (ulong)slice.Size > (ulong)b.Desc.Size) throw new ArgumentOutOfRangeException(nameof(slice));
+        return new Span<byte>((byte*)b.Native.Mapped + slice.Offset, slice.Size);
+    }
+
     // ------------------------------------------------------------------ v2 state in passes
 
     /// <summary>A graph pass starts with zero push and frame constants, and nothing of v2's bound.</summary>

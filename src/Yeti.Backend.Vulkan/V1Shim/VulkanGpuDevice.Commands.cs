@@ -25,7 +25,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
 
     // Viewport and scissor as set (applied when the pass begins).
     private RectI _viewport;
-    private bool _viewportReversed; // the applied viewport maps depth to reverse-Z (a v1 program in a v2 graph pass, D-077 A5 answer 1)
+    private ViewportKind _viewportKind; // the applied viewport's kind (v1 flipped, v1 upright with reverse-Z, v2 upright)
     private float _minDepth, _maxDepth = 1;
     private RectI? _scissor;
 
@@ -184,6 +184,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         _scissor = null;
         _pipeline = null;
         ForgetBindings();
+        ResetV2(); // M23 A6c: v2 draws in the shim's own passes (a frame drawn straight) start with zero push constants
     }
 
     private void SetColor(int i, ShimTexture texture, in ColorAttachment c, ShimTexture? resolve)
@@ -312,12 +313,33 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         // comes out upright. v1 programs get reverse-Z everywhere (A6b; D-077 A5 answer 1): the depth range is inverted, so
         // their standard depth lands reversed on the depth targets they share with v2 programs, and their pipelines flip
         // the compare to match. In v1 passes (flipped viewports, only v1 programs) that holds before a pipeline is bound.
-        _viewportReversed = Conventions.ReverseZ && (!_upright || _pipeline is { Program.V2: false });
-        var viewport = !_upright ? ShimFormats.Viewport(_viewport, _minDepth, _maxDepth, _viewportReversed)
-            : _viewportReversed ? ShimFormats.ReverseZViewport(_viewport, _minDepth, _maxDepth)
-            : ShimFormats.UprightViewport(_viewport, _minDepth, _maxDepth);
+        // M23 A6c: v2 programs draw in v1-convention passes too (the frame recorder's passes, and the shim's own when a frame
+        // is drawn straight), always through an upright viewport of the same rectangle: v2 clip space is Y-down, so they land
+        // on the rows v1 programs' flipped clip Y and flipped viewport land on. Depth follows the pass: a v1-convention pass
+        // holds v1's standard depth values, stored reversed by the inverted range, for v2 programs too, which is the finite-far
+        // mapping (stored = 1 - standard, D-077 A6b decision 1) bit for bit as their v1 twins store it; a v2 pass's v2
+        // programs write the full tier's depth themselves.
+        _viewportKind = ViewportKindFor(_pipeline);
+        var viewport = _viewportKind switch
+        {
+            ViewportKind.FlippedV1 => ShimFormats.Viewport(_viewport, _minDepth, _maxDepth, Conventions.ReverseZ),
+            ViewportKind.UprightReversed => Conventions.ReverseZ ? ShimFormats.ReverseZViewport(_viewport, _minDepth, _maxDepth) : ShimFormats.UprightViewport(_viewport, _minDepth, _maxDepth),
+            _ => ShimFormats.UprightViewport(_viewport, _minDepth, _maxDepth),
+        };
         _api.vkCmdSetViewport(_cmd, 0, 1, &viewport);
     }
+
+    /// <summary>How the viewport is set for a draw: by its program and the pass (no pipeline bound: the pass's v1 kind).</summary>
+    private enum ViewportKind : byte
+    {
+        FlippedV1, // a v1 program in a v1-convention pass: flipped, depth range inverted for reverse-Z
+        UprightReversed, // a v1 program in a v2 graph pass, or a v2 program in a v1-convention pass: upright, depth range inverted
+        UprightV2, // a v2 program in a v2 graph pass: upright, its own depth
+    }
+
+    private ViewportKind ViewportKindFor(ShimPipeline? pipeline) =>
+        pipeline is { Program.V2: true } ? (_upright ? ViewportKind.UprightV2 : ViewportKind.UprightReversed)
+        : _upright ? ViewportKind.UprightReversed : ViewportKind.FlippedV1;
 
     private void ApplyScissor()
     {
@@ -469,15 +491,15 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     {
         RequirePass(indexed ? "DrawIndexed" : "Draw");
         var pipeline = _pipeline ?? throw new InvalidOperationException("A draw with no pipeline bound in this pass.");
-        if (pipeline.Program.V2 && !_upright) throw new InvalidOperationException("A v2 program drawn in a v1 render pass: v2 programs draw in render graph passes (M23 A5).");
         EnsureBegun();
-        var native = PipelineNative(pipeline, _passSamples, _upright);
+        // v2 programs take the upright variant in every pass (M23 A6c: they draw in v1-convention passes too).
+        var native = PipelineNative(pipeline, _passSamples, _upright || pipeline.Program.V2);
         if (native != _pipelineBound)
         {
             _api.vkCmdBindPipeline(_cmd, VkPipelineBindPoint.Graphics, native);
             _pipelineBound = native;
         }
-        if (_upright && _viewportReversed == pipeline.Program.V2) ApplyViewport(); // v1 and v2 programs alternate in a graph pass
+        if (_viewportKind != ViewportKindFor(pipeline)) ApplyViewport(); // v1 and v2 programs alternate in a pass
         var program = pipeline.Program;
         if (!ReferenceEquals(program, _programBound))
         {

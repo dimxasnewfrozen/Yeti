@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Yeti.Backend.Vulkan;
+using Yeti.Graphics;
 using Yeti.Testing;
 
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
@@ -10,8 +11,9 @@ namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 /// a window: the whole bindless self-test (non-uniform heap indexing over 16 textures in one draw, push constants, the
 /// frame constants with reverse-Z and an infinite far plane, a heap kernel, a buffer read through its address, slot reuse
 /// after the timeline); the heap's capacity and placeholders; slots of destroyed buffers and textures held while frames
-/// may read them; v2 culling (Vulkan's counter-clockwise is the screen's); misuse refused (a v2 program in a v1 pass, a
-/// v1 pipeline call for a v2 program); a steady v2 frame that allocates nothing. With the validation layers installed
+/// may read them; v2 culling (Vulkan's counter-clockwise is the screen's); a v2 program in a v1 pass (M23 A6c: upright,
+/// sharing v1's depth) and a v1 pipeline call for one refused; ring slices as heap storage buffers; a steady v2 frame that
+/// allocates nothing. With the validation layers installed
 /// (Debug), synchronization validation is on and any validation error fails. Skipped where no GPU meets the native
 /// baseline. In the SDL3 device collection (serial).
 /// </summary>
@@ -169,25 +171,74 @@ public class VulkanBindlessDeviceTests
         AssertNoValidationErrors(device);
     }
 
+    /// <summary>
+    /// M23 A6c (updated deliberately: before A6c a v2 program was refused in a v1 pass). The engine's moved mesh draws put v2
+    /// programs in the frame recorder's v1-convention passes, so a v2 program now draws in any pass: Y-down through an
+    /// upright viewport onto the rows a v1 program's flipped one gives, with the pass's depth (v1's standard values stored
+    /// reversed), so v1 and v2 draws test against each other. GetPipeline still refuses a v2 program.
+    /// </summary>
     [Fact]
-    public void V2_programs_are_refused_where_v1_is_expected()
+    public void V2_programs_draw_in_v1_passes_upright_and_share_v1s_depth()
     {
         using var device = Make();
-        var shader = device.CreateShader2(new ShaderDesc2(FlatVertex, PushFragment, "misuse"));
+        var shader = device.CreateShader2(new ShaderDesc2("in vec2 vertexPosition;\nvoid main() { gl_Position = vec4(vertexPosition, 0.25, 1.0); }", PushFragment, "v2 in v1"));
         Assert.True(shader.Ok, shader.Log);
-        var desc = new PipelineDesc(shader.Shader, Positions, Primitive.Triangles, BlendState.None, DepthState.None, CullMode.None, true, ColorMask.All,
-            new TargetFormats(TextureFormat.Rgba8));
+        var targets = new TargetFormats(TextureFormat.Rgba8, Depth: TextureFormat.Depth24);
+        var desc = new PipelineDesc(shader.Shader, Positions, Primitive.Triangles, BlendState.None, new DepthState(true, true, CompareOp.GreaterEqual), CullMode.None,
+            true, ColorMask.All, targets);
         Assert.Throws<ArgumentException>(() => device.GetPipeline(desc));
-        var pipeline = device.GetPipeline2(desc);
-        var target = device.CreateTexture(new TextureDesc(8, 8, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget));
-        var vertices = device.CreateBuffer(new BufferDesc(24, BufferUsage.Vertex), new byte[24]);
+        var v2 = device.GetPipeline2(desc);
+        var flat = GpuProgram.Compile(device, "#version 330\nin vec2 vertexPosition;\nvoid main() { gl_Position = vec4(vertexPosition, 0.0, 1.0); }",
+            "#version 330\nuniform vec4 colDiffuse;\nout vec4 finalColor;\nvoid main() { finalColor = colDiffuse; }", "", "v1 flat", out var log) ?? throw new InvalidOperationException(log);
+        var v1 = device.GetPipeline(new PipelineDesc(flat.Handle, Positions, Primitive.Triangles, BlendState.None, DepthState.Default, CullMode.None, true,
+            ColorMask.All, targets));
+        var color = device.CreateTexture(new TextureDesc(64, 64, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget));
+        var depth = device.CreateTexture(new TextureDesc(64, 64, TextureFormat.Depth24, TextureUsage.RenderTarget));
+        // The upper half (v2 clip y -1..0), then the whole target.
+        var half = device.CreateBuffer(new BufferDesc(48, BufferUsage.Vertex), MemoryMarshal.AsBytes((ReadOnlySpan<Vector2>)
+            [new(-1, -1), new(1, -1), new(1, 0), new(-1, -1), new(1, 0), new(-1, 0)]));
+        var whole = device.CreateBuffer(new BufferDesc(24, BufferUsage.Vertex), MemoryMarshal.AsBytes((ReadOnlySpan<Vector2>)[new(-1, -1), new(3, -1), new(-1, 3)]));
+        ImageData? image = null;
         var cmd = device.BeginFrame(64, 64)!;
-        cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(target, LoadOp.Clear, StoreOp.Store, default)));
-        cmd.BindPipeline(pipeline);
-        cmd.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 24)]);
-        var refused = Assert.Throws<InvalidOperationException>(() => cmd.Draw(3));
-        Assert.Contains("v1 render pass", refused.Message, StringComparison.Ordinal);
+        cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(color, LoadOp.Clear, StoreOp.Store, new Color(0, 0, 255, 255)),
+            new DepthAttachment(depth, LoadOp.Clear, StoreOp.Store, 1f)));
+        cmd.BindPipeline(v2);
+        var red = new Vector4(1, 0, 0, 1);
+        ((ICommandListV2)cmd).PushConstants(MemoryMarshal.AsBytes(new ReadOnlySpan<Vector4>(in red)));
+        cmd.BindVertexBuffers(0, [new BufferSlice(half, 0, 48)]);
+        cmd.Draw(6); // clip z 0.25: in a v1-convention pass, standard depth 0.25, stored reversed
+        cmd.BindPipeline(v1);
+        var w = flat.Begin();
+        w.Set(flat.Find("colDiffuse"), new Vector4(0, 1, 0, 1));
+        cmd.PushUniforms(w.Done());
+        cmd.BindVertexBuffers(0, [new BufferSlice(whole, 0, 24)]);
+        cmd.Draw(3); // GL clip z 0: standard depth 0.5, behind the v2 draw (LessEqual)
         cmd.EndRenderPass();
+        cmd.Readback(color, i => image = i);
+        device.EndFrame(cmd);
+
+        Assert.NotNull(image);
+        Assert.Equal(new Color(255, 0, 0, 255), image.GetRgba8(10, 2)); // memory row 2: the v2 draw's top rows, in front
+        Assert.Equal(new Color(0, 255, 0, 255), image.GetRgba8(10, 61)); // below it the v1 draw passed the depth test
+        AssertNoValidationErrors(device);
+    }
+
+    /// <summary>M23 A6c: ring chunks are storage buffers with heap slots, and their slices' memory can be fetched again (record arenas).</summary>
+    [Fact]
+    public void Transient_slices_are_heap_storage_buffers_whose_memory_the_arena_fetches_again()
+    {
+        using var device = Make();
+        var cmd = device.BeginFrame(64, 64)!;
+        var slice = cmd.Transient(64, BufferUsage.Storage, out var data);
+        data[5] = 7;
+        Assert.True(device.HeapIndexOf(slice.Buffer).IsValid);
+        Assert.Equal(7, device.TransientData(slice)[5]);
+        var arena = new RecordArena(592, recordsPerSlice: 4);
+        var a = arena.Allocate(cmd, device, device.Frame, out var first);
+        var b = arena.Allocate(cmd, device, device.Frame, out _);
+        first[0] = 1;
+        Assert.Equal(a.Buffer, b.Buffer);
+        Assert.Equal(a.Index + 1, b.Index);
         device.EndFrame(cmd);
         AssertNoValidationErrors(device);
     }

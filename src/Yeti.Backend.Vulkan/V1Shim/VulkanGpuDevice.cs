@@ -336,7 +336,12 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
 
     /// <inheritdoc />
     /// <remarks>State, not an upload: the sampler is picked when the texture is bound with a default sampler.</remarks>
-    public void SetTextureSampler(GpuTexture texture, in SamplerDesc sampler) => _textures.Get(texture.Value).Sampler = sampler;
+    public void SetTextureSampler(GpuTexture texture, in SamplerDesc sampler)
+    {
+        var t = _textures.Get(texture.Value);
+        t.Sampler = sampler;
+        t.SamplerHeap = HeapIndex.None; // M23 A6c: SamplerHeapIndexOf looks it up again
+    }
 
     /// <inheritdoc />
     public SamplerDesc TextureSampler(GpuTexture texture) => _textures.Get(texture.Value).Sampler;
@@ -535,6 +540,9 @@ internal sealed class ShimTexture
 
     /// <summary>Its bindless heap slot (sampled or storage textures, M23 A5), else <see cref="HeapIndex.None"/>.</summary>
     public HeapIndex Heap = HeapIndex.None;
+
+    /// <summary>The heap slot of <see cref="Sampler"/>'s sampler, looked up on first use (M23 A6c); None until then.</summary>
+    public HeapIndex SamplerHeap = HeapIndex.None;
 }
 
 /// <summary>A program on the native device: its compiled SPIR-V, modules, layouts and the CPU copy of its uniform block.</summary>

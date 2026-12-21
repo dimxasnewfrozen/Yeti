@@ -22,7 +22,7 @@ namespace Yeti.Backend.Vulkan;
 /// imported from undefined and handed to presentation. Since A6b the frame recorder draws the window's passes on the back
 /// buffer as graph passes too (<see cref="TryGetWindowTargets"/>), and the back buffer is top row first (no flip).</para>
 /// </remarks>
-internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2
+internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandListV2, ITransientMemory
 {
     /// <summary>The present graph's timestamp queries (clear of the default graph base and the profiler's ids).</summary>
     internal const int PresentTimestampBase = RenderGraph.DefaultTimestampBase + (1 << 12);

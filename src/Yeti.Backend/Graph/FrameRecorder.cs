@@ -33,8 +33,12 @@ namespace Yeti.Backend;
 /// </list>
 /// <para>Uniform blocks keep only the members they set (devices merge set members only), so recording a draw copies a few
 /// hundred bytes, not the whole block. A steady frame allocates nothing (rule 7).</para>
+/// <para><b>v2 draws (M23 A6c):</b> on the full tier a moved feature draws v2 programs inside the recorded v1 passes
+/// (<see cref="ICommandListV2"/>): their push constants and heap declarations are recorded too, replayed as encoder calls,
+/// and the heap resources some pass of the frame writes (a shadow atlas, light clusters) are declared as the pass's
+/// sampled or storage reads, so the graph's barriers cover them.</para>
 /// </remarks>
-internal sealed class FrameRecorder : ICommandList
+internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMemory
 {
     /// <summary>The graph's first timestamp query (clear of the profiler's ids and the native present graph's).</summary>
     public const int TimestampBase = RenderGraph.DefaultTimestampBase + (1 << 13);
@@ -67,6 +71,8 @@ internal sealed class FrameRecorder : ICommandList
         Timestamp,
         PushDebugGroup,
         PopDebugGroup,
+        PushConstants,
+        UseHeap,
     }
 
     private struct Cmd
@@ -130,6 +136,8 @@ internal sealed class FrameRecorder : ICommandList
     private int _passCount;
     private TextureCopy[] _copies = new TextureCopy[16];
     private int _copyCount;
+    private HeapUse[] _heapUses = new HeapUse[64];
+    private int _heapUseCount;
 
     private Segment[] _segments = new Segment[64];
     private int _segmentCount;
@@ -173,13 +181,18 @@ internal sealed class FrameRecorder : ICommandList
     /// <summary>The number of graph passes the last frame had.</summary>
     public int LastPassCount => _segmentCount;
 
+    /// <summary>The push-constant writes the last frame recorded: one per v2 mesh draw (M23 A6c; tests and the debug report).</summary>
+    public int LastPushConstants { get; private set; }
+
+    private int _pushConstants;
+
     /// <summary>Starts recording a frame whose v1 command list is <paramref name="frame"/> (the device's, from <see cref="IGpuDevice.BeginFrame"/>).</summary>
     public void Begin(ICommandList frame)
     {
         _frame = frame;
         _recording = true;
         _inPass = _inCompute = false;
-        _cmdCount = _sliceCount = _textureCount = _storageCount = _byteCount = _passCount = _copyCount = 0;
+        _cmdCount = _sliceCount = _textureCount = _storageCount = _byteCount = _passCount = _copyCount = _heapUseCount = _pushConstants = 0;
         _objects.Clear();
         DeferredDestroys.Flush(); // anything a failed frame left queued
         DeferredDestroys.Begin(); // recorded commands name their handles until the graph has run
@@ -195,6 +208,7 @@ internal sealed class FrameRecorder : ICommandList
     {
         if (!_recording) return;
         _recording = false;
+        LastPushConstants = _pushConstants;
         try
         {
             Run(_frame!);
@@ -260,7 +274,8 @@ internal sealed class FrameRecorder : ICommandList
     {
         var text = new System.Text.StringBuilder();
         text.Append(_segmentCount).Append(" passes, ").Append(LastFrameUsedGraph ? "through the graph" : "drawn straight").Append(", ")
-            .Append(_graph.AllBarriers.Length).Append(" barriers (").Append(_device.Caps2.Tier).AppendLine(" tier)");
+            .Append(_graph.AllBarriers.Length).Append(" barriers (").Append(_device.Caps2.Tier).Append(" tier), ")
+            .Append(LastPushConstants).AppendLine(" push-constant writes (v2 draws)");
         if (LastFrameUsedGraph)
             for (var i = 0; i < _graph.PassCount; i++)
                 text.Append("  ").Append(_graph.DescribePass(i)).Append(" (").Append(_graph.BarriersBefore(i).Length).AppendLine(" barriers before)");
@@ -472,6 +487,18 @@ internal sealed class FrameRecorder : ICommandList
             case Op.DrawIndirect or Op.DrawIndexedIndirect or Op.DispatchIndirect:
                 if (Dynamic(_slices[c.B].Buffer)) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.Indirect);
                 break;
+            case Op.UseHeap: // M23 A6c: what v2 draws read through the heap
+                foreach (var u in _heapUses.AsSpan(c.A, c.B))
+                {
+                    if (u.IsTexture)
+                    {
+                        // A storage-only texture (the fog volume) is read with imageLoad: a storage read, in the general layout.
+                        if (Dynamic(u.Texture))
+                            Declare(b, Texture(u.Texture), island || (_device.V1.Describe(u.Texture).Usage & TextureUsage.Sampled) != 0 ? read : GraphUsage.StorageRead);
+                    }
+                    else if (Dynamic(u.Buffer)) Declare(b, Buffer(u.Buffer), island ? read : GraphUsage.StorageRead);
+                }
+                break;
             case Op.BeginCompute when island:
                 foreach (var w in _storage.AsSpan(c.B, c.C))
                 {
@@ -618,9 +645,15 @@ internal sealed class FrameRecorder : ICommandList
                 case Op.BindComputePipeline: list.BindComputePipeline(new GpuComputePipeline(cmd.Handle)); break;
                 case Op.Dispatch: list.Dispatch(cmd.A, cmd.B, cmd.C); break;
                 case Op.DispatchIndirect: list.DispatchIndirect(_slices[cmd.B]); break;
+                case Op.PushConstants: V2Of(list).PushConstants(_bytes.AsSpan(cmd.B, cmd.C), cmd.A); break;
+                case Op.UseHeap: V2Of(list).UseHeap(_heapUses.AsSpan(cmd.A, cmd.B)); break;
             }
         }
     }
+
+    /// <summary>The v2 commands of a v1 list v2 draws were recorded for (the full tier's device, when a frame is drawn straight).</summary>
+    private static ICommandListV2 V2Of(ICommandList list) => list as ICommandListV2
+        ?? throw new InvalidOperationException("v2 draws were recorded, but the list they replay to can't draw v2 programs (ICommandListV2).");
 
     /// <summary>Replays one command inside a graph pass of the full tier (the graph begun and will end the pass).</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -644,6 +677,8 @@ internal sealed class FrameRecorder : ICommandList
             case Op.BindComputePipeline: e.BindComputePipeline(new GpuComputePipeline(cmd.Handle)); break;
             case Op.Dispatch: e.Dispatch(cmd.A, cmd.B, cmd.C); break;
             case Op.DispatchIndirect: e.DispatchIndirect(_slices[cmd.B]); break;
+            case Op.PushConstants: e.PushConstants(_bytes.AsSpan(cmd.B, cmd.C), cmd.A); break;
+            case Op.UseHeap: e.UseHeap(_heapUses.AsSpan(cmd.A, cmd.B)); break;
             case Op.Timestamp: frame.Timestamp(cmd.A); break;
         }
     }
@@ -955,4 +990,46 @@ internal sealed class FrameRecorder : ICommandList
 
     /// <inheritdoc />
     public void PopDebugGroup() => Add(Op.PopDebugGroup);
+
+    // ------------------------------------------------------------------ v2 draws (M23 A6c)
+
+    /// <inheritdoc />
+    /// <remarks>On the full tier: the graph's passes replay v2 draws as encoder calls.</remarks>
+    public bool DrawsV2 => _device.Caps2.IsFull;
+
+    /// <inheritdoc />
+    public IGpuDevice2 Device2 => _device;
+
+    /// <inheritdoc />
+    /// <remarks>Kept with the frame's bytes; replayed into the pass's encoder.</remarks>
+    public void PushConstants(ReadOnlySpan<byte> data, int offset = 0)
+    {
+        RequirePass("PushConstants");
+        if (offset < 0 || offset % 4 != 0 || offset + data.Length > Backend.PushConstants.Bytes)
+            throw new ArgumentOutOfRangeException(nameof(offset), $"Push constants {offset}..{offset + data.Length}: at most {Backend.PushConstants.Bytes} bytes, from a multiple of 4.");
+        if (_byteCount + data.Length > _bytes.Length) Array.Resize(ref _bytes, Math.Max(_byteCount + data.Length, _bytes.Length * 2));
+        data.CopyTo(_bytes.AsSpan(_byteCount));
+        ref var cmd = ref Add(Op.PushConstants);
+        (cmd.A, cmd.B, cmd.C) = (offset, _byteCount, data.Length);
+        _byteCount += data.Length;
+        _pushConstants++;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The resources some pass of the frame writes become the pass's declared reads (sampled textures, storage buffers).</remarks>
+    public void UseHeap(ReadOnlySpan<HeapUse> uses)
+    {
+        RequirePass("UseHeap");
+        if (_heapUseCount + uses.Length > _heapUses.Length) Array.Resize(ref _heapUses, Math.Max(_heapUseCount + uses.Length, _heapUses.Length * 2));
+        uses.CopyTo(_heapUses.AsSpan(_heapUseCount));
+        ref var cmd = ref Add(Op.UseHeap);
+        (cmd.A, cmd.B) = (_heapUseCount, uses.Length);
+        _heapUseCount += uses.Length;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The frame's list's memory: transient allocations go straight to it.</remarks>
+    public Span<byte> TransientData(BufferSlice slice) => _frame is ITransientMemory memory
+        ? memory.TransientData(slice)
+        : throw new InvalidOperationException("The frame's command list doesn't give its transient memory back.");
 }

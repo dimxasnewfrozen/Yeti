@@ -239,10 +239,13 @@ internal sealed unsafe partial class VulkanGpuDevice
     private void AddChunk(SlotState slot, int index)
     {
         var size = slot.Ring.ChunkSize(index);
-        var desc = new BufferDesc((int)size, BufferUsage.Vertex | BufferUsage.Index | BufferUsage.Uniform, Dynamic: true, Name: "transient");
+        // M23 A6c: storage too, with a heap slot, so v2 draws read their per-draw and per-view records straight from the
+        // ring (RecordArena; D-077 A6 answer 2).
+        var desc = new BufferDesc((int)size, BufferUsage.Vertex | BufferUsage.Index | BufferUsage.Uniform | BufferUsage.Storage, Dynamic: true, Name: "transient");
         var native = _device.CreateBuffer((ulong)size,
-            VkBufferUsageFlags.VertexBuffer | VkBufferUsageFlags.IndexBuffer | VkBufferUsageFlags.UniformBuffer | VkBufferUsageFlags.TransferSrc, BufferMemory.Upload);
-        var handle = new GpuBuffer(_buffers.Add(new ShimBuffer(native, desc, HeapIndex.None)));
+            VkBufferUsageFlags.VertexBuffer | VkBufferUsageFlags.IndexBuffer | VkBufferUsageFlags.UniformBuffer | VkBufferUsageFlags.StorageBuffer
+            | VkBufferUsageFlags.TransferSrc, BufferMemory.Upload);
+        var handle = new GpuBuffer(_buffers.Add(new ShimBuffer(native, desc, RegisterBuffer(native.Handle, desc))));
         // The chunk's uniform descriptor: a fixed range, offset per draw (dynamic); allocations leave the range inside the chunk.
         var set = AllocateUniformSet();
         var info = new VkDescriptorBufferInfo { buffer = native.Handle, offset = 0, range = UniformRange };

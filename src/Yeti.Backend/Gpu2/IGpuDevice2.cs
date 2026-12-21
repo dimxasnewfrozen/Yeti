@@ -46,6 +46,13 @@ internal interface IGpuDevice2
     HeapIndex HeapIndexOf(GpuSampler sampler);
 
     /// <summary>
+    /// The heap index of the sampler <paramref name="texture"/> samples with by its own sampling
+    /// (<see cref="IGpuDevice.TextureSampler"/>): what a v2 draw passes next to <see cref="HeapIndexOf(GpuTexture)"/> to
+    /// sample it as a v1 unit would (M23 A6c). Devices may cache it per texture.
+    /// </summary>
+    HeapIndex SamplerHeapIndexOf(GpuTexture texture) => HeapIndexOf(V1.GetSampler(V1.TextureSampler(texture)));
+
+    /// <summary>
     /// The GPU address of a storage buffer (buffer device addresses, <see cref="GpuFeatures2.DeviceAddress"/>, full tier),
     /// for <c>buffer_reference</c> blocks through <c>yetiPushAddress</c>; 0 where the tier has none.
     /// </summary>
@@ -328,6 +335,49 @@ internal readonly ref struct GraphComputePass
 
     /// <summary>Whether successive dispatches must be ordered.</summary>
     public bool DependentDispatches { get; }
+}
+
+/// <summary>
+/// The v2 commands a v1 command list carries on the full tier (M23 A6c, D-077 A6 answer 2): a renderer recording v1 passes
+/// draws its moved features with v2 programs in them, so it needs push constants and the heap declaration of the draws.
+/// The frame recorder implements it (the commands become encoder calls when the pass replays in the graph) and so does
+/// the native device's v1 shim (a frame drawn straight, without the graph). Lists that can't draw v2 programs (the
+/// portable tier's v1 devices) don't implement it, or answer <see cref="DrawsV2"/> false: features keep their v1 path there.
+/// </summary>
+internal interface ICommandListV2
+{
+    /// <summary>Whether v2 programs (<see cref="IGpuDevice2.GetPipeline2"/>) can be drawn through this list now (the full tier).</summary>
+    bool DrawsV2 { get; }
+
+    /// <summary>The v2 device behind the list: heap indices and v2 pipelines.</summary>
+    IGpuDevice2 Device2 { get; }
+
+    /// <summary>
+    /// Writes <paramref name="data"/> into the open render pass's push constants at byte <paramref name="offset"/> (a
+    /// multiple of 4; at most <see cref="Backend.PushConstants.Bytes"/> in all), for its next v2 draws
+    /// (<see cref="ICommandEncoder.PushConstants"/>). Each pass starts with zeros.
+    /// </summary>
+    void PushConstants(ReadOnlySpan<byte> data, int offset = 0);
+
+    /// <summary>
+    /// Names the heap resources the open pass's next v2 draws read (<see cref="ICommandEncoder.UseHeap"/>): on the full tier
+    /// the heap is always bound, so this declares them, which is what the render graph needs for a resource some earlier
+    /// pass of the frame wrote (a shadow atlas, light clusters).
+    /// </summary>
+    void UseHeap(ReadOnlySpan<HeapUse> uses);
+}
+
+/// <summary>
+/// The CPU memory of a transient slice (M23 A6c): <see cref="ICommandList.Transient"/> hands its span out once, but a
+/// <see cref="RecordArena"/> fills one slice record by record over a frame, so it asks for the slice's memory again.
+/// </summary>
+internal interface ITransientMemory
+{
+    /// <summary>
+    /// The CPU memory of <paramref name="slice"/>, a slice this list's <see cref="ICommandList.Transient"/> returned in
+    /// the open frame (the memory the GPU reads once the frame is submitted).
+    /// </summary>
+    Span<byte> TransientData(BufferSlice slice);
 }
 
 /// <summary>Contract v2 for any device.</summary>
