@@ -4,7 +4,7 @@ using Yeti.EditorApp;
 
 // YetiEditor [path]                 the hub; with a project path (folder or yeti.project.json), build and open it
 // YetiEditor --open <path>          same
-// YetiEditor --backend raylib|sdl3|vulkan  the editor's own window on that client backend (default raylib; M20, D-074; native Vulkan, M23)
+// YetiEditor --backend raylib|sdl3|vulkan  the editor's own window on that client backend (default: the engine's, native Vulkan > SDL3 > raylib as the machine allows; M20, D-074; M23, D-077)
 //
 // The process the user starts is a small supervisor. It runs the editor itself as a child process and starts a fresh
 // one whenever the editor asks: opening a project, and every Rebuild & Reload. Friflo (the ECS) registers component

@@ -18,9 +18,10 @@ public class BackendSeamTests
         var app = new App();
         app.AddPlugin(new ClientPlugin()); // building opens no window and starts no SDL
 
-        // M23b B0a (D-077 Q4): native Vulkan on Windows and Linux (on SDL3's platform), SDL3 on macOS.
+        // M23b B0a (D-077 Q4): native Vulkan, else SDL3, else raylib, as this machine allows (never native on macOS).
         var platform = app.Resources.Get<IPlatform>();
-        Assert.Equal(OperatingSystem.IsMacOS() ? "sdl3" : "vulkan", platform.Name);
+        Assert.Contains(platform.Name, new[] { "vulkan", "sdl3", "raylib" });
+        if (OperatingSystem.IsMacOS()) Assert.NotEqual("vulkan", platform.Name);
         Assert.Equal(Yeti.Graphics.ClientBackends.Default, platform.Name);
         Assert.Same(platform, Assert.IsType<ClientRunner>(app.Runner).Platform);
         Assert.True(app.HasPlugin<InputBackendPlugin>());

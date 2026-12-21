@@ -75,7 +75,7 @@ internal static class GpuInterop
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)] // an app on another backend never loads the default backend's assemblies
-    private static IAssetImporters DefaultImporters() => Client.DefaultBackend.Create().CreateImporters()!;
+    private static IAssetImporters DefaultImporters() => Client.DefaultBackend.CreateImporters();
 
     /// <summary>Attaches the window's device (the runner, once the window is open) and puts the default font's atlas on it.</summary>
     internal static void Attach(IGpuDevice device)

@@ -32,6 +32,12 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
     /// <summary>Creates the plugin with default window settings.</summary>
     public ClientPlugin() : this(null) { }
 
+    /// <summary>
+    /// What <see cref="Build"/> calls when <see cref="WindowConfig.Backend"/> is null (tests inject a fake probe's
+    /// choice); by default <see cref="Client.DefaultBackend.Create(ILogger)"/>.
+    /// </summary>
+    internal Func<ILogger, ClientBackend>? DefaultBackendFactory { get; init; }
+
     /// <inheritdoc />
     public void Build(App app)
     {
@@ -42,7 +48,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var features = config.Features;
         app.Resources.Insert(config);
         // M19 (D-073): the backend's platform services (window, input, clipboard). Created now, opened by the runner.
-        var backend = config.Backend ?? DefaultBackend();
+        // An explicit backend (the game's, or the player's through the settings) is used as is and fails loudly; only the
+        // default probes and falls back (native Vulkan, then SDL3, then raylib).
+        var backend = config.Backend ?? (DefaultBackendFactory ?? DefaultBackend)(app.CreateLogger<ClientPlugin>());
         graphicsSettings?.Launched(config, backend.Name);
         var quality = app.Resources.GetOrInsert(() => new RenderQuality()); // M21: quality caps the renderers read
         var platform = app.Resources.Insert(backend.CreatePlatform());
@@ -252,9 +260,10 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
     }
 
     /// <summary>
-    /// The default backend (<see cref="Client.DefaultBackend"/>: native Vulkan on Windows and Linux, SDL3 on macOS). A
-    /// separate method that is never inlined, so an app that picks another backend never loads the default's assemblies.
+    /// The default backend (<see cref="Client.DefaultBackend"/>: native Vulkan, else SDL3, else raylib, as this machine
+    /// allows), logged once. A separate method that is never inlined, so an app that picks another backend never loads
+    /// the default's assemblies.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static ClientBackend DefaultBackend() => Client.DefaultBackend.Create();
+    private static ClientBackend DefaultBackend(ILogger log) => Client.DefaultBackend.Create(log);
 }

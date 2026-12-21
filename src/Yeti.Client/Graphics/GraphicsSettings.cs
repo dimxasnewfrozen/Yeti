@@ -490,8 +490,9 @@ public sealed class ClientBackends
     public const string Vulkan = "vulkan";
 
     /// <summary>
-    /// The engine's default backend's name on this OS (what a game gets with <c>WindowConfig.Backend</c> null):
-    /// <see cref="Vulkan"/>, or <see cref="Sdl3"/> on macOS.
+    /// The engine's default backend's name on this machine (what a game gets with <c>WindowConfig.Backend</c> null):
+    /// <see cref="Vulkan"/> when a GPU meets the native baseline, else <see cref="Sdl3"/> when SDL3's device can run
+    /// (below the baseline, and on macOS), else <see cref="Raylib"/> (no Vulkan driver). Probed once per process.
     /// </summary>
     public static string Default => Client.DefaultBackend.Name;
 

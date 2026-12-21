@@ -7,7 +7,12 @@ namespace Yeti.Backend.Vulkan;
 
 /// <summary>The native backend can't run on this machine: no Vulkan loader, a loader below 1.3, or no device that meets the baseline.</summary>
 /// <param name="reason">Why, for the log line that announces the fallback to SDL3.</param>
-internal sealed class VulkanUnsupportedException(string reason) : Exception(reason);
+/// <param name="vulkanPresent">Whether Vulkan itself works here (a loader below 1.3, say), so SDL3's device may still run.</param>
+internal sealed class VulkanUnsupportedException(string reason, bool vulkanPresent = false) : Exception(reason)
+{
+    /// <summary>Whether Vulkan itself works here, below the native baseline (the default backend then tries SDL3's device).</summary>
+    public bool VulkanPresent { get; } = vulkanPresent;
+}
 
 /// <summary>Null-terminated UTF-8 strings in native memory, for the <c>ppEnabled*Names</c> arrays of create infos. Start-up only.</summary>
 internal sealed unsafe class Utf8Strings : IDisposable
@@ -135,7 +140,7 @@ internal sealed unsafe class VulkanInstance : IDisposable
     {
         VulkanLoader.EnsureLoaded();
         var loader = vkEnumerateInstanceVersion();
-        if (loader < VkVersion.Version_1_3) throw new VulkanUnsupportedException($"the Vulkan loader is {loader.Major}.{loader.Minor}, below 1.3");
+        if (loader < VkVersion.Version_1_3) throw new VulkanUnsupportedException($"the Vulkan loader is {loader.Major}.{loader.Minor}, below 1.3", vulkanPresent: true);
 
         var available = InstanceExtensions(null);
         var extensions = new List<string>();
