@@ -94,10 +94,10 @@ public sealed record WindowConfig
 
     /// <summary>
     /// How many GPU timestamps one frame may record on a backend that has them (the native Vulkan backend): the render
-    /// graph times each pass with two, the frame profiler each timed section with two. The default, 256, times 128;
+    /// graph times each pass with two, the frame profiler each timed section with two. The default, 512, times 256;
     /// past the limit further timestamps are dropped (logged once). 0 or less means the default. Other backends ignore it.
     /// </summary>
-    public int GpuTimestampsPerFrame { get; init; } = 256;
+    public int GpuTimestampsPerFrame { get; init; } = 512;
 
     /// <summary>
     /// How many textures the native Vulkan backend's bindless heap holds (every sampled or storage texture takes one slot

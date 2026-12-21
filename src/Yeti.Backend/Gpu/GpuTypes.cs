@@ -502,8 +502,8 @@ internal readonly record struct DeviceOptions(
     bool Debug = false, int TransientRingBytes = 4 << 20, string? AppName = null, string? ShaderCacheDirectory = null, int LoadBatchBytes = 64 << 20,
     int TimestampsPerFrame = 0, int HeapTextures = 0, int HeapBuffers = 0, int HeapSamplers = 0)
 {
-    /// <summary>The timestamp queries a frame may record when <see cref="TimestampsPerFrame"/> is 0: 256 (128 timed passes).</summary>
-    public const int DefaultTimestampsPerFrame = 256;
+    /// <summary>The timestamp queries a frame may record when <see cref="TimestampsPerFrame"/> is 0: 512 (256 timed passes).</summary>
+    public const int DefaultTimestampsPerFrame = 512;
 
     /// <summary><see cref="TimestampsPerFrame"/>, or the default when it is 0 or less.</summary>
     public int TimestampCapacity => TimestampsPerFrame > 0 ? TimestampsPerFrame : DefaultTimestampsPerFrame;

@@ -1258,3 +1258,12 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
     1. The window and back buffer become graph resources, top-row-first on the full tier, presented without the flip.
     2. Per-draw records live in a per-frame storage buffer carved from the frame ring. Its heap buffer index and a draw offset go in push constants (A5 answer 2).
     3. v1 shaders that stay until B5 (foliage, particles, fog, decals, impostors and the rest) may get a small conventions define on the full tier (`YETI_V2_TARGET`: row order and reverse-Z), so they can read and write moved images.
+- **A6b addendum (chain switch):**
+  - **Native conventions:** v1 programs reach top-row-first memory through the renderer's flipped projection plus the shim's flipped viewport. v2 programs use upright viewports, and the shim picks per program, so both mix in one pass.
+  - **Window and depth:** the window is a graph resource, presented and read back without a flip. Every v1 program is drawn reverse-Z by the shim, while C#, engine shaders and custom user shaders keep standard depth. `yetiDepth` decodes stored depth (identity on GL/SDL3), and `yetiFragCoord` keeps its GL meaning on the native window.
+  - **Decided:**
+    1. **Finite far plane:** while v1 islands share depth targets (until B5), v2 programs use the same finite-far reverse-Z projection as the shim's v1 mapping (stored = 1 − standard), not `GpuConventions2.Perspective`'s infinite far. Infinite far comes with B5.
+    2. **Atlases:** shadow, IBL, probe and impostor atlases keep v1's unflipped layout and are read through `yetiNdcToUv`. When an atlas's writer moves to v2, `yetiNdcToUv` flips under `YETI_V2_TARGET` in the same commit.
+    3. **Goldens:** the window-drawn native scenes (`bounce`, `sandbox3d-ui`, `forest-editor`) differ by MSAA and half-pixel ties on mirrored rows. They go into the one planned native re-baseline at A8, after the human looks.
+    4. **Timestamps:** the `WindowConfig.GpuTimestampsPerFrame` default rises from 256 to 512 (Showcase rain exceeded 256).
+  - **Re-scoped:** A6 is split into A6b (chain switch, done), A6c (per-draw storage, mesh/lit and shadows on v2) and A6d (sky/IBL, terrain, 2D/text/UI, post core).
