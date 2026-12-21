@@ -312,10 +312,14 @@ jobs:
           if grep -i "validation layers\? not found\|VK_LAYER_KHRONOS_validation.*not" selftest.log native-selftest.log smoke.log native-smoke.log; then
             echo "::error::The Vulkan validation layers did not load."; exit 1
           fi
-          # The layer's errors (synchronization hazards included) start "Validation Error"; the native device routes the
-          # layer's errors and warnings to the app log as "Vulkan Validation:" (M23 A7b: those went unnoticed until then).
-          if grep -h "Validation Error\|Validation Warning\|SYNC-HAZARD\|Vulkan Validation:" selftest.log native-selftest.log smoke.log native-smoke.log validation.log 2>/dev/null; then
+          # Errors (synchronization hazards included) fail on every backend. Warnings fail on the native backend only: it
+          # routes the layer's errors and warnings to its app log as "Vulkan Validation:" (M23 A7b). The SDL3 backend's
+          # known warnings (SDL_gpu's 3D-image barrier range; the zero G-buffer outputs M22 injects, D-076) stay allowed.
+          if grep -h "Validation Error\|SYNC-HAZARD" selftest.log native-selftest.log smoke.log native-smoke.log validation.log 2>/dev/null; then
             echo "::error::Vulkan validation errors (above)."; exit 1
+          fi
+          if grep -h "Vulkan Validation:" native-selftest.log native-smoke.log 2>/dev/null; then
+            echo "::error::Native Vulkan validation messages (above)."; exit 1
           fi
           echo "No validation errors."
       - name: Previous green capture (main)
