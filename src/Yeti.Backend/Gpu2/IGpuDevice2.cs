@@ -363,16 +363,16 @@ internal interface ICommandListV2
     IGpuDevice2 Device2 { get; }
 
     /// <summary>
-    /// Writes <paramref name="data"/> into the open render pass's push constants at byte <paramref name="offset"/> (a
-    /// multiple of 4; at most <see cref="Backend.PushConstants.Bytes"/> in all), for its next v2 draws
-    /// (<see cref="ICommandEncoder.PushConstants"/>). Each pass starts with zeros.
+    /// Writes <paramref name="data"/> into the open render or compute pass's push constants at byte <paramref name="offset"/>
+    /// (a multiple of 4; at most <see cref="Backend.PushConstants.Bytes"/> in all), for its next v2 draws or dispatches
+    /// (<see cref="ICommandEncoder.PushConstants"/>; compute since M23 A6d). Each pass starts with zeros.
     /// </summary>
     void PushConstants(ReadOnlySpan<byte> data, int offset = 0);
 
     /// <summary>
-    /// Names the heap resources the open pass's next v2 draws read (<see cref="ICommandEncoder.UseHeap"/>): on the full tier
-    /// the heap is always bound, so this declares them, which is what the render graph needs for a resource some earlier
-    /// pass of the frame wrote (a shadow atlas, light clusters).
+    /// Names the heap resources the open pass's next v2 draws or dispatches read (<see cref="ICommandEncoder.UseHeap"/>): on
+    /// the full tier the heap is always bound, so this declares them, which is what the render graph needs for a resource
+    /// some earlier pass of the frame wrote (a shadow atlas, light clusters, the scene a kernel meters).
     /// </summary>
     void UseHeap(ReadOnlySpan<HeapUse> uses);
 

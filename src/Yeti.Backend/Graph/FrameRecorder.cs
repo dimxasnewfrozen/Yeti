@@ -748,6 +748,11 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         if (!_inPass) throw new InvalidOperationException($"{what} outside a render pass.");
     }
 
+    private void RequirePassOrCompute(string what)
+    {
+        if (!_inPass && !_inCompute) throw new InvalidOperationException($"{what} outside a render or compute pass.");
+    }
+
     private void RequireOutsidePass(string what)
     {
         if (_inPass || _inCompute) throw new InvalidOperationException($"{what} inside a pass.");
@@ -1007,7 +1012,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     /// <remarks>Kept with the frame's bytes; replayed into the pass's encoder.</remarks>
     public void PushConstants(ReadOnlySpan<byte> data, int offset = 0)
     {
-        RequirePass("PushConstants");
+        RequirePassOrCompute("PushConstants"); // M23 A6d: v2 kernels in compute passes too
         if (offset < 0 || offset % 4 != 0 || offset + data.Length > Backend.PushConstants.Bytes)
             throw new ArgumentOutOfRangeException(nameof(offset), $"Push constants {offset}..{offset + data.Length}: at most {Backend.PushConstants.Bytes} bytes, from a multiple of 4.");
         if (_byteCount + data.Length > _bytes.Length) Array.Resize(ref _bytes, Math.Max(_byteCount + data.Length, _bytes.Length * 2));
@@ -1022,7 +1027,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     /// <remarks>The resources some pass of the frame writes become the pass's declared reads (sampled textures, storage buffers).</remarks>
     public void UseHeap(ReadOnlySpan<HeapUse> uses)
     {
-        RequirePass("UseHeap");
+        RequirePassOrCompute("UseHeap"); // M23 A6d: v2 kernels in compute passes too
         if (_heapUseCount + uses.Length > _heapUses.Length) Array.Resize(ref _heapUses, Math.Max(_heapUseCount + uses.Length, _heapUses.Length * 2));
         uses.CopyTo(_heapUses.AsSpan(_heapUseCount));
         ref var cmd = ref Add(Op.UseHeap);
