@@ -12,11 +12,16 @@
 
 in vec2 fragNdc;
 
+#ifdef YETI_V2
+// M23 A6d: the engine's v2 program reads these from the draw's record (yeti_v2_draw.glsl: texture0 is its unit 0).
+#include "yeti_v2_draw.glsl"
+#else
 uniform sampler2D texture0;
 uniform int mode;
 uniform float roughness;
 uniform float sourceSize;   // the source's level-0 size in texels (octahedral: one side; faces: one face's side)
 uniform int samples;
+#endif
 
 out vec4 finalColor;
 

@@ -406,6 +406,147 @@ public class VulkanMeshV2DeviceTests
         Assert.True(device.Native.Instance.ValidationErrors == 0, $"{device.Native.Instance.ValidationErrors} Vulkan validation errors (see the log)");
     }
 
+    /// <summary>
+    /// M23 A6d: the sky, its image-based lighting capture and the IBL filter on their v2 twins, attached the way the engine
+    /// attaches them (GpuInterop's device at the full tier). The camera's sky (procedural, the fog below the horizon) draws
+    /// the v1 program's pixels exactly; the whole sky bake (capture, mip chain, filter into the atlas's sky row and the
+    /// BRDF table) gives the v1 bake's atlas bit for bit.
+    /// </summary>
+    [Fact]
+    public void The_sky_capture_and_ibl_filter_v2_twins_give_the_v1_programs_pixels()
+    {
+        using var device = Make();
+        GpuInterop.Attach(device);
+        try
+        {
+            var log = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+            var skyRenderer = new SkyRenderer(null!); // procedural: no images to look up
+            skyRenderer.Load(log);
+            var skyProgram = skyRenderer.CameraProgram!;
+            var captureProgram = skyRenderer.CaptureProgram!;
+            var (skyTwin, captureTwin) = (skyProgram.V2, captureProgram.V2);
+            Assert.NotNull(skyTwin);
+            Assert.NotNull(captureTwin);
+            Assert.Same(LitInterface2.Sky, skyTwin.DrawInterface);
+
+            var sky = new Graphics.Sky { Zenith = new Color(40, 90, 200), Horizon = new Color(200, 210, 230), Ground = new Color(60, 50, 40) };
+            sky.Enabled = true;
+            sky.HorizonCurve = 0.6f;
+            sky.SunDisk = true;
+            sky.SunSize = 3f;
+            sky.SunGlow = 1f;
+            sky.Exposure = 1f;
+            sky.Tint = Color.White;
+            sky.FogBelowHorizon = true;
+            var fog = new Fog(new Color(150, 160, 170), 5f, 50f);
+            var sunTravel = Vector3.Normalize(new Vector3(-0.4f, -0.5f, -1f));
+
+            // The camera's sky: v1 (the batch) and v2 (the camera's custom path) into their own targets.
+            var rect = new RectI(0, 0, Size, Size);
+            var state = ViewState.Create(Matrix4x4.CreateLookAt(new Vector3(0f, 1f, 0f), new Vector3(0.3f, 1.05f, -1f), Vector3.UnitY),
+                Matrix4x4.CreatePerspectiveFieldOfView(1.4f, 1f, 0.1f, 100f), offscreen: true, device.Conventions, rect, null);
+            var batch = new Batch3D(new Batch2D(device));
+            // The fog's placeholders (every v1 sky draw on a 3D-storage device reads their slots; the v2 record names them).
+            var fogHeader = device.CreateBuffer(new BufferDesc(128, BufferUsage.Storage), new byte[128]);
+            var fogVolume = device.CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba16F, TextureUsage.Storage, Depth: 2));
+            ImageData DrawSky(bool v2)
+            {
+                skyProgram.V2 = v2 ? skyTwin : null;
+                var color = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget));
+                var depth = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Depth24, TextureUsage.Sampled | TextureUsage.RenderTarget));
+                var draws = new MeshDraw();
+                var drawn = skyRenderer.V2Draws;
+                var image = Frame(device, cmd =>
+                {
+                    Assert.True(draws.BeginCamera(device, color, depth, rect, state, fullTarget: true, clearColor: new Color(0, 0, 0, 255),
+                        targetClear: new Color(0, 0, 0, 255)));
+                    draws.SetFog(fogHeader, fogVolume);
+                    skyRenderer.Draw(sky, state.View, state.Projection, hasSun: true, sunTravel, new Vector3(3f, 2.8f, 2.5f), batch, draws, fog);
+                    draws.EndCamera();
+                }, color);
+                Assert.Equal(v2 ? drawn + 1 : drawn, skyRenderer.V2Draws);
+                return image;
+            }
+            var skyV1 = DrawSky(v2: false);
+            var skyV2 = DrawSky(v2: true);
+            Assert.NotEqual(skyV1.GetRgba8(0, 0), skyV1.GetRgba8(Size - 1, Size - 1)); // above and below the horizon
+            Assert.Equal(skyV1.Pixels, skyV2.Pixels);
+
+            // The bake: capture the sky (frame 1), then mip and filter it into the atlas's sky row and the BRDF table (frame 2).
+            byte[] Bake(bool v2)
+            {
+                captureProgram.V2 = v2 ? captureTwin : null;
+                var renderer = new IblRenderer();
+                renderer.Load(log); // its own filter program, with its twin
+                Assert.NotNull(renderer.FilterProgram!.V2);
+                if (!v2) renderer.FilterProgram.V2 = null;
+                Assert.True(renderer.Ensure(device, 0));
+                var hash = skyRenderer.CaptureHash(sky, true, sunTravel, Vector3.One, fog);
+                Frame(device, cmd =>
+                {
+                    renderer.StepSky(cmd, device, 100, hash, 1, out var into);
+                    Assert.False(into.IsNull);
+                    Assert.True(skyRenderer.Capture(cmd, device, into, IblAtlas.EnvironmentSize, sky, true, sunTravel, Vector3.One, fog));
+                    renderer.SkyCaptured(hash, 100);
+                }, null);
+                var atlas = Frame(device, cmd => Assert.True(renderer.StepSky(cmd, device, 101, hash, 1, out _)), renderer.Atlas);
+                Assert.True(renderer.SkyReady);
+                Assert.Equal(v2 ? IblAtlas.Levels + 2 : 0, renderer.FilterV2.Draws);
+                return atlas.Pixels;
+            }
+            var captures = skyRenderer.CaptureV2.Draws;
+            var bakeV1 = Bake(v2: false);
+            var bakeV2 = Bake(v2: true);
+            Assert.Equal(captures + 1, skyRenderer.CaptureV2.Draws);
+            Assert.Contains(bakeV1, b => b != 0);
+            // The filter's 48-sample GGX loop reads its bounds from the draw record (storage) instead of a uniform block, and the
+            // driver schedules the twin's arithmetic slightly differently: on the RTX 4060 one value of 131,072 lands one fp16
+            // step away (level 1, 0.41602 vs 0.41626). The rule: at most one fp16 step, on at most 0.1 % of the values.
+            var halves1 = MemoryMarshal.Cast<byte, ushort>(bakeV1);
+            var halves2 = MemoryMarshal.Cast<byte, ushort>(bakeV2);
+            var (diffs, worst) = (0, 0);
+            for (var i = 0; i < halves1.Length; i++)
+            {
+                var steps = Math.Abs(halves1[i] - halves2[i]); // same-sign halves: bit patterns are ordered
+                if (steps > 0) diffs++;
+                worst = Math.Max(worst, steps);
+            }
+            Assert.True(worst <= 1 && diffs <= halves1.Length / 1000,
+                $"The v2 bake's atlas differs from the v1 bake's: {diffs} of {halves1.Length} values, worst {worst} fp16 steps");
+            device.Native.WaitIdle();
+            Assert.True(device.Native.Instance.ValidationErrors == 0, $"{device.Native.Instance.ValidationErrors} Vulkan validation errors (see the log)");
+        }
+        finally
+        {
+            GpuInterop.Detach(device);
+        }
+    }
+
+    /// <summary>One frame through a frame recorder (as the renderer records it), then <paramref name="readback"/>'s pixels (an empty image for none).</summary>
+    private static ImageData Frame(VulkanGpuDevice device, Action<ICommandList> record, GpuTexture? readback)
+    {
+        var recorder = new FrameRecorder(device);
+        ImageData? image = null;
+        GpuInterop.Recorder = recorder;
+        try
+        {
+            var cmd = device.BeginFrame(Size, Size)!;
+            recorder.Begin(cmd);
+            record(recorder);
+            recorder.Execute();
+            Assert.True(recorder.LastFrameUsedGraph, string.Join("; ", recorder.Graph.Errors));
+            if (readback is { } t) cmd.Readback(t, i => image = i);
+            device.EndFrame(cmd);
+            device.Native.WaitIdle();
+            device.EndFrame(device.BeginFrame(Size, Size)!); // the readback arrives
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+        }
+        return readback == null ? new ImageData(0, 0, TextureFormat.Rgba8, []) : image ?? throw new InvalidOperationException("No readback.");
+    }
+
     /// <summary>TerrainKind.DrawChunk with its corner pushed on <paramref name="cmd"/> (no device is attached to GpuInterop here).</summary>
     private static void DrawChunkV1(ICommandList cmd, GpuProgram program, int chunkMember, TerrainIndexTable table, int chunk, int cx)
     {

@@ -228,7 +228,8 @@ public class ShaderInterface2ToolchainTests
     public void The_v2_twins_are_in_the_tools_native_seed_list_with_their_include_resolver()
     {
         var native = EnginePrograms.Native().ToList();
-        foreach (var name in new[] { "lit (v2)", "lit (skinned, v2)", "shadow (v2)", "shadow cutout (v2)", "shadow (skinned, v2)", "terrain (v2)", "terrain depth (v2)" })
+        foreach (var name in new[] { "lit (v2)", "lit (skinned, v2)", "shadow (v2)", "shadow cutout (v2)", "shadow (skinned, v2)", "terrain (v2)", "terrain depth (v2)", "sky (v2)", "sky capture (v2)",
+            "ibl filter (v2)" })
             Assert.Contains(native, p => p.Name == name && p.Include != null && p.Defines.Contains("#define YETI_GBUFFER 1", StringComparison.Ordinal));
         Assert.Contains(native, p => p.Name == "terrain depth (v2)" && p.Defines.Contains("#define SHADOW_PASS 1", StringComparison.Ordinal));
     }
@@ -253,5 +254,24 @@ public class ShaderInterface2ToolchainTests
             Assert.True(result.Program != null, name + ": " + result.Log);
             Assert.Contains(result.Program!.Reflection.Inputs, i => i.Name == "vertexPosition" && i.Location == AttributeLocations.Position);
         }
+    }
+
+    /// <summary>
+    /// M23 A6d: the sky's v2 twins (camera and IBL capture) and the IBL filter's compile for the full tier, each reading its
+    /// family's draw record; the camera sky reads the fog volume through the heap's 3D storage images.
+    /// </summary>
+    [Fact]
+    public void The_sky_and_ibl_programs_v2_twins_compile_for_the_full_tier()
+    {
+        var programs = Yeti.Graphics.LitInterface2.AllPrograms(EnginePrograms.LightDefines())
+            .Where(p => p.Name.StartsWith("sky", StringComparison.Ordinal) || p.Name.StartsWith("ibl", StringComparison.Ordinal)).ToList();
+        Assert.Equal(3, programs.Count);
+        foreach (var (name, vertex, fragment, programDefines, include) in programs)
+        {
+            var result = NativeShaderCompiler.CompileUncached(Sdl3ShaderSeed.PrepareNative(new NativeSeedProgram(name, vertex, fragment, programDefines, include)));
+            Assert.True(result.Program != null, name + ": " + result.Log);
+        }
+        Assert.Contains("vec4 fog;", Yeti.Graphics.LitInterface2.Sky.Glsl, StringComparison.Ordinal);
+        Assert.Contains("float roughness;", Yeti.Graphics.LitInterface2.Ibl.Glsl, StringComparison.Ordinal);
     }
 }
