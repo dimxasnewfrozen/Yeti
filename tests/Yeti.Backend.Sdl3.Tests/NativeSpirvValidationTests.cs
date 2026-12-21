@@ -69,6 +69,9 @@ public class NativeSpirvValidationTests
         Compute(ShaderInterface2.PrepareCompute(BindlessSelfTest.KernelSource, "#define YETI_HEAP_BUFFERS 1\n", null, ShaderTarget2.Full), "bindless kernel");
         Compute(ShaderInterface2.PrepareCompute(BindlessSelfTest.AddressSource, "", null, ShaderTarget2.Full), "bindless address");
         Compute(ShaderInterface2.PrepareCompute(MeshletSelfTest.CountKernel, "#define YETI_HEAP_BUFFERS 1\n", null, ShaderTarget2.Full), "meshlet count");
+        // M23b B0: the meshlet fallback's cull kernel, at the engine's light limits (compiled at run time, not seeded).
+        Compute(ShaderInterface2.PrepareCompute(Yeti.Graphics.LitShader.ReadResourceRaw(Yeti.Graphics.LitInterface2.MeshletCullFile),
+            Yeti.Graphics.LitInterface2.Defines(EnginePrograms.LightDefines(), false), Yeti.Graphics.LitInterface2.Include, ShaderTarget2.Full), "meshlet cull");
         var columns = NativeShaderCompiler.CompileUncached(new ShaderDesc(
             ShaderInterface2.Prepare(MeshletSelfTest.ColumnsVertex, ShaderStage.Vertex, "", null, ShaderTarget2.Full),
             ShaderInterface2.Prepare(MeshletSelfTest.Fragment, ShaderStage.Fragment, "", null, ShaderTarget2.Full), "meshlet columns"), validate: true);
