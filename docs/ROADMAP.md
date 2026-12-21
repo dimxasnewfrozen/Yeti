@@ -440,6 +440,17 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 6. [ ] **B6:** Showcase: each feature toggles live and shows its GPU time.
 7. [ ] **B7:** docs, review, then a PR merged on green CI. Human check on the RTX 4060.
 
+## After M23b: Forest, built the way a studio would (queued 2026-12-21, the human)
+Rework the Forest sample so it models a real team's workflow on Yeti. Engineers write systems and components with tunable fields; designers build the level and tune the game in the editor. Code finds things by what they are (components), never by coordinates. Sample only, no engine features (editor friction is recorded as feedback).
+- [ ] Positions (hut, campfire, NPC, gear, player spawn) placed in `forest.scene.json`; code finds them through components (`PlayerSpawn`, `QuestGiver`, `QuestItem`).
+- [ ] Patrol routes as waypoint entities in the level, referenced by the enemy's `Patrol` component, replacing `ForestLayout.PatrolRoutes`.
+- [ ] Player and combat tuning (run/walk speed, jump, punch timing, respawn, damage, scales) as prefab component fields edited in the Inspector, or a small data asset.
+- [ ] Quest definition (flags, item ids, reward) as a data asset.
+- [ ] Lighting, fog, shadows, sky, camera and post in the scene (scene settings and a camera entity) instead of `Visuals.cs` / `CameraControl.cs`.
+- [ ] Dirt paths and the clearing painted on the terrain. The terrain/forest generators become a "regenerate" tool that bakes into assets, not game code.
+- [ ] Smoke flow drives the game by components, not coordinates.
+- [ ] README: "how a team works on this" (engineer vs designer roles, the edit, play, tweak, commit loop).
+
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
 
