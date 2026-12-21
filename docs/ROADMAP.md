@@ -442,17 +442,6 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 6. [ ] **B6:** Showcase: each feature toggles live and shows its GPU time.
 7. [ ] **B7:** docs, review, then a PR merged on green CI. Human check on the RTX 4060.
 
-## After M23b: Forest, built the way a studio would (queued 2026-12-21, the human)
-Rework the Forest sample so it models a real team's workflow on Yeti. Engineers write systems and components with tunable fields; designers build the level and tune the game in the editor. Code finds things by what they are (components), never by coordinates. Sample only, no engine features (editor friction is recorded as feedback).
-- [ ] Positions (hut, campfire, NPC, gear, player spawn) placed in `forest.scene.json`; code finds them through components (`PlayerSpawn`, `QuestGiver`, `QuestItem`).
-- [ ] Patrol routes as waypoint entities in the level, referenced by the enemy's `Patrol` component, replacing `ForestLayout.PatrolRoutes`.
-- [ ] Player and combat tuning (run/walk speed, jump, punch timing, respawn, damage, scales) as prefab component fields edited in the Inspector, or a small data asset.
-- [ ] Quest definition (flags, item ids, reward) as a data asset.
-- [ ] Lighting, fog, shadows, sky, camera and post in the scene (scene settings and a camera entity) instead of `Visuals.cs` / `CameraControl.cs`.
-- [ ] Dirt paths and the clearing painted on the terrain. The terrain/forest generators become a "regenerate" tool that bakes into assets, not game code.
-- [ ] Smoke flow drives the game by components, not coordinates.
-- [ ] README: "how a team works on this" (engineer vs designer roles, the edit, play, tweak, commit loop).
-
 ## M24: Foliage, characters and a playable forest hunt (queued 2026-12-21, the human)
 Close the technical gap to an AAA forest shot (the human's reference: a sunlit forest with ferns, light shafts and a hunter with a bow), then prove it with a short playable demo. Most of the look is content and art direction; these are the engine pieces that are actually missing. Native Vulkan first; each falls back quietly elsewhere (D-077).
 - [ ] **Foliage shading:** leaf and grass translucency (sun through thin leaves, two-sided lighting with a thickness term); alpha-to-coverage and distance-aware blade width so cut-out foliage stops shimmering; specular occlusion on foliage.
@@ -463,6 +452,17 @@ Close the technical gap to an AAA forest shot (the human's reference: a sunlit f
 - [ ] **Texture streaming:** mip streaming within a GPU memory budget, so large sets of high-detail textures fit.
 - [ ] **The demo replaces the Showcase sample (the human, 2026-12-21; working title "Wildwood"):** a short (2–5 minute), playable, third-person forest hunt in that style, fully original (no characters, creatures, names or art from an existing game). A hunter with a bow tracks a creature through a dense, set-dressed sunlit forest (ferns, old trees, light shafts, a clearing), takes it down, and the scene ends. Built the studio way (levels and tuning in the editor, see the Forest rework), with CC0 scanned assets (Poly Haven, ambientCG, Quaternius characters and animations) credited and size-capped. It becomes the pitch video. The Showcase's test-bench tools carry over into the demo as a developer panel (F1): the per-feature toggles, the A/B and GPU-time measurements, `--rt`/`--meshlets` and the fixed golden shots (re-shot in the new scene, re-baselined once with the human's look). Order: after M23b (the human, 2026-12-21).
 - [ ] Docs, goldens for the demo's fixed shots, a review, and a PR merged on green CI with the human's look.
+
+## After M24: Forest, built the way a studio would (queued 2026-12-21, the human; moved after M24, whose demo is built the same way)
+Rework the Forest sample so it models a real team's workflow on Yeti. Engineers write systems and components with tunable fields; designers build the level and tune the game in the editor. Code finds things by what they are (components), never by coordinates. Sample only, no engine features (editor friction is recorded as feedback).
+- [ ] Positions (hut, campfire, NPC, gear, player spawn) placed in `forest.scene.json`; code finds them through components (`PlayerSpawn`, `QuestGiver`, `QuestItem`).
+- [ ] Patrol routes as waypoint entities in the level, referenced by the enemy's `Patrol` component, replacing `ForestLayout.PatrolRoutes`.
+- [ ] Player and combat tuning (run/walk speed, jump, punch timing, respawn, damage, scales) as prefab component fields edited in the Inspector, or a small data asset.
+- [ ] Quest definition (flags, item ids, reward) as a data asset.
+- [ ] Lighting, fog, shadows, sky, camera and post in the scene (scene settings and a camera entity) instead of `Visuals.cs` / `CameraControl.cs`.
+- [ ] Dirt paths and the clearing painted on the terrain. The terrain/forest generators become a "regenerate" tool that bakes into assets, not game code.
+- [ ] Smoke flow drives the game by components, not coordinates.
+- [ ] README: "how a team works on this" (engineer vs designer roles, the edit, play, tweak, commit loop).
 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
