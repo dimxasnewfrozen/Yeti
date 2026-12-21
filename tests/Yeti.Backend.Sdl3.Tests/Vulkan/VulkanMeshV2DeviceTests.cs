@@ -186,6 +186,236 @@ public class VulkanMeshV2DeviceTests
         Assert.True(device.Native.Instance.ValidationErrors == 0, $"{device.Native.Instance.ValidationErrors} Vulkan validation errors (see the log)");
     }
 
+    /// <summary>
+    /// M23 A6d: the built-in terrain programs' v2 twins on the native device. The lit twin (one record per instance, the
+    /// chunk corner in push constants, the layers through heap indices) draws the v1 program's pixels exactly, and the
+    /// depth twin stores exactly the v1 program's depth: drawn over it with an Equal test it covers every pixel.
+    /// </summary>
+    [Fact]
+    public void The_terrain_v2_twins_draw_the_same_pixels_and_depth_as_the_v1_programs()
+    {
+        using var device = Make();
+        var defines = EnginePrograms.LightDefines();
+        var program = GpuProgram.Compile(device, EnginePrograms.Read("terrain.vert"), EnginePrograms.Read("terrain.frag"), defines, "terrain", out var log)
+            ?? throw new InvalidOperationException(log);
+        var depthProgram = GpuProgram.Compile(device, LitShader.InjectDefines(EnginePrograms.Read("terrain.vert"), EnginePrograms.ShadowPass),
+            EnginePrograms.Read("shadow.frag"), defines, "terrain depth", out log) ?? throw new InvalidOperationException(log);
+        var twins = LitInterface2.AllPrograms(defines).Where(p => p.Name.StartsWith("terrain", StringComparison.Ordinal)).ToList();
+        ShaderResult Compile2(int i) => device.CreateShader2(new ShaderDesc2(twins[i].Vertex, twins[i].Fragment, twins[i].Name, twins[i].Defines, twins[i].Include));
+        var lit2 = Compile2(0);
+        var depth2 = Compile2(1);
+        Assert.True(lit2.Ok, lit2.Log);
+        Assert.True(depth2.Ok, depth2.Log);
+        var twin = new V2Twin(lit2.Shader, V2ProgramKind.Lit, false, program, defines, LitInterface2.Terrain);
+        depthProgram.V2 = new V2Twin(depth2.Shader, V2ProgramKind.Depth, false, depthProgram, defines, LitInterface2.Terrain);
+
+        // A 9x5-sample terrain (two 4x4 chunks), two layers blended by height, a directional light, fog.
+        const int chunk = 4, samplesX = 9, samplesZ = 5;
+        var heights = new float[samplesX * samplesZ];
+        for (var z = 0; z < samplesZ; z++)
+            for (var x = 0; x < samplesX; x++) heights[z * samplesX + x] = 0.6f * MathF.Sin(x * 0.7f) * MathF.Cos(z * 0.9f);
+        var splat = new byte[samplesX * samplesZ * 4];
+        for (var i = 0; i < samplesX * samplesZ; i++) (splat[i * 4], splat[i * 4 + 1]) = ((byte)(i * 37 % 256), (byte)(255 - i * 37 % 256));
+        var height = device.CreateTexture(new TextureDesc(samplesX, samplesZ, TextureFormat.R32F, Name: "heights"));
+        device.UploadTexture(height, new TextureRegion(0, 0, samplesX, samplesZ), MemoryMarshal.AsBytes(heights.AsSpan()));
+        var splat0 = device.CreateTexture(new TextureDesc(samplesX, samplesZ, TextureFormat.Rgba8, Name: "splat 0"));
+        device.UploadTexture(splat0, new TextureRegion(0, 0, samplesX, samplesZ), splat);
+        var layer0 = device.CreateTexture(new TextureDesc(2, 2, TextureFormat.Rgba8, Name: "layer 0"));
+        device.UploadTexture(layer0, new TextureRegion(0, 0, 2, 2), [200, 120, 60, 255, 90, 160, 220, 255, 255, 255, 255, 255, 30, 30, 30, 255]);
+        var layer1 = device.CreateTexture(new TextureDesc(2, 2, TextureFormat.Rgba8, Name: "layer 1"));
+        device.UploadTexture(layer1, new TextureRegion(0, 0, 2, 2), [40, 200, 80, 255, 60, 90, 30, 255, 120, 220, 140, 255, 10, 60, 20, 255]);
+        var tiled = device.GetSampler(SamplerDesc.TiledTrilinear);
+        TextureBinding[] textures =
+        [
+            new(TextureUnits.TerrainHeight, height), new(TextureUnits.TerrainSplat0, splat0), new(TextureUnits.TerrainSplat1, device.White),
+            new(TextureUnits.TerrainAlbedo, layer0, tiled), new(TextureUnits.TerrainAlbedo + 1, layer1, tiled),
+        ];
+        var grid = new float[(chunk + 1) * (chunk + 1) * 3];
+        for (var z = 0; z <= chunk; z++)
+            for (var x = 0; x <= chunk; x++) (grid[(z * (chunk + 1) + x) * 3], grid[(z * (chunk + 1) + x) * 3 + 2]) = (x, z);
+        var table = TerrainIndexTable.Build(chunk);
+        var vertices = device.CreateBuffer(new BufferDesc(grid.Length * 4, BufferUsage.Vertex), MemoryMarshal.AsBytes(grid.AsSpan()));
+        var indices = device.CreateBuffer(new BufferDesc(table.Indices.Length * 2, BufferUsage.Index), MemoryMarshal.AsBytes(table.Indices.AsSpan()));
+
+        var w = program.Begin();
+        w.Set(program.Find("viewPos"), new Vector3(0f, 4f, 6f));
+        w.Set(program.Find("viewDir"), Vector3.Normalize(new Vector3(0f, -4f, -6f)));
+        w.Set(program.Find("ambient"), new Vector3(0.25f, 0.27f, 0.3f));
+        w.Set(program.Find("ambientGround"), new Vector3(0.1f, 0.08f, 0.05f));
+        w.Set(program.Find("dirCount"), 1);
+        w.SetArray(program.Find("dirDirection"), [Vector3.Normalize(new Vector3(-0.3f, -0.6f, -1f))]);
+        w.SetArray(program.Find("dirColor"), [new Vector3(1f, 0.9f, 0.8f)]);
+        w.Set(program.Find("shadowLight"), -1);
+        w.Set(program.Find("yetiLightModel"), 1);
+        w.Set(program.Find("flipFacing"), 1);
+        w.Set(program.Find("fogEnabled"), 1);
+        w.Set(program.Find("fogColor"), new Vector3(0.5f, 0.6f, 0.7f));
+        w.Set(program.Find("fogStart"), 2f);
+        w.Set(program.Find("fogEnd"), 14f);
+        w.Set(program.Find("terrainOrigin"), new Vector3(-4f, 0f, -2f));
+        w.Set(program.Find("terrainCell"), Vector2.One);
+        w.Set(program.Find("terrainSamples"), new Vector2(samplesX, samplesZ));
+        w.SetArray(program.Find("layerTint"), [Vector4.One, new Vector4(0.9f, 1f, 0.8f, 1f)]);
+        w.SetArray(program.Find("layerParams"), [new Vector4(0.5f, 0f, 0f, 0f), new Vector4(0.25f, 1f, 0f, 0f)]); // layer 1 triplanar
+        w.Set(program.Find("layerCount"), 2);
+        w.Set(program.Find("terrainBlend"), 0.4f);
+        w.Set(program.Find("terrainSplatScale"), Vector2.One);
+        w.Set(program.Find("terrainSplatSize"), new Vector2(samplesX, samplesZ));
+        w.Set(program.Find("terrainBaseColor"), new Vector3(0.3f, 0.3f, 0.3f));
+        program.Push(w); // no device is attached: the values wait in the block
+        program.ViewVersion++;
+        var d = depthProgram.Begin();
+        d.Set(depthProgram.Find("terrainOrigin"), new Vector3(-4f, 0f, -2f));
+        d.Set(depthProgram.Find("terrainCell"), Vector2.One);
+        d.Set(depthProgram.Find("terrainSamples"), new Vector2(samplesX, samplesZ));
+        depthProgram.Push(d);
+
+        var lights = device.CreateBuffer(new BufferDesc(64, BufferUsage.Storage), new byte[64]);
+        var cells = device.CreateBuffer(new BufferDesc(256, BufferUsage.Storage), new byte[256]);
+        var clusterIndices = device.CreateBuffer(new BufferDesc(16, BufferUsage.Storage), new byte[16]);
+        var fogHeader = device.CreateBuffer(new BufferDesc(128, BufferUsage.Storage), new byte[128]);
+        var fogVolume = device.CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba16F, TextureUsage.Storage, Depth: 2));
+        var rect = new RectI(0, 0, Size, Size);
+        GpuTexture Target(TextureFormat format) => device.CreateTexture(new TextureDesc(Size, Size, format, TextureUsage.Sampled | TextureUsage.RenderTarget));
+        var (colorV1, depthV1, colorV2, depthV2) = (Target(TextureFormat.Rgba8), Target(TextureFormat.Depth24), Target(TextureFormat.Rgba8), Target(TextureFormat.Depth24));
+        var state = ViewState.Create(Matrix4x4.CreateLookAt(new Vector3(0f, 4f, 6f), Vector3.Zero, Vector3.UnitY),
+            Matrix4x4.CreatePerspectiveFieldOfView(0.9f, 1f, 0.1f, 50f), offscreen: true, device.Conventions, rect, null);
+        var streams = new BufferSlice[1];
+        var chunkMember = program.Find("terrainChunk");
+        // The view, as TerrainKind writes it for each run (the v2 record takes it from the camera).
+        var matrices = program.Begin();
+        matrices.Set(program.Find("matView"), state.View);
+        matrices.Set(program.Find("matProjection"), state.Projection);
+        program.Push(matrices);
+
+        var draws = new MeshDraw();
+        var recorder = new FrameRecorder(device);
+        ImageData? v1 = null, v2 = null;
+        GpuInterop.Recorder = recorder;
+        try
+        {
+            var cmd = device.BeginFrame(Size, Size)!;
+            recorder.Begin(cmd);
+            void Camera(GpuTexture color, GpuTexture depth)
+            {
+                Assert.True(draws.BeginCamera(device, color, depth, rect, state, fullTarget: true, clearColor: new Color(0, 0, 0, 255),
+                    targetClear: new Color(0, 0, 0, 255)));
+                draws.SetClusters(lights, cells, clusterIndices);
+                draws.SetFog(fogHeader, fogVolume);
+            }
+
+            // The v1 program, then the v2 depth twin over it with an Equal test (white wherever it stores v1's depth).
+            Camera(colorV1, depthV1);
+            var all = program.Begin();
+            all.Include(ulong.MaxValue, true);
+            var list = GpuInterop.Commands(device)!;
+            list.PushUniforms(all.Done());
+            var v1cmd = TerrainKind.BindChunks(draws, program, vertices, chunk, indices, table.Indices.Length, textures, streams);
+            for (var cx = 0; cx < 2; cx++) DrawChunkV1(v1cmd, program, chunkMember, table, chunk, cx);
+            var equal = draws.Pipeline(depthProgram.Handle, TerrainKind.ChunkLayout, twoSided: false) with { Depth = new DepthState(true, false, CompareOp.Equal) };
+            Assert.True(draws.BindCustomV2(depthProgram, equal, [new BufferSlice(vertices, 0, grid.Length * 4)],
+                new BufferSlice(indices, 0, table.Indices.Length * 2), IndexFormat.UInt16));
+            draws.CustomRecordV2(textures.AsSpan(0, 1));
+            for (var cx = 0; cx < 2; cx++) TerrainKind.DrawChunkV2(draws, table, chunk, cx, 0, 0, 0);
+            draws.EndCamera();
+
+            // The lit v2 twin into its own target.
+            program.V2 = twin;
+            Camera(colorV2, depthV2);
+            Assert.True(TerrainKind.BindChunksV2(draws, program, vertices, chunk, indices, table.Indices.Length, streams));
+            draws.CustomRecordV2(textures);
+            for (var cx = 0; cx < 2; cx++) TerrainKind.DrawChunkV2(draws, table, chunk, cx, 0, 0, 0);
+            draws.EndCamera();
+            program.V2 = null;
+
+            recorder.Execute();
+            Assert.True(recorder.LastFrameUsedGraph, string.Join("; ", recorder.Graph.Errors));
+            Assert.Equal(4, recorder.LastPushConstants);
+            cmd.Readback(colorV1, i => v1 = i);
+            cmd.Readback(colorV2, i => v2 = i);
+            device.EndFrame(cmd);
+            device.Native.WaitIdle();
+            device.EndFrame(device.BeginFrame(Size, Size)!); // the readbacks arrive
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+        }
+        Assert.NotNull(v1);
+        Assert.NotNull(v2);
+        var covered = 0;
+        int v1Drawn = 0, v1White = 0, v2Drawn = 0;
+        for (var y = 0; y < Size; y++)
+            for (var x = 0; x < Size; x++)
+            {
+                if (v1.GetRgba8(x, y) != new Color(0, 0, 0, 255)) v1Drawn++;
+                if (v1.GetRgba8(x, y) == new Color(255, 255, 255, 255)) v1White++;
+                if (v2.GetRgba8(x, y) != new Color(0, 0, 0, 255)) v2Drawn++;
+            }
+        Assert.True(v1Drawn == v2Drawn && v1White == v1Drawn, $"v1 target: {v1Drawn} drawn, {v1White} white; v2: {v2Drawn} drawn");
+        for (var y = 0; y < Size; y++)
+            for (var x = 0; x < Size; x++)
+            {
+                var a = v1.GetRgba8(x, y);
+                var b = v2.GetRgba8(x, y);
+                if (b == new Color(0, 0, 0, 255))
+                {
+                    Assert.True(a == b, $"({x}, {y}): v1 drew {a} where the v2 twin drew nothing");
+                    continue;
+                }
+                covered++;
+                Assert.True(a == new Color(255, 255, 255, 255), $"({x}, {y}): {a}: the depth twin's depth isn't the v1 program's there");
+            }
+        Assert.True(covered > Size * Size / 8, $"The terrain covers only {covered} pixels.");
+
+        // And the lit pixels: the v1 program again into a fresh target, compared with the v2 twin.
+        var colorAgain = Target(TextureFormat.Rgba8);
+        var depthAgain = Target(TextureFormat.Depth24);
+        ImageData? again = null;
+        recorder = new FrameRecorder(device);
+        GpuInterop.Recorder = recorder;
+        try
+        {
+            var cmd = device.BeginFrame(Size, Size)!;
+            recorder.Begin(cmd);
+            Assert.True(draws.BeginCamera(device, colorAgain, depthAgain, rect, state, fullTarget: true, clearColor: new Color(0, 0, 0, 255),
+                targetClear: new Color(0, 0, 0, 255)));
+            draws.SetClusters(lights, cells, clusterIndices);
+            draws.SetFog(fogHeader, fogVolume);
+            var all = program.Begin();
+            all.Include(ulong.MaxValue, true);
+            GpuInterop.Commands(device)!.PushUniforms(all.Done());
+            var v1cmd = TerrainKind.BindChunks(draws, program, vertices, chunk, indices, table.Indices.Length, textures, streams);
+            for (var cx = 0; cx < 2; cx++) DrawChunkV1(v1cmd, program, chunkMember, table, chunk, cx);
+            draws.EndCamera();
+            recorder.Execute();
+            cmd.Readback(colorAgain, i => again = i);
+            device.EndFrame(cmd);
+            device.Native.WaitIdle();
+            device.EndFrame(device.BeginFrame(Size, Size)!);
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+        }
+        Assert.NotNull(again);
+        for (var y = 0; y < Size; y++)
+            for (var x = 0; x < Size; x++)
+                Assert.True(again.GetRgba8(x, y) == v2.GetRgba8(x, y), $"({x}, {y}): v1 {again.GetRgba8(x, y)}, v2 {v2.GetRgba8(x, y)}");
+        device.Native.WaitIdle();
+        Assert.True(device.Native.Instance.ValidationErrors == 0, $"{device.Native.Instance.ValidationErrors} Vulkan validation errors (see the log)");
+    }
+
+    /// <summary>TerrainKind.DrawChunk with its corner pushed on <paramref name="cmd"/> (no device is attached to GpuInterop here).</summary>
+    private static void DrawChunkV1(ICommandList cmd, GpuProgram program, int chunkMember, TerrainIndexTable table, int chunk, int cx)
+    {
+        var w = program.Begin();
+        w.Set(chunkMember, new Vector2(cx * chunk, 0));
+        cmd.PushUniforms(w.Done());
+        var (offset, count) = table.Range(0, 0);
+        cmd.DrawIndexed(count, 1, offset);
+    }
+
     private static ImageData DrawV1(VulkanGpuDevice device, MeshDraw draws, GpuProgram program, MeshGpu mesh, in Matrix4x4 transform,
         ReadOnlySpan<TextureBinding> textures, in ViewState state, RectI rect, GpuBuffer lights, GpuBuffer cells, GpuBuffer indices, GpuBuffer fogHeader,
         GpuTexture fogVolume)

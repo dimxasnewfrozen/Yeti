@@ -228,7 +228,30 @@ public class ShaderInterface2ToolchainTests
     public void The_v2_twins_are_in_the_tools_native_seed_list_with_their_include_resolver()
     {
         var native = EnginePrograms.Native().ToList();
-        foreach (var name in new[] { "lit (v2)", "lit (skinned, v2)", "shadow (v2)", "shadow cutout (v2)", "shadow (skinned, v2)" })
+        foreach (var name in new[] { "lit (v2)", "lit (skinned, v2)", "shadow (v2)", "shadow cutout (v2)", "shadow (skinned, v2)", "terrain (v2)", "terrain depth (v2)" })
             Assert.Contains(native, p => p.Name == name && p.Include != null && p.Defines.Contains("#define YETI_GBUFFER 1", StringComparison.Ordinal));
+        Assert.Contains(native, p => p.Name == "terrain depth (v2)" && p.Defines.Contains("#define SHADOW_PASS 1", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// M23 A6d: the terrain's v2 twins (terrain.vert/frag and the depth variant) compile for the full tier at two sets of
+    /// light limits, reading the terrain's draw record (its own <c>yeti_v2_draw.glsl</c>); the lit one writes the
+    /// G-buffer-lite outputs the v1 toolchain injects for it.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("#define MAX_DIRECTIONAL 1\n#define MAX_POINT 2\n#define MAX_SPOT 1\n#define MAX_SHADOW_SPOT 1\n#define MAX_SHADOW_POINT 1\n#define MAX_CASCADES 4\n#define MAX_PROBES 4\n")]
+    public void The_terrain_programs_v2_twins_compile_for_the_full_tier(string limits)
+    {
+        var defines = limits.Length > 0 ? limits : EnginePrograms.LightDefines();
+        var terrain = Yeti.Graphics.LitInterface2.AllPrograms(defines).Where(p => p.Name.StartsWith("terrain", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, terrain.Count);
+        foreach (var (name, vertex, fragment, programDefines, include) in terrain)
+        {
+            Assert.Contains("float terrainBlend;", include(Yeti.Graphics.LitInterface2.DrawInclude), StringComparison.Ordinal);
+            var result = NativeShaderCompiler.CompileUncached(Sdl3ShaderSeed.PrepareNative(new NativeSeedProgram(name, vertex, fragment, programDefines, include)));
+            Assert.True(result.Program != null, name + ": " + result.Log);
+            Assert.Contains(result.Program!.Reflection.Inputs, i => i.Name == "vertexPosition" && i.Location == AttributeLocations.Position);
+        }
     }
 }
