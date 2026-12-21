@@ -162,6 +162,87 @@ public class MeshletImportTests
         Assert.Throws<InvalidDataException>(() => processor.Process(new ImportContext("grid.glb.glb", once, ImportSettings.Default)));
     }
 
+    /// <summary>The grid GLB with its JSON changed by <paramref name="change"/>.</summary>
+    private static byte[] Malformed(Action<JsonObject> change)
+    {
+        var (root, bin) = GlbMeshlets.Read(MeshletTestMeshes.GridGlb(20));
+        change(root);
+        return GlbMeshlets.Write(root, bin);
+    }
+
+    /// <summary>M23a review: wrong-typed JSON values are the file's fault, reported as such (no crash of yeti-import).</summary>
+    [Theory]
+    [InlineData("count")]
+    [InlineData("mode")]
+    [InlineData("mesh")]
+    [InlineData("attributes")]
+    [InlineData("stride type")]
+    public void Wrong_typed_json_values_are_invalid_data(string what)
+    {
+        var glb = Malformed(root =>
+        {
+            switch (what)
+            {
+                case "count": root["accessors"]![0]!["count"] = "many"; break;
+                case "mode": root["meshes"]![0]!["primitives"]![0]!["mode"] = "triangles"; break;
+                case "mesh": root["meshes"]![0] = 5; break;
+                case "attributes": root["meshes"]![0]!["primitives"]![0]!["attributes"] = new JsonArray(0); break;
+                default: root["bufferViews"]![0]!["byteStride"] = new JsonArray(12); break;
+            }
+        });
+        var e = Assert.Throws<InvalidDataException>(() => GlbMeshlets.Embed(glb, new MeshletOptions(), null, out _));
+        Assert.Contains("malformed", e.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A stride below one element (or not positive) is refused for that primitive, with a warning, before any read.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-12)]
+    [InlineData(4)]
+    public void Invalid_strides_leave_the_primitive_without_meshlets(int stride)
+    {
+        var glb = Malformed(root => root["bufferViews"]![0]!["byteStride"] = stride);
+        var warnings = new List<string>();
+        Assert.Null(GlbMeshlets.Embed(glb, new MeshletOptions(), warnings, out _));
+        Assert.Contains(warnings, w => w.Contains("invalid byteStride", StringComparison.Ordinal));
+        var negative = Malformed(root => root["accessors"]![0]!["count"] = -3);
+        warnings.Clear();
+        Assert.Null(GlbMeshlets.Embed(negative, new MeshletOptions(), warnings, out _));
+        Assert.Contains(warnings, w => w.Contains("negative count", StringComparison.Ordinal));
+    }
+
+    /// <summary>yeti-import reports the malformed model and still imports the rest of the folder.</summary>
+    [Fact]
+    public void Publishing_reports_a_malformed_glb_and_imports_the_rest()
+    {
+        RequireNative();
+        var dir = Directory.CreateTempSubdirectory("yeti-import-malformed-").FullName;
+        try
+        {
+            var assets = Path.Combine(dir, "assets");
+            Directory.CreateDirectory(assets);
+            File.WriteAllBytes(Path.Combine(assets, "broken.glb"), Malformed(root => root["accessors"]![0]!["count"] = "many"));
+            File.WriteAllBytes(Path.Combine(assets, "grid.glb"), MeshletTestMeshes.GridGlb(20));
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var exit = Yeti.Import.Tool.ImportTool.Run([assets, "--cache", Path.Combine(dir, "cache")], output, error);
+
+            Assert.Equal(1, exit); // the publish fails, naming the one asset
+            Assert.Contains("broken.glb", error.ToString(), StringComparison.Ordinal);
+            Assert.Contains("malformed", error.ToString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("grid.glb", error.ToString(), StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(assets, "broken.glb"))); // left as it was
+            Assert.False(File.Exists(Path.Combine(assets, "grid.glb"))); // the other model was imported: replaced by its product
+            var product = Directory.GetFiles(assets, "grid*.glb").Single();
+            Assert.NotNull(GlbMeshlets.Read(File.ReadAllBytes(product)).Root["extensions"]?["YETI_meshlets"]);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Fact]
     public void Cache_key_names_the_version_and_the_options()
     {

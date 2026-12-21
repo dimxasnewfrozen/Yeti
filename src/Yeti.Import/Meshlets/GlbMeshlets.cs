@@ -36,11 +36,27 @@ internal static class GlbMeshlets
     /// Returns <paramref name="glb"/> with meshlets for every indexed or plain triangle primitive of at least
     /// <see cref="MeshletOptions.MinTriangles"/> triangles; null when no primitive gets any (the model ships as it is).
     /// </summary>
-    /// <exception cref="InvalidDataException">The file isn't a valid GLB, or already has the extension.</exception>
+    /// <exception cref="InvalidDataException">
+    /// The file isn't a valid GLB, already has the extension, or its JSON has a value of the wrong type or out of range.
+    /// </exception>
     public static byte[]? Embed(ReadOnlySpan<byte> glb, MeshletOptions options, ICollection<string>? warnings, out string note)
     {
         options.Validate();
         var (root, bin) = Read(glb);
+        try
+        {
+            return Embed(root, bin, options, warnings, out note);
+        }
+        catch (Exception e) when (e is InvalidOperationException or FormatException or OverflowException or ArgumentException)
+        {
+            // JsonNode throws these for a wrong-typed value (a string count, an object where an array belongs) or a
+            // number out of range: the file is malformed, which the import reports for this asset alone.
+            throw new InvalidDataException($"the GLB's JSON is malformed: {e.Message}", e);
+        }
+    }
+
+    private static byte[]? Embed(JsonObject root, byte[] bin, MeshletOptions options, ICollection<string>? warnings, out string note)
+    {
         if (root["extensions"] is JsonObject existing && existing.ContainsKey(Extension))
             throw new InvalidDataException($"the GLB already has {Extension}");
         var buffers = root["buffers"] as JsonArray;
@@ -225,8 +241,22 @@ internal static class GlbMeshlets
         var viewLength = view["byteLength"]?.GetValue<long>() ?? 0;
         var offset = accessor["byteOffset"]?.GetValue<long>() ?? 0;
         var size = component switch { 5120 or 5121 => 1, 5122 or 5123 => 2, _ => 4 } * type switch { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, _ => 4 };
-        stride = view["byteStride"]?.GetValue<int>() ?? 0;
-        if (stride == 0) stride = size;
+        if (view["byteStride"] is { } byteStride)
+        {
+            // glTF: 4..252 bytes; anything below one element would read elements over each other (or backwards).
+            stride = byteStride.GetValue<int>();
+            if (stride < 1 || stride < size)
+            {
+                problem = $"accessor {index}'s buffer view has an invalid byteStride ({stride})";
+                return false;
+            }
+        }
+        else stride = size;
+        if (count < 0)
+        {
+            problem = $"accessor {index} has a negative count";
+            return false;
+        }
         if (count < 0 || viewOffset < 0 || viewLength < 0 || offset < 0 || viewOffset + viewLength > bin.Length
             || count > 0 && offset + (long)(count - 1) * stride + size > viewLength)
         {
