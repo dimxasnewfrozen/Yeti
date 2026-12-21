@@ -17,8 +17,8 @@ struct YetiRtRecord
     float cutoff; // the alpha cutoff (not "alphaCutoff": the lit draw record's macro)
     uint vertexCount;
     uint kind;
-    uint reserved0;
-    uint reserved1;
+    uint emission0; // the emitted colour (linear), half floats: red and green (M23b B3b; RayTracingRecord.Emission)
+    uint emission1; // blue in the low half
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer YetiRtRecords { YetiRtRecord records[]; };

@@ -1,11 +1,16 @@
-// Ray-traced global illumination, the probes' rays (M23b B3a, RayTracedGlobalIllumination; native full tier, ray queries).
-// One invocation per ray (x) of each probe (y, the slot's linear index): the ray (a spherical Fibonacci direction rotated
-// by this frame's rotation) goes from the probe through the scene. A hit is shaded simply, as the ray-traced reflections
-// shade theirs: its base colour lit by the directional light (shadowed by one more ray) and by the indirect light there,
-// the probes' last frame's irradiance (more bounces through the feedback, scaled by multi-bounce) faded to the sky's
-// ambient outside the volume. A miss brings back the sky: the image-based sky light (matched to the ambient as the lit
-// shaders match it) or the hemispheric ambient. Writes the radiance and the hit distance (negative on a back face, whose
-// radiance is 0: the probe is probably inside something) for rt_gi_blend.comp.
+// Ray-traced global illumination, the probes' rays (M23b B3a, B3b; RayTracedGlobalIllumination; native full tier, ray
+// queries). One invocation per ray (x) of each probe (y, the slot's linear index): the ray goes from the probe (its grid
+// point plus its relocation offset) through the scene. The first rays are fixed directions (relocation and
+// classification read them), the rest a spherical Fibonacci set rotated by this frame's rotation (the probe's light).
+// The fixed rays only look about a cell far (the visibility's distance) and aren't shaded. A probe that isn't in this
+// frame's subset (UpdatePeriod) traces nothing; one that is off (classification) traces only its fixed rays, to notice
+// when it is needed again.
+// A hit is shaded simply, as the ray-traced reflections shade theirs: its base colour lit by the directional light
+// (shadowed by one more ray) and by the indirect light there, the probes' last frame's irradiance (more bounces through
+// the feedback, scaled by multi-bounce) faded to the sky's ambient outside the volume, plus its material's emission. A
+// miss brings back the sky: the image-based sky light (matched to the ambient as the lit shaders match it) or the
+// hemispheric ambient. Writes the radiance and the hit distance (negative on a back face, whose radiance is 0: the probe
+// is probably inside something) for rt_gi_blend.comp.
 //
 // Push words: 0..1 the top level, 2..3 the records, 4..5 the parameters' address (YetiGiParams, yeti_gi.glsl).
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -62,17 +67,25 @@ void main()
     ivec2 id = ivec2(gl_GlobalInvocationID.xy);
     int rays = int(p.images.z);
     ivec3 counts = p.counts.xyz;
-    if (id.x >= rays || id.y >= counts.x * counts.y * counts.z) return;
-    int linear = id.y;
-    ivec3 local = yetiGiMod(yetiGiSlot(linear, counts) - p.cells.xyz, counts);
-    vec3 origin = p.volume.xyz + vec3(local) * p.volume.w;
-    vec3 dir = yetiGiRay(p.rotation, id.x, rays);
+    int linear = yetiGiLinear(p, id.y);
+    if (id.x >= rays || linear >= counts.x * counts.y * counts.z) return;
+    ivec3 slot = yetiGiSlot(linear, counts);
+    bool reset = yetiGiReset(p, slot);
+    if (!yetiGiUpdates(p, linear, reset)) return;
+    // The probe's offset and state, as last frame's update left them (a probe starting again: at its grid point, on).
+    vec4 data = reset ? vec4(0.0, 0.0, 0.0, 1.0) : texelFetch(yetiHeapCombined[uint(p.atlas.z)], ivec2(linear % p.counts.w, linear / p.counts.w), 0);
+    if (data.w < 0.1 && id.x >= p.probes.x) return; // off: only the fixed rays
+    ivec3 local = yetiGiMod(slot - p.cells.xyz, counts);
+    vec3 origin = p.volume.xyz + vec3(local) * p.volume.w + data.xyz;
+    vec3 dir = yetiGiRay(p, id.x);
     vec3 scale = iblOn(p) ? iblScale(p) : vec3(1.0);
     ivec2 texel = yetiGiRayTexel(linear, id.x, rays);
 
     uvec2 tlas = yetiPushAddress(0), records = yetiPushAddress(2);
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, yetiTlas(tlas), gl_RayFlagsNoneEXT, YETI_RT_SURFACE_RAYS, origin, 0.0, dir, p.blend.z);
+    // A fixed ray only needs what it hits within about a cell (relocation and classification): short, and not shaded.
+    bool fixedRay = id.x < p.probes.x;
+    rayQueryInitializeEXT(query, yetiTlas(tlas), gl_RayFlagsNoneEXT, YETI_RT_SURFACE_RAYS, origin, 0.0, dir, fixedRay ? p.blend.y : p.blend.z);
     while (rayQueryProceedEXT(query))
     {
         if (rayQueryGetIntersectionTypeEXT(query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
@@ -113,6 +126,11 @@ void main()
         yetiImageStoreRgba16f(p.images.x, texel, vec4(0.0, 0.0, 0.0, -0.2 * t));
         return;
     }
+    if (fixedRay)
+    {
+        yetiImageStoreRgba16f(p.images.x, texel, vec4(0.0, 0.0, 0.0, t));
+        return;
+    }
     if (dot(n, dir) > 0.0) n = -n;
     vec3 hit = origin + dir * t;
     vec3 albedo = yetiToLinear(yetiRtBaseColor(r, tri, bary).rgb);
@@ -137,5 +155,8 @@ void main()
         }
         light += p.sunColor.rgb * (ndl * lit);
     }
-    yetiImageStoreRgba16f(p.images.x, texel, vec4(albedo * light, t));
+    vec3 radiance = albedo * light;
+    if ((p.probes.y & YETI_GI_EMISSION) != 0)
+        radiance += vec3(unpackHalf2x16(r.emission0), unpackHalf2x16(r.emission1).x); // the material's emitted colour (linear)
+    yetiImageStoreRgba16f(p.images.x, texel, vec4(radiance, t));
 }

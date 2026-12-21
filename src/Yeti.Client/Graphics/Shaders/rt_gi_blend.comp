@@ -1,80 +1,118 @@
-// Ray-traced global illumination, the probes' update (M23b B3a, RayTracedGlobalIllumination; native full tier). One
-// workgroup per probe (16x16 invocations, one per visibility texel; the top-left 8x8 also do the irradiance texels): the
-// probe's rays from rt_gi_trace.comp go to shared memory, then each texel of its two atlas tiles blends this frame's
-// rays around its direction into last frame's value with the hysteresis:
-//   - irradiance (8x8, 6x6 octahedral inside): the rays' radiance weighted by the cosine to the texel's direction, the
-//     irradiance / pi facing it;
-//   - visibility (16x16, 14x14 inside): the mean and mean square of the rays' distances (clamped), weighted by a sharp
-//     power of the cosine.
-// Border texels compute the value of the inside texel they mirror (yetiGiBorderSource), so bilinear sampling wraps. A
-// probe whose slot now holds another world cell (the volume scrolled), or every probe on a reset, starts again: no history.
+// Ray-traced global illumination, the probes' update (M23b B3a, B3b; RayTracedGlobalIllumination; native full tier).
+// One workgroup per probe that updates this frame (256 invocations), after rt_gi_probes.comp. A probe whose state says
+// not to blend (off, or waking up) stops at once and keeps its light. Otherwise its rays from rt_gi_trace.comp go to
+// shared memory, then:
+//   1. each of the tiles' inside texels (196 visibility, 36 irradiance: 232 invocations, at once) blends this frame's
+//      rays (not the fixed ones) around its direction into last frame's value with the hysteresis (none when the probe
+//      starts again: its state is 0.5):
+//        - irradiance (6x6 octahedral inside an 8x8 tile): the rays' radiance weighted by the cosine to the texel's
+//          direction, the irradiance / pi facing it;
+//        - visibility (14x14 inside 16x16): the mean and mean square of the rays' distances (clamped), weighted by the
+//          cosine to the 50th power (by squaring: no pow);
+//   2. the border texels copy the inside texel they mirror (yetiGiBorderSource) from shared memory, so bilinear
+//      sampling wraps around the octahedron.
 //
 // Push words: 4..5 the parameters' address (YetiGiParams, yeti_gi.glsl).
-layout(local_size_x = 16, local_size_y = 16) in;
+layout(local_size_x = 256) in;
 #define YETI_GI_KERNEL 1
 #include "yeti_brdf.glsl"
 #include "yeti_gi.glsl"
 
+const int VIS_INSIDE = YETI_GI_VISIBILITY_TILE - 2, IRR_INSIDE = YETI_GI_IRRADIANCE_TILE - 2;
+
 shared vec4 sharedRays[256]; // radiance, signed distance
 shared vec3 sharedDirections[256];
+shared vec2 sharedVisibility[VIS_INSIDE * VIS_INSIDE];
+shared vec3 sharedIrradiance[IRR_INSIDE * IRR_INSIDE];
+
+float pow50(float x)
+{
+    float x2 = x * x, x4 = x2 * x2, x8 = x4 * x4, x16 = x8 * x8, x32 = x16 * x16;
+    return x32 * x16 * x2;
+}
 
 void main()
 {
     YetiGiParams p = YetiGiParams(yetiPushAddress(4));
     ivec3 counts = p.counts.xyz;
-    int linear = int(gl_WorkGroupID.x + gl_WorkGroupID.y * gl_NumWorkGroups.x);
+    int linear = yetiGiLinear(p, int(gl_WorkGroupID.x + gl_WorkGroupID.y * gl_NumWorkGroups.x));
     if (linear >= counts.x * counts.y * counts.z) return; // the whole workgroup
-    int rays = int(p.images.z);
+    if (!yetiGiUpdates(p, linear, yetiGiReset(p, yetiGiSlot(linear, counts)))) return; // not this frame's turn
+    ivec2 tile = ivec2(linear % p.counts.w, linear / p.counts.w);
+    float state = yetiTexelFetch(uint(p.probes.z), tile, 0).w; // this frame's, from rt_gi_probes.comp
+    if (state < 0.4) return; // off or waking up: the whole workgroup
+    float hysteresis = state < 0.75 ? 0.0 : p.blend.x;
+    int rays = int(p.images.z), fixedRays = p.probes.x;
     int local = int(gl_LocalInvocationIndex);
-    for (int k = local; k < rays; k += 256)
+    if (local >= fixedRays && local < rays)
     {
-        sharedRays[k] = yetiTexelFetch(p.images.x, yetiGiRayTexel(linear, k, rays), 0);
-        sharedDirections[k] = yetiGiRay(p.rotation, k, rays);
+        sharedRays[local] = yetiTexelFetch(p.images.x, yetiGiRayTexel(linear, local, rays), 0);
+        sharedDirections[local] = yetiGiRay(p, local);
     }
     barrier();
 
-    ivec3 slot = yetiGiSlot(linear, counts);
-    bool reset = p.previous.w != 0 || any(notEqual(yetiGiCellOf(slot, p.previous.xyz, counts), yetiGiCellOf(slot, p.cells.xyz, counts)));
-    float hysteresis = reset ? 0.0 : p.blend.x;
-    ivec2 tile = ivec2(linear % p.counts.w, linear / p.counts.w);
-    ivec2 t = ivec2(gl_LocalInvocationID.xy);
-
-    // Visibility: the distances' moments.
+    if (local < VIS_INSIDE * VIS_INSIDE)
     {
-        const int size = YETI_GI_VISIBILITY_TILE;
-        vec3 dir = yetiOctDecode((vec2(yetiGiBorderSource(t, size) - 1) + 0.5) / float(size - 2));
+        // Visibility: the distances' moments.
+        ivec2 t = ivec2(local % VIS_INSIDE, local / VIS_INSIDE);
+        vec3 dir = yetiOctDecode((vec2(t) + 0.5) / float(VIS_INSIDE));
         vec2 sum = vec2(0.0);
         float total = 0.0;
-        for (int k = 0; k < rays; k++)
+        for (int k = fixedRays; k < rays; k++)
         {
-            float w = pow(max(dot(dir, sharedDirections[k]), 0.0), 50.0);
-            if (w <= 0.0) continue;
+            float c = dot(dir, sharedDirections[k]);
+            if (c < 0.75) continue; // 0.75^50 < 1e-6
+            float w = pow50(c);
             float d = min(abs(sharedRays[k].w), p.blend.y);
             sum += w * vec2(d, d * d);
             total += w;
         }
-        ivec2 texel = tile * size + t;
+        ivec2 texel = tile * YETI_GI_VISIBILITY_TILE + t + 1;
         vec2 value = total > 1e-6 ? sum / total : vec2(p.blend.y, p.blend.y * p.blend.y);
-        if (hysteresis > 0.0) value = mix(value, yetiImageLoadRgba16f(uint(p.atlas.w), texel).xy, hysteresis);
-        yetiImageStoreRgba16f(uint(p.atlas.w), texel, vec4(value, 0.0, 1.0));
+        if (hysteresis > 0.0) value = mix(value, yetiImageLoadRgba16f(uint(p.storage.y), texel).xy, hysteresis);
+        yetiImageStoreRgba16f(uint(p.storage.y), texel, vec4(value, 0.0, 1.0));
+        sharedVisibility[local] = value;
     }
-
-    // Irradiance: the radiance's cosine-weighted mean.
-    if (t.x < YETI_GI_IRRADIANCE_TILE && t.y < YETI_GI_IRRADIANCE_TILE)
+    else if (local < VIS_INSIDE * VIS_INSIDE + IRR_INSIDE * IRR_INSIDE)
     {
-        const int size = YETI_GI_IRRADIANCE_TILE;
-        vec3 dir = yetiOctDecode((vec2(yetiGiBorderSource(t, size) - 1) + 0.5) / float(size - 2));
+        // Irradiance: the radiance's cosine-weighted mean.
+        int i = local - VIS_INSIDE * VIS_INSIDE;
+        ivec2 t = ivec2(i % IRR_INSIDE, i / IRR_INSIDE);
+        vec3 dir = yetiOctDecode((vec2(t) + 0.5) / float(IRR_INSIDE));
         vec3 sum = vec3(0.0);
         float total = 0.0;
-        for (int k = 0; k < rays; k++)
+        for (int k = fixedRays; k < rays; k++)
         {
             float w = max(dot(dir, sharedDirections[k]), 0.0);
             sum += w * sharedRays[k].rgb;
             total += w;
         }
-        ivec2 texel = tile * size + t;
+        ivec2 texel = tile * YETI_GI_IRRADIANCE_TILE + t + 1;
         vec3 value = total > 1e-6 ? sum / total : vec3(0.0);
-        if (hysteresis > 0.0) value = mix(value, yetiImageLoadRgba16f(uint(p.atlas.z), texel).rgb, hysteresis);
-        yetiImageStoreRgba16f(uint(p.atlas.z), texel, vec4(value, 1.0));
+        if (hysteresis > 0.0) value = mix(value, yetiImageLoadRgba16f(uint(p.storage.x), texel).rgb, hysteresis);
+        yetiImageStoreRgba16f(uint(p.storage.x), texel, vec4(value, 1.0));
+        sharedIrradiance[i] = value;
+    }
+    barrier();
+
+    // The borders: each invocation one visibility tile texel, the first 64 also one irradiance tile texel.
+    {
+        ivec2 t = ivec2(local % YETI_GI_VISIBILITY_TILE, local / YETI_GI_VISIBILITY_TILE);
+        ivec2 s = yetiGiBorderSource(t, YETI_GI_VISIBILITY_TILE);
+        if (s != t)
+        {
+            s -= 1;
+            yetiImageStoreRgba16f(uint(p.storage.y), tile * YETI_GI_VISIBILITY_TILE + t, vec4(sharedVisibility[s.x + VIS_INSIDE * s.y], 0.0, 1.0));
+        }
+    }
+    if (local < YETI_GI_IRRADIANCE_TILE * YETI_GI_IRRADIANCE_TILE)
+    {
+        ivec2 t = ivec2(local % YETI_GI_IRRADIANCE_TILE, local / YETI_GI_IRRADIANCE_TILE);
+        ivec2 s = yetiGiBorderSource(t, YETI_GI_IRRADIANCE_TILE);
+        if (s != t)
+        {
+            s -= 1;
+            yetiImageStoreRgba16f(uint(p.storage.x), tile * YETI_GI_IRRADIANCE_TILE + t, vec4(sharedIrradiance[s.x + IRR_INSIDE * s.y], 1.0));
+        }
     }
 }
