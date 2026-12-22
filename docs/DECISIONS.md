@@ -1594,3 +1594,8 @@ The human wants raylib removed and native Vulkan as the only renderer, to cut co
   - **Materials** are `.material.json` data assets. `Material.Shared` points at one, and `Material.Overrides` names the values an object keeps. Renderers resolve them as they gather, so file edits show at once and batching compares resolved values.
   - **Prefab overrides** (`docs/design/prefab-overrides.md`): `SceneOverrides` on the instance root stores only differences, keyed by file id. The editor finds them by comparing with a clean spawn after each edit, not command by command, so every tool works on prefab parts. An override whose target is gone is kept and reported.
   - The 5 FPS seen in step 1's screenshots couldn't be reproduced: the same scene runs at 75–110 FPS on native Vulkan in Debug.
+- **Step 3a, the Packages panel** (`docs/design/packages.md`):
+  - A feature describes itself in `yeti.package.json`; `yeti.project.json` records what a project added and its settings.
+  - The editor keeps the project references and a generated `YetiPackages.g.cs` in step with it. That file names the plugins directly, so nothing is scanned at run time.
+  - Precedence: settings passed in code, then the panel's, then the defaults. A plugin is never added twice.
+  - Open: networking still needs code to choose what is replicated, and its port is fixed in the build.
