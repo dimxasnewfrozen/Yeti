@@ -17,8 +17,8 @@ using Yeti.Graphics;
 //   --classic                start with Lighting.Model = Classic
 //   --dof                    start with depth of field on (auto focus)
 //   --cpu-foliage, --no-hiz  start with foliage on the CPU, or the GPU's Hi-Z occlusion culling off (A/B comparisons)
-//   --meshlets on|off        GPU meshlets on native Vulkan (default off, the engine's default; on: built at load, so the
-//                            panel's toggle can compare them)
+//   --meshlets on|off        start with GPU meshlets on native Vulkan (default off, the engine's default; they're built at
+//                            load either way, so the panel's toggle switches them live)
 //   --rt on|off|LIST         ray tracing on native Vulkan with ray queries (M23b B2; default off, the engine's default):
 //                            on traces shadows, ambient occlusion, reflections and global illumination; LIST picks some
 //                            (shadows,ao,reflections,gi; gi: M23b B3a's probe volume);
@@ -38,10 +38,12 @@ using Yeti.Graphics;
 //   --frame-times N          v-sync off; logs the median frame time of N frames (after 120 to settle) and exits
 //   --rain                   start with rain (GPU particles)
 //   --tour                   play the guided tour (night to dawn, about 70 s; the panel's Play button does the same)
-//   --measure F              v-sync off; measure feature F's frame time delta (the A/B probe, D-076 D4), log it and exit:
-//                            taa, ssr, ao, bloom, dof, exposure, ibl, probe, clustered, gpu-foliage, hiz, rain, pbr,
-//                            rt-shadows, rt-ao, rt-reflections, rt-gi (M23b B2, B3a: against their raster fallbacks),
-//                            vrs (M23b B4: against full-rate shading)
+//   --measure F              v-sync off; measure feature F with the A/B probe (D-076 D4), log it and exit: its GPU time
+//                            on native Vulkan (M23b B6: the feature's passes, its fallback's and the camera pass where
+//                            the cost sits there), its frame time delta elsewhere:
+//                            taa, ssr, ao, bloom, dof, exposure, ibl, probe, clustered, gpu-foliage, hiz, rain, pbr, fog,
+//                            meshlets, rt-shadows, rt-ao, rt-reflections, rt-gi (M23b B2, B3a: against their raster
+//                            fallbacks), vrs (M23b B4: against full-rate shading), gpu-particles (M23b B6: against the CPU)
 //   --golden night|dawn|rain a fixed golden shot: sets the hour, view, weather and fireflies, hides the panel, and saves
 //                            showcase-<name>.png at a fixed frame with a fixed frame time, then exits
 //   --record DIR             play the tour and save every frame as DIR/frame_00000.png.., then exit (for a video; set
@@ -69,8 +71,9 @@ if (!golden)
 var config = new WindowConfig { Width = 1280, Height = 720, Title = "Yeti: Showcase" };
 if (options.FrameTimes > 0 || options.Measure != null) config = config with { VSync = false, TargetFps = 0 };
 if (options.Bench > 0) config = config with { VSync = false, TargetFps = 0 };
-// GPU meshlets (native Vulkan, opt-in in the engine; --meshlets on builds them so the panel can compare): read at mesh upload.
-app.Resources.Insert(new MeshletRendering { Mode = options.Meshlets ? MeshletRenderingMode.Auto : MeshletRenderingMode.Off });
+// GPU meshlets (native Vulkan, opt-in in the engine; --meshlets on draws them): built at mesh upload either way
+// (BuildWhileOff, M23b B6), so the panel's toggle switches them live.
+app.Resources.Insert(new MeshletRendering { Mode = options.Meshlets ? MeshletRenderingMode.Auto : MeshletRenderingMode.Off, BuildWhileOff = true });
 // M23b B2: ray-traced shadows, occlusion and reflections (off unless --rt; the panel's toggles switch them live).
 var rayTracing = app.Resources.Insert(new RayTracing());
 Showcase.Panel.ApplyRayTracing(rayTracing, options.RtShadows, options.RtAo, options.RtReflections, options.RtGi);
@@ -85,7 +88,8 @@ Lights.Add(app, options); // M22 S5: lanterns, embers and fireflies
 Mist.Add(app, options); // M22 S8: volumetric fog
 Effects.Add(app, options); // M22 S9: the campfire's GPU particles and rain
 Panel.Add(app, options, settingsMenu: !golden);
-Measure.Add(app, options); // M22 S9: the A/B frame-time probe (the panel's Measure row, --measure)
+Measure.Add(app, options); // M22 S9: the A/B probe (the panel's Measure row, --measure); GPU time on native (M23b B6)
+Costs.Add(app); // M23b B6: each feature's GPU time beside its toggle, and the GPU frame
 var tour = app.Resources.Insert(new TourState());
 if (options.Tour) tour.Start();
 app.AddSystem(Phase.Update, new TourSystem(tour, app.Resources.Get<CameraState>(), app.Resources.Get<PanelState>(),
