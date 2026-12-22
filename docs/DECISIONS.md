@@ -1572,10 +1572,13 @@ The human wants most of a game built by configuring it in the editor, with code 
 - **Every behaviour is an ordinary component** with its own system. A game can change its values, replace one part, or disable it and write its own.
 - **Event lists instead of visual scripting:** simple cause and effect is configured; anything beyond that is C#.
 - **The measure is the Forest sample, rebuilt mostly without code** (the human, 2026-12-22), with a step-by-step guide that builds it from an empty project. It replaces both the planned new sample and the separate Forest rework.
-- **Packages are added from the editor (the human, 2026-12-22).** Yeti's own optional packages come first (M25), because `Yeti.Gameplay` must be addable without code. They stay ordinary references plus plugins, so code can do the same. Third-party packages use NuGet rather than a store of our own (M26), with consent before their code runs.
-- **Store integrations are add-ons, not engine parts (the human, 2026-12-22).** `Yeti.Steam` leaves the engine in M26, once packages can hook into publishing. Core keeps only the store-neutral interfaces. This will supersede D-075's place for Steam in the engine repository; its rules about Valve's files still hold.
+- **Packages are added from the editor (the human, 2026-12-22).** Yeti's own optional packages come first (M25), because `Yeti.Gameplay` must be addable without code. They stay ordinary references plus plugins, so code can do the same. Third-party packages use NuGet rather than a store of our own (M27), with consent before their code runs.
+- **Store integrations are add-ons, not engine parts (the human, 2026-12-22).** `Yeti.Steam` leaves the engine in M27, once packages can hook into publishing. Core keeps only the store-neutral interfaces. This will supersede D-075's place for Steam in the engine repository; its rules about Valve's files still hold.
 
 ## D-081: Yeti is MIT licensed (2026-12-22)
 The human chose MIT, as Godot uses: free to use, change and sell, with no royalties or claims on games made with Yeti.
 - `LICENSE` covers Yeti's own code. Bundled libraries and fonts keep their own licences, in the files beside them. Sample art follows each sample's `CREDITS.md`.
 - Dependencies stay permissive (rule 8), so a game made with Yeti can always be sold and closed source.
+
+## D-082: One renderer, native Vulkan (2026-12-22, planned as M26)
+The human wants raylib removed and native Vulkan as the only renderer, to cut code and complexity. It comes after M25. Sound moves from raylib to SDL3 first. Whether SDL3's drawing goes too, and experimental macOS support with it, is still to be confirmed.

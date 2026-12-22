@@ -482,7 +482,14 @@ A developer should be able to build most of a game by configuring it in the edit
   - Record its lines of game code before and after (today about 3,700 with tests' tools).
 - [ ] **7. The guide: "Build Forest, step by step" (the human, 2026-12-22):** from the empty `yeti-3d` template to the finished game, in chapters that each end with something playable, with pictures and a downloadable starting point per chapter. It ends with "now override it in code": change a value from a script, replace the jump, and swap a behaviour for your own.
 
-## M26: Ready to ship (queued by the human, 2026-12-22)
+## M26: Vulkan only (the human's idea, 2026-12-22; after M25)
+One renderer instead of three, for less code and simpler checks. Until then, M25 builds rendering features for native Vulkan and does no extra work for the other backends.
+- [ ] **1. Sound on SDL3:** raylib is the only thing that plays sound today (`RaylibAudio`). Replace it first: mixing, 3D sound, reverb and send buses, streaming, and the current file formats. A decoder library needs the human's approval (rule 8).
+- [ ] **2. Remove raylib:** the backend, its importers and tests, the OpenGL paths in the client, and GLSL 330 user shaders with their translator. `yeti-import` uses it too.
+- [ ] **3. Remove SDL3's drawing (to confirm with the human):** SDL3 stays for windows, input and sound. This ends experimental macOS support and PCs below native Vulkan's baseline, so a game needs a clear message when Vulkan 1.3 is missing. MoltenVK might bring macOS back later; untested.
+- [ ] **4. Simplify what the fallbacks needed:** portable tiers, second shader seeds, per-backend goldens and CI jobs, and the backend guides.
+
+## M27: Ready to ship (queued by the human, 2026-12-22)
 - [ ] **Game icon** for the executable and window, set in the project settings.
 - [ ] **Licence notices:** publishing collects the licence text of every library and asset pack the game uses. Box2D.NET, DotRecast and ImGui.NET name no licence in their packages: confirm each at its source. (Yeti itself is MIT, the human, 2026-12-22; `LICENSE` is in the repository.)
 - [ ] **Steam moves out of the engine (the human, 2026-12-22):** `Yeti.Steam` and its publish step (`YetiSteamSdk` in Yeti.Build) become a separate add-on that a developer installs. It is the first package built only on the public extension points, so it proves them. The engine keeps the store-neutral parts: `IAchievements`, `IRichPresence` and `ISaveStorage`. Testing against the real client and the SteamPipe upload script belong to the add-on. Until it moves, `Yeti.Steam` stays as it is, with no new work and no place in the editor.
