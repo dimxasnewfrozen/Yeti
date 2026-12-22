@@ -3,7 +3,7 @@ using Yeti;
 using Yeti.Platform;
 
 /// <summary>
-/// Achievements and rich presence through the platform services (M21 ST2). The calls always run: without
+/// Achievements and rich presence through the platform services. The calls always run: without
 /// <c>--steam</c> they reach Core's no-op defaults, and with it, <c>Yeti.Steam</c>'s implementations. The ids are those of
 /// Valve's test app 480 (Spacewar), which every Steam account can run.
 /// </summary>

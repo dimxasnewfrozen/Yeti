@@ -10,7 +10,7 @@ using Yeti.UI;
 namespace Yeti.Editor.Checks;
 
 /// <summary>
-/// The editor self-checks, moved out of the engine in M11. They drive the editor's internal tools directly (through
+/// The editor self-checks. They drive the editor's internal tools directly (through
 /// <c>InternalsVisibleTo</c>) from an <see cref="EditorExtensions.AddUpdate"/> hook, one step per frame, log what
 /// happened, and exit the app. Each assertion logs <c>PASS</c> or <c>FAIL</c>; a failure sets the exit code to 1. See README.md.
 /// </summary>
@@ -84,7 +84,7 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
     private Picking Picking => _ui.Picking;
     private EntityLabels Labels => _ui.Labels;
 
-    /// <summary>Runs every frame in the editor's UI frame (before its panels), as the checks did in M6 to M8.</summary>
+    /// <summary>Runs every frame in the editor's UI frame (before its panels).</summary>
     public void Update(EditorContext context)
     {
         _ui ??= context.State.Ui ?? throw new InvalidOperationException("The editor UI isn't running.");

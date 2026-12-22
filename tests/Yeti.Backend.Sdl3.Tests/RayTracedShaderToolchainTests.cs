@@ -4,9 +4,9 @@ using Yeti.Tools.Sdl3ShaderSeed;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M23b B2 (D-077): the ray-traced effects' programs compile for the native full tier and pass SPIRV-Tools' validator with
+/// The ray-traced effects' programs compile for the native full tier and pass SPIRV-Tools' validator with
 /// no GPU: the lit, skinned lit, terrain and meshlet twins' ray-traced shadows variants (compiled at run time, not seeded),
-/// and the occlusion and reflection kernels. M23b B3a: the global illumination variants (alone and with the shadows) and
+/// and the occlusion and reflection kernels. The global illumination variants (alone and with the shadows) and
 /// the probe kernels.
 /// </summary>
 public class RayTracedShaderToolchainTests

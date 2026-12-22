@@ -4,7 +4,7 @@ using Yeti.Tools.Sdl3ShaderSeed;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M23 A5 (D-077; docs/design/native-vulkan.md D4, D8): shader interface v2 through the toolchains, with no GPU. The full
+/// docs/design/native-vulkan.md D4, D8: shader interface v2 through the toolchains, with no GPU. The full
 /// tier compiles <c>yeti.glsl</c> programs as SPIR-V 1.6 into contract v2's one layout and rejects anything outside it;
 /// the portable tier compiles the same sources with the SDL3 toolchain (push and frame constants as block members, heap
 /// textures on units 0..7, heap buffers at storage slots) and translates them to MSL; ShaderAbi 6 keys the profiles apart.
@@ -123,7 +123,7 @@ public class ShaderInterface2ToolchainTests
     [Fact]
     public void Shader_abi_6_keys_the_full_tier_apart_and_its_programs_round_trip_through_the_cache_format()
     {
-        Assert.Equal(6, Sdl3ShaderCompiler.ShaderAbi); // M23 A5: contract v2's profiles; the seed was regenerated with it
+        Assert.Equal(6, Sdl3ShaderCompiler.ShaderAbi); // contract v2's profiles; the seed was regenerated with it
         var desc = Full(BindlessSelfTest.DepthVertex, BindlessSelfTest.DepthFragment);
         Assert.NotEqual(Sdl3ShaderCache.Key(desc), NativeShaderCompiler.Key(desc));
         Assert.Contains("target=vulkan1.3", Sdl3ShaderCompiler.TargetKey(Sdl3ShaderTarget.Vulkan), StringComparison.Ordinal);
@@ -160,7 +160,7 @@ public class ShaderInterface2ToolchainTests
     }
 
     /// <summary>
-    /// M23 A6 (D-077 A5 answer 4): the native seed holds the full tier's engine programs as the native toolchain compiles
+    /// The native seed holds the full tier's engine programs as the native toolchain compiles
     /// them (what <c>sdl3-shader-seed --verify</c> checks), and the native compiler serves them from it with no disk, so
     /// the device's first frames don't compile; a program outside it still compiles.
     /// </summary>
@@ -170,7 +170,7 @@ public class ShaderInterface2ToolchainTests
         var embedded = Sdl3ShaderSeed.Native;
         Assert.True(embedded != null, $"No native seed embedded; run tools/sdl3-shader-seed to write {Sdl3ShaderSeed.NativeRepoPath}.");
         var errors = new List<string>();
-        // M23 A6c: the seed also holds the mesh programs' v2 twins (Yeti.Client's LitInterface2), so build from the tool's list.
+        // The seed also holds the mesh programs' v2 twins (Yeti.Client's LitInterface2), so build from the tool's list.
         var built = Sdl3ShaderSeed.BuildNative(EnginePrograms.Native(), errors, EnginePrograms.All(), EnginePrograms.Include);
         Assert.Empty(errors);
         var differences = Sdl3ShaderSeed.Compare(embedded!, built);
@@ -178,14 +178,14 @@ public class ShaderInterface2ToolchainTests
         Assert.NotEqual(0, built.Count);
 
         var compiler = new NativeShaderCompiler(cache: null, seed: embedded);
-        foreach (var program in EnginePrograms.Native().Where(p => p.Mesh == null)) // M23 A7: the mesh programs, MeshletToolchainTests
+        foreach (var program in EnginePrograms.Native().Where(p => p.Mesh == null)) // the mesh programs, MeshletToolchainTests
         {
             var result = compiler.Compile(Sdl3ShaderSeed.PrepareNative(program));
             Assert.True(result.Program != null, result.Log);
             Assert.Equal(Sdl3ShaderOrigin.Seed, result.Origin);
             Assert.Equal(Sdl3ShaderTarget.Vulkan, result.Program!.Target);
         }
-        // M23 A6b: the engine's v1 programs as the native device prepares them (its conventions), served to the v1 shim's
+        // The engine's v1 programs as the native device prepares them (its conventions), served to the v1 shim's
         // SDL3 toolchain from the same seed.
         var v1 = new Sdl3ShaderCompiler(new Sdl3ShaderCache(null, embedded), Sdl3ShaderTarget.Spirv);
         foreach (var program in EnginePrograms.All())
@@ -200,7 +200,7 @@ public class ShaderInterface2ToolchainTests
         Assert.Equal(Sdl3ShaderOrigin.Compiled, other.Origin);
     }
     /// <summary>
-    /// M23 A6c: the mesh programs' v2 twins (the built-in lit and shadow shaders compiled against shader interface v2) at
+    /// The mesh programs' v2 twins (the built-in lit and shadow shaders compiled against shader interface v2) at
     /// the default light limits and at other limits, each in the one layout: the records come through the heap's buffer
     /// array, textures through its sampled images, the fog volume through its storage images.
     /// </summary>
@@ -235,7 +235,7 @@ public class ShaderInterface2ToolchainTests
     }
 
     /// <summary>
-    /// M23 A6d: the terrain's v2 twins (terrain.vert/frag and the depth variant) compile for the full tier at two sets of
+    /// The terrain's v2 twins (terrain.vert/frag and the depth variant) compile for the full tier at two sets of
     /// light limits, reading the terrain's draw record (its own <c>yeti_v2_draw.glsl</c>); the lit one writes the
     /// G-buffer-lite outputs the v1 toolchain injects for it.
     /// </summary>
@@ -257,7 +257,7 @@ public class ShaderInterface2ToolchainTests
     }
 
     /// <summary>
-    /// M23 A6d: the sky's v2 twins (camera and IBL capture) and the IBL filter's compile for the full tier, each reading its
+    /// The sky's v2 twins (camera and IBL capture) and the IBL filter's compile for the full tier, each reading its
     /// family's draw record; the camera sky reads the fog volume through the heap's 3D storage images.
     /// </summary>
     [Fact]
@@ -276,7 +276,7 @@ public class ShaderInterface2ToolchainTests
     }
 
     /// <summary>
-    /// M23b B5b: the decals' and the impostors' v2 twins (lit, depth and bake) compile for the full tier against their
+    /// The decals' and the impostors' v2 twins (lit, depth and bake) compile for the full tier against their
     /// record families, the native seed list holds them, and their v1 text has no v2 branch left.
     /// </summary>
     [Fact]
@@ -304,7 +304,7 @@ public class ShaderInterface2ToolchainTests
     }
 
     /// <summary>
-    /// M23 A6d: the post stack's screen passes compile as v2 twins for the full tier, each against its generated batch
+    /// The post stack's screen passes compile as v2 twins for the full tier, each against its generated batch
     /// family, and the tool's native seed list holds them with their resolvers.
     /// </summary>
     [Fact]
@@ -316,13 +316,13 @@ public class ShaderInterface2ToolchainTests
             Assert.Contains(native, p => p.Name == name && p.Include != null);
             var result = NativeShaderCompiler.CompileUncached(Sdl3ShaderSeed.PrepareNative(new NativeSeedProgram(name, vertex, fragment, defines, include)));
             Assert.True(result.Program != null, name + ": " + result.Log);
-            if (name.StartsWith(Yeti.Graphics.GpuParticles.DrawProgramName, StringComparison.Ordinal)) continue; // M23b B5a: quads from the particle buffers, no vertex stream
+            if (name.StartsWith(Yeti.Graphics.GpuParticles.DrawProgramName, StringComparison.Ordinal)) continue; // quads from the particle buffers, no vertex stream
             Assert.Contains(result.Program!.Reflection.Inputs, i => i.Name == "vertexTexCoord" && i.Location == AttributeLocations.TexCoord);
         }
     }
 
     /// <summary>
-    /// M23 A6d: the post stack's kernels (the exposure histogram and adaptation, the reflection trace) compile as v2 compute
+    /// The post stack's kernels (the exposure histogram and adaptation, the reflection trace) compile as v2 compute
     /// programs for the full tier, against their generated kernel families.
     /// </summary>
     [Fact]

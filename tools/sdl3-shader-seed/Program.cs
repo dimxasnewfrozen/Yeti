@@ -1,9 +1,9 @@
-// sdl3-shader-seed: writes or checks the SDL3 backend's shader seed (M20 S1, D-074; docs/design/sdl3-backend.md 3.3).
+// sdl3-shader-seed: writes or checks the SDL3 backend's shader seed (docs/design/sdl3-backend.md 3.3).
 //
 //   dotnet run --project tools/sdl3-shader-seed                 compile the engine's default programs and write
 //                                                               src/Yeti.Backend.Sdl3/Shaders/engine.shaderseed, and
-//                                                               the full tier's v2 programs (M23 A6) and the engine's
-//                                                               v1 programs in the native conventions (A6b) into
+//                                                               the full tier's v2 programs and the engine's
+//                                                               v1 programs in the native conventions into
 //                                                               src/Yeti.Backend.Sdl3/Shaders/native.shaderseed
 //   dotnet run --project tools/sdl3-shader-seed -- --verify     compile them and compare with the checked-in seeds:
 //                                                               exit 1 and list the differences if one is stale
@@ -13,7 +13,7 @@
 //                                                               programs) to MSL for SDL's Metal driver, one
 //                                                               <name>.vert.metal / <name>.frag.metal pair each, and
 //                                                               check SDL's Metal argument indices; the macOS CI job
-//                                                               then compiles them with Xcode's metal (M21 MO2)
+//                                                               then compiles them with Xcode's metal
 //
 // Run it after changing an engine shader, the light-limit defaults, the preprocessor or the SDL3 toolchain (and bump
 // Sdl3ShaderCompiler.ShaderAbi when the toolchain's output changes). Exit codes: 0 ok, 1 stale or failed, 2 usage.
@@ -53,7 +53,7 @@ if (path == null || nativePath == null)
 
 var errors = new List<string>();
 var seed = Sdl3ShaderSeed.Build(EnginePrograms.All(), EnginePrograms.Include, errors);
-// M23 A6: the full tier's programs (NativeShaderCompiler); A6b: and the engine's v1 programs in the native conventions.
+// The full tier's programs (NativeShaderCompiler), and the engine's v1 programs in the native conventions.
 var native = Sdl3ShaderSeed.BuildNative(EnginePrograms.Native(), errors, EnginePrograms.All(), EnginePrograms.Include);
 foreach (var e in errors) Console.Error.WriteLine("error: " + e);
 if (errors.Count > 0) return 1;

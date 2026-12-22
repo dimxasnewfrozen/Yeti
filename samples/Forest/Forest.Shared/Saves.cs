@@ -10,7 +10,7 @@ using Yeti.Transforms;
 
 namespace Forest;
 
-/// <summary>What a save holds: plain JSON through <see cref="SaveGames"/> (D-038). The quest's flags are the dialogue variables.</summary>
+/// <summary>What a save holds: plain JSON through <see cref="SaveGames"/>. The quest's flags are the dialogue variables.</summary>
 public sealed class ForestSaveData
 {
     /// <summary>The player's position (x, y, z) and facing (yaw, radians).</summary>

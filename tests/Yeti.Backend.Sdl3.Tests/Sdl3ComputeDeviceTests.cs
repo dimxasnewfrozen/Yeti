@@ -4,7 +4,7 @@ using SDL3;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M22 S1 (D-076; docs/design/advanced-visuals.md D3): the SDL3 device's compute, storage and indirect additions. Most
+/// docs/design/advanced-visuals.md D3: the SDL3 device's compute, storage and indirect additions. Most
 /// tests run on the fake SDL layer with no GPU (what is recorded and replayed); one dispatches on a real SDL_gpu device
 /// and reads the buffer back, and is skipped where SDL can't create one (no Vulkan driver or display).
 /// </summary>

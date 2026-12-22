@@ -4,9 +4,9 @@ using Microsoft.Extensions.Logging;
 using Yeti;
 using Yeti.Net;
 
-// Dedicated Bounce server (D-023): simulates the balls authoritatively and replicates them to every client.
+// Dedicated Bounce server: simulates the balls authoritatively and replicates them to every client.
 // --ticks N exits after N fixed ticks (CI smoke tests); --port P listens on UDP port P (default 7777).
-// --key K turns on connect tokens (D-024): K is env (the YETI_NET_KEY environment variable), env:NAME, or
+// --key K turns on connect tokens: K is env (the YETI_NET_KEY environment variable), env:NAME, or
 // file:PATH (e.g. a Docker secret), the recommended forms; a raw base64 key also works but shows up in the process
 // list and shell history, so the server warns. --public host:port is the address tokens must name
 // (default 127.0.0.1:<port>; repeat for several). --relevance R sends each client only the balls within R pixels of

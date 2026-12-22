@@ -7,7 +7,7 @@ using Yeti.Transforms;
 namespace Sandbox3D;
 
 /// <summary>
-/// M17: the static obstacle course on the left of the sandbox (a ramp up to a deck, steps down from it) and a moving,
+/// The static obstacle course on the left of the sandbox (a ramp up to a deck, steps down from it) and a moving,
 /// turning platform next to the deck. Shared, so the server simulates the same course.
 /// </summary>
 public static class Course

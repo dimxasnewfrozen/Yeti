@@ -7,7 +7,7 @@ using Yeti.Input;
 using Yeti.Transforms;
 
 /// <summary>
-/// M16 in the 3D sandbox (client only): a field of 5,000 swaying blocks (MeshRenderer entities on layer 5, drawn by
+/// In the 3D sandbox (client only): a field of 5,000 swaying blocks (MeshRenderer entities on layer 5, drawn by
 /// automatic instancing, with a custom surface shader whose vertex shader also drives their shadows), and the keys for
 /// it. F3 shows or hides the field, F4 turns instancing on and off, F10 tints the sun's shadow cascades.
 /// </summary>
@@ -28,7 +28,7 @@ internal static class ShadowsAndInstancing
             Visible = args.Contains("--field"),
             Bench = args.Contains("--bench"),
         };
-        // --bench-until S (M18): measure from second 1 to second S instead of 2.9, for small differences (SSAO's cost).
+        // --bench-until S: measure from second 1 to second S instead of 2.9, for small differences (SSAO's cost).
         var untilAt = Array.IndexOf(args, "--bench-until");
         if (untilAt >= 0 && untilAt + 1 < args.Length) state.BenchUntil = double.Parse(args[untilAt + 1], CultureInfo.InvariantCulture);
         if (args.Contains("--no-instancing")) app.Resources.Get<Instancing>().Enabled = false;

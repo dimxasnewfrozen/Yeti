@@ -6,7 +6,7 @@ using Yeti.Assets;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M24 A7: the glTF importer says where each mipmapped material map's image can be read again (a side file, a byte range of
+/// The glTF importer says where each mipmapped material map's image can be read again (a side file, a byte range of
 /// a GLB), and makes it with only its smallest mips when asked.
 /// </summary>
 public sealed class StreamedMapImportTests : IDisposable

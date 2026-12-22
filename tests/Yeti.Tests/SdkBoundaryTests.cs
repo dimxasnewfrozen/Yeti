@@ -4,7 +4,7 @@ using Yeti.Testing;
 namespace Yeti.Tests;
 
 /// <summary>
-/// Yeti is an SDK (D-012, D-013): no public or protected Yeti.Core signature may mention a Friflo or raylib type,
+/// Yeti is an SDK: no public or protected Yeti.Core signature may mention a Friflo or raylib type,
 /// except the storage marker interfaces behind <see cref="IComponent"/> and <see cref="ITag"/>.
 /// </summary>
 public class SdkBoundaryTests

@@ -6,7 +6,7 @@ using Yeti.Import.Tool;
 namespace Yeti.Import.Tests;
 
 /// <summary>
-/// M21 CT3: the <c>yeti-import</c> tool over a published asset folder: products replace their sources, sidecars and
+/// The <c>yeti-import</c> tool over a published asset folder: products replace their sources, sidecars and
 /// item metadata pick settings, sidecars are removed, and <c>.yeti/imports.json</c> is exactly what Core's
 /// <c>ImportRedirects</c> reads. Run in-process through <see cref="ImportTool.Run"/>.
 /// </summary>

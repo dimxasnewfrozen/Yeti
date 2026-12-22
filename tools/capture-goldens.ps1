@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Captures the M19 golden screenshots (and optionally the bench numbers) from the sample clients.
+    Captures the golden screenshots (and optionally the bench numbers) from the sample clients.
 
 .DESCRIPTION
     Builds the sample clients (Release, plus Forest in Debug for the editor frame), then runs each golden scene with
@@ -8,11 +8,11 @@
     window at --window 1280x720. Each screenshot is saved as <Out>/<scene>.png. Compare two folders with
     tools/compare-shots (dotnet run --project tools/compare-shots -- <expected> <actual>).
 
-    -Backend sdl3 runs every scene (and bench) on the SDL3 backend (--backend sdl3, M20). Compare an SDL3 capture with a
+    -Backend sdl3 runs every scene (and bench) on the SDL3 backend (--backend sdl3). Compare an SDL3 capture with a
     raylib one on the same machine with compare-shots --tolerance (the cross-backend rule, docs/design/sdl3-backend.md
-    7.2); raylib captures keep the exact rule. -Backend vulkan runs them on the native Vulkan backend (--backend vulkan,
-    M23); compare it with its own approved set (yeti-goldens/m23a-vulkan) with --tolerance. The default stays raylib even
-    though the engine's default backend is native Vulkan since M23b B0a: every capture passes --backend explicitly.
+    7.2); raylib captures keep the exact rule. -Backend vulkan runs them on the native Vulkan backend (--backend
+    vulkan); compare it with its own approved set (yeti-goldens/m23a-vulkan) with --tolerance. The default stays raylib even
+    though the engine's default backend is native Vulkan: every capture passes --backend explicitly.
 
     Needs a desktop session with a display and a GPU (Windows). Goldens depend on the GPU and driver, so they are kept
     outside git (docs/design/backend-abstraction.md, Q6).
@@ -40,7 +40,7 @@ param(
     # Run only the benches.
     [switch]$SkipScenes,
     # The client backend every scene and bench runs on (the samples' --backend flag). Always passed explicitly, so a capture
-    # never follows the engine's default (native Vulkan since M23b B0a): the golden sets stay per backend (raylib, sdl3,
+    # never follows the engine's default (native Vulkan): the golden sets stay per backend (raylib, sdl3,
     # vulkan), and without -Backend the script captures raylib, as it always has.
     [ValidateSet('raylib', 'sdl3', 'vulkan')][string]$Backend = 'raylib',
     # The window's MSAA samples (--msaa); -1 (default) leaves each sample's own setting (4x).
@@ -161,7 +161,7 @@ try {
                 continue
             }
             Move-Item -Force $shot (Join-Path $Out "$name.png")
-            # M23 A6: a frame whose render graph didn't compile is drawn without it (and logged once): say so.
+            # A frame whose render graph didn't compile is drawn without it (and logged once): say so.
             $recorder = ($r.Out -split "`n") | Where-Object { $_ -match 'Frame recorder:' } | Select-Object -First 1
             if ($recorder) { Write-Host "warn $name`: $($recorder.Trim())" -ForegroundColor Yellow }
             Write-Host "ok   $name"

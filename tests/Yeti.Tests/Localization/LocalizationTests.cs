@@ -4,7 +4,7 @@ using Yeti.Testing;
 
 namespace Yeti.Tests.Localization;
 
-/// <summary>M18 localization: string tables, lookups, fallbacks, placeholders, plurals and hot reload (headless).</summary>
+/// <summary>Localization: string tables, lookups, fallbacks, placeholders, plurals and hot reload (headless).</summary>
 public class LocalizationTests
 {
     private const string English = """

@@ -2,7 +2,7 @@
   <!-- Gameplay shared by client and server: references Yeti.Core and Yeti.Net only (no graphics). -->
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
-    <!-- Headless networking (D-023): BounceNet and the server gameplay. -->
+    <!-- Headless networking: BounceNet and the server gameplay. -->
     <ProjectReference Include="../../src/Yeti.Net/Yeti.Net.csproj" />
   </ItemGroup>
 </Project>

@@ -5,7 +5,7 @@ using Yeti.Graphics;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M22 S4 (D-076): the temporal anti-aliasing programs and the reflection trace through the SDL3 toolchain (SPIR-V and
+/// The temporal anti-aliasing programs and the reflection trace through the SDL3 toolchain (SPIR-V and
 /// MSL, no GPU), then the motion vectors on a real SDL_gpu device: the built-in lit shader drawing a quad into a camera
 /// with its G-buffer, read back. A static camera and a static quad write zero; a quad that moved writes where it was,
 /// as <see cref="TemporalMath.Velocity"/> computes it. The device tests skip where SDL can't create a GPU device, as
@@ -87,11 +87,11 @@ public sealed class TemporalDeviceTests
         ImageData? motionImage = null, surfaceImage = null;
         var cmd = device.BeginFrame(Size, Size)!;
         motion.Upload(cmd, device);
-        // M22 S8: and the volumetric fog's header and volume; placeholders (made outside the pass) say "off".
+        // And the volumetric fog's header and volume; placeholders (made outside the pass) say "off".
         var fogOff = new FroxelFog { DeviceSource = () => device }.Bindings(active: false);
         Assert.True(draws.BeginCamera(device, color, depth, target, ViewState.Create(view, projection, offscreen: true, device.Conventions, target, null),
             fullTarget: true, null, targetClear: Color.Black, new GBufferTargets(velocity, surface, camera, motion.Texture)));
-        // The lit program reads the light cluster buffers on SDL3 (M22 S5); Renderer3D binds placeholders when a view isn't clustered.
+        // The lit program reads the light cluster buffers on SDL3; Renderer3D binds placeholders when a view isn't clustered.
         var off = new ClusteredLights { DeviceSource = () => device }.Bindings(active: false);
         draws.SetClusters(off.Lights, off.Cells, off.Indices);
         draws.SetFog(fogOff.Header, fogOff.Volume);

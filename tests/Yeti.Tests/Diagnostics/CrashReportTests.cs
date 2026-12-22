@@ -31,7 +31,7 @@ public sealed class Boom : GameSystem
     protected override void OnUpdate() => throw new InvalidOperationException("boom at frame " + App.Time.Frame);
 }
 
-/// <summary>CR1 (D-075): capture, which system threw, the log ring, report files, retention, pending reports and the upload hook.</summary>
+/// <summary>Capture, which system threw, the log ring, report files, retention, pending reports and the upload hook.</summary>
 public sealed class CrashReportTests : IDisposable
 {
     private static readonly DateTimeOffset Noon = new(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
@@ -152,7 +152,7 @@ public sealed class CrashReportTests : IDisposable
     [Fact]
     public void A_report_with_odd_values_loads_and_its_dump_stays_in_its_folder()
     {
-        // M21 review: a non-string context value used to throw out of Arm (before the runner), so the game could not launch
+        // A non-string context value used to throw out of Arm (before the runner), so the game could not launch
         // until the crashes folder was deleted; and the dump path came straight from report.json.
         using var folder = new CrashFolder();
         var reportFolder = Path.Combine(folder.Path, "20261220-000000-1");

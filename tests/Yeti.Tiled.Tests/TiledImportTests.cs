@@ -5,7 +5,7 @@ using Yeti.Tilemaps;
 namespace Yeti.Tiled.Tests;
 
 /// <summary>
-/// <see cref="TiledImport"/> (D-046): the imported <see cref="TileMap2D"/> and <see cref="TileSet"/> data assets match the
+/// <see cref="TiledImport"/>: the imported <see cref="TileMap2D"/> and <see cref="TileSet"/> data assets match the
 /// source map cell for cell. Each test imports into a temp copy of the fixtures, since importing writes tileset files.
 /// </summary>
 public sealed class TiledImportTests : IDisposable

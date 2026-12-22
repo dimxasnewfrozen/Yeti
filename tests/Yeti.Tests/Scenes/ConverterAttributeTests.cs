@@ -54,7 +54,7 @@ public struct M15NotAConverter { public int X; }
 [SceneName("m15.notconverter")]
 public struct M15NotAConverterHolder : IComponent { public M15NotAConverter Value; }
 
-/// <summary><see cref="SceneValueConverterAttribute"/>: a type names its own converter (M15, sprite clips by name).</summary>
+/// <summary><see cref="SceneValueConverterAttribute"/>: a type names its own converter (sprite clips by name).</summary>
 public class ConverterAttributeTests
 {
     [Fact]

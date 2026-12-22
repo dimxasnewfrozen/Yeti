@@ -6,7 +6,7 @@ using Yeti.Assets;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M24 A8: glTF skins as the file means them. The bind pose comes from the inverse bind matrices (not the rest pose),
+/// GlTF skins as the file means them. The bind pose comes from the inverse bind matrices (not the rest pose),
 /// meshes bound rigidly to a joint still follow it, and the shared <see cref="GltfSkins"/> pass the raylib backend uses
 /// gives the same bind pose.
 /// </summary>

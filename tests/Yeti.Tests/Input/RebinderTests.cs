@@ -4,7 +4,7 @@ using Yeti.Testing;
 
 namespace Yeti.Tests.Input;
 
-/// <summary>M21 SR2: listening for a new control, conflicts, and display names.</summary>
+/// <summary>Listening for a new control, conflicts, and display names.</summary>
 public class RebinderTests
 {
     private static (TestApp Test, InputAction Jump, InputAction Fire, InputRebinder Rebinder) Create()

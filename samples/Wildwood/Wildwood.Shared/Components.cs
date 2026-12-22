@@ -211,7 +211,7 @@ public struct RoutePoint : IComponent
 
 /// <summary>
 /// On a creature's linked prefab instance (its link root, in the level): the route point it starts walking to. Linked
-/// prefabs have no per-instance overrides (D-043), so the per-instance value lives on the link root.
+/// prefabs have no per-instance overrides, so the per-instance value lives on the link root.
 /// </summary>
 [SceneName("wildwood.creature-route")]
 public struct CreatureRoute : IComponent

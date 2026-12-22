@@ -4,7 +4,7 @@
 #   macOS (clang++): src/Yeti.Import/runtimes/osx-arm64/native/libyeti_meshopt.dylib (or osx-x64 on Intel)
 # Only yeti_meshopt_* is exported (-fvisibility=hidden); libstdc++ and libgcc are linked statically, so the library
 # needs nothing beyond libc and libm. Prints the library's SHA-256. Used locally and in CI
-# (.github/workflows/build-natives.yml, and before the import tests in ci.yml). Import time only (D-077 A7).
+# (.github/workflows/build-natives.yml, and before the import tests in ci.yml). Import time only.
 #   bash native/meshoptimizer/build.sh [out-dir]
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

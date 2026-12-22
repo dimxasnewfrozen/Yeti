@@ -4,7 +4,7 @@ using System.Text;
 namespace Yeti.Backend.Raylib.Tests;
 
 /// <summary>
-/// M22 S2: the raylib importer's glTF material values. raylib's loader keeps the metallic, roughness and emissive
+/// The raylib importer's glTF material values. raylib's loader keeps the metallic, roughness and emissive
 /// factors only with their textures; the importer reads every factor from the file (.gltf and .glb) afterwards, glTF
 /// material i landing on raylib's material i + 1. No window needed.
 /// </summary>

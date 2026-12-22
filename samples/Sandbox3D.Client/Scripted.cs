@@ -9,14 +9,14 @@ using Yeti.Physics3D;
 using Yeti.Transforms;
 
 /// <summary>
-/// Hidden M17 check flags. Each drives the scene from fixed ticks, logs what happened, saves a screenshot at a chosen
+/// Hidden check flags. Each drives the scene from fixed ticks, logs what happened, saves a screenshot at a chosen
 /// tick and exits:
 /// <list type="bullet">
 /// <item><c>--hero</c>: the hero runs up the ramp, jumps off the deck (<c>sandbox3d-hero-jump.png</c> mid-air), lands,
 /// stops and waves (<c>sandbox3d-hero-wave.png</c>).</item>
 /// <item><c>--hero-platform</c>: the hero stands on the moving platform and waves; logs its offset in the platform's
 /// frame, which stays put while the platform moves and turns (<c>sandbox3d-hero-platform.png</c>).</item>
-/// <item><c>--hero-terrain</c> (M18, implies <c>--terrain</c>): the hero walks off the ground box onto the terrain and runs up
+/// <item><c>--hero-terrain</c> (implies <c>--terrain</c>): the hero walks off the ground box onto the terrain and runs up
 /// the dirt path into the hills; logs its height and ground (<c>sandbox3d-hero-terrain.png</c> on the slope).</item>
 /// <item><c>--click-walk</c>: once the navmesh is baked, sends every walker to one point, as a Ctrl+click near them would
 /// (<c>sandbox3d-click-walk.png</c> while they walk; <c>--nav-debug</c> adds the navmesh and paths).</item>

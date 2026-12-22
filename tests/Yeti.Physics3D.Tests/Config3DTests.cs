@@ -3,7 +3,7 @@ using static Yeti.Physics3D.Tests.Kit3D;
 
 namespace Yeti.Physics3D.Tests;
 
-/// <summary><see cref="Physics3DConfig"/>: defaults equal the values hard-coded before M11, and bad values are rejected.</summary>
+/// <summary><see cref="Physics3DConfig"/>: the defaults, and bad values are rejected.</summary>
 public class Config3DTests
 {
     [Fact]
@@ -21,7 +21,7 @@ public class Config3DTests
         Assert.Equal(30f, c.ContactFrequency);
         Assert.Equal(1f, c.ContactDampingRatio);
         Assert.Equal(2f, c.MaxRecoveryVelocity);
-        Assert.Equal(0.005f, c.ContactBeginDistance); // D-020's hysteresis: begin within 5 mm ...
+        Assert.Equal(0.005f, c.ContactBeginDistance); // hysteresis: begin within 5 mm ...
         Assert.Equal(0.05f, c.ContactEndDistance);    // ... end past 50 mm
         Assert.Equal(30f, c.JointFrequency);
         Assert.Equal(1f, c.JointDampingRatio);

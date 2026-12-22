@@ -11,7 +11,7 @@ internal static class TestEnvironment
     /// <summary>
     /// Points crash reports at a temporary folder unless the run already chose one (<c>YETI_CRASH_DIR</c>). Tests that call
     /// <c>App.Run</c> arm crash reporting, which scans, prunes and writes session markers in the crash folder; a killed run
-    /// would otherwise leave markers in <c>%APPDATA%</c> that the next run reports as abnormal exits (M21 review).
+    /// would otherwise leave markers in <c>%APPDATA%</c> that the next run reports as abnormal exits.
     /// </summary>
 #pragma warning disable CA2255 // A test assembly's module initializer is the one place that runs before every test.
     [ModuleInitializer]

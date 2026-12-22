@@ -4,7 +4,7 @@ using static Yeti.Physics2D.Tests.Kit2D;
 
 namespace Yeti.Physics2D.Tests;
 
-/// <summary>Joint2D lifecycle (D-039): creation, body loss, rebuilds, restores, breaking, runtime changes and roles.</summary>
+/// <summary>Joint2D lifecycle: creation, body loss, rebuilds, restores, breaking, runtime changes and roles.</summary>
 public class Joints2DTests
 {
     private static readonly RigidBody2D Floating = new() { GravityScale = 0 };

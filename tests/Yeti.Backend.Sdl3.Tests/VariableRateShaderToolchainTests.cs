@@ -3,7 +3,7 @@ using Yeti.Graphics;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M23b B4 (D-077): variable-rate shading's programs compile for the native full tier and pass SPIRV-Tools' validator
+/// Variable-rate shading's programs compile for the native full tier and pass SPIRV-Tools' validator
 /// with no GPU: the rate image kernel (compiled at run time, not seeded) and the device self-test's program.
 /// </summary>
 public class VariableRateShaderToolchainTests

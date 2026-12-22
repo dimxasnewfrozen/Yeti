@@ -3,7 +3,7 @@ using Yeti.Graphics;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M22 S3 (D-076): the auto-exposure kernels through the SDL3 toolchain (SPIR-V and MSL, no GPU): they compile, and
+/// The auto-exposure kernels through the SDL3 toolchain (SPIR-V and MSL, no GPU): they compile, and
 /// declare what <see cref="PostProcessor"/> binds (the histogram as a read-write buffer, the state as a read-write
 /// texture, the scene and the previous state as samplers). The fragment programs compile with every engine program
 /// (<see cref="ShaderToolchainTests"/>).

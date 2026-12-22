@@ -7,7 +7,7 @@ using Yeti.Input;
 namespace Yeti.Editor.Tests;
 
 /// <summary>
-/// The editor's own ImGui backend (M19 S10): the renderer's translation of draw lists into device commands on the
+/// The editor's own ImGui backend: the renderer's translation of draw lists into device commands on the
 /// recording device, and the platform's key mapping and input events.
 /// </summary>
 public class ImGuiBackendTests
@@ -41,7 +41,7 @@ public class ImGuiBackendTests
     [Fact]
     public void OnAWindowDrawnFlippedTheProjectionAndScissorsCountRowsFromTheTop()
     {
-        // M23 A6b: the native backend draws the window like an off-screen target (row 0 at the top).
+        // The native backend draws the window like an off-screen target (row 0 at the top).
         var p = Matrix4x4.Transpose(ImGuiRenderer.Projection(Vector2.Zero, new Vector2(1280, 720), flipY: true));
         Assert.Equal(new Vector4(-1, -1, 0, 1), Vector4.Transform(new Vector4(0, 0, 0, 1), p));
         Assert.Equal(new Vector4(1, 1, 0, 1), Vector4.Transform(new Vector4(1280, 720, 0, 1), p));

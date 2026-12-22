@@ -4,7 +4,7 @@ using Yeti.Tools.Sdl3ShaderSeed;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M20 S1 (D-074; docs/design/sdl3-backend.md 3, 2.6, 2.7): the SDL3 shader toolchain on every engine program, with no
+/// docs/design/sdl3-backend.md 3, 2.6, 2.7: the SDL3 shader toolchain on every engine program, with no
 /// GPU (glslang and SPIRV-Cross only, so it runs on Linux CI).
 /// </summary>
 public class ShaderToolchainTests
@@ -56,8 +56,8 @@ public class ShaderToolchainTests
     [Fact]
     public void Every_engine_program_compiles_and_each_stage_reads_at_most_4_kb_of_uniforms()
     {
-        // M22: + sky capture and IBL filter (S2), + particles gpu (S6), + GTAO, 3 exposure meter and 2 depth-of-field passes (S3),
-        // + 3 foliage programs (S7), + the TAA resolve and sharpening (S4; the reflection trace is a kernel, not seeded),
+        // + sky capture and IBL filter, + particles gpu, + GTAO, 3 exposure meter and 2 depth-of-field passes,
+        // + 3 foliage programs, + the TAA resolve and sharpening (the reflection trace is a kernel, not seeded),
         // + the occlusion's temporal accumulation (the GTAO flicker fix)
         Assert.Equal(33, Engine.Value.Count);
         foreach (var (name, p) in Engine.Value)
@@ -119,7 +119,7 @@ public class ShaderToolchainTests
         var skinned = e["lit (skinned)"];
         Assert.Equal(AttributeLocations.BoneIndices, skinned.Reflection.FindInput("vertexBoneIndices"));
         Assert.Contains(SpirvReflector.Reflect(Words(skinned.Vertex)).Inputs, i => i.Name == "yeti_vertexBoneIndices_u" && i.Location == AttributeLocations.BoneIndices);
-        // M22 S4: the vertex stage also reads the motion data (unit 9) and last frame's bones (unit 10) for the motion vectors.
+        // The vertex stage also reads the motion data (unit 9) and last frame's bones (unit 10) for the motion vectors.
         Assert.Equal([TextureUnits.MotionData, TextureUnits.PreviousBones, TextureUnits.Bones], skinned.Vertex.SamplerUnits);
         Assert.Equal(TextureUnits.Ssr, lit.FindTexture("yetiSsr"));
         Assert.True(lit.Find("yetiMotion") >= 0); // the motion uniform: one ivec4, the rest in the motion data texture
@@ -420,7 +420,7 @@ public class ShaderToolchainTests
         Assert.Contains(programs[1].Name + ": in the seed but no longer an engine program", differences);
     }
 
-    // ------------------------------------------------------------------ M22: compute and storage
+    // ------------------------------------------------------------------ Compute and storage
 
     private const string ComputeSource = """
         #version 450

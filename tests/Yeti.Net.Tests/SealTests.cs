@@ -6,7 +6,7 @@ namespace Yeti.Net.Tests;
 
 /// <summary>
 /// Connect-token sessions over <see cref="LoopbackNetwork"/>, a transport that doesn't secure sessions, so the engine
-/// seals every message (<see cref="MessageSeal"/>, D-035).
+/// seals every message (<see cref="MessageSeal"/>).
 /// </summary>
 public class SealedLoopbackTests
 {

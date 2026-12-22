@@ -101,7 +101,7 @@ public static class Walkers
 }
 
 /// <summary>
-/// The walkers' "AI", which is game code, not navigation's (D-057): once a walker has arrived and waited, it picks a
+/// The walkers' "AI", which is game code, not navigation's: once a walker has arrived and waited, it picks a
 /// patrol point (seeded, so client and server agree). Runs before the navigation system, which plans the path the same
 /// step. It starts on a fixed step (<see cref="Walkers.PatrolStartTick"/>), not when the navmesh happens to be ready,
 /// because a background bake finishes at a different step on each machine. A walker given a patrol point before the

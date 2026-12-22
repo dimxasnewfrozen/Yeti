@@ -22,15 +22,15 @@ internal static class EnginePrograms
     public const string ShadowPass = "#define SHADOW_PASS 1\n";
 
     /// <summary>
-    /// An embedded engine shader file as v1 programs compile it (M23 A6c: its <c>YETI_V2</c> conditionals resolved for v1,
+    /// An embedded engine shader file as v1 programs compile it (its <c>YETI_V2</c> conditionals resolved for v1,
     /// <c>LitShader.ReadResource</c>); the v2 twins read theirs as written (<c>LitInterface2.Programs</c>).
     /// </summary>
     public static string Read(string file) => LitShader.ReadResource(file);
 
     /// <summary>
     /// The engine's includes as an SDL3 device with 3D storage textures resolves them
-    /// (<c>GpuProgram.EngineInclude(name, storageBuffers: true, fogVolume: true)</c>: M22 S5, <c>yeti_clusters.glsl</c> with
-    /// the light clusters' storage buffers; M22 S8, <c>yeti_fog.glsl</c> with the volumetric fog's header and volume, and
+    /// (<c>GpuProgram.EngineInclude(name, storageBuffers: true, fogVolume: true)</c>: <c>yeti_clusters.glsl</c> with
+    /// the light clusters' storage buffers, <c>yeti_fog.glsl</c> with the volumetric fog's header and volume, and
     /// the fog kernels' <c>fog_common.glsl</c>); null for other names.
     /// </summary>
     public static string? Include(string name) =>
@@ -38,10 +38,9 @@ internal static class EnginePrograms
             or "fog_common.glsl" ? Read(name) : null;
 
     /// <summary>
-    /// M22: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>, <c>PostProcessor.KernelFiles</c>, <c>GpuFoliage.KernelFiles</c>,
+    /// The engine's compute kernels (<c>GpuParticles.KernelFiles</c>, <c>PostProcessor.KernelFiles</c>, <c>GpuFoliage.KernelFiles</c>,
     /// <c>ClusteredLights.KernelFile</c>, <c>PostProcessor.TemporalKernelFiles</c>, <c>FroxelFog.KernelFiles</c>), named after their files,
-    /// as raw sources
-    /// (they are compiled at run time, not seeded; <c>--msl</c> translates them).
+    /// as raw sources (they are compiled at run time, not seeded; <c>--msl</c> translates them).
     /// </summary>
     public static IReadOnlyList<(string Name, string Source)> Kernels() =>
     [
@@ -49,15 +48,15 @@ internal static class EnginePrograms
         {
             "particles_emit.comp", "particles_args.comp", "particles_simulate.comp", "particles_prefix.comp", "particles_scatter.comp",
             "particles_keys.comp", "particles_sort.comp", "particles_sort_local.comp", "particles_unpack.comp",
-            // PostProcessor.KernelFiles (M22 S3)
+            // PostProcessor.KernelFiles
             "exposure_histogram.comp", "exposure_adapt.comp",
-            // GpuFoliage (M22 S7)
+            // GpuFoliage
             "foliage_hiz_depth.comp", "foliage_hiz_reduce.comp", "foliage_reset.comp", "foliage_place.comp", "foliage_args.comp",
-            // ClusteredLights (M22 S5)
+            // ClusteredLights
             "clusters_build.comp",
-            // PostProcessor.TemporalKernelFiles (M22 S4: the Hi-Z kernels above, shared, and the reflection trace)
+            // PostProcessor.TemporalKernelFiles (the Hi-Z kernels above, shared, and the reflection trace)
             "ssr_trace.comp",
-            // FroxelFog.KernelFiles (M22 S8)
+            // FroxelFog.KernelFiles
             "fog_inject.comp", "fog_scatter.comp", "fog_integrate.comp",
         }.Select(f => (f, Read(f))),
     ];
@@ -96,7 +95,7 @@ internal static class EnginePrograms
             // SkyRenderer
             new("sky", Read("sky.vert"), Read("sky.frag"), ""),
             new("sky capture", Read("sky.vert"), Read("sky.frag"), Const("Yeti.Graphics.SkyRenderer", "CaptureDefine")),
-            // IblRenderer (M22 S2)
+            // IblRenderer
             new("ibl filter", Read("sky.vert"), Read("ibl_filter.frag"), ""),
             // PostProcessing (named after the fragment file, as the client does)
             new("post_final.frag", Read("post.vert"), Read("post_final.frag"), ""),
@@ -104,21 +103,21 @@ internal static class EnginePrograms
             new("bloom_up.frag", Read("post.vert"), Read("bloom_up.frag"), ""),
             new("ssao.frag", Read("post.vert"), Read("ssao.frag"), ""),
             new("ssao_blur.frag", Read("post.vert"), Read("ssao_blur.frag"), ""),
-            // M22 S3: GTAO, the auto-exposure meter (fragment path) and depth of field
+            // GTAO, the auto-exposure meter (fragment path) and depth of field
             new("gtao.frag", Read("post.vert"), Read("gtao.frag"), ""),
             new("exposure_lum.frag", Read("post.vert"), Read("exposure_lum.frag"), ""),
             new("exposure_reduce.frag", Read("post.vert"), Read("exposure_reduce.frag"), ""),
             new("exposure_adapt.frag", Read("post.vert"), Read("exposure_adapt.frag"), ""),
             new("dof_prepare.frag", Read("post.vert"), Read("dof_prepare.frag"), ""),
             new("dof_bokeh.frag", Read("post.vert"), Read("dof_bokeh.frag"), ""),
-            // M22 S4: temporal anti-aliasing (SDL3 only)
+            // Temporal anti-aliasing (SDL3 only)
             new("taa_resolve.frag", Read("post.vert"), Read("taa_resolve.frag"), ""),
             new("taa_sharpen.frag", Read("post.vert"), Read("taa_sharpen.frag"), ""),
             // The screen-space occlusion's temporal accumulation (the GTAO flicker fix; cameras with motion vectors)
             new("ao_temporal.frag", Read("post.vert"), Read("ao_temporal.frag"), ""),
-            // GpuParticles (M22 S6)
+            // GpuParticles
             new("particles gpu", Read("particles_gpu.vert"), Read("particles_gpu.frag"), ""),
-            // FoliagePrograms (M22 S7)
+            // FoliagePrograms
             new("foliage", Read("foliage.vert"), Read("lit.frag"), d),
             new("foliage depth", Read("foliage.vert"), Read("shadow.frag"), d, ShadowPass),
             new("foliage depth cutout", Read("foliage.vert"), Read("shadow_cutout.frag"), d, ShadowPass),
@@ -133,10 +132,10 @@ internal static class EnginePrograms
         ?? throw new InvalidOperationException($"{type}.{field} is null.");
 
     /// <summary>
-    /// The full tier's engine programs (M23 A6, D-077 A5 answer 4): every contract v2 program the engine creates on the
+    /// The full tier's engine programs: every contract v2 program the engine creates on the
     /// native device with <c>CreateShader2</c>, with the defines it uses there: the device self-test's (the bindless heap's
-    /// stripes and reverse-Z depth draws), and since A6c the mesh programs' v2 twins (<c>LitInterface2.AllPrograms</c>, the lit
-    /// and shadow shaders at the default light limits, and since A6d the terrain's, each with its include resolver). Each
+    /// stripes and reverse-Z depth draws), and the mesh programs' v2 twins (<c>LitInterface2.AllPrograms</c>, the lit
+    /// and shadow shaders at the default light limits, and the terrain's, each with its include resolver). Each
     /// feature that moves adds its programs here.
     /// </summary>
     public static IEnumerable<NativeSeedProgram> Native()
@@ -144,7 +143,7 @@ internal static class EnginePrograms
         foreach (var p in Yeti.Backend.Sdl3.Sdl3ShaderSeed.NativePrograms()) yield return p;
         foreach (var (name, vertex, fragment, defines, include) in LitInterface2.AllPrograms(LightDefines()))
             yield return new NativeSeedProgram(name, vertex, fragment, defines, include);
-        // M23 A7: the lit and shadow twins' mesh-shader variants (GPU-driven meshlets).
+        // The lit and shadow twins' mesh-shader variants (GPU-driven meshlets).
         foreach (var (name, task, mesh, fragment, defines) in LitInterface2.MeshletPrograms(LightDefines()))
             yield return new NativeSeedProgram(name, "", fragment, defines, LitInterface2.Include, mesh, task);
     }

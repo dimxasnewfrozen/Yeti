@@ -4,7 +4,7 @@ using Yeti.Backend.Vulkan;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23 A2 (D-077; docs/design/native-vulkan.md D4, D7): the native backend's baseline decision, caps and device pick,
+/// docs/design/native-vulkan.md D4, D7: the native backend's baseline decision, caps and device pick,
 /// fed hand-made feature sets (no GPU).
 /// </summary>
 public class VulkanCapsTests
@@ -75,11 +75,11 @@ public class VulkanCapsTests
     [InlineData("maintenance4", "maintenance4")]
     [InlineData("bda", "bufferDeviceAddress")]
     [InlineData("indirectCount", "drawIndirectCount")]
-    [InlineData("uboStd430", "uniformBufferStandardLayout")] // M23b B0a: draw records as std430 uniforms
+    [InlineData("uboStd430", "uniformBufferStandardLayout")] // draw records as std430 uniforms
     [InlineData("partiallyBound", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")]
     [InlineData("nonUniform", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")]
-    [InlineData("pending", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")] // M23 A5: the heap writes slots while earlier frames are in flight
-    [InlineData("storageNonUniform", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")] // M23 A5: the heap's buffers and storage images
+    [InlineData("pending", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")] // the heap writes slots while earlier frames are in flight
+    [InlineData("storageNonUniform", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")] // the heap's buffers and storage images
     [InlineData("umbrella", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")] // the descriptorIndexing feature the device enables
     [InlineData("queue", "a graphics and compute queue")]
     [InlineData("swapchain", "VK_KHR_swapchain")]
@@ -229,11 +229,11 @@ public class VulkanCapsTests
     [Fact]
     public void The_bindless_heap_takes_its_defaults_within_the_gpus_limits()
     {
-        // M23 A5: 16,384 textures (sampled and storage share an index), 256 samplers, 4,096 buffers by default.
+        // 16,384 textures (sampled and storage share an index), 256 samplers, 4,096 buffers by default.
         Assert.Equal(new HeapCapacity(HeapCapacity.DefaultTextures, HeapCapacity.DefaultSamplers, HeapCapacity.DefaultBuffers), HeapCapacity.For(Full()));
         Assert.Equal(new HeapCapacity(64, 8, 16), HeapCapacity.For(Full(), textures: 64, samplers: 8, buffers: 16));
         // Each array is clamped to its own update-after-bind limit; the texture slots to the smaller of sampled and storage images.
-        // M23b B0a: the fixed combined image-sampler slots count as sampled images and as samplers first.
+        // The fixed combined image-sampler slots count as sampled images and as samplers first.
         var tight = Full() with
         {
             MaxBindlessSampledImages = 500_000,

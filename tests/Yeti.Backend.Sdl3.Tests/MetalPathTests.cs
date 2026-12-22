@@ -6,7 +6,7 @@ using Yeti.Tools.Sdl3ShaderSeed;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M21 MO1 (D-075; docs/design/shipping-essentials.md 6.1): the SDL3 Metal path with no Mac. SPIRV-Cross emits MSL on any
+/// docs/design/shipping-essentials.md 6.1: the SDL3 Metal path with no Mac. SPIRV-Cross emits MSL on any
 /// OS, so every engine program is translated here and its argument indices checked against SDL's documented Metal layout
 /// (SDL_CreateGPUShader; SDL_gpu_metal.m in release-3.4.20); the cache key's language dimension; and the device on a fake
 /// SDL layer that reports the Metal driver. Whether Metal compiles the MSL is checked by the macOS CI job (xcrun metal);
@@ -27,10 +27,7 @@ public class MetalPathTests
     public void Every_engine_program_and_clear_program_translates_to_msl_with_sdls_metal_indices()
     {
         var all = Msl.Value;
-        // The seeded engine programs (M22: + sky capture and IBL filter, + particles gpu; S3: + GTAO, the 3 exposure meter
-        // passes, the 2 depth-of-field passes; S7: + foliage, foliage depth and foliage depth cutout; S4: + the TAA resolve
-        // and sharpening; the GTAO flicker fix: + the occlusion's temporal pass) and the device's clear programs (0..4 colour
-        // targets; S4: targets after the first clear to zero).
+        // The seeded engine programs (EnginePrograms.All) and the device's clear programs (0..4 colour targets).
         Assert.Equal(33 + 5, all.Count);
         foreach (var (name, program, log) in all)
         {
@@ -44,7 +41,7 @@ public class MetalPathTests
                 Assert.Contains("#include <metal_stdlib>", text, StringComparison.Ordinal);
                 Assert.Contains($"{kind} ", text, StringComparison.Ordinal);
                 // Vertex buffers are SDL's, at [[buffer(14 + slot)]]: shaders never name them, they read [[stage_in]]. Storage
-                // buffers (M22 S6: particles gpu) take SDL's lower indices, which CheckIndices verified above.
+                // buffers (particles gpu) take SDL's lower indices, which CheckIndices verified above.
                 if (program.Reflection.Storage.Count == 0) Assert.DoesNotMatch(@"\[\[buffer\(([1-9]|1\d)\)\]\]", text);
             }
         }
@@ -60,7 +57,7 @@ public class MetalPathTests
                 var text = Text(stage);
                 foreach (Match m in TextureArg.Matches(text))
                 {
-                    // M22 S8: storage images (the fog's volume) are [[texture]] arguments too, after the samplers' slots.
+                    // Storage images (the fog's volume) are [[texture]] arguments too, after the samplers' slots.
                     if (program.Reflection.Storage.Any(s => s.Texture && s.Name == m.Groups[1].Value)) continue;
                     var unit = Unit(program.Reflection, m.Groups[1].Value);
                     Assert.True(unit >= 0, $"{name}: no unit for '{m.Groups[1].Value}'");
@@ -85,11 +82,11 @@ public class MetalPathTests
     [Fact]
     public void Terrains_aliasing_samplers_fold_onto_one_metal_argument_per_slot()
     {
-        // Layer normals 0..3 share units with layer albedos 4..7 (TextureUnits): 18 samplers on 14 slots (M22 S2: + the IBL atlas). Metal arguments
+        // Layer normals 0..3 share units with layer albedos 4..7 (TextureUnits): 18 samplers on 14 slots (+ the IBL atlas). Metal arguments
         // need distinct indices, so the aliases read their slot's first variable.
         var terrain = Msl.Value.Single(p => p.Name == "terrain").Program!;
         Assert.Equal(14, terrain.Fragment.NumSamplers);
-        // M22 S8: without the fog's storage image, which follows the sampled textures.
+        // Without the fog's storage image, which follows the sampled textures.
         var indices = TextureArg.Matches(Text(terrain.Fragment)).Where(m => m.Groups[1].Value != "yetiFogVolume").Select(m => m.Groups[2].Value).ToList();
         Assert.Equal(14, indices.Count);
         Assert.Equal(indices.Count, indices.Distinct().Count());
@@ -193,7 +190,7 @@ public class MetalPathTests
     // ------------------------------------------------------------------ natives (every OS; on macOS the osx-* ones)
 
     /// <summary>
-    /// The SDL3 backend's natives load on this OS without a window or GPU (M21 MO2 runs this on macOS): SDL3 itself, and
+    /// The SDL3 backend's natives load on this OS without a window or GPU (runs this on macOS): SDL3 itself, and
     /// raylib's audio decoding, which the SDL3 backend keeps (raudio). glslang and SPIRV-Cross load in the MSL tests
     /// above; raylib's image decoding in <see cref="ImporterTests"/>.
     /// </summary>

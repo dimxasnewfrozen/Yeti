@@ -7,7 +7,7 @@ using Yeti.Import.Fbx;
 namespace Yeti.Import.Tests;
 
 /// <summary>
-/// FBX to GLB (FB2). The fixture skinned-quad.fbx is hand-written ASCII FBX made for these tests, and skinned-quad.gltf
+/// FBX to GLB. The fixture skinned-quad.fbx is hand-written ASCII FBX made for these tests, and skinned-quad.gltf
 /// is the same scene written as glTF by hand; both are MIT like the rest of Yeti. The converted GLB is read back with
 /// SharpGLTF, which validates it, and compared with the glTF.
 /// </summary>

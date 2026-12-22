@@ -3,7 +3,7 @@ using Yeti.Testing;
 
 namespace Yeti.Tests.Animation;
 
-/// <summary>M17 (D-057): the headless animation parameters component, its helpers and its scene round trip.</summary>
+/// <summary>The headless animation parameters component, its helpers and its scene round trip.</summary>
 public class AnimationParametersTests
 {
     [Fact]

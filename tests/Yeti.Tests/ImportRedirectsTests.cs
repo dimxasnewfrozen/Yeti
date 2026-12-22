@@ -3,7 +3,7 @@ using Yeti.Assets;
 
 namespace Yeti.Tests;
 
-/// <summary>M21 CT2: the import redirect manifest (<c>.yeti/imports.json</c>) and the asset server reading products under their source's key.</summary>
+/// <summary>The import redirect manifest (<c>.yeti/imports.json</c>) and the asset server reading products under their source's key.</summary>
 public sealed class ImportRedirectsTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("yeti-redirects-").FullName;

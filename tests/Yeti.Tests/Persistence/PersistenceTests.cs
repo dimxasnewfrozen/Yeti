@@ -9,7 +9,7 @@ namespace Yeti.Tests.Persistence;
 public sealed class SaveV2 { public string? Name; public int Level; }
 public sealed class Prefs { public float Volume = 0.8f; public string Language = "en"; public int Added = 5; }
 
-/// <summary>Save games, settings and save storage (D-027, D-028, D-038).</summary>
+/// <summary>Save games, settings and save storage.</summary>
 public class PersistenceTests
 {
     // ---------------------------------------------------------------- FileSaveStorage

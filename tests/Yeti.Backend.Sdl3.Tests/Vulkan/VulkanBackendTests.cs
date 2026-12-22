@@ -3,7 +3,7 @@ using Yeti.Testing;
 
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
-/// <summary>M23 A1 (D-077): the native Vulkan backend's skeleton, its public surface, the package boundary and native pruning.</summary>
+/// <summary>The native Vulkan backend's skeleton, its public surface, the package boundary and native pruning.</summary>
 public class VulkanBackendTests
 {
     [Fact]

@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M22 S5 (D-076): clustered lighting through the SDL3 toolchain (SPIR-V and MSL, no GPU): the build kernel, and every
+/// Clustered lighting through the SDL3 toolchain (SPIR-V and MSL, no GPU): the build kernel, and every
 /// program that includes yeti_lighting.glsl compiled with the light clusters' storage buffers within SDL3's per-stage
 /// limits; then on a real SDL_gpu device a tiny scene's clusters built and read back, compared with the CPU reference
 /// (<see cref="ClusterMath.Assign"/>). The device test skips where SDL can't create a GPU device, as
@@ -40,7 +40,7 @@ public sealed class ClusteredLightingDeviceTests
                 var slots = program.Reflection.Storage.Where(s => !s.Texture && s.Slot >= ClusteredLights.SlotLights).Select(s => s.Slot).Order().ToArray();
                 Assert.Equal([ClusteredLights.SlotLights, ClusteredLights.SlotCells, ClusteredLights.SlotIndices], slots);
                 Assert.All(program.Reflection.Storage, s => Assert.False(s.Writable));
-                // SDL3's limit is per kind: M22 S8 adds the fog's header (buffer 12) and volume (texture 12).
+                // SDL3's limit is per kind: adds the fog's header (buffer 12) and volume (texture 12).
                 Assert.True(program.Reflection.Storage.Count(s => !s.Texture) <= StorageSlots.PerStage, name);
             }
         }

@@ -5,7 +5,7 @@ using Yeti.Terrains;
 
 namespace Yeti.Editor.Tests;
 
-/// <summary>M18: the terrain tools' strokes: one undo step each, restoring heights and paint exactly.</summary>
+/// <summary>The terrain tools' strokes: one undo step each, restoring heights and paint exactly.</summary>
 public class TerrainEditorTests
 {
     [Fact]

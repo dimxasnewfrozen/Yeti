@@ -5,7 +5,7 @@ using Yeti.Diagnostics;
 namespace Yeti.Tests.Diagnostics;
 
 /// <summary>
-/// Real crashes in a child process (CR2/CR3, D-075): the stand-in game <c>Yeti.Tests.CrashChild</c> crashes on purpose
+/// Real crashes in a child process: the stand-in game <c>Yeti.Tests.CrashChild</c> crashes on purpose
 /// and the test checks what it left. A separate process, because the test host keeps itself alive through unhandled
 /// exceptions. Opt-in, because it ends processes and writes dumps: set <c>YETI_CRASH_TESTS=1</c>.
 /// </summary>

@@ -6,7 +6,7 @@ using Yeti.Assets;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M22 S2: glTF material values reach the materials on the SDL3 importer (every factor, with or without its texture,
+/// GlTF material values reach the materials on the SDL3 importer (every factor, with or without its texture,
 /// glTF's defaults where the file leaves them out), and normal-mapped meshes without tangents get generated ones.
 /// </summary>
 public class PbrImportTests

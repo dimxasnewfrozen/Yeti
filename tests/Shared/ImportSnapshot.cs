@@ -7,7 +7,7 @@ using System.Text;
 namespace Yeti.Backend;
 
 /// <summary>
-/// M20 I1 (D-074): the text form of imported meshes, models and the default font that the raylib capture
+/// The text form of imported meshes, models and the default font that the raylib capture
 /// (<c>Yeti.Backend.Raylib.Tests</c>, with a window) writes to <c>tests/Yeti.Backend.Sdl3.Tests/Snapshots/raylib-imports.txt</c>
 /// and the SDL3 importer tests (no GPU) compare against. Streams are hashed byte for byte, floats are written as bits:
 /// equal text means byte-identical data.

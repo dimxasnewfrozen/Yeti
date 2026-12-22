@@ -7,11 +7,11 @@ using Yeti.Testing;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23 A3 (D-077): the native GPU device's v1 contract on a real GPU, without a window: the device self-test (passes,
-/// clears, uploads, MRT, compressed textures, unfed inputs, readback; with v2 twins of its programs since M23b B5c part 2),
-/// the window's back buffer with MSAA read back top row first (A6b), standard depth stored reverse-Z in v1 passes (A6b),
+/// The native GPU device's v1 contract on a real GPU, without a window: the device self-test (passes,
+/// clears, uploads, MRT, compressed textures, unfed inputs, readback; with v2 twins of its programs),
+/// the window's back buffer with MSAA read back top row first, standard depth stored reverse-Z in v1 passes,
 /// <c>yetiFragCoord</c>'s rows on the window and in a target, GPU timestamps through the v1 contract, the persistent
-/// pipeline cache, a steady frame that allocates nothing (rule 7), and (B5c part 2) a v1 program's draws and dispatches
+/// pipeline cache, a steady frame that allocates nothing (rule 7), and a v1 program's draws and dispatches
 /// skipped with one warning. Skipped where there is no Vulkan driver or no GPU meets the baseline. In the SDL3 device
 /// collection, never beside another real device. With the validation layers installed (Debug), any validation error
 /// fails the test.
@@ -69,13 +69,13 @@ public class VulkanGpuDeviceTests
     public void The_device_self_test_passes_on_the_native_device_with_v2_twins_of_its_programs()
     {
         using var device = Make();
-        Assert.Equal(GpuConventions.Native, device.Conventions); // M23 A6b: the window drawn like a target, reverse-Z
+        Assert.Equal(GpuConventions.Native, device.Conventions); // the window drawn like a target, reverse-Z
         Assert.True(device.Caps.Compute && device.Caps.StorageBuffers && device.Caps.IndirectDraws && device.Caps.Textures3D);
 
         var result = DeviceSelfTest.Run(device, 64, 64);
 
         Assert.True(result.Passed, result.Report);
-        Assert.Contains("v2 twins", result.Report, StringComparison.Ordinal); // M23b B5c part 2: no v1 programs drawn natively
+        Assert.Contains("v2 twins", result.Report, StringComparison.Ordinal); // no v1 programs drawn natively
         Assert.Contains("compressed: a Bc7 block samples as its colour", result.Report, StringComparison.Ordinal);
         Assert.Contains("unfed inputs: an unfed vertexColor reads white", result.Report, StringComparison.Ordinal);
         Assert.Empty(device.SkippedPrograms);
@@ -111,7 +111,7 @@ public class VulkanGpuDeviceTests
 
         Assert.NotNull(image);
         Assert.Equal((64, 48), (image.Width, image.Height));
-        // M23 A6b: the window is drawn like an off-screen target (the renderer flips its projection there), so NDC -1 lands
+        // The window is drawn like an off-screen target (the renderer flips its projection there), so NDC -1 lands
         // on row 0, the image's top, as it does in any off-screen target; the readback isn't flipped.
         Assert.Equal(new Color(255, 0, 0, 255), image.GetRgba8(2, 2));
         Assert.Equal(new Color(0, 0, 255, 255), image.GetRgba8(2, 45));
@@ -125,7 +125,7 @@ public class VulkanGpuDeviceTests
     [Fact]
     public void V1_passes_store_standard_depth_reverse_z_and_read_it_back_standard()
     {
-        // M23 A6b/A6c: in a v1 pass (the window's or a target's) the device stores v1's standard depth reversed (clear 1
+        // In a v1 pass (the window's or a target's) the device stores v1's standard depth reversed (clear 1
         // becomes 0), so a v2 program drawn there writes standard depth and tests it with the full tier's compare; depth
         // readbacks come back as standard depth.
         using var device = Make();
@@ -190,7 +190,7 @@ public class VulkanGpuDeviceTests
     [Fact]
     public void Yeti_frag_coord_counts_the_windows_rows_from_its_bottom_and_a_targets_from_row_zero()
     {
-        // M23 A6b: the window is drawn like an off-screen target, so yetiFragCoord keeps its GL meaning there (lower-left
+        // The window is drawn like an off-screen target, so yetiFragCoord keeps its GL meaning there (lower-left
         // origin) through the row flip the draw record carries (Batch2D's yetiFragCoordFlip for a user screen shader's
         // twin); in an off-screen target it is gl_FragCoord, as on GL.
         using var device = Make();
@@ -347,7 +347,7 @@ public class VulkanGpuDeviceTests
     [Fact]
     public void A_v1_programs_draws_and_dispatches_are_skipped_with_one_warning_naming_it()
     {
-        // M23b B5c part 2: the native device has no v1 drawing path. A v1 program still compiles (its reflection is what the
+        // The native device has no v1 drawing path. A v1 program still compiles (its reflection is what the
         // twins copy from), but its draws and dispatches record nothing, and the device says so once per program.
         using var device = Make();
         var warnings = new List<string>();

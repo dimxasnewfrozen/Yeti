@@ -4,7 +4,7 @@ using Yeti.Tools.Sdl3ShaderSeed;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23 A7b (D-077): the native device's fragment variants for passes with fewer colour attachments than the program
+/// The native device's fragment variants for passes with fewer colour attachments than the program
 /// writes (the G-buffer-lite outputs at locations 1 and 2 in passes without the G-buffer, which the validation layers warn
 /// about on every draw). The extra outputs become Private variables: nothing else in the module changes.
 /// </summary>

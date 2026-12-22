@@ -3,7 +3,7 @@ using Yeti.Animation;
 namespace Yeti.Net.Tests;
 
 /// <summary>
-/// M17 (D-057): <see cref="AnimationParameters"/> is plain fixed data, so the field codec replicates it as is, and a
+/// <see cref="AnimationParameters"/> is plain fixed data, so the field codec replicates it as is, and a
 /// trigger set on the server reaches clients as a growing count.
 /// </summary>
 public class AnimationParametersReplicationTests

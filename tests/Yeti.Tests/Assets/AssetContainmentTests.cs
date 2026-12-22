@@ -6,7 +6,7 @@ namespace Yeti.Tests.Assets;
 
 /// <summary>
 /// <see cref="AssetLoadContext.Resolve"/> (and so every loader's <c>Dependency</c>, <c>ReadAllBytes(path)</c>,
-/// <c>OpenRead(path)</c> and <c>Exists</c>) keeps reads inside the asset folder, whatever the provider (M15 review).
+/// <c>OpenRead(path)</c> and <c>Exists</c>) keeps reads inside the asset folder, whatever the provider.
 /// </summary>
 public class AssetContainmentTests
 {

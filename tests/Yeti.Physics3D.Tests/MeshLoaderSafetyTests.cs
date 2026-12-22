@@ -8,7 +8,7 @@ namespace Yeti.Physics3D.Tests;
 /// <summary>
 /// The <see cref="CollisionMesh"/> loader on malformed and hostile files: every one fails quickly with "isn't a
 /// readable model" instead of hanging, exhausting memory, producing non-finite geometry or reading files outside the
-/// asset folder (M15 review).
+/// asset folder.
 /// </summary>
 public class MeshLoaderSafetyTests
 {

@@ -5,7 +5,7 @@ using Yeti.Transforms;
 
 namespace Yeti.Physics3D.Tests;
 
-/// <summary>M18: scatter instances get static colliders only near a focus, scaled per instance, and lose them again.</summary>
+/// <summary>Scatter instances get static colliders only near a focus, scaled per instance, and lose them again.</summary>
 public class ScatterColliderTests
 {
     [Fact]

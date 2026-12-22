@@ -7,10 +7,10 @@ using Yeti.Physics3D;
 using Yeti.Transforms;
 
 /// <summary>
-/// M9 effects for the 3D sandbox (client only): sparks where a shot ball hits something, a glowing fountain over the
+/// Effects for the 3D sandbox (client only): sparks where a shot ball hits something, a glowing fountain over the
 /// goal zone, and an animated robot (assets/robot.glb, CC0 by Quaternius) whose right hand carries a light trail. F8
 /// cycles the robot's clips with a crossfade.
-/// M16: the robot's walk and run fire <c>footstep</c> animation events (the walk's from assets/robot.anim.data.json,
+/// The robot's walk and run fire <c>footstep</c> animation events (the walk's from assets/robot.anim.data.json,
 /// the run's added in code), and each one kicks up a lit, fogged dust puff under the lower foot.
 /// </summary>
 internal static class Effects3D
@@ -96,7 +96,7 @@ internal static class Effects3D
             animators.AddEvent(clips, run, "footstep", 0.5f, normalized: true);
         }
 
-        // Dust: lit by the sun, ambient and nearby point lights, and fading into the fog with distance (M16).
+        // Dust: lit by the sun, ambient and nearby point lights, and fading into the fog with distance.
         var dust = world.CreateEntity(new Transform3D(), new ParticleEmitter
         {
             PlayOnStart = false,
@@ -171,7 +171,7 @@ internal sealed class ImpactSystem(Particles particles, Entity sparks, Collision
 }
 
 /// <summary>
-/// A dust puff under the robot's lower foot on each <c>footstep</c> animation event; M17: the hero's too, whose
+/// A dust puff under the robot's lower foot on each <c>footstep</c> animation event; the hero's too, whose
 /// events come from its animation graph's locomotion blend tree (one footstep per contact, from the heaviest clip).
 /// </summary>
 internal sealed class FootstepSystem(Entity robot, Entity dust, Animators animators, Particles particles) : GameSystem

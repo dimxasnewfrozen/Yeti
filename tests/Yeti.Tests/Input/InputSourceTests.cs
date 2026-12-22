@@ -4,7 +4,7 @@ using Yeti.Testing;
 
 namespace Yeti.Tests.Input;
 
-/// <summary>Custom input sources and touch state (D-038).</summary>
+/// <summary>Custom input sources and touch state.</summary>
 public class InputSourceTests
 {
     private sealed class Stick : IInputSource

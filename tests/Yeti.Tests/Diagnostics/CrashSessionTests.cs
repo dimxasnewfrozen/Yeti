@@ -4,7 +4,7 @@ using Yeti.Testing;
 
 namespace Yeti.Tests.Diagnostics;
 
-/// <summary>CR3 (D-075): the session marker, the memory-mapped log ring, abnormal-exit reports and the stderr summary.</summary>
+/// <summary>The session marker, the memory-mapped log ring, abnormal-exit reports and the stderr summary.</summary>
 public sealed class CrashSessionTests : IDisposable
 {
     private static readonly DateTimeOffset Noon = new(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);

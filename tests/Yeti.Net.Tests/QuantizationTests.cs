@@ -28,7 +28,7 @@ public struct Turn : IComponent
     public Quaternion Q;
 }
 
-/// <summary>The field codec, quantization and per-field deltas (D-033), checked directly.</summary>
+/// <summary>The field codec, quantization and per-field deltas, checked directly.</summary>
 public class QuantizationTests
 {
     private static byte[] Encode<T>(ComponentCodec<T> codec, T value) where T : struct

@@ -4,12 +4,12 @@ using Yeti.Tools.CompareShots;
 // compare-shots <expected> <actual> [--tolerance [N]] [--max-fraction F] [--diff <dir>]
 //   expected/actual: two PNG files, or two folders (every *.png in <expected> is compared with the same name in <actual>).
 //   default           exact: an image passes only when it is identical (raylib against raylib)
-//   --tolerance       (no number) the cross-backend rule (D-074, docs/design/sdl3-backend.md 7.2), for SDL3 against
+//   --tolerance       (no number) the cross-backend rule (docs/design/sdl3-backend.md 7.2), for SDL3 against
 //                     raylib on one machine: at most 0.5 % of pixels differ by more than 3 LSB in a channel, the mean
 //                     absolute difference is at most 0.5 LSB, and no 8x8 block has more than 25 % of its pixels over
 //                     3 LSB. Prints the three numbers per image.
 //   --tolerance N     largest per-channel difference allowed (0..255), with --max-fraction F: the largest fraction of
-//                     pixels allowed to differ at all (default 0). The M19 text/ImGui allowance was --tolerance 1
+//                     pixels allowed to differ at all (default 0). The text/ImGui allowance was --tolerance 1
 //                     --max-fraction 0.001
 //   --diff <dir>      write <name>.diff.png for every image that differs (red = changed, brighter = bigger; with the
 //                     cross-backend rule, changes within 3 LSB are dark blue)

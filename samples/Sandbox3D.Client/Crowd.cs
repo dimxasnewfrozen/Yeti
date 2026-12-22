@@ -7,7 +7,7 @@ using Yeti.Input;
 using Yeti.Transforms;
 
 /// <summary>
-/// M16 phase 2 in the 3D sandbox: a crowd of animated robots for GPU skinning. G spawns or removes the crowd (300 robots
+/// In the 3D sandbox: a crowd of animated robots for GPU skinning. G spawns or removes the crowd (300 robots
 /// by default, each playing one of the robot's clips from its own start time), K switches the skinning between GPU and
 /// CPU, so the frame time of the same crowd can be compared.
 /// </summary>

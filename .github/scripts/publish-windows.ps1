@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Windows end to end of a generated game's publish.cmd (M14, the M13 priorities): Windows PowerShell 5.1 runs
+    Windows end to end of a generated game's publish.cmd: Windows PowerShell 5.1 runs
     publish.ps1, with the -p: and --version cases. CI's `publish-windows` job; also runs locally:
 
         powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/publish-windows.ps1 [work-dir]

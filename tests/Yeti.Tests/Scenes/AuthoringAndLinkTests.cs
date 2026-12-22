@@ -13,7 +13,7 @@ public struct M14N : IComponent { public int N; }
 [SceneName("m14.runtime-only"), Transient]
 public struct M14Runtime : IComponent { public int N; }
 
-/// <summary>Authored-only and session saves, and linked nested scenes (D-043, D-044, D-047).</summary>
+/// <summary>Authored-only and session saves, and linked nested scenes.</summary>
 public class LinkedSceneTests
 {
     private static string One(int n, string name = "Thing") =>

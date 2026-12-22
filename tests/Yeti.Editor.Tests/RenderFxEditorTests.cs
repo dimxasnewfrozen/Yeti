@@ -6,8 +6,8 @@ using Yeti.Transforms;
 namespace Yeti.Editor.Tests;
 
 /// <summary>
-/// M16: a camera's render-target asset and its saved <see cref="PostProcess.Effects"/> through undo/redo and Play/Stop
-/// snapshots, which deep-copy the effect list (D-040), so later in-place edits never leak into history.
+/// A camera's render-target asset and its saved <see cref="PostProcess.Effects"/> through undo/redo and Play/Stop
+/// snapshots, which deep-copy the effect list, so later in-place edits never leak into history.
 /// </summary>
 public sealed class RenderFxEditorTests : IDisposable
 {

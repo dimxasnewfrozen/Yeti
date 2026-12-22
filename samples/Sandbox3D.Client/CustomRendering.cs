@@ -5,7 +5,7 @@ using Yeti.Graphics;
 using Yeti.Transforms;
 
 /// <summary>
-/// M11 rendering extensibility in the 3D sandbox (client only): a sphere with a custom toon surface shader
+/// Rendering extensibility in the 3D sandbox (client only): a sphere with a custom toon surface shader
 /// (assets/toon.frag, with rim color and band count as material uniforms), a magenta spot light on the ground next to
 /// it, and a game-defined renderable kind, a ring of small cubes orbiting the sphere and casting shadows.
 /// </summary>
@@ -37,7 +37,7 @@ internal static class CustomRendering
         app.World.CreateEntity(new Transform3D(SpherePosition), new MeshRenderer(meshes.Sphere(0.9f, 32, 32), material));
 
         // A spot light shining down at the sphere from the side (its local -Z), so the sphere and the orbiting ring cast
-        // shadows across the pool of light (M16: SpotLight.CastShadows).
+        // shadows across the pool of light (SpotLight.CastShadows).
         var spotAt = SpherePosition + new Vector3(3.2f, 4.2f, 0.6f);
         var aim = SpherePosition + new Vector3(-1.2f, -1.1f, -0.2f);
         app.World.CreateEntity(new Transform3D(spotAt, LookRotation(aim - spotAt)),

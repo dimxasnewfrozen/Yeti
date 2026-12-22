@@ -7,7 +7,7 @@ using Yeti.Transforms;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M22 S6 (D-076): the GPU particle kernels and draw program through the SDL3 toolchain (SPIR-V and MSL, no GPU), then
+/// The GPU particle kernels and draw program through the SDL3 toolchain (SPIR-V and MSL, no GPU), then
 /// on a real SDL_gpu device: a small emit and simulate read back and compared with the CPU simulation, the alpha sort,
 /// and a draw read back as pixels. The device tests skip where SDL can't create a GPU device, as
 /// <see cref="Sdl3ComputeDeviceTests"/>'s do.

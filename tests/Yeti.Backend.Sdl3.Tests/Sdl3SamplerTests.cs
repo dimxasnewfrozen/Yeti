@@ -2,7 +2,7 @@ using SDL3;
 
 namespace Yeti.Backend.Sdl3.Tests;
 
-/// <summary>M24: the SDL3 sampler mapping (<see cref="Sdl3Formats.Sampler"/>), anisotropic filtering included. No GPU.</summary>
+/// <summary>The SDL3 sampler mapping (<see cref="Sdl3Formats.Sampler"/>), anisotropic filtering included. No GPU.</summary>
 public class Sdl3SamplerTests
 {
     [Fact]

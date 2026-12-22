@@ -487,7 +487,7 @@ public class TransformPropagationTests
         Assert.Equal(1, system.WarnedCount);
     }
 
-    // ---- M15: propagation paths (flat spans, tree roots) ----
+    // ---- Propagation paths (flat spans, tree roots) ----
 
     [Fact]
     public void Flat_interpolated_entities_blend_in_2D_and_3D()
@@ -589,7 +589,7 @@ public class TransformPropagationTests
         }
     }
 
-    // ---- M15: the reparent snap covers command buffers and parent deletion ----
+    // ---- The reparent snap covers command buffers and parent deletion ----
 
     private static (App app, Entity a, Entity b, Entity child) SnapSetup()
     {

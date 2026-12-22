@@ -5,7 +5,7 @@ using Yeti.Transforms;
 
 namespace Yeti.Editor.Tests;
 
-/// <summary>M18 integration: the editor's painting surfaces include terrains, so the scatter brush paints onto them.</summary>
+/// <summary>Integration: the editor's painting surfaces include terrains, so the scatter brush paints onto them.</summary>
 public class EditorSurfacesTerrainTests
 {
     [Fact]

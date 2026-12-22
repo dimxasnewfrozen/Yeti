@@ -5,7 +5,7 @@ using Yeti.Transforms;
 namespace Yeti.Physics3D.Tests;
 
 /// <summary>
-/// M18 ragdolls, headless: a procedural humanoid skeleton becomes bodies at the bones' poses, joined with swing-twist
+/// Ragdolls, headless: a procedural humanoid skeleton becomes bodies at the bones' poses, joined with swing-twist
 /// and hinge joints whose limits start centred on the pose; it stays together and settles over many steps; the impulse
 /// lands; activation reads the skeleton from a pose source; deactivation and deleted characters clean up. Also root
 /// motion moving a character controller.
