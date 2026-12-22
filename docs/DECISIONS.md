@@ -1526,3 +1526,10 @@ The human's choices when M24 started:
   - Measured causes: bilinear TAA history, no mip bias under jitter, heavy feedback with weak sharpening, imported model textures without mips, terrain repeat, and the Showcase's strong DoF and bloom.
   - Fixes: Catmull-Rom history; `TemporalAntiAliasing.MipBias` −1 while TAA runs (plus log2(render/output), ready for TAAU); feedback 0.82/0.95, motion rejection 16 px and CAS sharpening 0.7; imported glTF/OBJ textures get mips, trilinear and anisotropy (NEAREST samplers stay exact); `TextureFilter.Trilinear`; `TerrainLayer.AntiTiling` on by default (`.terrain` v3; GL draws with 0, so its output is unchanged).
   - Results: the Showcase is 27 % sharper still and 39 % sharper panned (mean gradient). Grass flicker went from 0.097 % to 0.118 %, under the 0.15 % limit.
+- **A4 contact shadows (2026-12-22):**
+  - `Lighting.ContactShadows`, off by default; quality tiers allow it from Medium up.
+  - Inline in the native lit pass, marching last frame's linear depth (reprojected) towards the sun. It takes the darker of that and the cascade or RT term; back-lit translucent leaves skip it.
+  - Native v2 only.
+  - Cost: +1.4 ms at 12 steps, +1.0 ms at 8, on a screen of sunlit ferns at 1600×900.
+  - The engine default stays 12 steps; a game tunes `Steps` (Wildwood picks its own).
+  - Limits: one frame of lag on fast movers; none on a camera's first frame.
