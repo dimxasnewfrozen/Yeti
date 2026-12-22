@@ -1545,4 +1545,9 @@ The human's choices when M24 started:
   - Scene, occlusion and reflections run at render size; TAA resolves to output size; exposure, DoF, bloom, the composite, user effects and all 2D run at output size.
   - Native Vulkan and SDL3. GL has no TAA, so it renders at native size.
   - At 0.67, 1600×900: a still frame keeps 82–84 % of native sharpness, a panned one 68 %; the GPU frame is 19–32 % shorter.
-  - Open: the cut-out dither is fixed to render pixels, so near foliage keeps stair-steps.
+- **A6b foliage edges (2026-12-22):**
+  - Cause of the stair-steps: ambient occlusion was multiplied in after the TAA resolve, from the current frame's jittered depth. On TAA cameras the resolve now reads the scene with occlusion applied (native and SDL3); auto-exposure still meters without it.
+  - Cut-out, blade-width and LOD dithers move each frame while TAA runs (native only). `TemporalAntiAliasing.DefaultSharpness` is 0.75.
+  - Flicker 0.093 % → 0.009 %; sharpness within 3 % at native scale.
+  - Open: at 0.67, thin grass near a moving camera smears slightly; contact-shadow noise shows as a faint checker while the camera moves.
+- **Wildwood's developer panel (2026-12-22):** F1 carries the Showcase's switches, measurements and flags; golden shots are data (`path`, `clearing`, `night`, `rain`). The level uses the engine's default shadow bias (the human). Before the Showcase is deleted, its lost coverage (hundreds of clustered lights, baked reflection probes, SSR on large water) moves to Sandbox3D.
