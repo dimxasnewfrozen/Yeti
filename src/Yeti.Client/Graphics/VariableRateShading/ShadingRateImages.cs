@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
@@ -50,6 +51,10 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
     private int _kernel; // 0 not compiled, 1 ok, -1 failed
     private IGpuDevice2? _device;
     private bool _warned;
+    private Action<string>? _warn;
+
+    private const string Fallback =
+        "Variable-rate shading needs the native Vulkan backend on a GPU with VK_KHR_fragment_shading_rate; on {0} every pixel is shaded.";
     private long _frame;
 
     /// <summary>The quality caps (<see cref="RenderQuality.VariableRateShading"/>); null: none.</summary>
@@ -95,6 +100,10 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
         return false;
     }
 
+    /// <summary>Logs the fallback line: <paramref name="format"/> with the device's name for <c>{0}</c>.</summary>
+    private void Warn(string format) =>
+        Log?.LogWarning("{Message}", string.Format(CultureInfo.InvariantCulture, format, GpuInterop.HasDevice ? GpuInterop.Device.Name : "this device"));
+
     /// <summary>Decides the frame (before any camera).</summary>
     public void BeginFrame()
     {
@@ -103,9 +112,8 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
         var supported = DeviceSupports(device);
         settings.Supported = supported;
         settings.TileSize = supported ? ((IGpuDevice2)device!).Caps2.ShadingRateTexelSize : 0;
-        var where = device?.Name ?? "this device";
-        Active = Decide(settings.Mode, Quality?.VariableRateShading ?? true, supported, ref _warned, m => Log?.LogWarning("{Message}", m),
-            $"Variable-rate shading needs the native Vulkan backend on a GPU with VK_KHR_fragment_shading_rate; on {where} every pixel is shaded.");
+        // Rule 7: the fallback line is a constant format, filled in only when it is logged, through a delegate made once.
+        Active = Decide(settings.Mode, Quality?.VariableRateShading ?? true, supported, ref _warned, _warn ??= Warn, Fallback);
         settings.Active = Active;
         if (!Active)
         {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
@@ -102,16 +103,17 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
         var supported = DeviceSupports(GpuInterop.HasDevice ? GpuInterop.Device : null);
         settings.Supported = supported;
         var on = settings.Enabled;
-        var where = GpuInterop.HasDevice ? GpuInterop.Device.Name : "this device";
-        Shadows = RayTracedEffectPolicy.Decide(on, settings.Shadows.Mode, Quality?.RayTracedShadows ?? true, supported, ref _warnedShadows, Warn,
-            $"Ray-traced shadows need the native Vulkan backend with ray queries; on {where} surfaces keep the shadow maps.") && scene.Ready;
-        Occlusion = RayTracedEffectPolicy.Decide(on, settings.AmbientOcclusion.Mode, Quality?.RayTracedAmbientOcclusion ?? true, supported, ref _warnedOcclusion, Warn,
-            $"Ray-traced ambient occlusion needs the native Vulkan backend with ray queries; on {where} cameras keep GTAO or SSAO.") && scene.Ready;
-        Reflections = RayTracedEffectPolicy.Decide(on, settings.Reflections.Mode, Quality?.RayTracedReflections ?? true, supported, ref _warnedReflections, Warn,
-            $"Ray-traced reflections need the native Vulkan backend with ray queries; on {where} cameras keep screen-space reflections.") && scene.Ready;
+        // Rule 7: the fallback lines are constant formats, filled in (with the device's name) only when one is logged, and
+        // the logging delegate is made once, so a steady frame allocates nothing.
+        var warn = _warn ??= Warn;
+        Shadows = RayTracedEffectPolicy.Decide(on, settings.Shadows.Mode, Quality?.RayTracedShadows ?? true, supported, ref _warnedShadows, warn,
+            ShadowsFallback) && scene.Ready;
+        Occlusion = RayTracedEffectPolicy.Decide(on, settings.AmbientOcclusion.Mode, Quality?.RayTracedAmbientOcclusion ?? true, supported, ref _warnedOcclusion, warn,
+            OcclusionFallback) && scene.Ready;
+        Reflections = RayTracedEffectPolicy.Decide(on, settings.Reflections.Mode, Quality?.RayTracedReflections ?? true, supported, ref _warnedReflections, warn,
+            ReflectionsFallback) && scene.Ready;
         GlobalIllumination = RayTracedEffectPolicy.Decide(on, settings.GlobalIllumination.Mode, Quality?.RayTracedGlobalIllumination ?? true, supported,
-            ref _warnedGlobalIllumination, Warn,
-            $"Ray-traced global illumination needs the native Vulkan backend with ray queries; on {where} surfaces keep the image-based ambient.") && scene.Ready;
+            ref _warnedGlobalIllumination, warn, GlobalIlluminationFallback) && scene.Ready;
         _giUpdated = false;
         if (!GlobalIllumination) FreeGlobalIllumination();
         if (!Shadows && !Occlusion && !Reflections && !GlobalIllumination)
@@ -135,7 +137,17 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
         }
     }
 
-    private void Warn(string message) => Log?.LogWarning("{Message}", message);
+    private const string ShadowsFallback = "Ray-traced shadows need the native Vulkan backend with ray queries; on {0} surfaces keep the shadow maps.";
+    private const string OcclusionFallback = "Ray-traced ambient occlusion needs the native Vulkan backend with ray queries; on {0} cameras keep GTAO or SSAO.";
+    private const string ReflectionsFallback = "Ray-traced reflections need the native Vulkan backend with ray queries; on {0} cameras keep screen-space reflections.";
+    private const string GlobalIlluminationFallback =
+        "Ray-traced global illumination needs the native Vulkan backend with ray queries; on {0} surfaces keep the image-based ambient.";
+
+    private Action<string>? _warn;
+
+    /// <summary>Logs a fallback line: <paramref name="format"/> with the device's name for <c>{0}</c> (only when one is logged).</summary>
+    private void Warn(string format) =>
+        Log?.LogWarning("{Message}", string.Format(CultureInfo.InvariantCulture, format, GpuInterop.HasDevice ? GpuInterop.Device.Name : "this device"));
 
     /// <summary>Whether <paramref name="device"/> traces rays: the native full tier with ray queries and compute.</summary>
     internal static bool DeviceSupports(IGpuDevice? device) =>
