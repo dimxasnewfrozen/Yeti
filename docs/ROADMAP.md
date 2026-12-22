@@ -467,6 +467,16 @@ Close the technical gap to an AAA forest shot (the human's reference: a sunlit f
 - [ ] Asset thumbnails.
 - [ ] Decide on an Avalonia spike after using it (not approved as a dependency).
 
+## M25: Build it in the editor (approved by the human, 2026-12-22; D-080)
+A developer should be able to build most of a game by configuring it in the editor, with little code and no hard maths, and override any part in code. Starts after the docs and code passes. Evidence: Forest writes about 200 lines for player movement and 170 for its camera.
+- [ ] **1. Settings that stick:** lighting, wind, post effects and quality saved with the scene (today the Lighting panel's edits are lost on restart). Ranges, units and tooltips on component and script fields (today three fields have a range, hard-coded in `FieldEditor.DegreeFields`). Edit several selected objects at once.
+- [ ] **2. Reusable pieces:** material assets shared by many objects; per-instance overrides on linked prefabs, with revert and apply to the prefab.
+- [ ] **3. Ready-made behaviours,** in a new optional package, `Yeti.Gameplay` (rule 10: Core stays neutral): player mover, follow camera, health and damage, pickups, doors, spawners, patrol and chase. An input panel for actions and bindings, saved as an asset.
+- [ ] **4. Event lists:** "when this happens, do that" on an object (triggers, UI, health, pickups), picked from menus; scripts can add their own events and actions. No node-graph visual scripting.
+- [ ] **5. Paths and curves** drawn in the viewport and the inspector: patrol routes, doors and platforms, fades.
+- [ ] **6. The proof:** a small third-person game with a menu, enemies, pickups and a win screen, made with no code. Whatever forces code is the next gap to close. It ships as a sample.
+- [ ] **7. The tutorial (the human, 2026-12-22):** a docs guide that builds that game step by step from the empty `yeti-3d` template, with a picture per stage, ending with "now override it in code": change a value from a script, replace the jump, and swap a behaviour for your own.
+
 ## After M24: Forest, built the way a studio would (queued 2026-12-21, the human; moved after M24, whose demo is built the same way)
 Rework the Forest sample so it models a real team's workflow on Yeti. Engineers write systems and components with tunable fields; designers build the level and tune the game in the editor. Code finds things by what they are (components), never by coordinates. Sample only, no engine features (editor friction is recorded as feedback).
 - [ ] Positions (hut, campfire, NPC, gear, player spawn) placed in `forest.scene.json`; code finds them through components (`PlayerSpawn`, `QuestGiver`, `QuestItem`).

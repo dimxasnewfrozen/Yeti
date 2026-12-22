@@ -1565,3 +1565,10 @@ The human finds ImGui too limited for a cutting-edge editor and chose to restyle
 - Inter 4.1 (SIL OFL 1.1) is embedded for the editor's text, beside Font Awesome (D-073). No packages were added.
 - Extensions can give an entity kind an icon with `EditorExtensions.AddEntityIcon<T>`.
 - Avalonia is the leading alternative (C#, MIT core, can show Vulkan images). It needs the human's approval and a spike first.
+
+## D-080: Configure in the editor, override in code (2026-12-22, M25)
+The human wants most of a game built by configuring it in the editor, with code as the override, not the starting point.
+- **`Yeti.Gameplay` is a new optional package** (approved) for ready-made behaviours. Core and the client stay free of game policy (rule 10); a game that doesn't reference the package gets none of it.
+- **Every behaviour is an ordinary component** with its own system. A game can change its values, replace one part, or disable it and write its own.
+- **Event lists instead of visual scripting:** simple cause and effect is configured; anything beyond that is C#.
+- **The measure is a small third-person game made with no code,** shipped as a sample with a step-by-step guide.
