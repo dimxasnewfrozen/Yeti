@@ -6,7 +6,16 @@
   <ItemGroup>
     <ProjectReference Include="../../../src/Yeti.Testing/Yeti.Testing.csproj" />
     <ProjectReference Include="../Wildwood.Shared/Wildwood.Shared.csproj" />
+    <!-- The developer panel's pure files, over the client's component types: no window or GPU. -->
+    <ProjectReference Include="../../../src/Yeti.Client/Yeti.Client.csproj" />
     <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Wildwood.Client/DevOptions.cs" Link="Client/DevOptions.cs" />
+    <Compile Include="../Wildwood.Client/DevLook.cs" Link="Client/DevLook.cs" />
+    <Compile Include="../Wildwood.Client/DevLookSystem.cs" Link="Client/DevLookSystem.cs" />
+    <Compile Include="../Wildwood.Client/Features.cs" Link="Client/Features.cs" />
+    <Compile Include="../Wildwood.Client/LookData.cs" Link="Client/LookData.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- The level, prefabs, data assets and terrain (textures, models' images and sounds aren't needed headless). -->

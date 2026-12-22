@@ -54,6 +54,9 @@ Made by `Wildwood.Client --build-world` (`WorldBuilder.cs`, `Generators.cs`) and
   and snort, all synthesized.
 - **The terrain, the woods' scatter set, the level, prefabs and data assets** (`*.terrain`, `*.scatter`, `*.json`).
 
+The rain shot's streak (`textures/rain-streak.png`, 64×64) is one soft vertical line drawn by a script, and the other
+golden-shot content (`goldens/`) is built from the engine's primitives.
+
 The grass clump in the clearing is built in code (`Look.cs`).
 
 **Plant files.** The trees and plants are Poly Haven scans turned into plain glTF files by two offline scripts (Python

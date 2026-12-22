@@ -11,7 +11,7 @@ namespace Wildwood.Tests;
 /// </summary>
 public class WildwoodTests
 {
-    private static string Assets => Path.Combine(AppContext.BaseDirectory, "wildwood-assets");
+    internal static string Assets => Path.Combine(AppContext.BaseDirectory, "wildwood-assets");
 
     private static TestApp Level(bool autopilot)
     {

@@ -31,6 +31,7 @@ internal sealed class HudSystem(HuntState hunt, ClientState state, Draw draw, Wi
                 (_hint, _hintAt) = (track.Hint, hunt.Elapsed);
             else if (e.Kind == HuntEventKind.Startled) (_hint, _hintAt) = ("It heard you. Walk (Shift) to stay quiet.", hunt.Elapsed);
         }
+        if (state.Shot.IsAlive) return; // a golden shot
         if (state.Scripted && hunt.Phase == HuntPhase.End && hunt.PhaseTime > 2f) return;
         var screen = draw.Screen;
         float w = window.Width, h = window.Height, unit = h / 720f;

@@ -21,24 +21,28 @@ internal static class Look
             lighting.UseDefaultLight = false; // the level's sun (and its time of day) light the forest
             a.Resources.Get<Textures>().DefaultFilter = TextureFilter.Bilinear; // photo textures, not pixel art
         });
-        app.AddSystem(Phase.Update, new LookSystem(state), SystemOrder.Late + 110); // after the time of day (Late + 100)
-        app.AddSystem(Phase.Update, new DressingSystem(app.Resources.Get<HuntState>(), state), SystemOrder.Default - 100);
+        app.AddSystem(Phase.Update, new LookSystem(app.Resources.Get<DevState>().Look), SystemOrder.Late + 110); // after the time of day (Late + 100)
+        app.AddSystem(Phase.Update, new DressingSystem(app.Resources.Get<HuntState>(), state, app.Resources.Get<DevState>().Look), SystemOrder.Default - 100);
         app.AddSystem(Phase.Update, new HeldItemSystem(app.Resources.Get<Animators>()), SystemOrder.Late + 10); // after the pose
     }
 }
 
-/// <summary>Applies the level's <see cref="ForestLook"/> to the renderer each frame (so Inspector edits show at once).</summary>
-internal sealed class LookSystem(ClientState state) : QuerySystem<ForestLook>
+/// <summary>
+/// Applies the level's <see cref="ForestLook"/> to the renderer each frame (so Inspector edits show at once), with the
+/// developer panel's overrides when there are any.
+/// </summary>
+internal sealed class LookSystem(DevLook dev) : QuerySystem<ForestLook>
 {
     protected override void OnUpdate()
     {
         foreach (var chunk in Query.Chunks)
             if (chunk.Length > 0)
             {
-                ref var look = ref chunk.Span1[0];
+                dev.Authored.Look = chunk.Span1[0];
+                var look = dev.Air(chunk.Span1[0]);
                 var lighting = Resources.Get<Lighting>();
-                lighting.VolumetricFog = state.NoMist ? look.Mist with { Mode = VolumetricFogMode.Off } : look.Mist;
-                lighting.Fog = new Fog(look.HazeColor, look.HazeStart, look.HazeEnd);
+                lighting.VolumetricFog = look.Mist;
+                lighting.Fog = look.HazeEnd > 0f ? new Fog(look.HazeColor, look.HazeStart, look.HazeEnd) : null;
                 lighting.Shadows = look.Shadows;
                 lighting.ContactShadows = look.ContactShadows;
                 Resources.Get<TerrainRendering>().LodDistance = look.TerrainLodDistance;
@@ -52,7 +56,7 @@ internal sealed class LookSystem(ClientState state) : QuerySystem<ForestLook>
 /// per prototype) and the undergrowth's foliage layers on the terrain. Rebuilt when the level is spawned again or the
 /// dressing asset changes (hot reload).
 /// </summary>
-internal sealed class DressingSystem(HuntState hunt, ClientState state) : GameSystem
+internal sealed class DressingSystem(HuntState hunt, ClientState state, DevLook dev) : GameSystem
 {
     /// <summary>How far (meters) the woods cast shadows: a little past the sun's cascades, which end at 60 m.</summary>
     private const float ShadowReach = 75f;
@@ -62,8 +66,39 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state) : GameSy
     private ForestDressing? _built;
     private int _generation = -1;
     private Mesh _grass;
+    private bool _translucent = true, _gpu = true; // as built: the dressing's own
 
     protected override void OnUpdate()
+    {
+        Dress();
+        if (dev[Feature.Translucency] != _translucent) SetTranslucency(_translucent = !_translucent);
+        if (dev[Feature.GpuFoliage] != _gpu) SetPlacement(_gpu = !_gpu);
+    }
+
+    /// <summary>The developer panel's leaf translucency: the renderers read their prototypes every frame, so it applies live.</summary>
+    private void SetTranslucency(bool on)
+    {
+        foreach (var e in _made)
+        {
+            if (!e.IsAlive) continue;
+            if (e.Has<ScatterRenderer>())
+                foreach (ref var p in e.Get<ScatterRenderer>().Prototypes.AsSpan()) Switch(ref p.Material, on);
+            if (e.Has<FoliageLayer>())
+                foreach (ref var p in e.Get<FoliageLayer>().Prototypes.AsSpan()) Switch(ref p.Prototype.Material, on);
+        }
+
+        // Off is a negative strength, which the renderer draws as none, so on again needs no copy of the dressing's.
+        static void Switch(ref Material m, bool on) => m.Translucency = on ? MathF.Abs(m.Translucency) : -MathF.Abs(m.Translucency);
+    }
+
+    /// <summary>The developer panel's foliage placement: on the GPU where it can, or on the CPU.</summary>
+    private void SetPlacement(bool gpu)
+    {
+        foreach (var e in _made)
+            if (e.IsAlive && e.Has<FoliageLayer>()) e.Get<FoliageLayer>().Placement = gpu ? FoliagePlacement.Auto : FoliagePlacement.Cpu;
+    }
+
+    private void Dress()
     {
         var woods = default(Entity);
         foreach (var chunk in World.Query<Dressing, ScatterColliders>().Chunks)
@@ -78,7 +113,7 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state) : GameSy
         foreach (var e in _made)
             if (e.IsAlive) e.DeleteTree();
         _made.Clear();
-        (_built, _generation) = (set, hunt.Generation);
+        (_built, _generation, _translucent, _gpu) = (set, hunt.Generation, true, true);
         var models = Resources.Get<Models>();
 
         // The woods: rocks, stumps and logs as models in one scatter renderer; each tree is split into parts (trunk,

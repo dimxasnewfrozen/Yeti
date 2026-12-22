@@ -10,7 +10,7 @@ namespace Wildwood.Client;
 /// <summary>
 /// The level's lighting beyond what <see cref="SceneSettings"/> covers: the mist (volumetric fog, whose sun shafts are
 /// the light through the canopy), the distance haze, the shadows and the terrain's detail distance. On an entity in the
-/// level; <see cref="LookSystem"/> applies it whenever it changes, so the Inspector edits it live.
+/// level; <c>LookSystem</c> applies it whenever it changes, so the Inspector edits it live.
 /// </summary>
 [SceneName("wildwood.look")]
 public struct ForestLook : IComponent
@@ -21,7 +21,7 @@ public struct ForestLook : IComponent
     /// <summary>The distance haze (all backends): its colour and where it starts and ends (m).</summary>
     public Color HazeColor;
 
-    /// <summary>Where the distance haze starts and ends (m).</summary>
+    /// <summary>Where the distance haze starts and ends (m); an end of 0 is no haze.</summary>
     public float HazeStart, HazeEnd;
 
     /// <summary>The sun's shadows: distance, cascades, resolution, softness.</summary>
@@ -35,8 +35,35 @@ public struct ForestLook : IComponent
 }
 
 /// <summary>
+/// A golden shot's camera (<c>assets/goldens/*.prefab.json</c>, <c>--golden NAME</c>): the entity's transform is where the
+/// level's camera stands (it looks along -Z). Fields left out keep the level's look, and a <see cref="Sky"/> on the same
+/// entity replaces the camera's.
+/// </summary>
+[SceneName("wildwood.golden-shot")]
+public struct GoldenShot : IComponent
+{
+    /// <summary>The vertical field of view (degrees).</summary>
+    public float FieldOfView;
+
+    /// <summary>The hour of the day, or null for the level's.</summary>
+    public float? Hour;
+
+    /// <summary>Turns the camera's screen-space reflections on (for wet ground).</summary>
+    public bool Reflections;
+
+    /// <summary>The distance haze's colour, or null for the level's.</summary>
+    public Color? HazeColor;
+
+    /// <summary>Where the distance haze starts and ends (m), or null for the level's.</summary>
+    public float? HazeStart, HazeEnd;
+
+    /// <summary>The shadows' bias (shadow-map texels, <see cref="ShadowSettings"/>), or null for the level's, which is tuned for the sun.</summary>
+    public float? ShadowDepthBias, ShadowNormalBias;
+}
+
+/// <summary>
 /// The third-person camera's tuning, on the camera entity in the level (with its <see cref="Camera3D"/>, sky and post
-/// stack). <see cref="HuntCameraSystem"/> puts a rig on the hunter from these numbers.
+/// stack). <c>HuntCameraSystem</c> puts a rig on the hunter from these numbers.
 /// </summary>
 [SceneName("wildwood.hunt-camera")]
 public struct HuntCamera : IComponent

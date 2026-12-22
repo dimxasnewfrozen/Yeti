@@ -19,16 +19,33 @@ using Yeti.Transforms;
 //   --cpu-skinning           skin the characters on the CPU (an A/B check of the GPU path)
 //   --bench                  with --smoke N: log the mean frame time and draw counts
 //   --no-woods, --no-undergrowth, --no-mist   leave a part of the look out (A/B checks)
-//   --hour H                 the time of day (the level's clock says 8.25)
 //   --build-world <dir>      the code tool: regenerate the terrain, woods, tree models, sounds, prefabs, data assets and
 //                            level into <dir> (the editor owns them afterwards)
 //   --editor                 (Debug) open the level in the editor
+//
+//   The developer panel (F1, README "Developer panel"); these work without opening it:
+//   --panel                  start with the panel open
+//   --hour H                 the time of day (the level's clock says 8.25)
+//   --rt on|off|LIST         ray tracing on native Vulkan: on for all of it, or some of shadows,ao,reflections,gi
+//   --vrs on|off, --meshlets on|off   variable-rate shading, GPU meshlets (native Vulkan)
+//   --pan R                  turn the camera at R radians per second (a moving capture, to check for ghosting)
+//   --measure F              v-sync off; measure feature F against its fallback, log it and exit (Features.cs has the names)
+//   --frame-times N          v-sync off; log the median time of N frames (after 120 to settle) and exit
+//   --golden path|clearing|night|rain   save wildwood-NAME.png, a fixed shot (assets/goldens), at frame 240 with a fixed
+//                            frame time, and exit (--smoke-frames N: at another frame)
+//
 //   --backend vulkan|sdl3|raylib, --window WxH, --msaa N   (samples/Shared/WindowArgs.cs)
 string? After(string flag) => Array.IndexOf(args, flag) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
 var buildWorld = After("--build-world");
 var smokeFlow = args.Contains("--smoke-flow");
 var smoke = After("--smoke") is { } s ? double.Parse(s, CultureInfo.InvariantCulture) : -1;
-var hour = After("--hour") is { } hh ? float.Parse(hh, CultureInfo.InvariantCulture) : -1f;
+var dev = DevOptions.Parse(args);
+var screenshot = "wildwood-smoke.png";
+if (dev.Golden != null)
+{
+    screenshot = $"wildwood-{dev.Golden}.png";
+    if (!args.Contains(Yeti.Samples.SmokeFrames.Flag)) args = [.. args, Yeti.Samples.SmokeFrames.Flag, DevOptions.GoldenFrames.ToString(CultureInfo.InvariantCulture)];
+}
 #if DEBUG
 var editor = args.Contains("--editor");
 #else
@@ -38,10 +55,17 @@ var editor = false;
 var app = new App(new AppConfig { Name = "Wildwood" });
 var golden = args.Contains(Yeti.Samples.SmokeFrames.Flag);
 if (!golden && !smokeFlow) app.AddPlugin(new GraphicsSettingsPlugin());
-app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Title = "Wildwood" }, args)))
+var config = Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Title = "Wildwood" }, args);
+if (dev.FrameTimes > 0 || dev.Measure != null) config = config with { VSync = false, TargetFps = 0 };
+if (dev.BuildMeshlets) app.Resources.Insert(new MeshletRendering { BuildWhileOff = true }); // made when the meshes load; drawing them stays off
+app.AddPlugin(new ClientPlugin(config))
     .AddPlugin(new HuntPlugin(new HuntConfig { LoadScene = buildWorld == null && !editor, Autopilot = smokeFlow }));
 #if DEBUG
-app.AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig { ScenePath = HuntPlugin.MainScene }));
+app.AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig
+{
+    ScenePath = HuntPlugin.MainScene,
+    Overlay = new Yeti.Editor.DebugOverlayConfig { ToggleKey = Yeti.Input.Key.F3 }, // F1 is the developer panel
+}));
 #endif
 
 if (buildWorld != null)
@@ -60,8 +84,11 @@ var state = app.Resources.Insert(new ClientState
 {
     Scripted = smokeFlow, View = After("--view"),
     ViewDistance = After("--view-distance") is { } vd ? float.Parse(vd, CultureInfo.InvariantCulture) : 0f,
-    NoWoods = args.Contains("--no-woods"), NoUndergrowth = args.Contains("--no-undergrowth"), NoMist = args.Contains("--no-mist"),
+    NoWoods = args.Contains("--no-woods"), NoUndergrowth = args.Contains("--no-undergrowth"),
 });
+var devState = DevTools.Add(app, dev, config.Backend?.Name);
+if (args.Contains("--no-mist")) devState.Look[Feature.Mist] = false;
+if (dev.Golden != null) Golden.Add(app, state, dev.Golden);
 var hunt = app.Resources.Get<HuntState>();
 Look.Add(app, state);
 CameraControl.Add(app, state);
@@ -85,9 +112,6 @@ app.OnStartup(a =>
                 a.Log.LogInformation("{Model} clip {Index}: {Name} ({Seconds:F2} s)", path, i, models.ClipName(clips, i), models.ClipDuration(clips, i));
         }
     }
-    if (hour >= 0f)
-        foreach (var chunk in a.World.Query<Yeti.Atmosphere.TimeOfDay>().Chunks)
-            foreach (ref var t in chunk.Span1) t.Hours = hour;
 });
 if (args.Contains("--clips"))
 {
@@ -105,7 +129,7 @@ if (args.Contains("--clips"))
             hunt.Hunter.Get<AnimationGraphPlayer>().State, app.Resources.Get<Animators>().BoneCount(hunt.Hunter));
     }), SystemOrder.Late + 20);
 }
-if (!Yeti.Samples.SmokeFrames.Add(app, args, "wildwood-smoke.png") && smoke > 0)
+if (!Yeti.Samples.SmokeFrames.Add(app, args, screenshot) && smoke > 0)
 {
     var window = app.Resources.Get<Window>();
     app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>

@@ -29,18 +29,61 @@ it; the last one is the clearing. Arrows drop with distance: aim a little high f
 route and settles again a few seconds later.
 
 Flags: `--smoke-flow`, `--smoke N` / `--smoke-frames N` (screenshot `wildwood-smoke.png` and exit), `--view
-hunter|stag|aim` (a close look at the hunter, the stag, or the hunter drawing), `--hour H`, `--bench` (with `--smoke N`:
+hunter|stag|aim` (a close look at the hunter, the stag, or the hunter drawing), `--bench` (with `--smoke N`:
 mean frame time, draw counts and the costliest systems), `--no-woods`, `--no-undergrowth`, `--no-mist` (A/B),
 `--cpu-skinning`, `--clips` (logs the models' clip names), `--build-world <dir>`, `--backend vulkan|sdl3|raylib`,
-`--window WxH`.
+`--window WxH`, and the [developer panel's](#developer-panel).
+
+## Developer panel
+
+**F1** opens it (in Debug, the engine's own stats overlay is on F3). While it is open the mouse is the panel's: the view
+doesn't turn and the bow stays down; WASD still walks. Closed, it does nothing at all: its overrides are empty and its
+entities don't exist until it first opens.
+
+- **Every feature has a switch**, live, and its GPU time beside its fallback's (`feature | fallback`, milliseconds, a
+  rolling median refreshed twice a second): TAA, SSR, GTAO, bloom, depth of field, auto-exposure; the mist, the distance
+  haze, contact shadows, image-based light, PBR or Classic; wind, leaf translucency, GPU foliage and its Hi-Z culling; VRS and
+  meshlets; ray-traced shadows, occlusion, reflections and global light. `cam` marks a cost inside the camera pass, which
+  only Measure can tell. Above them: the time of day, the quality tier, anisotropy and the tone mapper.
+- **What can't run says why**: not on this backend (SDL3 and raylib have no wind, contact shadows, ray tracing, VRS or
+  meshlets), not on this GPU, or not at this quality tier (depth of field needs Ultra). Meshlets are built as the models
+  load, so their switch needs a run started with `--panel` or `--meshlets`. SDL3 and raylib have no GPU
+  timestamps: the times stay empty and Measure reports the frame time delta.
+- **Measure** runs the engine's A/B probe on the chosen feature: v-sync off, 120 frames to settle, then off and on over
+  six pairs of 60 frames. Hold still. Quit other GPU work first.
+- **Reset** returns to the level's own look. The panel holds only overrides over what it reads from the running level
+  (`DevLook.cs`), so there is no second copy of the look to keep up to date. While something is overridden, Inspector
+  edits to the camera's post stack and the clock don't stick; Reset first. The tier it picks isn't saved.
+
+| Flag | Does |
+|---|---|
+| `--panel` | Start with the panel open |
+| `--hour H` | The time of day (the level's clock says 8.25; the sky's photograph stays a morning) |
+| `--rt on|off|LIST` | Ray tracing: all of it, or some of `shadows,ao,reflections,gi` (native Vulkan) |
+| `--vrs on|off`, `--meshlets on|off` | Variable-rate shading, GPU meshlets (native Vulkan) |
+| `--pan R` | Turn the camera at R radians per second of game time, to look for ghosting |
+| `--measure F` | Measure one feature, log it and exit (1 if it can't run here): `taa`, `ssr`, `ao`, `bloom`, `dof`, `exposure`, `fog`, `haze`, `contact`, `ibl`, `pbr`, `wind`, `translucency`, `gpu-foliage`, `hiz`, `vrs`, `meshlets`, `rt-shadows`, `rt-ao`, `rt-reflections`, `rt-gi` |
+| `--frame-times N` | V-sync off; print the median of N frame times (after 120 to settle) and exit |
+| `--golden NAME` | Save `wildwood-NAME.png` at frame 240 with a fixed frame time and exit; `--smoke-frames N` takes another frame |
+
+**Golden shots** are data: `assets/goldens/NAME.prefab.json` holds the camera (`wildwood.golden-shot`: field of view, and
+the hour, haze, reflections or shadow bias where they differ from the level's) and whatever else the shot needs. The HUD is
+hidden. To add one, add the file and its name to `DevOptions.Goldens`.
+
+| Shot | Shows |
+|---|---|
+| `path` | The start of the trail behind the hunter, in the level's own light |
+| `clearing` | The stag in the grass, in the level's own light |
+| `night` | 22:00 in the clearing under a procedural night sky: a campfire (GPU particles, emissive logs, a shadowed point light), 40 fireflies that are each a light, and the mist they light |
+| `rain` | The trail in the rain: GPU particles that die on the depth buffer, and puddles with screen-space reflections |
 
 ## Layout
 
 | Folder | What |
 |---|---|
 | `Wildwood.Shared/` | The rules, headless: the hunter and the bow, arrows (gravity, hits), the stag (route, grazing, startling, falling), the trail, the hunt's phases, the autopilot. Client, tests and editor add `HuntPlugin`. |
-| `Wildwood.Client/` | What a player sees, hears and presses: the forest's look and dressing, the camera, the keys, the HUD, sounds, the smoke flow, and the `--build-world` tool. |
-| `Wildwood.Tests/` | The hunt on the real level, headless: the autopilot from the first track to "The End", the trail's order, startling, restarts, the bow's maths. |
+| `Wildwood.Client/` | What a player sees, hears and presses: the forest's look and dressing, the camera, the keys, the HUD, sounds, the smoke flow, the developer panel (`Dev*.cs`, `Features.cs`, `Golden.cs`), and the `--build-world` tool. |
+| `Wildwood.Tests/` | The hunt on the real level, headless: the autopilot from the first track to "The End", the trail's order, startling, restarts, the bow's maths; the developer panel's flags, overrides and Reset, and the golden shots' data. |
 | `assets/` | The level, prefabs and data assets, the terrain and the woods' scatter set, models, textures, sounds. |
 
 ## How a team works on it

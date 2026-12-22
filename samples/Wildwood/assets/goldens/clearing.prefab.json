@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": {"Value": "Golden shot: clearing"},
+        "Yeti.Transforms.Transform3D": {"Position": [27.6, 8.5, 48.2], "Rotation": [-0.0105, -0.914, -0.0236, 0.4049], "Scale": [1, 1, 1]},
+        "wildwood.golden-shot": {"FieldOfView": 50}
+      }
+    }
+  ]
+}
