@@ -43,13 +43,25 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   `Shaders.Load` and `LoadSurface`, uniform names and texture units. It compiles natively on the native Vulkan
   backend, and as GLSL 330 on SDL3 and raylib. See [Migrating your shaders](guides/shader-migration.md).
 
+### Removed
+
+- **The native backend's older drawing path** (the "v1 shim", M23b B5c part 2). Every engine shader and every user
+  shader it can translate already drew through the new path, with the same pixels, so nothing changes for them. A GLSL
+  330 user shader it can't translate (sampler arrays, samplers other than `sampler2D`, uniform blocks, unusual uniform
+  types) now fails to load on native Vulkan, with an error naming the shader and
+  [Migrating your shaders](guides/shader-migration.md); draws that use it are skipped, and it still works on SDL3 and
+  raylib.
+- **The debug switches `YETI_DEBUG_NO_V2`, `YETI_DEBUG_NO_V2_MESH`, `_TERRAIN`, `_SKY`, `_POST`, `_2D`, `_FOG`,
+  `_FOLIAGE`, `_PARTICLES`, `_CLUSTERS`, `_DECALS`, `_IMPOSTORS`, `_EDITOR` and `YETI_DEBUG_SHIM_USERS`**: they kept
+  shaders on, or reported shaders on, the older path, which is gone.
+
 ### Deprecated
 
 - **GLSL 330 custom shaders** (surface shaders, their own `.vert`, screen shaders and post effects; D-077 Q5). They
   keep working on every backend, and are removed no earlier than M24. Loading one logs a warning once per file that
   names [Migrating your shaders](guides/shader-migration.md), which has the before and after of each kind. On the
   native backend they now draw through the same path as the engine's shaders (rewritten into that form when they
-  load), with the same pixels.
+  load), with the same pixels; one that can't be rewritten fails there (see Removed above).
 
 ## Unreleased (M23a)
 
@@ -73,8 +85,8 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   so the publish step, runs it by default (`--no-meshlets` turns it off), and the FBX processor's GLB carries the stream
   (`FbxProcessor.Version` 2). See [Textures and import](guides/textures-and-import.md#models-meshlets).
 - **Debug switches** for the native backend: `YETI_GPU`, `YETI_VK_SYNC_VALIDATION`, `YETI_DEBUG_FRAME_GRAPH`,
-  `YETI_DEBUG_NO_FRAME_GRAPH`, `YETI_DEBUG_NO_V2*`, `YETI_DEBUG_NO_MESHLETS` and `YETI_DEBUG_MESHLET_STATS`
-  ([Debug switches](guides/backends.md#debug-switches)).
+  `YETI_DEBUG_NO_FRAME_GRAPH`, `YETI_DEBUG_NO_V2*` (removed again in M23b), `YETI_DEBUG_NO_MESHLETS` and
+  `YETI_DEBUG_MESHLET_STATS` ([Debug switches](guides/backends.md#debug-switches)).
 
 ### Removed public API
 

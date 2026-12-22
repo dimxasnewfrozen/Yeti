@@ -350,12 +350,15 @@ Environment variables for checking and comparing; none is a game setting.
 | `YETI_DEBUG_FRAME_GRAPH=N` | at the N-th frame, logs the frame's render graph (passes, barriers) and the GPU time of each pass (on OpenGL and SDL3 the graph labels and times its passes only while this is set) |
 | `YETI_DEBUG_GPU_PASSES=N` | after 120 frames, collects N frames' GPU times and logs each render-graph pass's median (with p10 and p90), their total and the frame's span (M23b) |
 | `YETI_DEBUG_NO_FRAME_GRAPH=1` | records the frame straight to the device, without the render graph (A/B comparisons) |
-| `YETI_DEBUG_NO_V2=1` | keeps every engine shader on the older path; `YETI_DEBUG_NO_V2_MESH`, `_TERRAIN`, `_SKY`, `_POST`, `_2D`, `_FOG`, `_FOLIAGE`, `_PARTICLES`, `_CLUSTERS`, `_DECALS`, `_IMPOSTORS` and `_EDITOR` do it for one family |
-| `YETI_DEBUG_SHIM_USERS=1` | logs each shader the first time it draws or dispatches through the older path (since M23b B5c none should; a user shader whose native form failed to compile would) |
 | `YETI_DEBUG_NO_MESHLETS=1` | draws every mesh through the classic path |
 | `YETI_DEBUG_MESHLET_STATS=1` | counts culled meshlets on the CPU into `RenderStats` (with `YETI_DEBUG_FRAME_GRAPH=N`, also logged) |
 
 The samples' `--device-selftest` runs the native device's own self-test before the usual one and logs PASS or FAIL.
+
+Since M23b the native backend has no older drawing path, so the `YETI_DEBUG_NO_V2*` switches (which kept engine shaders
+on it) and `YETI_DEBUG_SHIM_USERS` are gone. A user shader with no native form fails to load there, with an error that
+names it ([Migrating your shaders](shader-migration.md)); any other program without one is reported once, and its draws
+are skipped.
 
 ### Validation
 

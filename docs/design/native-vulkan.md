@@ -28,7 +28,7 @@ This design was accepted as D-077. What M23a built, against the plan in section 
 
 ## B5 migration status (M23b B5a survey, 2026-12-21)
 
-**Status:** the B5a and B5b rows below are done (D-077's B5a and B5b addenda). B5c part 1 is done (user shaders on v2 twins, the deprecation and the migration guide); part 2 (deleting the shim, then the infinite far plane) is open.
+**Status:** the B5a and B5b rows below are done (D-077's B5a and B5b addenda). B5c part 1 is done (user shaders on v2 twins, the deprecation and the migration guide), and so is part 2 (the shim's drawing path deleted, D-077's B5c part-2 addendum); part 3 (the infinite far plane) is open.
 
 What still records through the v1 shim (`VulkanGpuDevice`'s v1 path: `ICommandList` with v1 programs, texture units as
 per-draw descriptor sets, the merged uniform block in the dynamic-offset ring, SDL3's SPIR-V) on the native full tier,
@@ -50,14 +50,15 @@ touches (C# + GLSL). Every row keeps its v1 path on SDL3 and raylib (the portabl
 | **LOD crossfades, scatter** | `LodRendering.cs`, `Scatter.cs` | mesh levels already draw through the lit twins (`lodFade` is in the draw record); only impostor levels stay v1 | (with impostors) | 0 beyond impostors | **B5b** |
 | **Editor** | `ImGuiBackend/ImGuiRenderer.cs`, `AssetInspector.cs` (preview) | two v1 programs, `BindTextures`, `PushUniforms` | none beyond the shim | 800 C# | **B5b** |
 | **User GLSL 330 shaders** | `Shaders.cs`, `MeshDraw.cs` (custom `Material.Shader`/`Lighting.Shader`), `Batch2D.cs`, `RenderPass.cs`, `PostStack.cs` (`PostEffect`) | v1 programs: units 5–8, `texture0`, the merged block | all of the shim | `UserShaders2`, 510 C# | **B5c part 1** (twins; the v1 programs stay for reflection) |
-| **The shim itself** | `Yeti.Backend.Vulkan/V1Shim/*` (3,330 lines), the v1 half of `FrameRecorder`'s islands | per-draw descriptor sets, the dynamic-offset uniform ring, SDL's set/binding layout, `FragmentOutputs` (per-attachment-count modules), `SpirvLayout.Fix` on v1 modules, flipped v1 viewports and the inverted depth range (finite-far reverse-Z), `ShimBarriers` | all of them; lavapipe's push-constant offset quirk is the self-test's own | −3,300 | B5c part 2 |
+| **The shim itself** | `Yeti.Backend.Vulkan/V1Shim/*` (3,359 lines), the v1 half of `FrameRecorder`'s islands | per-draw descriptor sets, the dynamic-offset uniform ring, SDL's set/binding layout, `FragmentOutputs` (per-attachment-count modules), `SpirvLayout.Fix` on v1 modules, flipped v1 viewports and the inverted depth range (finite-far reverse-Z), `ShimBarriers` | all of them; lavapipe's push-constant offset quirk is the self-test's own | −3,300 | **done (B5c part 2):** the drawing path is gone; the rest moved to `GpuDevice/` (below) |
 
 **Not shim users** (checked): the ray-tracing, GI, VRS and meshlet kernels, the post core, sky, IBL, terrain, lit, shadow
 and Batch2D default programs dispatch or draw v2 programs through `ICommandListV2`; their remaining `ICommandList` calls
 are the portable tier's branches.
 
-**After B5b** (checked, not surveyed): the native device records every v1 program that draws or dispatches through the
-shim (`VulkanGpuDevice.ShimUsers`; `YETI_DEBUG_SHIM_USERS=1` logs each on first use). Under validation, the Showcase
+**After B5b** (checked, not surveyed): the native device recorded every v1 program that drew or dispatched through the
+shim (`VulkanGpuDevice.ShimUsers`, `YETI_DEBUG_SHIM_USERS=1`; both removed in B5c part 2, where a v1 program's draw is
+skipped and reported once, `SkippedPrograms`). Under validation, the Showcase
 (`--rt on --vrs on`), Forest and the editor on Forest report none; Sandbox3D (`--decals --trails`) reports only
 `toon.frag?surface`, its custom surface shader. The decals keep their depth copy: they draw in the camera's pass, whose
 depth attachment is written there, so sampling it directly would need a read-only-depth section first (a renderer change,
@@ -94,6 +95,24 @@ per-slot vertex-buffer range), and the arguments are written by the same kernel 
   (v2 uses it for G-buffer programs) and `ShimBarriers` (resting layouts) stay, renamed out of `V1Shim/`. Then the
   infinite far plane: the twins' projection, every depth decode (`yetiDepth`, `yetiLinearDepth`, fog, SSR, AO, depth
   of field, decals, clusters, the sky) and the cascade splits.
+- **B5c part 2 (done):** the shim's drawing path is deleted. `VulkanGpuDevice` (now in `GpuDevice/`, no longer "the
+  shim") draws and dispatches v2 programs only, in graph passes and in the v1 contract's own passes alike: v1
+  `CreateShader`/`CreateComputeShader` compile for the reflection alone (no modules, layouts or pipelines), and a v1
+  program's draw or dispatch records nothing and is reported once (`SkippedPrograms`); `PushUniforms`, `BindTextures`
+  and `BindStorage` are checked and ignored. Gone: `ShimLayouts` and the per-draw read and write sets, the per-slot
+  descriptor pools, the v1 uniform copies into the ring, `yetiFragCoordFlip`'s device fill, the flipped viewports and
+  v1 front faces, the reverse-Z compare flip for v1 pipelines, the v1 pipeline variants (`Natives` holds one pipeline
+  per sample count) and `SpirvLayout.Fix` (only SDL3's v1 kernels needed it). Kept and renamed: the resources
+  (`NativeTexture`, `NativeBuffer`, `NativeProgram`, `NativePipeline`, `NativeCompute`), the frame ring and its uniform
+  sets (one layout, `UniformSetLayout`), the bindless heap, `FragmentOutputs`, `NativeFormats` and `TextureBarriers`
+  (the resting layouts). A v2 program in a v1-convention pass still stores v1's standard depth reversed (an upright
+  viewport with an inverted range), so the frame recorder's v1 passes are unchanged. The `YETI_DEBUG_NO_V2*` switches
+  are gone. The native `--device-selftest` runs the device self-test with v2 twins of its programs (its v1 compute case
+  is the graph and bindless self-tests'), and the graph self-test draws v2 programs on every tier. The device tests
+  that drew a v1 program as a twin's reference now draw it on SDL3's device on the same GPU
+  (`tests/Yeti.Backend.Sdl3.Tests/Vulkan/NativeReference.cs`): every one matched bit for bit, depth within one 24-bit
+  step. Untranslatable user shaders fail on native with an error naming them and the migration guide.
+- **B5c part 3 (open):** the infinite far plane (above).
 
 **Direction (the human, through the orchestrator, 2026-12-20).** M23 is **renderer v2**, not a third backend bolted on
 beside the others:

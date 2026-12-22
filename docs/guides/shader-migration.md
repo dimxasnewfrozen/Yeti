@@ -9,7 +9,7 @@ example on this page and draws each pair, checking that both versions give the s
 | Milestone | GLSL 330 custom shaders |
 |---|---|
 | M23 | Supported on every backend. |
-| **M23b** | **Deprecated.** They still work on every backend. Loading one logs a warning once per file. On native Vulkan they draw through a compatibility layer. |
+| **M23b** | **Deprecated.** They still work on every backend. Loading one logs a warning once per file. On native Vulkan they draw through a compatibility layer; one it can't translate fails there (see "Not supported" below). |
 | M24 or later | Removed, no earlier than M24. |
 
 The warning names the file, the timeline and this page:
@@ -51,9 +51,11 @@ and `RenderPass.SetUniform` work as before, with the same uniform names. The eng
   discard if a neighbour needs them.
 - **Not supported:** sampler arrays, sampler types other than `sampler2D`, uniform blocks, and uniform types other
   than `float`, `int`, `bool`, the `vec` and `ivec` types, `mat3` and `mat4`. A shader that uses one of these still
-  compiles on SDL3 and raylib. On native Vulkan it logs "The native form of ... failed to compile" and draws through the
-  older path, until that path is removed with the rest of M23b. Initializers on uniforms (`uniform float x = 1.0;`)
-  aren't read either: set the value from C#.
+  compiles on SDL3 and raylib. On native Vulkan it has no native form, and since M23b the native backend has no older
+  path to draw it with: it fails to load like a shader with a compile error. The error names the shader, what has no
+  native form and this guide, and the game keeps running: draws that use it are skipped (a surface shader's shadow
+  variant falls back to the built-in depth shader). Port it as this page shows, or run that game on SDL3 or raylib.
+  Initializers on uniforms (`uniform float x = 1.0;`) aren't read either: set the value from C#.
 
 ## A surface shader
 
@@ -267,9 +269,12 @@ void main()
 | GLSL 330 (deprecated) | Rewritten into the same form when it loads: the `uniform` declarations are removed and each name reads the draw's record, `discard` demotes, and an own vertex shader gets the depth conversion after its `main`. It draws the same pixels as before M23b. | Compiled exactly as before. |
 
 Since M23b B5c, GLSL 330 shaders and v2 shaders both draw through contract v2 on the native backend, like the
-engine's own shaders. The device tests in `tests/Yeti.Backend.Sdl3.Tests` (`VulkanUserShaderDeviceTests`) draw GLSL 330
-surface, shadow and screen shaders, and this page's examples, and check that the pixels and depth match the older path
-exactly.
+engine's own shaders, and the older path is gone there (B5c part 2). A GLSL 330 shader the rewrite can't translate
+(the "Not supported" list above) fails on native Vulkan with an error naming it and this page; the translator was not
+extended for those cases, because each needs a new kind of heap slot or record member for a form this page asks you to
+leave anyway. The device tests in `tests/Yeti.Backend.Sdl3.Tests` (`VulkanUserShaderDeviceTests`) draw GLSL 330
+surface, shadow and screen shaders, and this page's examples, and check that the pixels and depth match the same
+shaders drawn on SDL3's device (the older path), and that an untranslatable shader fails with that error.
 
 ## See also
 
