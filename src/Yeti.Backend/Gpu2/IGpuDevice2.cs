@@ -218,7 +218,7 @@ internal interface ICommandEncoder
 
     /// <summary>
     /// Allocates <paramref name="bytes"/> from the frame's transient ring (the CPU-visible memory the GPU reads directly;
-    /// on the native device the v1 shim's per-slot ring, D-077 A4) and returns the slice and the span to fill.
+    /// on the native device its per-slot ring, D-077 A4) and returns the slice and the span to fill.
     /// </summary>
     BufferSlice Transient(int bytes, BufferUsage usage, out Span<byte> data);
 
@@ -433,9 +433,9 @@ internal readonly record struct GraphDepthTarget(GpuTexture Texture, LoadOp Load
 /// <param name="Height">The targets' height.</param>
 /// <param name="Samples">The targets' sample count.</param>
 /// <param name="V1Conventions">
-/// The pass draws v1 programs in v1's conventions (<see cref="GraphPassBuilder.V1Conventions"/>; M23 A6's recorded v1
-/// work): flipped viewports, v1's front faces, standard depth, v1 rectangles. The full tier draws it as its v1 shim
-/// would, without the shim's own barriers; the portable tier draws every pass this way.
+/// The pass holds v1's conventions (<see cref="GraphPassBuilder.V1Conventions"/>; M23 A6's recorded v1 work): standard
+/// depth and v1 rectangles. On the full tier its v2 programs store that standard depth reverse-Z (an inverted depth
+/// range, M23b B5c part 2: no v1 programs draw there); the portable tier draws every pass this way.
 /// </param>
 /// <param name="ShadingRate">
 /// The pass's shading-rate image (M23b B4, <see cref="GraphPassBuilder.ShadingRate"/>; default: none), in the shading-rate
@@ -484,7 +484,7 @@ internal readonly ref struct GraphComputePass
 /// The v2 commands a v1 command list carries on the full tier (M23 A6c, D-077 A6 answer 2): a renderer recording v1 passes
 /// draws its moved features with v2 programs in them, so it needs push constants and the heap declaration of the draws.
 /// The frame recorder implements it (the commands become encoder calls when the pass replays in the graph) and so does
-/// the native device's v1 shim (a frame drawn straight, without the graph). Lists that can't draw v2 programs (the
+/// the native device's own command list (a frame drawn straight, without the graph). Lists that can't draw v2 programs (the
 /// portable tier's v1 devices) don't implement it, or answer <see cref="DrawsV2"/> false: features keep their v1 path there.
 /// </summary>
 internal interface ICommandListV2

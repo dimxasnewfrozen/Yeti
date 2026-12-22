@@ -5,61 +5,37 @@ using Yeti.Backend.Sdl3;
 
 namespace Yeti.Backend.Vulkan;
 
-/// <summary>Shaders, descriptor and pipeline layouts, and pipelines (created through the device's persistent pipeline cache).</summary>
+/// <summary>Shaders and pipelines (created through the device's persistent pipeline cache, with contract v2's one layout).</summary>
 internal sealed unsafe partial class VulkanGpuDevice
 {
     /// <inheritdoc />
     /// <remarks>
-    /// The SDL3 toolchain (<see cref="Sdl3ShaderCompiler"/>): the embedded seed, then the per-user disk cache, then glslang,
-    /// exactly as on SDL3, so both backends share compiled programs; then one shader module per stage, and the layouts
-    /// for SDL's set convention.
+    /// M23b B5c part 2: the native device has no v1 drawing path. A v1 program is compiled by the SDL3 toolchain (the
+    /// embedded seed, the per-user disk cache, then glslang, shared with the SDL3 backend) for its reflection only: the
+    /// engine's v2 twins and user shaders' twins copy their records from the v1 program's uniform block, whose layout this
+    /// gives. Its draws are skipped, with a warning (<see cref="SkippedPrograms"/>).
     /// </remarks>
     public ShaderResult CreateShader(in ShaderDesc desc)
     {
         var result = _compiler.Compile(desc);
         if (!result.Ok) return new ShaderResult(default, null, result.Log);
-        var compiled = result.Program!;
-        var program = new ShimProgram
-        {
-            Program = compiled,
-            Reflection = compiled.Reflection,
-            UniformBytes = Math.Max(compiled.Vertex.UniformBytes, compiled.Fragment.UniformBytes),
-            Shadow = new byte[Math.Max(16, compiled.Reflection.BlockSize)],
-            Shapes = ShimLayouts.Graphics(compiled),
-            Name = desc.Name ?? "",
-        };
-        var flip = compiled.Reflection.Find("yetiFragCoordFlip");
-        if (flip >= 0) program.FragCoordFlipOffset = compiled.Reflection.Members[flip].Offset;
-        program.Vertex = CreateModule(compiled.Vertex.Code);
-        SetFragment(program, compiled.Fragment.Code);
-        CreateLayouts(program);
-        return new ShaderResult(new GpuShader(_shaders.Add(program)), compiled.Reflection, "");
+        var reflection = result.Program!.Reflection;
+        return new ShaderResult(new GpuShader(_shaders.Add(new NativeProgram { Reflection = reflection, Name = desc.Name ?? "" })), reflection, "");
     }
 
     /// <inheritdoc />
-    /// <remarks>The toolchain's compute path (the disk cache, then glslang); the pipeline is made by <see cref="GetComputePipeline"/>.</remarks>
+    /// <remarks>As <see cref="CreateShader"/>: compiled for its reflection only (the v2 kernel twins plan their records from it); its dispatches are skipped.</remarks>
     public ShaderResult CreateComputeShader(in ComputeShaderDesc desc)
     {
         var result = _compiler.CompileCompute(desc);
         if (!result.Ok) return new ShaderResult(default, null, result.Log);
         var compute = result.Shader!;
-        var program = new ShimProgram
-        {
-            Compute = compute,
-            ComputeDesc = desc,
-            Reflection = compute.Reflection,
-            UniformBytes = compute.UniformBytes,
-            Shadow = new byte[Math.Max(16, compute.Reflection.BlockSize)],
-            Shapes = ShimLayouts.Compute(compute),
-            Name = desc.Name ?? "",
-        };
-        program.Vertex = CreateModule(compute.Code);
-        CreateLayouts(program);
+        var program = new NativeProgram { Compute = compute, ComputeDesc = desc, Reflection = compute.Reflection, Name = desc.Name ?? "" };
         return new ShaderResult(new GpuShader(_shaders.Add(program)), compute.Reflection, "");
     }
 
-    /// <summary>The fragment module of <paramref name="program"/>, with what <see cref="FragmentModule"/> needs to make variants of it.</summary>
-    private void SetFragment(ShimProgram program, byte[] code)
+    /// <summary>The fragment module of a v2 program, with what <see cref="FragmentModule"/> needs to make variants of it.</summary>
+    private void SetFragment(NativeProgram program, byte[] code)
     {
         program.Fragment = CreateModule(code);
         program.FragmentCode = code;
@@ -71,7 +47,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     /// own, or, when it writes more locations than that (the G-buffer-lite outputs in passes without the G-buffer), a
     /// variant whose extra outputs write nowhere, made once per count (<see cref="FragmentOutputs"/>).
     /// </summary>
-    private VkShaderModule FragmentModule(ShimProgram program, int colorCount)
+    private VkShaderModule FragmentModule(NativeProgram program, int colorCount)
     {
         if (colorCount >= program.FragmentOutputCount || program.FragmentCode == null || colorCount >= program.FragmentsByCount.Length) return program.Fragment;
         ref var variant = ref program.FragmentsByCount[colorCount];
@@ -82,53 +58,21 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <summary>
-    /// A shader module from SPIR-V. M23 A7b: arrays glslang gave a block's explicit layout in storage that may not have one
-    /// (shared memory in v1 kernels from the SDL3 toolchain, which SDL3 hands to its driver as they are) are repaired first
-    /// (<see cref="SpirvLayout.Fix(uint[])"/>; the native toolchain's own output already is), so the validation layers'
-    /// spirv-val accepts every module. Load time only.
+    /// A shader module from SPIR-V (the native toolchain's, whose output needs no layout repair; M23b B5c part 2 dropped
+    /// <see cref="SpirvLayout.Fix(uint[])"/>, which only the SDL3 toolchain's v1 kernels needed). Load time only.
     /// </summary>
     private VkShaderModule CreateModule(byte[] code)
     {
-        var words = SpirvLayout.Fix(MemoryMarshal.Cast<byte, uint>(code).ToArray());
-        fixed (uint* pCode = words)
+        fixed (byte* pCode = code)
         {
-            var info = new VkShaderModuleCreateInfo { codeSize = (nuint)(words.Length * 4), pCode = pCode };
+            var info = new VkShaderModuleCreateInfo { codeSize = (nuint)code.Length, pCode = (uint*)pCode };
             VkShaderModule module;
             VulkanDevice.Check(_api.vkCreateShaderModule(&info, &module), "vkCreateShaderModule");
             return module;
         }
     }
 
-    private void CreateLayouts(ShimProgram program)
-    {
-        var sets = new VkDescriptorSetLayout[program.Shapes.Length];
-        for (var i = 0; i < sets.Length; i++) sets[i] = SetLayout(program.Shapes[i]);
-        program.SetLayouts = sets;
-        fixed (VkDescriptorSetLayout* layouts = sets)
-        {
-            var info = new VkPipelineLayoutCreateInfo { setLayoutCount = (uint)sets.Length, pSetLayouts = layouts };
-            VkPipelineLayout layout;
-            VulkanDevice.Check(_api.vkCreatePipelineLayout(&info, &layout), "vkCreatePipelineLayout");
-            program.Layout = layout;
-        }
-    }
-
-    /// <summary>The descriptor set layout of <paramref name="shape"/>, created on first use and shared by every program with that shape.</summary>
-    private VkDescriptorSetLayout SetLayout(in SetShape shape)
-    {
-        if (_setLayouts.TryGetValue(shape, out var existing)) return existing;
-        var count = shape.BindingCount;
-        var bindings = stackalloc VkDescriptorSetLayoutBinding[Math.Max(1, count)];
-        for (var i = 0; i < count; i++)
-            bindings[i] = new VkDescriptorSetLayoutBinding { binding = (uint)i, descriptorType = shape.TypeOf(i), descriptorCount = 1, stageFlags = shape.Stages };
-        var info = new VkDescriptorSetLayoutCreateInfo { bindingCount = (uint)count, pBindings = bindings };
-        VkDescriptorSetLayout layout;
-        VulkanDevice.Check(_api.vkCreateDescriptorSetLayout(&info, &layout), "vkCreateDescriptorSetLayout");
-        _setLayouts.Add(shape, layout);
-        return layout;
-    }
-
-    private void ReleaseProgram(ShimProgram program)
+    private void ReleaseProgram(NativeProgram program)
     {
         _device.Destroy(program.Vertex);
         _device.Destroy(program.Fragment);
@@ -136,10 +80,10 @@ internal sealed unsafe partial class VulkanGpuDevice
             if (variant.IsNotNull && variant != program.Fragment) _device.Destroy(variant);
         _device.Destroy(program.Task);
         _device.Destroy(program.Mesh);
-        if (!program.V2) _device.Destroy(program.Layout); // v2 programs share contract v2's one layout
     }
 
     /// <inheritdoc />
+    /// <remarks>A v1 program's pipeline has no Vulkan pipeline (M23b B5c part 2): its draws are skipped.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public GpuPipeline GetPipeline(in PipelineDesc desc)
     {
@@ -150,34 +94,41 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <inheritdoc />
+    /// <remarks>A v1 compute shader's pipeline has no Vulkan pipeline (M23b B5c part 2): its dispatches are skipped.</remarks>
     public GpuComputePipeline GetComputePipeline(in ComputePipelineDesc desc)
     {
         if (_computeByDesc.TryGetValue(desc, out var existing)) return existing;
         if (!_shaders.TryGet(desc.Shader.Value, out var program) || program.Compute == null)
             throw new ArgumentException("The compute pipeline's shader is not a live compute shader.", nameof(desc));
+        if (!program.V2)
+        {
+            var none = new GpuComputePipeline(_computePipelines.Add(new NativeCompute(desc, program, default)));
+            _computeByDesc.Add(desc, none);
+            return none;
+        }
         fixed (byte* main = "main"u8)
         {
             var info = new VkComputePipelineCreateInfo
             {
                 stage = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.Compute, module = program.Vertex, pName = main },
-                layout = program.Layout,
+                layout = _layout2,
             };
             VkPipeline native;
             VulkanDevice.Check(_api.vkCreateComputePipelines(_device.PipelineCache, 1, &info, &native), $"vkCreateComputePipelines ('{program.ComputeDesc.Name}')");
-            var handle = new GpuComputePipeline(_computePipelines.Add(new ShimCompute(desc, program, native)));
+            var handle = new GpuComputePipeline(_computePipelines.Add(new NativeCompute(desc, program, native)));
             _computeByDesc.Add(desc, handle);
             return handle;
         }
     }
 
-    private ShimPipeline CreatePipelineRecord(PipelineDesc desc)
+    private NativePipeline CreatePipelineRecord(PipelineDesc desc)
     {
-        var record = new ShimPipeline(desc, _shaders.Get(desc.Shader.Value));
-        PipelineNative(record, Math.Max(1, desc.SampleCount), upright: record.Program.V2); // created now: GetPipeline is the warm-up point (v2 programs draw in v2 passes only)
+        var record = new NativePipeline(desc, _shaders.Get(desc.Shader.Value));
+        if (record.Program.V2) PipelineNative(record, Math.Max(1, desc.SampleCount)); // created now: GetPipeline2 is the warm-up point
         return record;
     }
 
-    private void ReleasePipelineRecord(ShimPipeline record)
+    private void ReleasePipelineRecord(NativePipeline record)
     {
         for (var i = 0; i < record.Natives.Length; i++)
         {
@@ -187,15 +138,13 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <summary>
-    /// The pipeline for <paramref name="record"/> at <paramref name="samples"/> (the pass's count: window passes declare 1
-    /// but the back buffer may be multisampled), created on first use with dynamic rendering and the persistent cache.
-    /// Shader inputs no stream feeds read the defaults stream (stride 0), as on SDL3. <paramref name="upright"/>: the
-    /// variant for v2 graph passes, whose viewports aren't flipped, so triangles wind the other way on screen and the front
-    /// face is the opposite of v1's.
+    /// The pipeline for <paramref name="record"/> (a v2 program's) at <paramref name="samples"/> (the pass's count: window
+    /// passes declare 1 but the back buffer may be multisampled), created on first use with dynamic rendering and the
+    /// persistent cache. Shader inputs no stream feeds read the defaults stream (stride 0), as on SDL3.
     /// </summary>
-    private VkPipeline PipelineNative(ShimPipeline record, int samples, bool upright)
+    private VkPipeline PipelineNative(NativePipeline record, int samples)
     {
-        var index = ShimFormats.SampleIndex(samples) + (upright ? 4 : 0);
+        var index = NativeFormats.SampleIndex(samples);
         if (record.Natives[index].IsNotNull) return record.Natives[index];
         var desc = record.Desc;
         var program = record.Program;
@@ -227,7 +176,7 @@ internal sealed unsafe partial class VulkanGpuDevice
                 if ((uint)a.Location >= maxLocations || fed[a.Location] || !consumed[a.Location]) continue;
                 attributes[attributeCount++] = new VkVertexInputAttributeDescription
                 {
-                    location = (uint)a.Location, binding = (uint)s, format = ShimFormats.Vertex(a.Format), offset = (uint)a.Offset,
+                    location = (uint)a.Location, binding = (uint)s, format = NativeFormats.Vertex(a.Format), offset = (uint)a.Offset,
                 };
                 fed[a.Location] = true;
             }
@@ -268,15 +217,15 @@ internal sealed unsafe partial class VulkanGpuDevice
         foreach (var format in (ReadOnlySpan<TextureFormat>)[desc.Targets.Color0, desc.Targets.Color1, desc.Targets.Color2, desc.Targets.Color3])
         {
             if (format == TextureFormat.None) continue;
-            colorFormats[colorCount] = ShimFormats.Texture(format, _depth24);
-            blends[colorCount] = ShimFormats.BlendAttachment(desc.Blend, desc.ColorWrite);
+            colorFormats[colorCount] = NativeFormats.Texture(format, _depth24);
+            blends[colorCount] = NativeFormats.BlendAttachment(desc.Blend, desc.ColorWrite);
             colorCount++;
         }
         var rendering = new VkPipelineRenderingCreateInfo
         {
             colorAttachmentCount = colorCount,
             pColorAttachmentFormats = colorFormats,
-            depthAttachmentFormat = desc.Targets.Depth == TextureFormat.None ? VkFormat.Undefined : ShimFormats.Texture(desc.Targets.Depth, _depth24),
+            depthAttachmentFormat = desc.Targets.Depth == TextureFormat.None ? VkFormat.Undefined : NativeFormats.Texture(desc.Targets.Depth, _depth24),
         };
         var vertexInput = new VkPipelineVertexInputStateCreateInfo
         {
@@ -285,27 +234,23 @@ internal sealed unsafe partial class VulkanGpuDevice
             vertexAttributeDescriptionCount = attributeCount,
             pVertexAttributeDescriptions = attributes,
         };
-        var assembly = new VkPipelineInputAssemblyStateCreateInfo { topology = ShimFormats.Topology(desc.Primitive) };
+        var assembly = new VkPipelineInputAssemblyStateCreateInfo { topology = NativeFormats.Topology(desc.Primitive) };
         var viewport = new VkPipelineViewportStateCreateInfo { viewportCount = 1, scissorCount = 1 };
         var rasterization = new VkPipelineRasterizationStateCreateInfo
         {
             polygonMode = VkPolygonMode.Fill,
-            cullMode = ShimFormats.Cull(desc.Cull),
-            // FrontCcw means counter-clockwise on screen (GL's meaning). In an unflipped (v2) viewport the framebuffer is
-            // Y-down, where Vulkan's counter-clockwise is clockwise on screen: both v1 SPIR-V (clip Y negated, so drawn
-            // upright) and v2 programs (M23 A5, Y-down clip space) take the opposite face.
-            frontFace = ShimFormats.FrontFace(desc.FrontCcw ^ upright),
+            cullMode = NativeFormats.Cull(desc.Cull),
+            frontFace = NativeFormats.FrontFace(desc.FrontCcw),
             depthClampEnable = false,
             lineWidth = 1f,
         };
-        var multisample = new VkPipelineMultisampleStateCreateInfo { rasterizationSamples = ShimFormats.Samples(samples) };
+        var multisample = new VkPipelineMultisampleStateCreateInfo { rasterizationSamples = NativeFormats.Samples(samples) };
         var depth = new VkPipelineDepthStencilStateCreateInfo
         {
             depthTestEnable = desc.Depth.Test,
             depthWriteEnable = desc.Depth.Test && desc.Depth.Write, // GL writes depth only while the test is on
-            // v1 programs get reverse-Z in every pass (A6b; D-077 A5 answer 1): the compare flips with the inverted depth
-            // range; v2 programs' compares are already in the full tier's conventions (GetPipeline2's callers).
-            depthCompareOp = desc.Depth.Test ? ShimFormats.DepthCompare(desc.Depth.Compare, reverseZ: Conventions.ReverseZ && !program.V2) : VkCompareOp.Always,
+            // v2 programs' compares are already in the full tier's conventions (GetPipeline2's callers).
+            depthCompareOp = desc.Depth.Test ? NativeFormats.Compare(desc.Depth.Compare) : VkCompareOp.Always,
         };
         var blend = new VkPipelineColorBlendStateCreateInfo { attachmentCount = colorCount, pAttachments = blends };
         // M23b B4: with VRS every pipeline takes its fragment shading rate per draw and may draw in a pass with a shading-rate image.
@@ -337,7 +282,7 @@ internal sealed unsafe partial class VulkanGpuDevice
                 pDepthStencilState = &depth,
                 pColorBlendState = &blend,
                 pDynamicState = &dynamic,
-                layout = program.Layout,
+                layout = _layout2,
                 flags = VrsOn ? VkPipelineCreateFlags.RenderingFragmentShadingRateAttachmentKHR : 0,
             };
             var result = _api.vkCreateGraphicsPipelines(_device.PipelineCache, 1, &info, &native);

@@ -38,8 +38,9 @@ internal readonly record struct Transition(
     VkImageLayout From, VkImageLayout To, VkPipelineStageFlags2 SrcStage, VkAccessFlags2 SrcAccess, VkPipelineStageFlags2 DstStage, VkAccessFlags2 DstAccess);
 
 /// <summary>
-/// The v1 shim's synchronization (M23 A3), as pure decisions. v1 declares no reads and writes up front (that comes with
-/// the render graph, A4), so the shim keeps every texture in a <b>resting layout</b> between commands and brackets each
+/// The native device's synchronization outside render graphs (M23 A3), as pure decisions. The v1 contract's passes,
+/// uploads, copies and readbacks declare no reads and writes up front (the render graph does, A4), so the device keeps
+/// every texture in a <b>resting layout</b> between commands and brackets each
 /// command that needs another layout or writes it:
 /// <list type="bullet">
 /// <item><see cref="Begin"/> waits for everything recorded before (all commands, all writes made available) and moves the
@@ -52,7 +53,7 @@ internal readonly record struct Transition(
 /// the same way (<see cref="BufferBegin"/>, <see cref="BufferEnd"/>). Conservative by design: the render graph replaces it
 /// with derived barriers.
 /// </summary>
-internal static class ShimBarriers
+internal static class TextureBarriers
 {
     /// <summary>Every stage, and the access masks that cover every read and write.</summary>
     private const VkPipelineStageFlags2 All = VkPipelineStageFlags2.AllCommands;
@@ -65,7 +66,7 @@ internal static class ShimBarriers
     /// sampled images, with no transition between), shader-read-only for sampled ones (depth too), and the attachment
     /// layout for render targets nothing samples (multisampled targets, the window's depth).
     /// </summary>
-    /// <remarks>The rule is the render graph's (<see cref="GraphLayouts.Resting"/>), so the graph imports shim textures in the layout they really rest in.</remarks>
+    /// <remarks>The rule is the render graph's (<see cref="GraphLayouts.Resting"/>), so the graph imports the device's textures in the layout they really rest in.</remarks>
     public static VkImageLayout Resting(in TextureDesc desc) => GraphVk.Layout(GraphLayouts.Resting(desc));
 
     /// <summary>The layout <paramref name="access"/> needs, for a texture resting in <paramref name="resting"/> (<c>General</c> serves every access).</summary>
@@ -134,8 +135,7 @@ internal static class ShimBarriers
 
     /// <summary>
     /// Between two dispatches of one compute pass: the first's storage writes before the second's storage reads and
-    /// writes. v1 doesn't promise this order (SDL_gpu doesn't, so dependent dispatches get their own passes), but the
-    /// shim keeps successive dispatches ordered so synchronization validation sees no write-after-write.
+    /// writes: a graph compute pass whose dispatches depend on each other (<c>GraphComputePass.DependentDispatches</c>).
     /// </summary>
     public static (VkPipelineStageFlags2 SrcStage, VkAccessFlags2 SrcAccess, VkPipelineStageFlags2 DstStage, VkAccessFlags2 DstAccess) BetweenDispatches =>
         (VkPipelineStageFlags2.ComputeShader, VkAccessFlags2.ShaderStorageWrite,

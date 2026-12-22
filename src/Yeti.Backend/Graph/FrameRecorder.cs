@@ -13,9 +13,9 @@ namespace Yeti.Backend;
 /// <remarks>
 /// <list type="bullet">
 /// <item><b>Full tier (native Vulkan):</b> render passes become graph render passes in v1's conventions
-/// (<see cref="GraphPassBuilder.V1Conventions"/>: the v1 shim's viewports, faces, rectangles and standard depth values,
-/// which the device stores reverse-Z) and compute passes graph compute passes, so their barriers and layouts come from
-/// the graph, not from the shim's conservative brackets. Since A6b that includes the window's passes: they draw on the
+/// (<see cref="GraphPassBuilder.V1Conventions"/>: v1's rectangles and standard depth values, which the device stores
+/// reverse-Z) and compute passes graph compute passes, so their barriers and layouts come from
+/// the graph, not from the v1 contract's conservative brackets. Since A6b that includes the window's passes: they draw on the
 /// device's back buffer (<see cref="IGpuDevice2.TryGetWindowTargets"/>), a graph resource, top row first like every
 /// camera image there (<see cref="GpuConventions.Native"/>). The work outside passes (mipmaps, copies, readbacks) stays
 /// v1 islands with derived declarations.</item>

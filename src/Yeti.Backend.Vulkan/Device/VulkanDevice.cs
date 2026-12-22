@@ -111,7 +111,7 @@ internal readonly record struct VulkanImage(VkImage Handle, VmaAllocation Alloca
 /// timeline passes the objects' last use.
 /// </summary>
 /// <remarks>
-/// Main thread only. The v1 shim (<see cref="VulkanGpuDevice"/>, A3) implements <c>IGpuDevice</c> on top of this: frames
+/// Main thread only. <see cref="VulkanGpuDevice"/> (A3) implements <c>IGpuDevice</c> on top of this: frames
 /// through <see cref="BeginFrame"/>/<see cref="EndFrame"/> (each with a "pre" command buffer for in-frame uploads, and
 /// <see cref="SwapchainPresented"/> once the present graph has handed the swapchain image over), resources through <see cref="CreateBuffer"/> and the deferred
 /// <c>Destroy</c> overloads, load-time batches through <see cref="SubmitBatch"/>, timestamps through
@@ -306,7 +306,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
         var extensions = Extensions(f, present);
         using var names = new Utf8Strings(extensions);
 
-        // The core and 1.1 features worth having where supported (what SDL_gpu enables, for the v1 shim's shaders).
+        // The core and 1.1 features worth having where supported (what SDL_gpu enables, which the engine's shaders were written against).
         var supported11 = new VkPhysicalDeviceVulkan11Features();
         var supported = new VkPhysicalDeviceFeatures2 { pNext = &supported11 };
         InstanceApi.vkGetPhysicalDeviceFeatures2(PhysicalDevice, &supported);
@@ -616,7 +616,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
 
     /// <summary>
     /// Clears the frame's swapchain image to a colour with dynamic rendering (the minimal path that clears and presents;
-    /// the window pass comes with the v1 shim). The image goes from undefined to a colour attachment through a
+    /// the window pass comes with VulkanGpuDevice). The image goes from undefined to a colour attachment through a
     /// synchronization2 barrier that waits for the acquire.
     /// </summary>
     public void ClearSwapchain(in VulkanFrame frame, float r, float g, float b, float a)
@@ -646,7 +646,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
     }
 
     /// <summary>
-    /// The frame's swapchain image was handed to presentation by someone else's barrier (the v1 shim's present graph, D-077
+    /// The frame's swapchain image was handed to presentation by someone else's barrier (VulkanGpuDevice's present graph, D-077
     /// A4): it is in <c>PRESENT_SRC</c> now, and the acquire semaphore is waited for at <paramref name="acquireStage"/>, the
     /// stage of the image's first use, which that barrier's first scope includes.
     /// </summary>

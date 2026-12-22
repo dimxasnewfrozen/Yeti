@@ -11,7 +11,7 @@ namespace Yeti.Backend.Vulkan;
 /// </summary>
 internal sealed unsafe partial class VulkanGpuDevice
 {
-    private ShimTexture? _passRates; // the open pass's shading-rate image (graph passes only)
+    private NativeTexture? _passRates; // the open pass's shading-rate image (graph passes only)
     private ShadingRate _rate;
     private ShadingRateCombiner _rateCombiner = ShadingRateCombiner.Max;
 

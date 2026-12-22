@@ -29,7 +29,7 @@ namespace Yeti.Backend;
 /// <item>brackets passes with GPU timestamps and debug labels.</item>
 /// </list></para>
 /// <para><b>v1 islands and imports (D-077 A4):</b> imported textures enter in the v1 device's resting layout
-/// (<see cref="GraphLayouts.Resting"/>) with their writes already visible (the v1 shim's barriers end that way), and leave
+/// (<see cref="GraphLayouts.Resting"/>) with their writes already visible (the v1 contract's barriers end that way), and leave
 /// in it. Before an island every resource goes back to rest; after it the graph assumes nothing.</para>
 /// </remarks>
 internal sealed partial class RenderGraph
@@ -554,10 +554,10 @@ internal readonly struct GraphPassBuilder
     }
 
     /// <summary>
-    /// The render pass draws v1 programs in v1's conventions (M23 A6: the frame recorder's replay of v1 work): on the full
-    /// tier the device flips the viewport and keeps v1's front faces and standard depth, exactly as its v1 shim draws, so
-    /// the pass writes its targets in v1's row order (as an island would) while its barriers still come from the graph.
-    /// v2 programs can't draw in it. The portable tier draws every pass this way anyway.
+    /// The render pass holds v1's conventions (M23 A6: the frame recorder's replay of v1 work): standard depth values and
+    /// v1 rectangles. On the full tier its v2 programs (the only ones that draw there since M23b B5c part 2) store that
+    /// standard depth reverse-Z through an inverted depth range, while its barriers still come from the graph. The
+    /// portable tier draws every pass this way anyway.
     /// </summary>
     public GraphPassBuilder V1Conventions()
     {

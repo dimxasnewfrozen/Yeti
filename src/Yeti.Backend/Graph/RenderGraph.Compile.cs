@@ -473,7 +473,7 @@ internal sealed partial class RenderGraph
             p.BarrierStart = _barriers.Count;
             if (p.Kind == GraphPassKind.Island)
             {
-                // Everything back to rest before v1 code runs. The island's own v1 work ends with the shim's barriers, so
+                // Everything back to rest before v1 code runs. The island's own v1 work ends with the device's resting barriers, so
                 // afterwards each resource is as if just imported (Export leaves it so), contents kept.
                 for (var i = 0; i < phys.Length; i++) Export(i, ref phys[i], island: true);
                 p.BarrierCount = _barriers.Count - p.BarrierStart;
@@ -540,7 +540,7 @@ internal sealed partial class RenderGraph
 
     /// <summary>
     /// The state a resource enters the graph in: its resting layout, with every earlier write already visible (the v1
-    /// shim's barriers end that way) but readers anywhere (a write must wait for them). Discarded contents start undefined.
+    /// v1 contract's barriers end that way) but readers anywhere (a write must wait for them). Discarded contents start undefined.
     /// </summary>
     private static void Enter(ref PhysicalEntry ph)
     {

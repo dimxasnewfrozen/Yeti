@@ -8,13 +8,11 @@ namespace Yeti.Backend.Vulkan;
 /// <summary>Frames, the frame ring, descriptor pools, uploads (in-frame and load-time), readbacks and the present.</summary>
 internal sealed unsafe partial class VulkanGpuDevice
 {
-    /// <summary>A frame slot's own state: its ring (and chunk buffers) and its descriptor pools, reused once its frame completes.</summary>
+    /// <summary>A frame slot's own state: its ring (and chunk buffers), reused once its frame completes.</summary>
     private sealed class SlotState(long ringBytes)
     {
         public readonly RingAllocator Ring = new(ringBytes);
         public readonly List<RingChunk> Chunks = [];
-        public readonly List<VkDescriptorPool> Pools = [];
-        public int Pool;
         public VulkanBuffer Scratch; // M23b B1: acceleration-structure build scratch
         public ulong ScratchHead;
     }
@@ -27,8 +25,6 @@ internal sealed unsafe partial class VulkanGpuDevice
 
     /// <summary>A command pool for load batches, free again once the timeline passes its value.</summary>
     private record struct BatchPool(VkCommandPool Pool, VkCommandBuffer Commands, ulong Value);
-
-    private const int SetsPerPool = 1024;
 
     private bool _inFrame;
     private VulkanFrame _frame;
@@ -51,8 +47,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     /// <inheritdoc />
     /// <remarks>
     /// Null when minimized. Otherwise it submits pending load-time uploads, starts the native frame (which waits for this
-    /// slot's previous frame, reads its timestamps and acquires the swapchain image), resets the slot's ring and descriptor
-    /// pools, and (re)creates the back buffer for the window's pixel size and MSAA.
+    /// slot's previous frame, reads its timestamps and acquires the swapchain image), resets the slot's ring, and (re)creates the back buffer for the window's pixel size and MSAA.
     /// </remarks>
     public ICommandList? BeginFrame(int width, int height)
     {
@@ -62,7 +57,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         FlushLoads();
         if (_device.BeginFrame(width, height) is not { } frame) return null;
         _frame = frame;
-        // The native device's frame number (it may have run frames before the shim existed: its own self-test), so the
+        // The native device's frame number (it may have run frames before this device existed: its own self-test), so the
         // frames GpuTimestamp carries are this device's frames (D-077 A4: the graph matches pass timings by frame).
         Frame = frame.Number;
         _cmd = frame.Commands;
@@ -70,8 +65,6 @@ internal sealed unsafe partial class VulkanGpuDevice
         _slot.Ring.Reset();
         _slot.ScratchHead = 0;
         _heap.Collect(_device.CompletedValue()); // M23 A5: heap slots freed in frames the GPU has finished
-        foreach (var pool in _slot.Pools) VulkanDevice.Check(_api.vkResetDescriptorPool(pool, VkDescriptorPoolResetFlags.None), "vkResetDescriptorPool");
-        _slot.Pool = 0;
         _preOpen = false;
         _inFrame = true;
         EnsureBackBuffer(width, height);
@@ -97,7 +90,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <summary>The 1-sample texture holding the window's image (the resolve texture with MSAA).</summary>
-    private ShimTexture WindowImage => _textures.Get((_backSamples > 1 ? _backResolve : _backColor).Value);
+    private NativeTexture WindowImage => _textures.Get((_backSamples > 1 ? _backResolve : _backColor).Value);
 
     /// <inheritdoc />
     /// <remarks>
@@ -115,7 +108,7 @@ internal sealed unsafe partial class VulkanGpuDevice
             Present();
             if (_readbacks.Count > 0)
                 MemoryBarrier(_cmd, (VkPipelineStageFlags2.AllTransfer, VkAccessFlags2.TransferWrite, VkPipelineStageFlags2.Host, VkAccessFlags2.HostRead));
-            if (_preOpen) MemoryBarrier(_frame.Pre, ShimBarriers.BufferEnd(VkPipelineStageFlags2.AllTransfer, VkAccessFlags2.TransferWrite));
+            if (_preOpen) MemoryBarrier(_frame.Pre, TextureBarriers.BufferEnd(VkPipelineStageFlags2.AllTransfer, VkAccessFlags2.TransferWrite));
             FlushRing();
             var value = _device.EndFrame();
             if (_readbacks.Count > 0)
@@ -150,16 +143,16 @@ internal sealed unsafe partial class VulkanGpuDevice
         var color = _textures.Get(_backColor.Value);
         var resolve = _textures.Get(_backResolve.Value);
         var barriers = stackalloc VkImageMemoryBarrier2[2];
-        barriers[0] = ImageBarrier(color, ShimBarriers.Begin(TextureAccess.ColorTarget, color.Resting));
-        barriers[1] = ImageBarrier(resolve, ShimBarriers.Begin(TextureAccess.ResolveTarget, resolve.Resting));
+        barriers[0] = ImageBarrier(color, TextureBarriers.Begin(TextureAccess.ColorTarget, color.Resting));
+        barriers[1] = ImageBarrier(resolve, TextureBarriers.Begin(TextureAccess.ResolveTarget, resolve.Resting));
         Dependency(_cmd, barriers, 2);
         var attachment = new VkRenderingAttachmentInfo
         {
             imageView = color.Attachment,
-            imageLayout = ShimBarriers.LayoutFor(TextureAccess.ColorTarget, color.Resting),
+            imageLayout = TextureBarriers.LayoutFor(TextureAccess.ColorTarget, color.Resting),
             resolveMode = VkResolveModeFlags.Average,
             resolveImageView = resolve.Attachment,
-            resolveImageLayout = ShimBarriers.LayoutFor(TextureAccess.ResolveTarget, resolve.Resting),
+            resolveImageLayout = TextureBarriers.LayoutFor(TextureAccess.ResolveTarget, resolve.Resting),
             loadOp = VkAttachmentLoadOp.Load,
             storeOp = VkAttachmentStoreOp.Store,
         };
@@ -172,8 +165,8 @@ internal sealed unsafe partial class VulkanGpuDevice
         };
         _api.vkCmdBeginRendering(_cmd, &rendering);
         _api.vkCmdEndRendering(_cmd);
-        barriers[0] = ImageBarrier(color, ShimBarriers.End(TextureAccess.ColorTarget, color.Resting));
-        barriers[1] = ImageBarrier(resolve, ShimBarriers.End(TextureAccess.ResolveTarget, resolve.Resting));
+        barriers[0] = ImageBarrier(color, TextureBarriers.End(TextureAccess.ColorTarget, color.Resting));
+        barriers[1] = ImageBarrier(resolve, TextureBarriers.End(TextureAccess.ResolveTarget, resolve.Resting));
         Dependency(_cmd, barriers, 2);
         _windowResolved = true;
     }
@@ -185,7 +178,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         {
             var rowBytes = r.Width * r.Format.BytesPerPixel();
             var pixels = new byte[rowBytes * r.Height];
-            var size = r.Width * r.Height * ShimFormats.BytesPerTexel(r.NativeFormat);
+            var size = r.Width * r.Height * NativeFormats.BytesPerTexel(r.NativeFormat);
             VulkanDevice.Check(vmaInvalidateAllocation(_device.Allocator, r.Buffer.Allocation, 0, (ulong)size), "vmaInvalidateAllocation");
             var source = new ReadOnlySpan<byte>((void*)r.Buffer.Mapped, size);
             var reverse = Conventions.ReverseZ;
@@ -249,7 +242,7 @@ internal sealed unsafe partial class VulkanGpuDevice
             VkBufferUsageFlags.VertexBuffer | VkBufferUsageFlags.IndexBuffer | VkBufferUsageFlags.UniformBuffer | VkBufferUsageFlags.StorageBuffer
             | VkBufferUsageFlags.TransferSrc | VkBufferUsageFlags.ShaderDeviceAddress
             | (_asInputs ? VkBufferUsageFlags.AccelerationStructureBuildInputReadOnlyKHR : 0), BufferMemory.Upload); // M23b B0a: records by address; B1: instances
-        var handle = new GpuBuffer(_buffers.Add(new ShimBuffer(native, desc, RegisterBuffer(native.Handle, desc))));
+        var handle = new GpuBuffer(_buffers.Add(new NativeBuffer(native, desc, RegisterBuffer(native.Handle, desc))));
         // The chunk's uniform descriptor: a fixed range, offset per draw (dynamic); allocations leave the range inside the chunk.
         var set = AllocateUniformSet();
         var info = new VkDescriptorBufferInfo { buffer = native.Handle, offset = 0, range = UniformRange };
@@ -271,27 +264,28 @@ internal sealed unsafe partial class VulkanGpuDevice
         }
     }
 
-    // ------------------------------------------------------------------ descriptor pools
+    // ------------------------------------------------------------------ the ring's uniform sets
 
-    /// <summary>A descriptor set of <paramref name="layout"/> from the slot's pools (reset when the slot is reused); a pool is added when they are full.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private VkDescriptorSet AllocateSet(VkDescriptorSetLayout layout)
+    /// <summary>
+    /// The layout of the ring chunks' uniform sets: one dynamic uniform buffer for every stage, which contract v2's frame
+    /// or view constants (set 1) and draw records (set 2) both bind with an offset. Made with the one pipeline layout.
+    /// </summary>
+    private VkDescriptorSetLayout UniformSetLayout()
     {
-        while (true)
+        if (_uniformSetLayout.IsNotNull) return _uniformSetLayout;
+        var binding = new VkDescriptorSetLayoutBinding
         {
-            if (_slot.Pool == _slot.Pools.Count) _slot.Pools.Add(CreatePool(SetsPerPool, ShimLayouts.PoolSizes(SetsPerPool), VkDescriptorPoolCreateFlags.None));
-            var info = new VkDescriptorSetAllocateInfo { descriptorPool = _slot.Pools[_slot.Pool], descriptorSetCount = 1, pSetLayouts = &layout };
-            VkDescriptorSet set;
-            var result = _api.vkAllocateDescriptorSets(&info, &set);
-            if (result == VkResult.Success) return set;
-            if (result is not (VkResult.ErrorOutOfPoolMemory or VkResult.ErrorFragmentedPool)) VulkanDevice.Check(result, "vkAllocateDescriptorSets");
-            _slot.Pool++;
-        }
+            binding = 0, descriptorType = VkDescriptorType.UniformBufferDynamic, descriptorCount = 1, stageFlags = _pushStages,
+        };
+        var info = new VkDescriptorSetLayoutCreateInfo { bindingCount = 1, pBindings = &binding };
+        VkDescriptorSetLayout layout;
+        VulkanDevice.Check(_api.vkCreateDescriptorSetLayout(&info, &layout), "vkCreateDescriptorSetLayout (uniforms)");
+        return _uniformSetLayout = layout;
     }
 
     private VkDescriptorSet AllocateUniformSet()
     {
-        var layout = SetLayout(SetShape.Uniform);
+        var layout = UniformSetLayout();
         for (var attempt = 0; attempt < 2; attempt++)
         {
             if (_uniformPools.Count == 0 || attempt == 1) _uniformPools.Add(CreatePool(64, [(VkDescriptorType.UniformBufferDynamic, 64)], VkDescriptorPoolCreateFlags.None));
@@ -327,7 +321,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         {
             if (!_preOpen)
             {
-                MemoryBarrier(_frame.Pre, ShimBarriers.BufferBegin(VkPipelineStageFlags2.AllTransfer, VkAccessFlags2.TransferWrite | VkAccessFlags2.TransferRead));
+                MemoryBarrier(_frame.Pre, TextureBarriers.BufferBegin(VkPipelineStageFlags2.AllTransfer, VkAccessFlags2.TransferWrite | VkAccessFlags2.TransferRead));
                 _preOpen = true;
             }
             return _frame.Pre;
@@ -374,7 +368,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var begin = new VkCommandBufferBeginInfo { flags = VkCommandBufferUsageFlags.OneTimeSubmit };
         VulkanDevice.Check(_api.vkBeginCommandBuffer(batch.Commands, &begin), "vkBeginCommandBuffer (batch)");
         _batchPools[_batch] = batch with { Value = ulong.MaxValue }; // in use until submitted
-        MemoryBarrier(batch.Commands, ShimBarriers.BufferBegin(VkPipelineStageFlags2.AllTransfer, VkAccessFlags2.TransferWrite | VkAccessFlags2.TransferRead));
+        MemoryBarrier(batch.Commands, TextureBarriers.BufferBegin(VkPipelineStageFlags2.AllTransfer, VkAccessFlags2.TransferWrite | VkAccessFlags2.TransferRead));
         _stagingHead = 0;
         _loadBytes = 0;
     }
@@ -390,7 +384,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var index = _batch;
         var batch = _batchPools[index];
         _batch = -1;
-        MemoryBarrier(batch.Commands, ShimBarriers.BufferEnd(VkPipelineStageFlags2.AllTransfer, VkAccessFlags2.TransferWrite));
+        MemoryBarrier(batch.Commands, TextureBarriers.BufferEnd(VkPipelineStageFlags2.AllTransfer, VkAccessFlags2.TransferWrite));
         VulkanDevice.Check(_api.vkEndCommandBuffer(batch.Commands), "vkEndCommandBuffer (batch)");
         foreach (var buffer in _staging) VulkanDevice.Check(vmaFlushAllocation(_device.Allocator, buffer.Allocation, 0, buffer.Size), "vmaFlushAllocation");
         var value = _device.SubmitBatch(batch.Commands);
@@ -425,7 +419,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var blocks = t.Desc.Format.IsBlockCompressed();
         if (blocks && TextureFormats.CompressedRegionError(t.Desc, region) is { } error) throw new ArgumentException($"UpdateTexture '{t.Desc.Name}': {error}.", nameof(region));
         var slices = Math.Max(1, region.Depth);
-        var bytes = blocks ? (int)t.Desc.Format.RegionBytes(region.Width, region.Height) : region.Width * region.Height * slices * ShimFormats.BytesPerTexel(t.Format);
+        var bytes = blocks ? (int)t.Desc.Format.RegionBytes(region.Width, region.Height) : region.Width * region.Height * slices * NativeFormats.BytesPerTexel(t.Format);
         if (region.Width <= 0 || region.Height <= 0) return;
         var levelDepth = Math.Max(1, t.Desc.Depth >> region.MipLevel);
         if (region.Z < 0 || region.Z + slices > levelDepth) throw new ArgumentOutOfRangeException(nameof(region), $"Slices {region.Z}..{region.Z + slices} of a {levelDepth}-slice level.");
@@ -437,7 +431,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var (staging, at) = Stage(bytes, out var span);
         pixels[..bytes].CopyTo(span);
         var cmd = UploadCommands();
-        Barrier(cmd, t, ShimBarriers.Begin(TextureAccess.CopyDestination, t.Resting));
+        Barrier(cmd, t, TextureBarriers.Begin(TextureAccess.CopyDestination, t.Resting));
         // Rows top-down, as stored. Block-compressed data is whole 4×4 blocks: the row length is rounded up to blocks.
         var copy = new VkBufferImageCopy
         {
@@ -448,8 +442,8 @@ internal sealed unsafe partial class VulkanGpuDevice
             imageOffset = new VkOffset3D(region.X, region.Y, region.Z),
             imageExtent = new VkExtent3D((uint)region.Width, (uint)region.Height, (uint)slices),
         };
-        _api.vkCmdCopyBufferToImage(cmd, staging, t.Image, ShimBarriers.LayoutFor(TextureAccess.CopyDestination, t.Resting), 1, &copy);
-        Barrier(cmd, t, ShimBarriers.End(TextureAccess.CopyDestination, t.Resting));
+        _api.vkCmdCopyBufferToImage(cmd, staging, t.Image, TextureBarriers.LayoutFor(TextureAccess.CopyDestination, t.Resting), 1, &copy);
+        Barrier(cmd, t, TextureBarriers.End(TextureAccess.CopyDestination, t.Resting));
         LoadGrew();
     }
 
@@ -460,10 +454,10 @@ internal sealed unsafe partial class VulkanGpuDevice
         if (t.Desc.Format.IsBlockCompressed()) throw new InvalidOperationException($"GenerateMipmaps on '{t.Desc.Name}', a {t.Desc.Format} texture: its mips come from the file.");
         var levels = Math.Max(1, t.Desc.MipLevels);
         if (levels <= 1 || t.Desc.Format.IsDepth() || t.Desc.Is3D) return;
-        Barrier(cmd, t, ShimBarriers.Begin(TextureAccess.CopyDestination, t.Resting));
+        Barrier(cmd, t, TextureBarriers.Begin(TextureAccess.CopyDestination, t.Resting));
         for (var level = 1; level < levels; level++)
         {
-            Barrier(cmd, t, ShimBarriers.MipSource, level - 1, 1);
+            Barrier(cmd, t, TextureBarriers.MipSource, level - 1, 1);
             var (w0, h0) = TextureFormats.LevelSize(t.Desc.Width, t.Desc.Height, level - 1);
             var (w1, h1) = TextureFormats.LevelSize(t.Desc.Width, t.Desc.Height, level);
             var blit = new VkImageBlit
@@ -476,7 +470,7 @@ internal sealed unsafe partial class VulkanGpuDevice
             _api.vkCmdBlitImage(cmd, t.Image, VkImageLayout.TransferSrcOptimal, t.Image, VkImageLayout.TransferDstOptimal, 1, &blit, VkFilter.Linear);
         }
         // Levels 0..n-2 are blit sources now, the last a destination: both back to rest, the writes visible to everything after.
-        var end = ShimBarriers.End(TextureAccess.CopyDestination, t.Resting);
+        var end = TextureBarriers.End(TextureAccess.CopyDestination, t.Resting);
         Barrier(cmd, t, end with { From = VkImageLayout.TransferSrcOptimal }, 0, levels - 1);
         Barrier(cmd, t, end, levels - 1, 1);
     }
@@ -497,8 +491,8 @@ internal sealed unsafe partial class VulkanGpuDevice
         var images = stackalloc VkImageMemoryBarrier2[2];
         if (barriers)
         {
-            images[0] = ImageBarrier(source, ShimBarriers.Begin(TextureAccess.CopySource, source.Resting));
-            images[1] = ImageBarrier(destination, ShimBarriers.Begin(TextureAccess.CopyDestination, destination.Resting));
+            images[0] = ImageBarrier(source, TextureBarriers.Begin(TextureAccess.CopySource, source.Resting));
+            images[1] = ImageBarrier(destination, TextureBarriers.Begin(TextureAccess.CopyDestination, destination.Resting));
             Dependency(cmd, images, 2);
         }
         var r = copy.Region;
@@ -511,11 +505,11 @@ internal sealed unsafe partial class VulkanGpuDevice
             extent = new VkExtent3D((uint)r.Width, (uint)r.Height, 1),
         };
         // In a graph copy pass the graph's barriers put both in their copy layouts already (their current Layout).
-        _api.vkCmdCopyImage(cmd, source.Image, barriers ? ShimBarriers.LayoutFor(TextureAccess.CopySource, source.Resting) : source.Layout,
-            destination.Image, barriers ? ShimBarriers.LayoutFor(TextureAccess.CopyDestination, destination.Resting) : destination.Layout, 1, &region);
+        _api.vkCmdCopyImage(cmd, source.Image, barriers ? TextureBarriers.LayoutFor(TextureAccess.CopySource, source.Resting) : source.Layout,
+            destination.Image, barriers ? TextureBarriers.LayoutFor(TextureAccess.CopyDestination, destination.Resting) : destination.Layout, 1, &region);
         if (!barriers) return;
-        images[0] = ImageBarrier(source, ShimBarriers.End(TextureAccess.CopySource, source.Resting));
-        images[1] = ImageBarrier(destination, ShimBarriers.End(TextureAccess.CopyDestination, destination.Resting));
+        images[0] = ImageBarrier(source, TextureBarriers.End(TextureAccess.CopySource, source.Resting));
+        images[1] = ImageBarrier(destination, TextureBarriers.End(TextureAccess.CopyDestination, destination.Resting));
         Dependency(cmd, images, 2);
     }
 
@@ -524,7 +518,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     private const uint QueueFamilyIgnored = ~0u;
 
     /// <summary>A barrier of <paramref name="texture"/>'s mips <paramref name="baseMip"/>.. (all by default) as data.</summary>
-    private static VkImageMemoryBarrier2 ImageBarrier(ShimTexture texture, in Transition t, int baseMip = 0, int mips = -1) => new()
+    private static VkImageMemoryBarrier2 ImageBarrier(NativeTexture texture, in Transition t, int baseMip = 0, int mips = -1) => new()
     {
         srcStageMask = t.SrcStage,
         srcAccessMask = t.SrcAccess,
@@ -539,7 +533,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     };
 
     /// <summary>Records one image barrier.</summary>
-    private void Barrier(VkCommandBuffer cmd, ShimTexture texture, in Transition t, int baseMip = 0, int mips = -1)
+    private void Barrier(VkCommandBuffer cmd, NativeTexture texture, in Transition t, int baseMip = 0, int mips = -1)
     {
         var barrier = ImageBarrier(texture, t, baseMip, mips);
         Dependency(cmd, &barrier, 1);

@@ -12,12 +12,12 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     private bool _begun;
     private bool _passWindow;
     private int _passColors, _passWidth, _passHeight, _passSamples;
-    private readonly ShimTexture?[] _passColor = new ShimTexture?[4];
-    private readonly ShimTexture?[] _passResolve = new ShimTexture?[4];
+    private readonly NativeTexture?[] _passColor = new NativeTexture?[4];
+    private readonly NativeTexture?[] _passResolve = new NativeTexture?[4];
     private readonly VkAttachmentLoadOp[] _passLoad = new VkAttachmentLoadOp[4];
     private readonly VkAttachmentStoreOp[] _passStore = new VkAttachmentStoreOp[4];
     private readonly VkClearValue[] _passClear = new VkClearValue[4];
-    private ShimTexture? _passDepth;
+    private NativeTexture? _passDepth;
     private bool _passOnWindow; // the pass draws on the back buffer (a v1 window pass, or a graph pass on it: A6b)
     private VkAttachmentLoadOp _depthLoad;
     private VkAttachmentStoreOp _depthStore;
@@ -25,58 +25,35 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
 
     // Viewport and scissor as set (applied when the pass begins).
     private RectI _viewport;
-    private ViewportKind _viewportKind; // the applied viewport's kind (v1 flipped, v1 upright with reverse-Z, v2 upright)
     private float _minDepth, _maxDepth = 1;
     private RectI? _scissor;
 
     // What the next draw wants, and what the command buffer has.
-    private ShimPipeline? _pipeline;
+    private NativePipeline? _pipeline;
     private VkPipeline _pipelineBound;
-    private ShimProgram? _programBound;
     private readonly (VkBuffer Buffer, ulong Offset)[] _vertexWanted = new (VkBuffer, ulong)[VertexLayout.MaxStreams];
     private readonly (VkBuffer Buffer, ulong Offset)[] _vertexBound = new (VkBuffer, ulong)[VertexLayout.MaxStreams + 1];
     private (VkBuffer Buffer, ulong Offset, VkIndexType Type) _indexWanted, _indexBound;
-    private readonly ShimTexture?[] _unitTexture = new ShimTexture?[MaxUnits];
-    private readonly VkSampler[] _unitSampler = new VkSampler[MaxUnits];
-    private int _unitVersion;
-    private (ShimProgram? Program, int Units, int Storage) _vertexSetBound, _fragmentSetBound;
-    private ShimProgram? _uniformsBound;
 
-    // Read-only storage by logical slot (BindStorage), shared by render and compute passes like the unit table.
-    private readonly ShimTexture?[] _storageTexture = new ShimTexture?[StorageSlots.Count];
-    private readonly ShimBuffer?[] _storageBuffer = new ShimBuffer?[StorageSlots.Count];
-    private int _storageVersion;
-
-    // The compute pass: its declared writes by slot, the pipeline wanted, and what is bound.
+    // The compute pass: its declared writes by slot (checked), the pipeline wanted, and what is bound.
     private bool _inCompute;
     private bool _computeGroup;
-    private readonly (ShimTexture? Texture, int Mip)[] _writeTexture = new (ShimTexture?, int)[StorageSlots.Count];
-    private readonly ShimBuffer?[] _writeBuffer = new ShimBuffer?[StorageSlots.Count];
-    private ShimCompute? _computePipeline;
+    private readonly (NativeTexture? Texture, int Mip)[] _writeTexture = new (NativeTexture?, int)[StorageSlots.Count];
+    private readonly NativeBuffer?[] _writeBuffer = new NativeBuffer?[StorageSlots.Count];
+    private NativeCompute? _computePipeline;
     private VkPipeline _computeBound;
-    private (ShimProgram? Program, int Units, int Storage) _computeReadBound;
-    private ShimProgram? _computeWriteBound, _computeUniformsBound;
     private int _dispatches;
 
     private void BeginRecording()
     {
-        Array.Clear(_storageTexture);
-        Array.Clear(_storageBuffer);
-        _storageVersion++;
         _inCompute = false;
         _computePipeline = null;
         _inPass = false;
         _pipeline = null;
         Array.Clear(_vertexWanted);
         _indexWanted = default;
-        Array.Clear(_unitTexture);
-        Array.Clear(_unitSampler);
-        _unitVersion++;
         ForgetBindings();
         _computeBound = default;
-        _computeReadBound = default;
-        _computeWriteBound = null;
-        _computeUniformsBound = null;
     }
 
     /// <summary>A new pass starts with nothing bound (as on SDL3, where bindings last one pass).</summary>
@@ -85,10 +62,6 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         Array.Clear(_vertexBound);
         _indexBound = default;
         _pipelineBound = default;
-        _programBound = null;
-        _vertexSetBound = default;
-        _fragmentSetBound = default;
-        _uniformsBound = null;
         _graphicsSetsV2 = _computeSetsV2 = _pushValid = false;
     }
 
@@ -150,7 +123,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         Array.Clear(_passColor);
         Array.Clear(_passResolve);
         _passDepth = null;
-        _passRates = null; // M23b B4: the v1 shim ignores RenderPassDesc.ShadingRate
+        _passRates = null; // M23b B4: a v1 render pass ignores RenderPassDesc.ShadingRate (graph passes take it)
         (_rate, _rateCombiner) = (ShadingRate.Rate1x1, ShadingRateCombiner.Max);
         _passWindow = pass.IsSwapchain;
         if (_passWindow)
@@ -189,22 +162,22 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         _scissor = null;
         _pipeline = null;
         ForgetBindings();
-        ResetV2(); // M23 A6c: v2 draws in the shim's own passes (a frame drawn straight) start with zero push constants
+        ResetV2(); // M23 A6c: v2 draws in a v1 render pass (a frame drawn straight) start with zero push constants
     }
 
-    private void SetColor(int i, ShimTexture texture, in ColorAttachment c, ShimTexture? resolve)
+    private void SetColor(int i, NativeTexture texture, in ColorAttachment c, NativeTexture? resolve)
     {
         _passColor[i] = texture;
         _passResolve[i] = resolve;
-        _passLoad[i] = ShimFormats.Load(c.Load);
+        _passLoad[i] = NativeFormats.Load(c.Load);
         _passStore[i] = c.Store == StoreOp.DontCare || (c.Store == StoreOp.Resolve && resolve != null) ? VkAttachmentStoreOp.DontCare : VkAttachmentStoreOp.Store;
-        _passClear[i] = ShimFormats.ClearColor(c.ClearColor);
+        _passClear[i] = NativeFormats.ClearColor(c.ClearColor);
     }
 
-    private void SetDepth(ShimTexture texture, in DepthAttachment d)
+    private void SetDepth(NativeTexture texture, in DepthAttachment d)
     {
         _passDepth = texture;
-        _depthLoad = ShimFormats.Load(d.Load);
+        _depthLoad = NativeFormats.Load(d.Load);
         _depthStore = d.Store == StoreOp.DontCare ? VkAttachmentStoreOp.DontCare : VkAttachmentStoreOp.Store;
         _depthClear = Conventions.StoredDepth(d.ClearDepth); // v1's standard depth, stored reversed (A6b)
     }
@@ -220,31 +193,31 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         for (var i = 0; i < _passColors; i++)
         {
             var t = _passColor[i]!;
-            barriers[count++] = ImageBarrier(t, ShimBarriers.Begin(TextureAccess.ColorTarget, t.Resting));
+            barriers[count++] = ImageBarrier(t, TextureBarriers.Begin(TextureAccess.ColorTarget, t.Resting));
             colors[i] = new VkRenderingAttachmentInfo
             {
                 imageView = t.Attachment,
-                imageLayout = ShimBarriers.LayoutFor(TextureAccess.ColorTarget, t.Resting),
+                imageLayout = TextureBarriers.LayoutFor(TextureAccess.ColorTarget, t.Resting),
                 loadOp = _passLoad[i],
                 storeOp = _passStore[i],
                 clearValue = _passClear[i],
             };
             if (_passResolve[i] is { } r)
             {
-                barriers[count++] = ImageBarrier(r, ShimBarriers.Begin(TextureAccess.ResolveTarget, r.Resting));
+                barriers[count++] = ImageBarrier(r, TextureBarriers.Begin(TextureAccess.ResolveTarget, r.Resting));
                 colors[i].resolveMode = VkResolveModeFlags.Average;
                 colors[i].resolveImageView = r.Attachment;
-                colors[i].resolveImageLayout = ShimBarriers.LayoutFor(TextureAccess.ResolveTarget, r.Resting);
+                colors[i].resolveImageLayout = TextureBarriers.LayoutFor(TextureAccess.ResolveTarget, r.Resting);
             }
         }
         var depth = default(VkRenderingAttachmentInfo);
         if (_passDepth is { } d)
         {
-            barriers[count++] = ImageBarrier(d, ShimBarriers.Begin(TextureAccess.DepthTarget, d.Resting));
+            barriers[count++] = ImageBarrier(d, TextureBarriers.Begin(TextureAccess.DepthTarget, d.Resting));
             depth = new VkRenderingAttachmentInfo
             {
                 imageView = d.Attachment,
-                imageLayout = ShimBarriers.LayoutFor(TextureAccess.DepthTarget, d.Resting),
+                imageLayout = TextureBarriers.LayoutFor(TextureAccess.DepthTarget, d.Resting),
                 loadOp = _depthLoad,
                 storeOp = _depthStore,
                 clearValue = new VkClearValue(_depthClear, 0),
@@ -261,7 +234,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         };
         _api.vkCmdBeginRendering(_cmd, &rendering);
         _begun = true;
-        ApplyShadingRate(); // M23b B4: the shim's passes have no shading-rate image; the draws' own rates still apply
+        ApplyShadingRate(); // M23b B4: a v1 render pass has no shading-rate image; the draws' own rates still apply
         if (_passWindow) _windowResolved = false;
         ApplyViewport();
         ApplyScissor();
@@ -288,10 +261,10 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         for (var i = 0; i < _passColors; i++)
         {
             var t = _passColor[i]!;
-            barriers[count++] = ImageBarrier(t, ShimBarriers.End(TextureAccess.ColorTarget, t.Resting));
-            if (_passResolve[i] is { } r) barriers[count++] = ImageBarrier(r, ShimBarriers.End(TextureAccess.ResolveTarget, r.Resting));
+            barriers[count++] = ImageBarrier(t, TextureBarriers.End(TextureAccess.ColorTarget, t.Resting));
+            if (_passResolve[i] is { } r) barriers[count++] = ImageBarrier(r, TextureBarriers.End(TextureAccess.ResolveTarget, r.Resting));
         }
-        if (_passDepth is { } d) barriers[count++] = ImageBarrier(d, ShimBarriers.End(TextureAccess.DepthTarget, d.Resting));
+        if (_passDepth is { } d) barriers[count++] = ImageBarrier(d, TextureBarriers.End(TextureAccess.DepthTarget, d.Resting));
         Dependency(_cmd, barriers, count);
     }
 
@@ -313,43 +286,23 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         if (_begun) ApplyScissor();
     }
 
+    /// <summary>
+    /// The viewport, upright (v2 programs' clip space is Y-down, D-077 A4). In a v2 graph pass they write the full tier's
+    /// depth themselves; in a pass with v1's conventions (a v1 render pass, or the frame recorder's v1-convention passes,
+    /// M23 A6c) the depth range is inverted, so the standard depth they write there is stored reversed, as v1 code in the
+    /// same frame expects (the finite-far mapping, D-077 A6b decision 1).
+    /// </summary>
     private void ApplyViewport()
     {
-        // v2 graph passes are Y-down (D-077 A4): the viewport isn't flipped, so the SDL3 toolchain's SPIR-V (clip Y negated)
-        // comes out upright. v1 programs get reverse-Z everywhere (A6b; D-077 A5 answer 1): the depth range is inverted, so
-        // their standard depth lands reversed on the depth targets they share with v2 programs, and their pipelines flip
-        // the compare to match. In v1 passes (flipped viewports, only v1 programs) that holds before a pipeline is bound.
-        // M23 A6c: v2 programs draw in v1-convention passes too (the frame recorder's passes, and the shim's own when a frame
-        // is drawn straight), always through an upright viewport of the same rectangle: v2 clip space is Y-down, so they land
-        // on the rows v1 programs' flipped clip Y and flipped viewport land on. Depth follows the pass: a v1-convention pass
-        // holds v1's standard depth values, stored reversed by the inverted range, for v2 programs too, which is the finite-far
-        // mapping (stored = 1 - standard, D-077 A6b decision 1) bit for bit as their v1 twins store it; a v2 pass's v2
-        // programs write the full tier's depth themselves.
-        _viewportKind = ViewportKindFor(_pipeline);
-        var viewport = _viewportKind switch
-        {
-            ViewportKind.FlippedV1 => ShimFormats.Viewport(_viewport, _minDepth, _maxDepth, Conventions.ReverseZ),
-            ViewportKind.UprightReversed => Conventions.ReverseZ ? ShimFormats.ReverseZViewport(_viewport, _minDepth, _maxDepth) : ShimFormats.UprightViewport(_viewport, _minDepth, _maxDepth),
-            _ => ShimFormats.UprightViewport(_viewport, _minDepth, _maxDepth),
-        };
+        var viewport = _upright || !Conventions.ReverseZ
+            ? NativeFormats.UprightViewport(_viewport, _minDepth, _maxDepth)
+            : NativeFormats.ReverseZViewport(_viewport, _minDepth, _maxDepth);
         _api.vkCmdSetViewport(_cmd, 0, 1, &viewport);
     }
 
-    /// <summary>How the viewport is set for a draw: by its program and the pass (no pipeline bound: the pass's v1 kind).</summary>
-    private enum ViewportKind : byte
-    {
-        FlippedV1, // a v1 program in a v1-convention pass: flipped, depth range inverted for reverse-Z
-        UprightReversed, // a v1 program in a v2 graph pass, or a v2 program in a v1-convention pass: upright, depth range inverted
-        UprightV2, // a v2 program in a v2 graph pass: upright, its own depth
-    }
-
-    private ViewportKind ViewportKindFor(ShimPipeline? pipeline) =>
-        pipeline is { Program.V2: true } ? (_upright ? ViewportKind.UprightV2 : ViewportKind.UprightReversed)
-        : _upright ? ViewportKind.UprightReversed : ViewportKind.FlippedV1;
-
     private void ApplyScissor()
     {
-        var rect = ShimFormats.Clip(_scissor ?? new RectI(0, 0, _passWidth, _passHeight), _passWidth, _passHeight);
+        var rect = NativeFormats.Clip(_scissor ?? new RectI(0, 0, _passWidth, _passHeight), _passWidth, _passHeight);
         _api.vkCmdSetScissor(_cmd, 0, 1, &rect);
     }
 
@@ -373,7 +326,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
                 for (var i = 0; i < _passColors; i++)
                 {
                     _passLoad[i] = VkAttachmentLoadOp.Clear;
-                    _passClear[i] = ShimFormats.ClearColor(i == 0 ? color!.Value : default);
+                    _passClear[i] = NativeFormats.ClearColor(i == 0 ? color!.Value : default);
                 }
             if (clearDepth)
             {
@@ -382,7 +335,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
             }
             return;
         }
-        var area = ShimFormats.Clip(rect, _passWidth, _passHeight);
+        var area = NativeFormats.Clip(rect, _passWidth, _passHeight);
         if (area.extent.width == 0 || area.extent.height == 0) return;
         EnsureBegun();
         var attachments = stackalloc VkClearAttachment[5];
@@ -391,7 +344,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
             for (var i = 0; i < _passColors; i++)
                 attachments[count++] = new VkClearAttachment
                 {
-                    aspectMask = VkImageAspectFlags.Color, colorAttachment = (uint)i, clearValue = ShimFormats.ClearColor(i == 0 ? color!.Value : default),
+                    aspectMask = VkImageAspectFlags.Color, colorAttachment = (uint)i, clearValue = NativeFormats.ClearColor(i == 0 ? color!.Value : default),
                 };
         if (clearDepth) attachments[count++] = new VkClearAttachment { aspectMask = VkImageAspectFlags.Depth, clearValue = new VkClearValue(depth!.Value, 0) };
         var clear = new VkClearRect { rect = area, baseArrayLayer = 0, layerCount = 1 };
@@ -426,55 +379,30 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
             : (_buffers.Get(buffer.Buffer.Value).Native.Handle, (ulong)buffer.Offset, format == IndexFormat.UInt32 ? VkIndexType.Uint32 : VkIndexType.Uint16);
 
     /// <inheritdoc />
-    /// <remarks>Updates the unit table; each stage's descriptor set is written at the next draw that needs it.</remarks>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    /// <remarks>
+    /// Checked, then ignored (M23b B5c part 2): v2 programs read their textures through the bindless heap, by the indices
+    /// their records and push constants carry; texture units fed only the v1 programs' descriptor sets.
+    /// </remarks>
     public void BindTextures(ReadOnlySpan<TextureBinding> textures)
     {
         foreach (var t in textures)
-        {
             if ((uint)t.Unit >= MaxUnits) throw new ArgumentOutOfRangeException(nameof(textures), $"Texture unit {t.Unit} is past {MaxUnits - 1}.");
-            ShimTexture? texture = null;
-            VkSampler sampler = default;
-            if (!t.Texture.IsNull)
-            {
-                texture = SampledTexture(t.Texture);
-                sampler = !t.Sampler.IsNull && t.Sampler.Value < _samplerNatives.Count
-                    ? _samplerNatives[(int)t.Sampler.Value]
-                    : _samplerNatives[(int)GetSampler(texture.Sampler).Value];
-            }
-            if (ReferenceEquals(_unitTexture[t.Unit], texture) && _unitSampler[t.Unit] == sampler) continue;
-            _unitTexture[t.Unit] = texture;
-            _unitSampler[t.Unit] = sampler;
-            _unitVersion++;
-        }
     }
 
     /// <inheritdoc />
-    /// <remarks>Merges the set members into the program's CPU block; it is copied to the ring at the program's next draw or dispatch, only if a member changed.</remarks>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    /// <remarks>
+    /// Ignored (M23b B5c part 2): only v1 programs read a uniform block, and they don't draw natively; the engine's twins
+    /// copy their records from the program's own CPU block.
+    /// </remarks>
     public void PushUniforms(UniformBlock block)
     {
-        var program = _shaders.Get(block.Shader.Value);
-        var members = program.Reflection.Members;
-        if (block.Data.Length < program.Reflection.BlockSize) throw new ArgumentException("The uniform block is too short for its shader.", nameof(block));
-        var shadow = program.Shadow.AsSpan();
-        for (var i = 0; i < members.Count; i++)
-        {
-            if (!block.IsSet(i)) continue;
-            var m = members[i];
-            var value = block.Data.Slice(m.Offset, m.Size);
-            var current = shadow.Slice(m.Offset, m.Size);
-            if (value.SequenceEqual(current)) continue;
-            value.CopyTo(current);
-            program.Dirty = true;
-        }
     }
 
     /// <inheritdoc />
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0)
     {
-        PrepareDraw(false, firstInstance);
+        if (!PrepareDraw(false, firstInstance)) return;
         _api.vkCmdDraw(_cmd, (uint)vertexCount, (uint)instanceCount, (uint)firstVertex, 0);
     }
 
@@ -482,37 +410,34 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void DrawIndexed(int indexCount, int instanceCount = 1, int firstIndex = 0, int baseVertex = 0, int firstInstance = 0)
     {
-        PrepareDraw(true, firstInstance);
+        if (!PrepareDraw(true, firstInstance)) return;
         _api.vkCmdDrawIndexed(_cmd, (uint)indexCount, (uint)instanceCount, (uint)firstIndex, baseVertex, 0);
     }
 
     /// <summary>
     /// Records what the draw needs that the command buffer doesn't have yet: the pass, the pipeline, vertex streams
     /// (per-instance ones offset by <paramref name="firstInstance"/> × stride, with first instance 0, so
-    /// <c>gl_InstanceID</c> matches GL as on SDL3), the defaults stream, the index buffer, each stage's descriptor set,
-    /// and the uniform block.
+    /// <c>gl_InstanceID</c> matches GL as on SDL3), the defaults stream, the index buffer, and v2's heap, frame
+    /// constants and push constants. False, with nothing recorded, for a v1 program's pipeline (M23b B5c part 2: no v1
+    /// drawing path; reported once per program).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void PrepareDraw(bool indexed, int firstInstance)
+    private bool PrepareDraw(bool indexed, int firstInstance)
     {
         RequirePass(indexed ? "DrawIndexed" : "Draw");
         var pipeline = _pipeline ?? throw new InvalidOperationException("A draw with no pipeline bound in this pass.");
+        var program = pipeline.Program;
+        if (!program.V2)
+        {
+            Skip(program);
+            return false;
+        }
         EnsureBegun();
-        // v2 programs take the upright variant in every pass (M23 A6c: they draw in v1-convention passes too).
-        var native = PipelineNative(pipeline, _passSamples, _upright || pipeline.Program.V2);
+        var native = PipelineNative(pipeline, _passSamples);
         if (native != _pipelineBound)
         {
             _api.vkCmdBindPipeline(_cmd, VkPipelineBindPoint.Graphics, native);
             _pipelineBound = native;
-        }
-        if (_viewportKind != ViewportKindFor(pipeline)) ApplyViewport(); // v1 and v2 programs alternate in a pass
-        var program = pipeline.Program;
-        if (!ReferenceEquals(program, _programBound))
-        {
-            _programBound = program;
-            _vertexSetBound = default;
-            _fragmentSetBound = default;
-            _uniformsBound = null;
         }
         var streams = program.MeshProgram ? VertexLayout.Empty.Streams : pipeline.Desc.Layout.Streams; // M23 A7: mesh programs have no vertex input
         for (var s = 0; s < streams.Count; s++)
@@ -545,145 +470,18 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
                 _indexBound = _indexWanted;
             }
         }
-        if (program.V2)
-        {
-            BindV2(VkPipelineBindPoint.Graphics); // M23 A5: the heap, the frame constants and the push constants
-            return;
-        }
-        ForgetV2(VkPipelineBindPoint.Graphics); // this program's sets and layout replace v2's
-        if (!program.ShimUsed) NoteShimUser(program);
-        var compiled = program.Program!;
-        var version = (program, _unitVersion, _storageVersion);
-        if (program.Shapes[0].Kind != SetKind.Empty && _vertexSetBound != version)
-        {
-            BindReadSet(VkPipelineBindPoint.Graphics, program, 0, compiled.Vertex.SamplerUnits, compiled.Vertex.StorageTextureSlots, compiled.Vertex.StorageBufferSlots);
-            _vertexSetBound = version;
-        }
-        if (program.Shapes[2].Kind != SetKind.Empty && _fragmentSetBound != version)
-        {
-            BindReadSet(VkPipelineBindPoint.Graphics, program, 2, compiled.Fragment.SamplerUnits, compiled.Fragment.StorageTextureSlots, compiled.Fragment.StorageBufferSlots);
-            _fragmentSetBound = version;
-        }
-        if (program.FragCoordFlipOffset >= 0) FillFragCoordFlip(program);
-        if (program.UniformBytes > 0 && (program.Dirty || !ReferenceEquals(_uniformsBound, program)))
-        {
-            BindUniforms(VkPipelineBindPoint.Graphics, program, 1, 3);
-            _uniformsBound = program;
-        }
-    }
-
-    /// <summary>
-    /// M23 A6b: <c>yetiFragCoordFlip</c> for the pass (<c>yeti_platform.glsl</c> on the native conventions): on the window,
-    /// drawn like an off-screen target, <c>yetiFragCoord</c> counts rows from its bottom as on GL ((-1, height)); elsewhere
-    /// it is <c>gl_FragCoord</c> ((1, 0)).
-    /// </summary>
-    private void FillFragCoordFlip(ShimProgram program)
-    {
-        var value = _passOnWindow ? new System.Numerics.Vector2(-1f, _passHeight) : new System.Numerics.Vector2(1f, 0f);
-        var slot = program.Shadow.AsSpan(program.FragCoordFlipOffset, 8);
-        var current = System.Runtime.InteropServices.MemoryMarshal.Read<System.Numerics.Vector2>(slot);
-        if (current == value) return;
-        System.Runtime.InteropServices.MemoryMarshal.Write(slot, in value);
-        program.Dirty = true;
-    }
-
-    /// <summary>
-    /// Writes and binds a read set at <paramref name="set"/>: each sampler slot from the unit table (an unbound unit reads
-    /// the 1×1 (0,0,0,1) texture, as an unbound GL unit), then each read-only storage texture and buffer from the slot table.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void BindReadSet(VkPipelineBindPoint point, ShimProgram program, int set, int[] units, int[] textures, int[] buffers)
-    {
-        var descriptor = AllocateSet(program.SetLayouts[set]);
-        var count = units.Length + textures.Length + buffers.Length;
-        var writes = stackalloc VkWriteDescriptorSet[count];
-        var images = stackalloc VkDescriptorImageInfo[units.Length + textures.Length];
-        var infos = stackalloc VkDescriptorBufferInfo[Math.Max(1, buffers.Length)];
-        var n = 0;
-        for (var i = 0; i < units.Length; i++, n++)
-        {
-            var texture = _unitTexture[units[i]];
-            var sampler = _unitSampler[units[i]];
-            if (texture == null)
-            {
-                texture = _textures.Get(_black.Value);
-                sampler = _samplerNatives[(int)GetSampler(texture.Sampler).Value];
-            }
-            images[n] = new VkDescriptorImageInfo { sampler = sampler, imageView = texture.View, imageLayout = texture.Layout };
-            writes[n] = new VkWriteDescriptorSet
-            {
-                dstSet = descriptor, dstBinding = (uint)n, descriptorCount = 1, descriptorType = VkDescriptorType.CombinedImageSampler, pImageInfo = &images[n],
-            };
-        }
-        for (var i = 0; i < textures.Length; i++, n++)
-        {
-            var texture = _storageTexture[textures[i]] ?? throw new InvalidOperationException(
-                $"Nothing is bound at storage texture slot {textures[i]}, which the bound shader reads (BindStorage).");
-            if (_inCompute && IsWritten(texture))
-                throw new InvalidOperationException($"The storage texture at slot {textures[i]} is written by the compute pass; it can't also be bound read-only in it.");
-            images[n] = new VkDescriptorImageInfo { imageView = texture.View, imageLayout = texture.Layout };
-            writes[n] = new VkWriteDescriptorSet
-            {
-                dstSet = descriptor, dstBinding = (uint)n, descriptorCount = 1, descriptorType = VkDescriptorType.SampledImage, pImageInfo = &images[n],
-            };
-        }
-        for (var i = 0; i < buffers.Length; i++, n++)
-        {
-            var buffer = _storageBuffer[buffers[i]] ?? throw new InvalidOperationException(
-                $"Nothing is bound at storage buffer slot {buffers[i]}, which the bound shader reads (BindStorage).");
-            if (_inCompute && IsWritten(buffer))
-                throw new InvalidOperationException($"The storage buffer at slot {buffers[i]} is written by the compute pass; it can't also be bound read-only in it.");
-            infos[i] = new VkDescriptorBufferInfo { buffer = buffer.Native.Handle, offset = 0, range = VK_WHOLE_SIZE };
-            writes[n] = new VkWriteDescriptorSet
-            {
-                dstSet = descriptor, dstBinding = (uint)n, descriptorCount = 1, descriptorType = VkDescriptorType.StorageBuffer, pBufferInfo = &infos[i],
-            };
-        }
-        _api.vkUpdateDescriptorSets((uint)count, writes, 0, null);
-        _api.vkCmdBindDescriptorSets(_cmd, point, program.Layout, (uint)set, 1, &descriptor, 0, null);
-    }
-
-    private const ulong VK_WHOLE_SIZE = ~0UL;
-
-    /// <summary>Copies the program's block into the ring and binds the chunk's uniform set at <paramref name="first"/> (and <paramref name="second"/>) with its offset.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void BindUniforms(VkPipelineBindPoint point, ShimProgram program, int first, int second = -1)
-    {
-        var (chunk, offset) = RingAllocate(program.UniformBytes, _uniformAlignment, UniformRange, out var data);
-        program.Shadow.AsSpan(0, program.UniformBytes).CopyTo(data);
-        var set = _slot.Chunks[chunk].Uniforms;
-        var dynamic = (uint)offset;
-        _api.vkCmdBindDescriptorSets(_cmd, point, program.Layout, (uint)first, 1, &set, 1, &dynamic);
-        if (second >= 0) _api.vkCmdBindDescriptorSets(_cmd, point, program.Layout, (uint)second, 1, &set, 1, &dynamic);
-        program.Dirty = false;
+        BindV2(VkPipelineBindPoint.Graphics); // M23 A5: the heap, the frame constants and the push constants
+        return true;
     }
 
     // ------------------------------------------------------------------ storage, indirect draws, compute
 
     /// <inheritdoc />
+    /// <remarks>Checked, then ignored (M23b B5c part 2): v2 programs read storage through the heap; storage slots fed only v1 programs' descriptor sets.</remarks>
     public void BindStorage(ReadOnlySpan<StorageBinding> storage)
     {
         if (!_inPass && !_inCompute) throw new InvalidOperationException("BindStorage outside a render or compute pass.");
-        foreach (var b in storage)
-        {
-            Check(b, "BindStorage");
-            if (b.IsTexture)
-            {
-                var t = _textures.Get(b.Texture.Value);
-                if (_inPass && (t.Desc.Usage & TextureUsage.Sampled) != 0)
-                    throw new ArgumentException($"BindStorage in a render pass: storage texture slot {b.Slot} also has Sampled usage; graphics stages "
-                        + "read such a texture through a sampler (BindTextures), as on SDL3.", nameof(storage));
-                if (ReferenceEquals(_storageTexture[b.Slot], t)) continue;
-                _storageTexture[b.Slot] = t;
-            }
-            else
-            {
-                var buffer = _buffers.Get(b.Buffer.Value);
-                if (ReferenceEquals(_storageBuffer[b.Slot], buffer)) continue;
-                _storageBuffer[b.Slot] = buffer;
-            }
-            _storageVersion++;
-        }
+        foreach (var b in storage) Check(b, "BindStorage");
     }
 
     /// <summary>Checks a storage binding: one resource, a slot in range, the Storage usage.</summary>
@@ -701,6 +499,8 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         if ((buffer.Desc.Usage & BufferUsage.Storage) == 0) throw new ArgumentException($"{what}: the buffer '{buffer.Desc.Name}' has no Storage usage.", nameof(b));
     }
 
+    private const ulong VK_WHOLE_SIZE = ~0UL;
+
     /// <summary>The buffer and offset of indirect arguments: a buffer with the Indirect usage (not a transient slice), at a multiple of 4.</summary>
     private (VkBuffer Buffer, ulong Offset) IndirectBuffer(BufferSlice args, string what)
     {
@@ -715,7 +515,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     public void DrawIndirect(BufferSlice args, int drawCount = 1)
     {
         var (buffer, offset) = IndirectBuffer(args, "DrawIndirect");
-        PrepareDraw(false, 0);
+        if (!PrepareDraw(false, 0)) return;
         if (_device.MultiDrawIndirect || drawCount <= 1) _api.vkCmdDrawIndirect(_cmd, buffer, offset, (uint)drawCount, Backend.IndirectArgs.DrawBytes);
         else
             for (var i = 0; i < drawCount; i++) _api.vkCmdDrawIndirect(_cmd, buffer, offset + (ulong)(i * Backend.IndirectArgs.DrawBytes), 1, Backend.IndirectArgs.DrawBytes);
@@ -725,7 +525,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     public void DrawIndexedIndirect(BufferSlice args, int drawCount = 1)
     {
         var (buffer, offset) = IndirectBuffer(args, "DrawIndexedIndirect");
-        PrepareDraw(true, 0);
+        if (!PrepareDraw(true, 0)) return;
         if (_device.MultiDrawIndirect || drawCount <= 1) _api.vkCmdDrawIndexedIndirect(_cmd, buffer, offset, (uint)drawCount, Backend.IndirectArgs.DrawIndexedBytes);
         else
             for (var i = 0; i < drawCount; i++) _api.vkCmdDrawIndexedIndirect(_cmd, buffer, offset + (ulong)(i * Backend.IndirectArgs.DrawIndexedBytes), 1, Backend.IndirectArgs.DrawIndexedBytes);
@@ -737,7 +537,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     {
         OpenCompute(writes, name);
         // Storage textures rest in General, so the writes need no layout change: one global barrier orders the pass.
-        MemoryBarrier(_cmd, ShimBarriers.BufferBegin(VkPipelineStageFlags2.ComputeShader,
+        MemoryBarrier(_cmd, TextureBarriers.BufferBegin(VkPipelineStageFlags2.ComputeShader,
             VkAccessFlags2.ShaderStorageRead | VkAccessFlags2.ShaderStorageWrite | VkAccessFlags2.ShaderSampledRead | VkAccessFlags2.UniformRead));
     }
 
@@ -770,9 +570,6 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         _inCompute = true;
         _computePipeline = null;
         _computeBound = default;
-        _computeReadBound = default;
-        _computeWriteBound = null;
-        _computeUniformsBound = null;
         _dispatches = 0;
     }
 
@@ -781,7 +578,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     public void EndComputePass()
     {
         if (!_inCompute) throw new InvalidOperationException("EndComputePass outside a compute pass.");
-        MemoryBarrier(_cmd, ShimBarriers.BufferEnd(VkPipelineStageFlags2.ComputeShader, VkAccessFlags2.ShaderStorageWrite));
+        MemoryBarrier(_cmd, TextureBarriers.BufferEnd(VkPipelineStageFlags2.ComputeShader, VkAccessFlags2.ShaderStorageWrite));
         CloseCompute();
     }
 
@@ -806,7 +603,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     /// <inheritdoc />
     public void Dispatch(int groupsX, int groupsY = 1, int groupsZ = 1)
     {
-        PrepareDispatch("Dispatch");
+        if (!PrepareDispatch("Dispatch")) return;
         _api.vkCmdDispatch(_cmd, (uint)groupsX, (uint)groupsY, (uint)groupsZ);
     }
 
@@ -814,104 +611,36 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     public void DispatchIndirect(BufferSlice args)
     {
         var (buffer, offset) = IndirectBuffer(args, "DispatchIndirect");
-        PrepareDispatch("DispatchIndirect");
+        if (!PrepareDispatch("DispatchIndirect")) return;
         _api.vkCmdDispatchIndirect(_cmd, buffer, offset);
     }
 
     /// <summary>
-    /// Records what the dispatch needs: the pipeline, a barrier after the pass's previous dispatch, the read set
-    /// (samplers, read-only storage), the write set (the pass's declared writes, as the shader's slots take them) and the
-    /// uniform block.
+    /// Records what the dispatch needs: a barrier after the pass's previous dispatch when they depend on each other, the
+    /// pipeline, and v2's heap, frame constants and push constants. False, with nothing recorded, for a v1 compute
+    /// shader's pipeline (M23b B5c part 2: no v1 dispatch path; reported once per shader).
     /// </summary>
-    private void PrepareDispatch(string what)
+    private bool PrepareDispatch(string what)
     {
         if (!_inCompute) throw new InvalidOperationException($"{what} outside a compute pass.");
         var pipeline = _computePipeline ?? throw new InvalidOperationException($"{what} with no compute pipeline bound in this pass.");
         var program = pipeline.Program;
-        var compute = program.Compute!;
-        // v1 orders every dispatch after the previous; a graph compute pass only when its dispatches depend on each other.
-        if (_dispatches > 0 && (!_graphCompute || _graphDependent)) MemoryBarrier(_cmd, ShimBarriers.BetweenDispatches);
+        if (!program.V2)
+        {
+            Skip(program);
+            return false;
+        }
+        if (!_graphCompute) throw new InvalidOperationException($"{what} of a v2 compute shader in a v1 compute pass: v2 shaders dispatch in render graph passes (M23 A5).");
+        // A graph compute pass orders its dispatches only when they depend on each other.
+        if (_dispatches > 0 && _graphDependent) MemoryBarrier(_cmd, TextureBarriers.BetweenDispatches);
         if (_computeBound != pipeline.Native)
         {
             _api.vkCmdBindPipeline(_cmd, VkPipelineBindPoint.Compute, pipeline.Native);
             _computeBound = pipeline.Native;
-            _computeReadBound = default;
-            _computeWriteBound = null;
-            _computeUniformsBound = null;
         }
-        if (program.V2)
-        {
-            if (!_graphCompute) throw new InvalidOperationException($"{what} of a v2 compute shader in a v1 compute pass: v2 shaders dispatch in render graph passes (M23 A5).");
-            BindV2(VkPipelineBindPoint.Compute);
-            _dispatches++;
-            return;
-        }
-        ForgetV2(VkPipelineBindPoint.Compute);
-        if (!program.ShimUsed) NoteShimUser(program);
-        var version = (program, _unitVersion, _storageVersion);
-        if (program.Shapes[0].Kind != SetKind.Empty && _computeReadBound != version)
-        {
-            BindReadSet(VkPipelineBindPoint.Compute, program, 0, compute.SamplerUnits, compute.ReadOnlyTextures, compute.ReadOnlyBuffers);
-            _computeReadBound = version;
-        }
-        if (program.Shapes[1].Kind != SetKind.Empty && !ReferenceEquals(_computeWriteBound, program))
-        {
-            BindWriteSet(program, compute, what);
-            _computeWriteBound = program;
-        }
-        if (program.UniformBytes > 0 && (program.Dirty || !ReferenceEquals(_computeUniformsBound, program)))
-        {
-            BindUniforms(VkPipelineBindPoint.Compute, program, 2);
-            _computeUniformsBound = program;
-        }
+        BindV2(VkPipelineBindPoint.Compute);
         _dispatches++;
-    }
-
-    private void BindWriteSet(ShimProgram program, Sdl3.Sdl3CompiledCompute compute, string what)
-    {
-        var descriptor = AllocateSet(program.SetLayouts[1]);
-        var count = compute.ReadWriteTextures.Length + compute.ReadWriteBuffers.Length;
-        var writes = stackalloc VkWriteDescriptorSet[count];
-        var images = stackalloc VkDescriptorImageInfo[Math.Max(1, compute.ReadWriteTextures.Length)];
-        var infos = stackalloc VkDescriptorBufferInfo[Math.Max(1, compute.ReadWriteBuffers.Length)];
-        var n = 0;
-        for (var i = 0; i < compute.ReadWriteTextures.Length; i++, n++)
-        {
-            var slot = compute.ReadWriteTextures[i];
-            var (texture, mip) = _writeTexture[slot];
-            if (texture == null) throw new InvalidOperationException($"{what}: the compute shader writes storage texture slot {slot}, which BeginComputePass didn't declare.");
-            images[i] = new VkDescriptorImageInfo { imageView = MipView(texture, mip), imageLayout = VkImageLayout.General };
-            writes[n] = new VkWriteDescriptorSet
-            {
-                dstSet = descriptor, dstBinding = (uint)n, descriptorCount = 1, descriptorType = VkDescriptorType.StorageImage, pImageInfo = &images[i],
-            };
-        }
-        for (var i = 0; i < compute.ReadWriteBuffers.Length; i++, n++)
-        {
-            var slot = compute.ReadWriteBuffers[i];
-            var buffer = _writeBuffer[slot] ?? throw new InvalidOperationException($"{what}: the compute shader writes storage buffer slot {slot}, which BeginComputePass didn't declare.");
-            infos[i] = new VkDescriptorBufferInfo { buffer = buffer.Native.Handle, offset = 0, range = VK_WHOLE_SIZE };
-            writes[n] = new VkWriteDescriptorSet
-            {
-                dstSet = descriptor, dstBinding = (uint)n, descriptorCount = 1, descriptorType = VkDescriptorType.StorageBuffer, pBufferInfo = &infos[i],
-            };
-        }
-        _api.vkUpdateDescriptorSets((uint)count, writes, 0, null);
-        _api.vkCmdBindDescriptorSets(_cmd, VkPipelineBindPoint.Compute, program.Layout, 1, 1, &descriptor, 0, null);
-    }
-
-    private bool IsWritten(ShimTexture texture)
-    {
-        foreach (var (t, _) in _writeTexture)
-            if (ReferenceEquals(t, texture)) return true;
-        return false;
-    }
-
-    private bool IsWritten(ShimBuffer buffer)
-    {
-        foreach (var b in _writeBuffer)
-            if (ReferenceEquals(b, buffer)) return true;
-        return false;
+        return true;
     }
 
     // ------------------------------------------------------------------ readback, timers, labels
@@ -926,7 +655,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     {
         RequireOutsidePass("Readback");
         ArgumentNullException.ThrowIfNull(done);
-        ShimTexture texture;
+        NativeTexture texture;
         var window = source.IsNull;
         if (window)
         {
@@ -942,15 +671,15 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
                 throw new ArgumentException($"Readback of '{texture.Desc.Name}', a {texture.Desc.Format} texture: compressed textures can't be read back.", nameof(source));
         }
         var (width, height) = (texture.Desc.Width, texture.Desc.Height);
-        var buffer = _device.CreateBuffer((ulong)(width * height * ShimFormats.BytesPerTexel(texture.Format)), VkBufferUsageFlags.TransferDst, BufferMemory.Readback);
-        Barrier(_cmd, texture, ShimBarriers.Begin(TextureAccess.CopySource, texture.Resting));
+        var buffer = _device.CreateBuffer((ulong)(width * height * NativeFormats.BytesPerTexel(texture.Format)), VkBufferUsageFlags.TransferDst, BufferMemory.Readback);
+        Barrier(_cmd, texture, TextureBarriers.Begin(TextureAccess.CopySource, texture.Resting));
         var region = new VkBufferImageCopy
         {
             imageSubresource = new VkImageSubresourceLayers(texture.Aspect, 0, 0, 1),
             imageExtent = new VkExtent3D((uint)width, (uint)height, 1),
         };
-        _api.vkCmdCopyImageToBuffer(_cmd, texture.Image, ShimBarriers.LayoutFor(TextureAccess.CopySource, texture.Resting), buffer.Handle, 1, &region);
-        Barrier(_cmd, texture, ShimBarriers.End(TextureAccess.CopySource, texture.Resting));
+        _api.vkCmdCopyImageToBuffer(_cmd, texture.Image, TextureBarriers.LayoutFor(TextureAccess.CopySource, texture.Resting), buffer.Handle, 1, &region);
+        Barrier(_cmd, texture, TextureBarriers.End(TextureAccess.CopySource, texture.Resting));
         _readbacks.Add(new PendingReadback(buffer, width, height, window ? TextureFormat.Rgba8 : texture.Desc.Format, texture.Format, window, done));
     }
 

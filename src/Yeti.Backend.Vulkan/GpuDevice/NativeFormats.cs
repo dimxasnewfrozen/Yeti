@@ -3,12 +3,12 @@ using Vortice.Vulkan;
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// Maps the v1 device contract's enums onto Vulkan's for the v1 shim (M23 A3; docs/design/native-vulkan.md D6). Every
-/// mapping is the one SDL_gpu's Vulkan driver makes for the same SDL value (<c>Sdl3Formats</c>), so the SDL3 toolchain's
-/// SPIR-V runs unchanged and renders the same pixels: GL's framebuffer layout through SDL3's conventions
-/// (<see cref="GpuConventions.Sdl3"/>), a viewport flipped as SDL flips it, and the front face inverted.
+/// Maps the device contract's enums onto Vulkan's for the native device (M23 A3; docs/design/native-vulkan.md D6). The
+/// formats, blends, samplers and topologies are the ones SDL_gpu's Vulkan driver makes for the same values
+/// (<c>Sdl3Formats</c>), so a texture or pipeline description means the same on both; viewports and the front face are
+/// contract v2's (Y-down, D-077 A4), the only programs the native device draws since M23b B5c part 2.
 /// </summary>
-internal static class ShimFormats
+internal static class NativeFormats
 {
     /// <summary>The Vulkan format for <paramref name="format"/>; <paramref name="depth24"/> is what Depth24 maps to here (X8_D24, else D32F).</summary>
     public static VkFormat Texture(TextureFormat format, VkFormat depth24) => format switch
@@ -182,10 +182,11 @@ internal static class ShimFormats
     };
 
     /// <summary>
-    /// The front face, inverted as on SDL3 (D-074): the vertex wrapper negates clip Y, which mirrors the winding, so a
-    /// counter-clockwise front (GL's default) is clockwise here, and culling and <c>gl_FrontFacing</c> match GL.
+    /// The front face of a v2 program's pipeline. <c>FrontCcw</c> means counter-clockwise on screen (GL's meaning); in an
+    /// unflipped viewport the framebuffer is Y-down, where Vulkan's counter-clockwise is clockwise on screen, but v2 clip
+    /// space is Y-down too (D-077 A4), which mirrors the winding back: the description's face is Vulkan's.
     /// </summary>
-    public static VkFrontFace FrontFace(bool frontCcw) => frontCcw ? VkFrontFace.Clockwise : VkFrontFace.CounterClockwise;
+    public static VkFrontFace FrontFace(bool frontCcw) => frontCcw ? VkFrontFace.CounterClockwise : VkFrontFace.Clockwise;
 
     /// <summary>A load operation.</summary>
     public static VkAttachmentLoadOp Load(LoadOp op) => op switch
@@ -197,26 +198,6 @@ internal static class ShimFormats
 
     /// <summary>A colour clear value from a <see cref="Color"/> (0..255 to 0..1), as SDL gets it.</summary>
     public static VkClearValue ClearColor(Color color) => new(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
-
-    /// <summary>
-    /// The Vulkan viewport for a v1 viewport (GL window coordinates). The framebuffer keeps GL's layout (memory row 0 is
-    /// GL's bottom row), so the rectangle passes straight through; like SDL_gpu's Vulkan driver, the viewport is flipped
-    /// (negative height, from its top edge), which together with the vertex wrapper's negated clip Y puts NDC -1 on row
-    /// <see cref="RectI.Y"/>, as on GL.
-    /// </summary>
-    /// <remarks>
-    /// <paramref name="reverseZ"/> (M23 A6b: the native backend's v1 conventions, <see cref="GpuConventions.ReverseZ"/>):
-    /// the depth range is inverted as in <see cref="ReverseZViewport"/>, so v1 programs' standard depth is stored reversed.
-    /// </remarks>
-    public static VkViewport Viewport(in RectI viewport, float minDepth, float maxDepth, bool reverseZ = false) => new()
-    {
-        x = viewport.X,
-        y = viewport.Y + viewport.Height,
-        width = viewport.Width,
-        height = -viewport.Height,
-        minDepth = reverseZ ? 1f - minDepth : minDepth,
-        maxDepth = reverseZ ? 1f - maxDepth : maxDepth,
-    };
 
     /// <summary>A viewport that isn't flipped: v2's Y-down convention (D-077 A4), where row 0 of the rectangle is the target's top row.</summary>
     public static VkViewport UprightViewport(in RectI viewport, float minDepth, float maxDepth) => new()
@@ -230,9 +211,10 @@ internal static class ShimFormats
     };
 
     /// <summary>
-    /// An upright viewport whose depth range is inverted (D-077 A5 answer 1): a v1 program drawn in a v2 graph pass writes
-    /// standard depth (near 0, far 1 after the SDL3 toolchain's 0..1 fix-up), which this maps to reverse-Z (near 1, far 0),
-    /// so v1 and v2 draws share depth targets without shader changes. Vulkan allows <c>minDepth &gt; maxDepth</c>.
+    /// An upright viewport whose depth range is inverted (D-077 A5 answer 1, A6c): a v2 program drawn in a pass with v1's
+    /// conventions (the frame recorder's v1-convention passes, or a frame drawn straight) writes the standard depth v1 code
+    /// expects there (near 0, far 1), which this stores reverse-Z (near 1, far 0), the finite-far mapping
+    /// (D-077 A6b decision 1). Vulkan allows <c>minDepth &gt; maxDepth</c>.
     /// </summary>
     public static VkViewport ReverseZViewport(in RectI viewport, float minDepth, float maxDepth) => new()
     {
@@ -244,12 +226,6 @@ internal static class ShimFormats
         maxDepth = 1f - maxDepth,
     };
 
-    /// <summary>
-    /// The depth compare of a v1 program's pipeline: as written in a v1 pass, flipped for reverse-Z in a v2 graph pass
-    /// (<paramref name="reverseZ"/>; less becomes greater), to go with <see cref="ReverseZViewport"/>.
-    /// </summary>
-    public static VkCompareOp DepthCompare(CompareOp op, bool reverseZ) => Compare(reverseZ ? GpuConventions2.Full.DepthCompare(op) : op);
-
     /// <summary>A rectangle clipped to a <paramref name="width"/>×<paramref name="height"/> target (Vulkan rejects negative offsets); empty when outside.</summary>
     public static VkRect2D Clip(in RectI rect, int width, int height)
     {
@@ -260,7 +236,7 @@ internal static class ShimFormats
         return new VkRect2D(x0, y0, (uint)(x1 - x0), (uint)(y1 - y0));
     }
 
-    /// <summary>The image usage for a v1 texture (transfers always: uploads, copies, mipmaps, readbacks and blits).</summary>
+    /// <summary>The image usage for a texture (transfers always: uploads, copies, mipmaps, readbacks and blits).</summary>
     public static VkImageUsageFlags Usage(in TextureDesc desc)
     {
         var samples = Math.Max(1, desc.SampleCount);

@@ -27,7 +27,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     /// <summary>Compaction-size queries the device holds at once (a bottom level keeps one from its build until it is compacted).</summary>
     internal const int CompactionQueries = 4096;
 
-    private readonly HandlePool<ShimStructure> _structures;
+    private readonly HandlePool<NativeStructure> _structures;
     private bool _structuresReady;
     private ulong _scratchAlignment = 256;
     private VkQueryPool _compactionPool;
@@ -37,7 +37,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     private readonly List<VkAccelerationStructureKHR> _pendingQueryStructures = [];
 
     /// <summary>A native acceleration structure.</summary>
-    private sealed class ShimStructure
+    private sealed class NativeStructure
     {
         public VkAccelerationStructureKHR Handle;
         public GpuBuffer Storage;
@@ -88,7 +88,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     {
         RequireStructures("CreateAccelerationStructure");
         if (desc.Error() is { } error) throw new ArgumentException($"CreateAccelerationStructure '{desc.Name}': {error}.", nameof(desc));
-        var record = new ShimStructure
+        var record = new NativeStructure
         {
             Level = desc.Level, Flags = desc.Flags, Name = desc.Name,
             Geometries = desc.Level == AccelerationStructureLevel.Bottom ? (AccelerationStructureGeometry[])desc.Geometries!.Clone() : [],
@@ -112,7 +112,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         record.Handle = handle;
         record.Address = AddressOf(handle);
         var storageDesc = new BufferDesc((int)Math.Min(int.MaxValue, (long)record.Bytes), BufferUsage.None, Name: desc.Name ?? "acceleration structure");
-        record.Storage = new GpuBuffer(_buffers.Add(new ShimBuffer(native, storageDesc, HeapIndex.None)));
+        record.Storage = new GpuBuffer(_buffers.Add(new NativeBuffer(native, storageDesc, HeapIndex.None)));
         return new GpuAccelerationStructure(_structures.Add(record));
     }
 
@@ -154,7 +154,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     /// The build description of <paramref name="record"/> (its geometries written into <paramref name="geometries"/>, their
     /// primitive counts into <paramref name="primitives"/>; a top level reads <paramref name="instances"/>' address).
     /// </summary>
-    private VkAccelerationStructureBuildGeometryInfoKHR Describe(ShimStructure record, VkAccelerationStructureGeometryKHR* geometries, uint* primitives,
+    private VkAccelerationStructureBuildGeometryInfoKHR Describe(NativeStructure record, VkAccelerationStructureGeometryKHR* geometries, uint* primitives,
         int instanceCount, ulong instances, VkBuildAccelerationStructureModeKHR mode)
     {
         uint count;
@@ -217,7 +217,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <summary>The pool's release: the structure (deferred on the timeline), then its storage, then its query.</summary>
-    private void ReleaseStructure(ShimStructure s)
+    private void ReleaseStructure(NativeStructure s)
     {
         _device.Destroy(s.Handle);
         if (_buffers.IsValid(s.Storage.Value)) _buffers.Destroy(s.Storage.Value, Frame);
@@ -264,7 +264,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var cmd = UploadCommands();
         var copy = new VkCopyAccelerationStructureInfoKHR { src = s.Handle, dst = handle, mode = VkCopyAccelerationStructureModeKHR.Compact };
         _api.vkCmdCopyAccelerationStructureKHR(cmd, &copy);
-        MemoryBarrier(cmd, ShimBarriers.BufferEnd(VkPipelineStageFlags2.AccelerationStructureBuildKHR, VkAccessFlags2.AccelerationStructureWriteKHR));
+        MemoryBarrier(cmd, TextureBarriers.BufferEnd(VkPipelineStageFlags2.AccelerationStructureBuildKHR, VkAccessFlags2.AccelerationStructureWriteKHR));
         _device.Destroy(s.Handle);
         ref var storage = ref _buffers.Get(s.Storage.Value);
         _device.Destroy(storage.Native);
@@ -329,7 +329,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         s.Built = true;
     }
 
-    private ShimStructure BeginStructureWork(GpuAccelerationStructure structure, AccelerationStructureLevel level, string what, bool update)
+    private NativeStructure BeginStructureWork(GpuAccelerationStructure structure, AccelerationStructureLevel level, string what, bool update)
     {
         RequireStructures(what);
         if (!_inCompute) throw new InvalidOperationException($"{what} outside a compute pass.");
@@ -341,7 +341,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         {
             // Everything earlier on the queue (an earlier frame's ray queries of a structure rebuilt now, the inputs'
             // writes) before the pass's first structure work.
-            MemoryBarrier(_cmd, ShimBarriers.BufferBegin(VkPipelineStageFlags2.AccelerationStructureBuildKHR,
+            MemoryBarrier(_cmd, TextureBarriers.BufferBegin(VkPipelineStageFlags2.AccelerationStructureBuildKHR,
                 VkAccessFlags2.AccelerationStructureReadKHR | VkAccessFlags2.AccelerationStructureWriteKHR | VkAccessFlags2.ShaderRead));
             _structureWorkInPass = true;
         }
@@ -370,7 +370,7 @@ internal sealed unsafe partial class VulkanGpuDevice
             _pendingQueries.Clear();
             _pendingQueryStructures.Clear();
         }
-        MemoryBarrier(_cmd, ShimBarriers.BufferEnd(VkPipelineStageFlags2.AccelerationStructureBuildKHR, VkAccessFlags2.AccelerationStructureWriteKHR));
+        MemoryBarrier(_cmd, TextureBarriers.BufferEnd(VkPipelineStageFlags2.AccelerationStructureBuildKHR, VkAccessFlags2.AccelerationStructureWriteKHR));
     }
 
     /// <summary>

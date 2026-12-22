@@ -306,8 +306,8 @@ internal enum ImportFlags
 }
 
 /// <summary>
-/// The v1 devices' resting layouts, shared with the native device's v1 shim (A3), so the graph imports shim textures in
-/// the state they really rest in (D-077 A4: the graph imports v1 textures with the shim's resting layout).
+/// The v1 devices' resting layouts, shared with the native device's v1 contract (A3), so the graph imports its textures
+/// in the state they really rest in (D-077 A4: the graph imports v1 textures with their resting layout).
 /// </summary>
 internal static class GraphLayouts
 {

@@ -13,7 +13,7 @@ namespace Yeti.Backend.Sdl3;
 /// v2's one pipeline layout (the heap at set 0 bindings 0–3, the frame constants at set 1 binding 0, at most 128 B of
 /// push constants), and the compiler rejects anything else (a combined sampler, a uniform block of the program's own,
 /// another set or binding), so every v2 program fits the one layout. The reflection has the vertex inputs (the native
-/// device feeds inputs no stream feeds, as the v1 shim does) and a compute shader's workgroup size; no members, samplers
+/// device feeds inputs no stream feeds, as for every program) and a compute shader's workgroup size; no members, samplers
 /// or storage slots. The disk cache keys these with the <see cref="Sdl3ShaderTarget.Vulkan"/> target (ShaderAbi 6); the
 /// seed has none yet (no engine program is on v2 before A6). One instance per device; not thread-safe.
 /// </summary>
