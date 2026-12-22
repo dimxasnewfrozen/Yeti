@@ -368,7 +368,7 @@ internal sealed partial class EditorUi
         }
         DrawExtensionItems(ViewMenu);
         ImGui.Separator();
-        if (ImGui.MenuItem("Game View", _editKeys.GameView)) _state.EditMode = false;
+        if (ImGui.MenuItem("Game View", _editKeys.GameView, false, _keys.ToggleEditMode.Key != Yeti.Input.Key.None)) _state.EditMode = false;
         ImGui.Separator();
         var zoom = _prefs.UiZoom;
         if (ImGui.MenuItem("Zoom In", _zoomInKeys, false, zoom < EditorPreferences.MaxZoom)) SetZoom(zoom + EditorPreferences.ZoomStep);

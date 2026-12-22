@@ -159,6 +159,7 @@ internal sealed partial class EditorUi : IImGuiLayer
             _draw.SuppressScreen = false;
             _layers.CaptureInput = false;
             _camera.Release();
+            _drawnFrames = 0; // coming back keeps the front tabs, as opening does
             return;
         }
 

@@ -6,6 +6,7 @@
         OpenGL 3.3; CI runs them under xvfb with Mesa's software renderer). See README.md.
   -->
   <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>

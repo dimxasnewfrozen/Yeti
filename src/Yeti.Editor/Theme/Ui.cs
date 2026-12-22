@@ -289,6 +289,7 @@ internal static class Ui
 
     private static readonly string[] Formats = ["%.0f", "%.1f", "%.2f", "%.3f"];
     private static uint _editing; // the number field being dragged or typed in
+    private static string _openedAs = Formats[3]; // the format it had when it was opened
 
     /// <summary>The shortest format that shows <paramref name="value"/> to three decimals: 35, 4.2, 0.125.</summary>
     internal static string NumberFormat(float value)
@@ -299,20 +300,30 @@ internal static class Ui
     }
 
     /// <summary>
-    /// A dragged or typed float without trailing zeros. While it is edited it keeps three decimals (ImGui rounds a drag to
-    /// the format). With a range it is filled to its value.
+    /// A dragged or typed float without trailing zeros. With a range it is filled to its value.
     /// </summary>
+    /// <remarks>
+    /// A drag keeps three decimals, because ImGui rounds it to the format. Typing keeps the format the field was opened
+    /// with: ImGui compares the text with the formatted value each frame, so another format would look like an edit and
+    /// write the shortened text back into the value.
+    /// </remarks>
     public static bool Number(string id, ref float value, float speed, float min = 0f, float max = 0f)
     {
         var key = ImGui.GetID(id);
         var active = key == _editing;
+        var typing = active && ImGui.GetIO().WantTextInput;
         var shown = value;
-        if (!active && MathF.Abs(shown) < 0.0005f) shown = 0f; // no "-0"
+        if ((!active || typing) && MathF.Abs(shown) < 0.0005f) shown = 0f; // no "-0"
+        var format = typing ? _openedAs : active ? Formats[3] : NumberFormat(shown);
         var filled = min < max;
         if (filled) BeginFill(value, min, max);
-        var changed = ImGui.DragFloat(id, ref shown, speed, min, max, active ? Formats[3] : NumberFormat(shown));
+        var changed = ImGui.DragFloat(id, ref shown, speed, min, max, format);
         if (filled) EndFill();
-        if (ImGui.IsItemActive()) _editing = key;
+        if (ImGui.IsItemActive())
+        {
+            if (!active) _openedAs = format;
+            _editing = key;
+        }
         else if (active) _editing = 0;
         if (changed) value = shown;
         return changed;

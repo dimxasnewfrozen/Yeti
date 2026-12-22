@@ -223,6 +223,69 @@ public class ImGuiBackendTests
         }
     }
 
+    /// <summary>
+    /// Ctrl+click opens a number field for typing. Closing it again without typing leaves the exact value, although the
+    /// field shows fewer digits than the value has.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0004f)]
+    [InlineData(-0.0004f)]
+    [InlineData(35.0004f)]
+    [InlineData(1234567.5f)]
+    [InlineData(4.2f)]
+    public void OpeningANumberFieldWithoutTypingKeepsItsValue(float start)
+    {
+        var context = ImGui.CreateContext();
+        try
+        {
+            UiScaling.Setup(null);
+            var io = ImGui.GetIO();
+            unsafe { io.NativePtr->IniFilename = null; }
+            io.DisplaySize = new Vector2(400, 300);
+            io.DeltaTime = 1 / 60f;
+            var value = start;
+            bool changed = false, typing = false;
+            var at = Vector2.Zero;
+            void Frame()
+            {
+                ImGui.NewFrame();
+                ImGui.SetNextWindowPos(Vector2.Zero);
+                ImGui.SetNextWindowSize(new Vector2(400, 300));
+                ImGui.Begin("w");
+                changed |= Ui.Number("##n", ref value, 0.1f);
+                at = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2;
+                ImGui.End();
+                ImGui.Render();
+                typing |= io.WantTextInput;
+            }
+            Frame();
+            Frame();
+            io.AddMousePosEvent(at.X, at.Y);
+            io.AddKeyEvent(ImGuiKey.ModCtrl, true);
+            Frame();
+            io.AddMouseButtonEvent(0, true);
+            Frame();
+            io.AddMouseButtonEvent(0, false);
+            io.AddKeyEvent(ImGuiKey.ModCtrl, false);
+            for (var i = 0; i < 4; i++) Frame();
+            Assert.True(typing, "Ctrl+click didn't open the field for typing");
+            io.AddMousePosEvent(200, 250);
+            Frame();
+            io.AddMouseButtonEvent(0, true);
+            Frame();
+            io.AddMouseButtonEvent(0, false);
+            for (var i = 0; i < 3; i++) Frame();
+            Assert.False(io.WantTextInput);
+            Assert.Equal(start, value);
+            Assert.False(changed);
+        }
+        finally
+        {
+            UiScaling.Shutdown();
+            ImGui.DestroyContext(context);
+        }
+    }
+
     [Fact]
     public void WithoutTheDarkThemeThePanelsUseImGuisLightColoursAndStayReadable()
     {

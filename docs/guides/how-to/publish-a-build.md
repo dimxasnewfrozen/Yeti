@@ -9,7 +9,7 @@ It works for any game made from a template, from Windows or Linux, for both syst
 In YetiEditor: **Game > Publish...**, tick `win-x64` and `linux-x64`, type a version and press Publish. Or from the project's folder:
 
 ```sh
-publish.cmd --version 1.0.0 --pack-assets --zip             # Windows
+.\publish.cmd --version 1.0.0 --pack-assets --zip           # Windows
 bash publish.sh --version 1.0.0 --pack-assets --zip         # Linux, macOS
 ```
 
