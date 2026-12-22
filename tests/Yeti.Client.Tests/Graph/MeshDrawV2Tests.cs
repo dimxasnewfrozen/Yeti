@@ -780,12 +780,32 @@ public class MeshDrawV2Tests
         var scatter = BatchInterface2.KernelFamily("fog_scatter.comp", FroxelFog.KernelInclude);
         Assert.True(scatter.Layout.IndexOf("yetiClustered") >= 0 && scatter.Layout.IndexOf("prevViewProj") >= 0 && scatter.Layout.IndexOf("eye") >= 0);
         Assert.Equal(16, BatchInterface2.KernelSlots);
-        Assert.Equal(FroxelFog.KernelFiles.Length + GpuFoliage.KernelFiles.Length + GpuParticles.KernelFiles.Length, BatchInterface2.FeatureKernels().Count());
+        // M23b B5b: and the light clusters' build.
+        Assert.Equal(FroxelFog.KernelFiles.Length + GpuFoliage.KernelFiles.Length + GpuParticles.KernelFiles.Length + 1, BatchInterface2.FeatureKernels().Count());
         foreach (var (file, _) in BatchInterface2.FeatureKernels())
         {
             Assert.DoesNotContain("YETI_V2", LitShader.ReadResource(file), StringComparison.Ordinal);
             Assert.Contains("YETI_V2", LitShader.ReadResourceRaw(file), StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void The_b5b_families_extend_the_mesh_record_and_the_cluster_kernel_names_its_buffers()
+    {
+        // M23b B5b: the decal, impostor and bake records start with the mesh record (MeshDraw writes them) and copy their own
+        // values from the v1 block; the cluster build's kernel record carries its uniforms and the storage slots.
+        foreach (var family in (V2DrawInterface[])[LitInterface2.Decal, LitInterface2.Impostor, LitInterface2.ImpostorBake])
+        {
+            Assert.True(family.MeshPrefix);
+            for (var i = 0; i < LitInterface2.DrawLayout.Members.Count; i++) Assert.Equal(LitInterface2.DrawLayout.Offsets[i], family.Layout.Offsets[i]);
+        }
+        Assert.Contains(LitInterface2.Decal.FromBlock, i => LitInterface2.Decal.Layout.Members[i].Name == "decalInverse");
+        Assert.Contains(LitInterface2.Impostor.FromBlock, i => LitInterface2.Impostor.Layout.Members[i].Name == "impostorGrid");
+        Assert.Contains(LitInterface2.ImpostorBake.FromBlock, i => LitInterface2.ImpostorBake.Layout.Members[i].Name == "bakeNormals");
+        var clusters = BatchInterface2.KernelFamily(ClusteredLights.KernelFile);
+        foreach (var name in (string[])["view", "inverseProjection", "grid", "depth", "viewProj", "shadowLights", "yetiBuffers"])
+            Assert.True(clusters.Layout.IndexOf(name) >= 0, name);
+        Assert.Contains(BatchInterface2.FeatureKernels(), k => k.File == ClusteredLights.KernelFile);
     }
 
     [Fact]
