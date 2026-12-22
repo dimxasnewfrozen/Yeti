@@ -201,10 +201,12 @@ internal abstract class RenderableKind3D
     public virtual void CollectRayTracing(int payload, RayTracingScene scene) { }
 
     /// <summary>
-    /// The texture asset id a payload draws with, reported to <see cref="TextureStreaming"/> with its projected size when
-    /// it is visible (M21 CT4); 0 for none. The default reports nothing.
+    /// Reports the textures payload <paramref name="payload"/> draws with to <paramref name="streaming"/> (M21 CT4, M24 A7):
+    /// <paramref name="pixelsPerUnit"/> is the camera's pixels per world unit at the nearest point of the item's bounds, or 0
+    /// when it isn't in view and only claims them. Kinds that pick a level per instance only claim here and report as they
+    /// draw. The default does nothing: textures only such kinds use load in full.
     /// </summary>
-    public virtual int StreamedTexture(int payload) => 0;
+    public virtual void ReportTextures(int payload, TextureStreaming streaming, float pixelsPerUnit) { }
 }
 
 /// <inheritdoc cref="RenderableKind3D"/>
@@ -1126,6 +1128,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             return;
         }
         probes.Running = -1;
+        SharpenProbes(probes);
         if (!ibl.SkyReady) return; // the probe's views light their surfaces with the sky's IBL: wait for its first bake
         for (var id = probes.Dequeue(); id >= 0; id = probes.Dequeue())
         {
@@ -1135,8 +1138,29 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             RenderProbeFaces(device, ibl, probes, skyView, position + probe.CaptureOffset, draw);
             ibl.CaptureProbe(cmd, device, row);
             probes.Running = id;
+            if (!_sharpening && Streaming is { Reporting: true } && !_coarseProbes.Contains(id)) _coarseProbes.Add(id);
             return;
         }
+        _sharpening = false; // the queue is empty
+    }
+
+    private readonly List<int> _coarseProbes = []; // baked while textures may have lacked mips, to bake once more
+    private bool _sharpening;
+    private int _settledFrames;
+
+    /// <summary>
+    /// A probe is baked when the game asks, once, but texture streaming only learns which mips it shows by drawing it (M24
+    /// A7): when streaming has settled after the bake, the probe is baked a second time.
+    /// </summary>
+    private void SharpenProbes(ReflectionProbes probes)
+    {
+        if (_coarseProbes.Count == 0) return;
+        _settledFrames = Streaming is { Settled: true } ? _settledFrames + 1 : 0;
+        if (_settledFrames < 4) return; // a frame for the bake's reports, one for the plan that follows, and some for assets still loading
+        foreach (var id in _coarseProbes) probes.Enqueue(id);
+        _coarseProbes.Clear();
+        _settledFrames = 0;
+        _sharpening = true;
     }
 
     private bool FindProbe(int id, out Vector3 position, out ReflectionProbe probe)
@@ -1362,12 +1386,16 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var items = _queue.Items;
         if (_opaque.Length < items.Length) _opaque = new RenderItem3D[Math.Max(items.Length, _opaque.Length * 2)];
         int opaque = 0, transparent = 0;
-        var streaming = Streaming is { StreamedCount: > 0 } s ? s : null;
+        var streaming = Streaming is { Reporting: true } s ? s : null;
+        var claim = streaming is { Unclaimed: true };
         foreach (ref readonly var item in items)
         {
-            if (!Visible(item, view, frustum, CullScale)) continue;
-            if (streaming != null && _kinds[item.Kind].StreamedTexture(item.Payload) is > 0 and var texture)
-                streaming.ReportId(texture, ProjectedDiameter(view, item.Center, item.Radius));
+            if (!Visible(item, view, frustum, CullScale))
+            {
+                if (claim) _kinds[item.Kind].ReportTextures(item.Payload, streaming!, 0f);
+                continue;
+            }
+            if (streaming != null) _kinds[item.Kind].ReportTextures(item.Payload, streaming, TextureStreaming.PixelsPerUnit(view, item.Center, item.Radius));
             if (!item.Transparent)
             {
                 _opaque[opaque++] = item;

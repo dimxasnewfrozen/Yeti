@@ -706,7 +706,8 @@ internal static class GltfImporter
         cpu.Model.Materials[j].Pbr = GltfMaterials.Factors(json); // M22 S2: every factor, with or without a texture
         if (!json.TryGetProperty("pbrMetallicRoughness", out var pbr)) return; // raylib reads no maps without it
 
-        if (doc.TextureImage(pbr, "baseColorTexture", decode) is { } albedo) cpu.SetTexture(j, MapAlbedo, albedo, doc.Nearest(pbr, "baseColorTexture"));
+        if (doc.TextureImage(pbr, "baseColorTexture", decode) is { } albedo)
+            cpu.SetTexture(j, MapAlbedo, albedo, doc.Nearest(pbr, "baseColorTexture"), doc.TextureSource(pbr, "baseColorTexture"));
         var baseColor = Document.Floats(pbr, "baseColorFactor", 4, 1.0f);
         maps[MapAlbedo].Color = new Color(ToByte(baseColor[0] * 255), ToByte(baseColor[1] * 255), ToByte(baseColor[2] * 255), ToByte(baseColor[3] * 255));
 
@@ -724,17 +725,22 @@ internal static class GltfImporter
                     roughness[p * 4 + 3] = metallic[p * 4 + 3] = 255;
                 }
                 var nearest = doc.Nearest(pbr, "metallicRoughnessTexture");
-                cpu.SetTexture(j, MapRoughness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, roughness), nearest);
-                cpu.SetTexture(j, MapMetalness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, metallic), nearest);
+                cpu.SetTexture(j, MapRoughness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, roughness), nearest,
+                    doc.TextureSource(pbr, "metallicRoughnessTexture", ImageChannel.Green));
+                cpu.SetTexture(j, MapMetalness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, metallic), nearest,
+                    doc.TextureSource(pbr, "metallicRoughnessTexture", ImageChannel.Blue));
             }
             maps[MapRoughness].Value = Document.Float(pbr, "roughnessFactor", 1.0f);
             maps[MapMetalness].Value = Document.Float(pbr, "metallicFactor", 1.0f);
         }
-        if (doc.TextureImage(json, "normalTexture", decode) is { } normal) cpu.SetTexture(j, MapNormal, normal, doc.Nearest(json, "normalTexture"));
-        if (doc.TextureImage(json, "occlusionTexture", decode) is { } occlusion) cpu.SetTexture(j, MapOcclusion, occlusion, doc.Nearest(json, "occlusionTexture"));
+        if (doc.TextureImage(json, "normalTexture", decode) is { } normal)
+            cpu.SetTexture(j, MapNormal, normal, doc.Nearest(json, "normalTexture"), doc.TextureSource(json, "normalTexture"));
+        if (doc.TextureImage(json, "occlusionTexture", decode) is { } occlusion)
+            cpu.SetTexture(j, MapOcclusion, occlusion, doc.Nearest(json, "occlusionTexture"), doc.TextureSource(json, "occlusionTexture"));
         if (json.TryGetProperty("emissiveTexture", out var emissiveTexture) && Document.HasTexture(emissiveTexture))
         {
-            if (doc.TextureImage(json, "emissiveTexture", decode) is { } emissive) cpu.SetTexture(j, MapEmission, emissive, doc.Nearest(json, "emissiveTexture"));
+            if (doc.TextureImage(json, "emissiveTexture", decode) is { } emissive)
+                cpu.SetTexture(j, MapEmission, emissive, doc.Nearest(json, "emissiveTexture"), doc.TextureSource(json, "emissiveTexture"));
             var factor = Document.Floats(json, "emissiveFactor", 3, 0.0f);
             maps[MapEmission].Color = new Color(ToByte(factor[0] * 255), ToByte(factor[1] * 255), ToByte(factor[2] * 255), 255);
         }
@@ -927,7 +933,19 @@ internal static class GltfImporter
                 var missing = side.Missing.Count > 0 ? $" Missing: {string.Join(", ", side.Missing)}." : "";
                 throw new InvalidDataException($"Could not load glTF '{name}': {e.Message}{missing}", e);
             }
-            return new Document(root, gltf);
+            return new Document(root, gltf) { _side = side, _file = name, _binary = BinaryStart(file) };
+        }
+
+        private SideFiles? _side;
+        private string _file = "";
+        private long _binary; // where a GLB's binary chunk's data starts; 0 without one
+
+        /// <summary>The offset of a GLB's binary chunk's data (header, JSON chunk, the chunk's own 8-byte header), or 0.</summary>
+        private static long BinaryStart(byte[] file)
+        {
+            if (file.Length < 20 || BinaryPrimitives.ReadUInt32LittleEndian(file) != 0x46546C67) return 0;
+            var start = 20L + BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(12)) + 8;
+            return start <= file.Length ? start : 0;
         }
 
         /// <summary>
@@ -1144,6 +1162,36 @@ internal static class GltfImporter
             var content = _gltf.LogicalImages[source].Content;
             if (content.IsEmpty) return null;
             return decode(content.Content.Span, extension);
+        }
+
+        /// <summary>
+        /// Where <see cref="TextureImage"/>'s image can be read again (M24 A7, texture streaming): a side file, or a byte
+        /// range of the GLB or a side buffer. Null for data URIs, staged files and anything unusual: those load whole.
+        /// </summary>
+        public ImageSource? TextureSource(JsonElement owner, string property, ImageChannel channel = ImageChannel.All)
+        {
+            var info = owner.GetProperty(property);
+            var json = Array("images")[Int(Array("textures")[Int(info.GetProperty("index"), "texture index")].GetProperty("source"), "texture source")];
+            if (json.TryGetProperty("uri", out var uri) && uri.GetString() is { } u)
+            {
+                if (u.StartsWith("data:", StringComparison.Ordinal) || u.LastIndexOf('.') is var dot && dot < 0) return null;
+                return _side?.PathOf(u) is { } path ? new ImageSource(path, 0, -1, u[dot..], channel) : null;
+            }
+            if (!json.TryGetProperty("bufferView", out var bv)) return null;
+            var extension = json.TryGetProperty("mimeType", out var mt) && mt.GetString()?.EndsWith("jpeg", StringComparison.Ordinal) == true ? ".jpg" : ".png";
+            var views = Array("bufferViews");
+            var buffers = Array("buffers");
+            var index = Int(bv, "image's bufferView");
+            if ((uint)index >= (uint)views.Count) return null;
+            var view = views[index];
+            var buffer = view.TryGetProperty("buffer", out var b) ? Int(b, "buffer view's buffer") : -1;
+            var offset = view.TryGetProperty("byteOffset", out var o) ? Int(o, "buffer view's byteOffset") : 0;
+            var length = view.TryGetProperty("byteLength", out var n) ? Int(n, "buffer view's byteLength") : 0;
+            if ((uint)buffer >= (uint)buffers.Count || offset < 0 || length <= 0) return null;
+            if (!buffers[buffer].TryGetProperty("uri", out var file))
+                return buffer == 0 && _binary > 0 && _side?.PathOf(_file) is { } self ? new ImageSource(self, _binary + offset, length, extension, channel) : null;
+            if (file.GetString() is not { } f || f.StartsWith("data:", StringComparison.Ordinal)) return null;
+            return _side?.PathOf(f) is { } side ? new ImageSource(side, offset, length, extension, channel) : null;
         }
 
         /// <summary>A float array property parsed as cgltf does (<c>atof</c> to double, then to float).</summary>

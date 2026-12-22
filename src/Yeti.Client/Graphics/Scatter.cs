@@ -309,6 +309,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
     private Meshes _meshes = null!;
     private Models _models = null!;
     private Textures _textures = null!;
+    private float _detail; // the pixels per unit of the instance being added (texture streaming)
     private Lods _lods = null!;
     private ImpostorRenderer _impostors = null!;
     private LitShader _shader = null!;
@@ -416,6 +417,14 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
         }
     }
 
+    /// <inheritdoc />
+    /// <remarks>Only claims every prototype's textures: <see cref="DrawRun"/> reports the levels it draws, per instance.</remarks>
+    public override void ReportTextures(int payload, TextureStreaming streaming, float pixelsPerUnit)
+    {
+        if (!streaming.Unclaimed) return;
+        foreach (ref readonly var prototype in _fields[Payloads[payload].Field].Prototypes.AsSpan()) LodDraw.Claim(streaming, prototype, _models);
+    }
+
     public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
 
     public override void DrawDepth(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, true);
@@ -452,6 +461,8 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
         var payloads = Payloads;
         ref readonly var frustum = ref _pipeline.Pass.Frustum;
         _batches.Reset();
+        _detail = 0f;
+        var streaming = !depth && _textures.Streaming is { Reporting: true } reporting ? reporting : null; // M24 A7
         var frame = _time.Frame;
         // The occluder fade's step this frame (lit pass only: shadows are kept), and the segments this camera sees.
         var fadeStep = 0;
@@ -496,6 +507,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
                     AddSlot(owner, prototype, levels, atlas, slot, world, 127);
                     continue;
                 }
+                if (streaming != null) _detail = _view.PixelsPerUnit(center, radius) * (instance.Scale > 0 ? instance.Scale : 1f) * field.Scale;
                 byte fade = 0;
                 if (prototype.FadeAsOccluder && _occluders != null)
                 {
@@ -514,6 +526,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
         {
             var batch = _batches[b];
             ref readonly var prototype = ref _fields[batch.Owner >> 16].Prototypes[batch.Owner & 0xFFFF];
+            if (streaming != null) LodDraw.Report(streaming, batch, prototype.Material, prototype.Material.Uniforms, _models, _meshes);
             switch (batch.Type)
             {
                 case LodBatchType.Impostor:
@@ -541,9 +554,9 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
             if (level.Model.IsValid)
             {
                 if (_models.TryGet(level.Model.Id, out var asset))
-                    _batches.Add(owner, LodBatchType.Model, level.Model.Id, slot, null, asset.Transform * world, color);
+                    _batches.Add(owner, LodBatchType.Model, level.Model.Id, slot, null, asset.Transform * world, color, _detail);
             }
-            else if (level.Mesh.IsValid) _batches.Add(owner, LodBatchType.Mesh, level.Mesh.Id, 0, null, world, color);
+            else if (level.Mesh.IsValid) _batches.Add(owner, LodBatchType.Mesh, level.Mesh.Id, 0, null, world, color, _detail);
             return;
         }
         if (slot == levels && atlas != null) _batches.Add(owner, LodBatchType.Impostor, atlas.Id, 0, atlas, world, color);

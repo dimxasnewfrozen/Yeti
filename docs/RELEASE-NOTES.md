@@ -44,8 +44,19 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   animation graphs, event tables) still find the first clip or bone they begin, so older assets keep loading.
   `AnimationTiming.MaxNameLength` now documents that old cut length.
 
+- **Texture streaming keeps unneeded mips for 10 seconds** (`TextureStreaming.EvictAfterSeconds`) while the budget has room,
+  instead of dropping them at once, and picks mips from the meshes' UVs instead of their bounding spheres. Only games
+  that had turned streaming on see a difference.
+
 ### Added
 
+- **Texture streaming for whole scenes** (M24 A7): on native Vulkan `TextureStreaming` now also streams PNG textures with
+  `Trilinear` filtering, terrain layers and glTF models' material maps, with uploads split at the frame cap, new mips
+  fading in, and a budget that softens everything in view evenly. New: `QualityTier.TextureStreaming`,
+  `RenderQuality.TextureStreaming`, the player's `GraphicsSettings.TextureStreaming` and `TextureBudgetMegabytes`, and on
+  `TextureStreaming` `Stats`, `Settled`, `Synchronous`, `Filter`, `EvictAfterSeconds`, `FadeSeconds` and
+  `MaxConcurrentReads`. Still off by default. In a Wildwood playthrough a 64 MiB budget held 308 MiB of textures at the
+  same frame time. See [Streaming](guides/textures-and-import.md#streaming).
 - **Temporal upscaling** (M24, D-078): Yeti's own TAAU. `TemporalAntiAliasing.RenderScale` (per camera; 0 follows
   the quality), `RenderQuality.RenderScale`, `QualityTier.RenderScale` and the player's `GraphicsSettings.RenderScale`
   render the 3D scene below the output size and rebuild it in the TAA resolve; presets `QualityScale` 0.77,

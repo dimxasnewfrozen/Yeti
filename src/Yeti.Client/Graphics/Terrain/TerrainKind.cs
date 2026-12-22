@@ -76,6 +76,9 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         public Vector3 Origin;
         public int Layer;
         public bool ReceiveShadows, CastShadows;
+
+        /// <summary>The pixels per unit its layers were last reported with this frame (texture streaming); -1 for not yet.</summary>
+        public float Reported;
     }
 
     /// <summary>The GPU copy of one <see cref="TerrainData"/> (heights, splat, layer textures), keyed by the data.</summary>
@@ -181,6 +184,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
                         Layer = Math.Clamp(terrain.RenderLayer, 0, 31),
                         ReceiveShadows = terrain.ReceiveShadows,
                         CastShadows = terrain.CastShadows,
+                        Reported = -1f,
                     };
                 }
             }
@@ -211,6 +215,23 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 var payload = AddPayload(new Item { Terrain = index, Chunk = cz * data.ChunksX + cx });
                 queue.Add(Id, payload, layer, (ulong)(uint)index << 32 | (uint)payload, false, center, half.Length(), castShadows);
             }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Only the nearest chunk of a camera matters, so farther ones than the last report are skipped.</remarks>
+    public override void ReportTextures(int payload, TextureStreaming streaming, float pixelsPerUnit)
+    {
+        ref var instance = ref _instances[Payload(payload).Terrain];
+        if (pixelsPerUnit <= instance.Reported) return;
+        instance.Reported = pixelsPerUnit;
+        var gpu = instance.Gpu;
+        var layers = gpu.Data.Layers;
+        for (var i = 0; i < Math.Min(layers.Length, TerrainData.MaxLayers); i++)
+        {
+            var uvPerPixel = pixelsPerUnit > 0f ? 1f / (MathF.Max(layers[i].Tiling, 1e-3f) * pixelsPerUnit) : 0f;
+            streaming.ReportTexture(gpu.Albedo[i], uvPerPixel);
+            if (i < gpu.Normal.Length) streaming.ReportTexture(gpu.Normal[i], uvPerPixel);
+        }
     }
 
     /// <summary>Finds or creates the GPU copy of <paramref name="data"/> and uploads what changed. Null if it can't draw.</summary>
@@ -631,8 +652,11 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
     {
         if (!read) return;
         _bindings[_bindingCount++] = new TextureBinding(unit, texture.IsNull ? GpuInterop.Device.White : texture,
-            tiled ? GpuInterop.Device.GetSampler(GpuInterop.TiledTrilinear) : default);
+            tiled ? GpuInterop.Device.GetSampler(GpuInterop.TiledTrilinear with { MinLod = MinLod(texture) }) : default);
     }
+
+    /// <summary>The finest mip texture streaming lets <paramref name="texture"/> show while new ones fade in (M24 A7).</summary>
+    private static float MinLod(GpuTexture texture) => texture.IsNull ? 0f : GpuInterop.Device.TextureSampler(texture).MinLod;
 
     /// <summary>Binds a layer texture with the repeat, trilinear sampler.</summary>
     private void BindTiled(bool read, int unit, GpuTexture texture) => Bind(read, unit, texture, tiled: true);

@@ -140,6 +140,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
     private Meshes _meshes = null!;
     private Models _models = null!;
     private Textures _textures = null!;
+    private float _pixels, _near; // the camera's pixels per unit a unit away, and its near plane (texture streaming)
     private Lods _lods = null!;
     private Lighting _lighting = null!;
     private ImpostorRenderer _impostors = null!;
@@ -510,12 +511,46 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
 
     public override void BeginView(in CameraView view) => Begin(view);
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// The GPU places the instances, so the nearest one is taken to stand on the ground under the camera: the bounds below
+    /// keep it no farther than half the camera's height over it (slopes), less the plant's own reach. Every mesh level is
+    /// reported that near.
+    /// </remarks>
+    public override void ReportTextures(int payload, TextureStreaming streaming, float pixelsPerUnit)
+    {
+        var state = Payloads[payload].Layer;
+        var ground = state.Terrain is { } terrain ? state.Rules.Origin.Y + terrain.SampleHeight(_eye.X - state.Rules.Origin.X, _eye.Z - state.Rules.Origin.Z) : _eye.Y;
+        for (var p = 0; p < state.ProtoCount; p++)
+        {
+            var proto = state.Protos[p];
+            if (!proto.Valid) continue;
+            ref readonly var prototype = ref proto.Source.Prototype;
+            if (pixelsPerUnit <= 0f)
+            {
+                LodDraw.Claim(streaming, prototype, _models);
+                continue;
+            }
+            var scale = MathF.Max(state.Rules.ScaleMax, 1e-3f);
+            var distance = (_eye.Y - ground) * 0.5f - (proto.Bounds.Center.Length() + proto.Bounds.Radius) * scale;
+            var pixels = MathF.Max(pixelsPerUnit, _orthographic ? _pixels : _pixels / MathF.Max(distance, _near)) * scale;
+            for (var slot = 0; slot < proto.MeshLevels; slot++)
+            {
+                var level = prototype.Lod.GetLevel(slot);
+                if (_models.TryGet(level.Model.Id, out var asset)) streaming.ReportModel(asset, slot, pixels);
+                else if (_meshes.TryGet(level.Mesh.Id, out var mesh, out var bounds)) streaming.ReportMaterial(prototype.Material, mesh, bounds.Radius, pixels);
+            }
+        }
+    }
+
     private void Begin(in CameraView view)
     {
         _camera = view.Entity.Id;
         _eye = view.Position;
         var p = view.Projection;
         _orthographic = p.M44 != 0f;
+        _pixels = p.M22 * view.ViewportHeight * 0.5f;
+        _near = MathF.Max(view.Near, 1e-3f);
         _projScale = MathF.Abs(p.M22) > 0 ? MathF.Abs(p.M22) : 1f;
         _lodBias = (_lods.Bias > 0 ? _lods.Bias : 1f) * (Quality?.LodScale ?? 1f);
     }

@@ -165,7 +165,7 @@ internal static class NativeFormats
         maxAnisotropy = desc.AnisotropyFor(deviceMaxAnisotropy),
         compareEnable = desc.Compare != CompareOp.Always,
         compareOp = Compare(desc.Compare),
-        minLod = 0,
+        minLod = desc.MipFilter != MipFilter.None && float.IsFinite(desc.MinLod) ? Math.Max(0f, desc.MinLod) : 0f,
         maxLod = desc.MipFilter == MipFilter.None ? 0 : 1000,
         borderColor = VkBorderColor.FloatTransparentBlack,
         unnormalizedCoordinates = false,

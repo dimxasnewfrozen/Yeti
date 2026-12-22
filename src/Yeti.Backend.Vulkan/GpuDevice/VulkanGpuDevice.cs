@@ -382,6 +382,10 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     public void UploadCopy(in TextureCopy copy) => RecordCopy(UploadCommands(), copy);
 
     /// <inheritdoc />
+    public void UploadMips(GpuTexture source, int sourceLevel, GpuTexture destination, int destinationLevel, int levels) =>
+        RecordMipCopy(UploadCommands(), source, sourceLevel, destination, destinationLevel, levels);
+
+    /// <inheritdoc />
     public void Destroy(GpuBuffer buffer)
     {
         if (buffer == _defaults || buffer == _heapBuffer) return;

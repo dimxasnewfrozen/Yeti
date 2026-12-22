@@ -171,36 +171,72 @@ takes 4× (BC7, BC5) or 8× (BC4, BC1) the memory. The log says so once per form
 
 ## Streaming
 
-`TextureStreaming` (a client resource) keeps only the mips each texture needs resident, within a memory budget. It is
-**off by default**:
+`TextureStreaming` (a client resource) keeps only the mips each texture needs on the GPU, within a memory budget. It is
+**off by default**. Turn it on before textures load, and give it a budget or leave that to the quality tier:
 
 ```csharp
 var streaming = app.Resources.Get<TextureStreaming>();
-streaming.Enabled = true;            // KTX2 textures with mips loaded from now on stream
+streaming.Enabled = true;
+streaming.BudgetBytes = 256L << 20;   // optional: null follows the quality tier
 ```
 
-- A streamed texture starts with its smallest mips that fit in `StartResidentBytes` (64 KB), read first because KTX2
-  stores small mips first.
-- Each frame, the 3D renderers (meshes, models, terrain, scatter) report how large each texture appears on screen.
-  The streamer promotes the textures that need more detail and, over budget, demotes those with the most to spare.
-  A change re-creates the texture with more or fewer mips, read on a worker, and swaps it in under the same handle.
-- A texture no renderer reports (2D sprites, UI, your own drawing) streams in whole, so nothing it doesn't know about
-  is ever blurred. Add `?stream=false` to a key to opt one texture out.
+### What streams
+
+| | Native Vulkan | SDL3, OpenGL |
+|---|---|---|
+| KTX2 textures with mips | yes | yes |
+| PNG and other images loaded with `TextureFilter.Trilinear` | yes | load whole |
+| Terrain layers | yes | KTX2 only |
+| glTF models' material maps | yes (not images in data URIs) | load whole |
+| OBJ textures, fonts, render targets, created textures, anything without mips | load whole | load whole |
+
+- A streamed texture starts with its smallest mips that fit in `StartResidentBytes`, so something always draws.
+- Every frame the 3D renderers report the textures they draw: how large each mesh is on screen, and how finely its UVs
+  repeat the texture. The streamer reads the missing mips on worker threads, uploads at most `MaxUploadBytesPerFrame`, and
+  swaps the texture in under the same handle. On native Vulkan the new mips fade in.
+- **When the budget is too small**, every texture in view gives up the same number of mips, so the picture gets evenly
+  softer. Mips nothing needs go first. The starting mips always stay, even if they don't fit the budget.
+- **A texture no 3D renderer uses** (UI, a sky, your own drawing) is loaded in full and is the last to lose detail. If your own
+  renderer draws a texture that Yeti's do too, call `streaming.Report(texture, sizeInPixels)` when you draw it.
+- `streaming.Filter = path => !path.Contains("/data/")` loads the files it refuses whole.
+
+**PNG or KTX2?** A KTX2 file's mips are read one by one. A PNG holds a single image, so the whole file is read and
+decoded again whenever its texture gains mips: streaming PNGs **saves GPU memory, not disk reads or decoding**, and a KTX2
+texture is a quarter of the size to begin with. Ship KTX2 where you can ([the publish step](#the-publish-step)).
+
+### Settings
 
 | `TextureStreaming` | Default | |
 |---|---|---|
+| `Enabled` | the quality tier's (`false`) | live on native Vulkan; elsewhere it applies to textures loaded later |
 | `BudgetBytes` | `null`: the quality tier's | the memory streamed textures may use; a value here wins over the tier |
-| `StartResidentBytes` | 64 KB | how much of each texture loads at first |
+| `StartResidentBytes` | 64 KB | how much of each texture loads at first and always stays |
 | `MaxUploadBytesPerFrame` | 8 MB | mip data uploaded per frame |
+| `MaxConcurrentReads` | 4 | textures read and decoded at once |
 | `TexelDensity` | 1 | above 1 asks for sharper textures, below 1 for blurrier |
+| `EvictAfterSeconds` | 10 s | how long unneeded mips stay while the budget has room |
 | `Hysteresis`, `CooldownSeconds` | 1 mip, 1 s | keep textures from thrashing |
+| `FadeSeconds` | 0.25 s | how long new mips fade in (native Vulkan) |
+| `Synchronous` | `false` | finish every change within its frame |
+| `Filter` | none | which files may stream |
 
-**The budget follows the quality tier.** `QualityTier.TextureBudgetBytes` (Low 256 MiB, Medium 512 MiB, High 1 GiB,
-Ultra 2 GiB) goes into `RenderQuality.TextureBudgetBytes`, which the streamer uses while `BudgetBytes` is null; with no
-tiers (no `GraphicsSettingsPlugin`), the budget is `TextureStreaming.DefaultBudgetBytes`, 512 MiB.
-`EffectiveBudgetBytes` is what is in force. See [Settings and rebinding](settings-and-rebinding.md) for the tiers.
+**Tiers and players.** `QualityTier.TextureStreaming` (false in every default tier) and `QualityTier.TextureBudgetBytes` (Low
+256 MiB, Medium 512 MiB, High 1 GiB, Ultra 2 GiB) apply until the game sets `Enabled` or `BudgetBytes`; the player's
+`GraphicsSettings.TextureStreaming` and `TextureBudgetMegabytes` win over both. Without tiers (no `GraphicsSettingsPlugin`)
+the budget is `TextureStreaming.DefaultBudgetBytes`, 512 MiB. `EffectiveBudgetBytes` is what is in force. See
+[Settings and rebinding](settings-and-rebinding.md).
 
-The editor's Stats panel shows resident bytes, the budget and the textures waiting.
+**Stats.** `streaming.Stats` has the resident, wanted, full and budget bytes, the pending changes and `Bias`, the mips taken
+off everything in view. A bias that stays above 0 means the budget is too small for the scene.
+
+**Screenshots and tests.** Files arrive when the disk delivers them, so two runs differ for a moment. Set
+`Synchronous = true` for captures: frame N then always shows the same textures. Or wait until `Settled` is true.
+
+**Reflection probes and impostors** draw the scene once and keep the result, so with streaming on they are drawn a second
+time when the mips they showed have arrived.
+
+To try streaming on a game without changing it, set `YETI_DEBUG_TEXTURE_STREAMING` to a list of `on`, `off`, a budget in
+MiB, `sync` and `log` (stats every second), for example `on,128,log`.
 
 ## Anisotropic filtering
 

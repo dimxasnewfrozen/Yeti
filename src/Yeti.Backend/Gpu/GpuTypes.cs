@@ -327,10 +327,14 @@ internal enum CompareOp
 /// jitter averages the extra detail). Honoured with mipmaps (<see cref="UsesMipLodBias"/>), clamped to
 /// ±<see cref="MaxMipLodBias"/> and to the device's limit; GL ignores it.
 /// </param>
+/// <param name="MinLod">
+/// The finest mip level sampled, after the bias (0: all; M24 A7, texture streaming fades new mips in with it). The native
+/// Vulkan backend honours it with mipmaps; SDL3 and GL ignore it, and streaming never sets it there.
+/// </param>
 internal readonly record struct SamplerDesc(
     Filter MinFilter = Filter.Linear, Filter MagFilter = Filter.Linear, MipFilter MipFilter = MipFilter.None,
     WrapMode WrapU = WrapMode.Repeat, WrapMode WrapV = WrapMode.Repeat, CompareOp Compare = CompareOp.Always, int MaxAnisotropy = 1,
-    float MipLodBias = 0f)
+    float MipLodBias = 0f, float MinLod = 0f)
 {
     /// <summary>The largest mip bias a sampler asks for, either way: 4 levels.</summary>
     public const float MaxMipLodBias = 4f;

@@ -105,6 +105,15 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
             Vector3.Transform(bounds.Center, m), bounds.Radius * BoundsSlack * RenderQueue3D.MaxScale(m), r.CastShadows);
     }
 
+    /// <inheritdoc />
+    public override void ReportTextures(int payload, TextureStreaming streaming, float pixelsPerUnit)
+    {
+        ref readonly var p = ref Payloads[payload];
+        if (!_models.TryGet(p.Model, out var asset)) return;
+        streaming.ReportModel(asset, -1, pixelsPerUnit * ModelRendererKind.Scale(asset, p.Transform));
+        streaming.ReportUniforms(p.Uniforms, pixelsPerUnit > 0f ? 0.5f / (MathF.Max(asset.Bounds.Radius, 1e-6f) * pixelsPerUnit) : 0f);
+    }
+
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
         _shader.MeshDraw.PreviousBones = _gpu?.PreviousHandle ?? default; // M22 S4: last frame's palette for the motion vectors

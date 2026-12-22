@@ -247,7 +247,7 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
     }
 
     /// <inheritdoc />
-    public ModelData ImportModel(AssetLoadContext context, string? stagedPath, IGpuDevice device)
+    public ModelData ImportModel(AssetLoadContext context, string? stagedPath, IGpuDevice device, int startBytes = 0)
     {
         RlModel native;
         IReadOnlyList<string> missing = []; // only a routed load records missing files

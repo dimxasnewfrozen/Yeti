@@ -513,6 +513,42 @@ internal sealed unsafe partial class VulkanGpuDevice
         Dependency(cmd, images, 2);
     }
 
+    /// <summary>Copies whole mip levels between two textures of one format, block-compressed ones included (M24 A7).</summary>
+    private void RecordMipCopy(VkCommandBuffer cmd, GpuTexture from, int sourceLevel, GpuTexture to, int destinationLevel, int levels)
+    {
+        var source = _textures.Get(from.Value);
+        var destination = _textures.Get(to.Value);
+        if (source.Desc.Is3D || destination.Desc.Is3D || Math.Max(1, source.Desc.SampleCount) > 1 || Math.Max(1, destination.Desc.SampleCount) > 1)
+            throw new ArgumentException("UploadMips copies 2D, single-sample textures.", nameof(from));
+        if (source.Format != destination.Format)
+            throw new ArgumentException($"UploadMips between {source.Desc.Format} and {destination.Desc.Format}: the formats must match.", nameof(to));
+        if (levels <= 0) return;
+        if (sourceLevel < 0 || destinationLevel < 0 || sourceLevel + levels > Math.Max(1, source.Desc.MipLevels) || destinationLevel + levels > Math.Max(1, destination.Desc.MipLevels))
+            throw new ArgumentOutOfRangeException(nameof(levels), $"{levels} levels from {sourceLevel} to {destinationLevel}: outside the textures' chains.");
+        var regions = stackalloc VkImageCopy[32];
+        for (var i = 0; i < levels; i++)
+        {
+            var (w, h) = TextureFormats.LevelSize(source.Desc.Width, source.Desc.Height, sourceLevel + i);
+            if ((w, h) != TextureFormats.LevelSize(destination.Desc.Width, destination.Desc.Height, destinationLevel + i))
+                throw new ArgumentException($"UploadMips: source level {sourceLevel + i} is {w}x{h}, not the destination level's size.", nameof(to));
+            regions[i] = new VkImageCopy
+            {
+                srcSubresource = new VkImageSubresourceLayers(source.Aspect, (uint)(sourceLevel + i), 0, 1),
+                dstSubresource = new VkImageSubresourceLayers(destination.Aspect, (uint)(destinationLevel + i), 0, 1),
+                extent = new VkExtent3D((uint)w, (uint)h, 1),
+            };
+        }
+        var images = stackalloc VkImageMemoryBarrier2[2];
+        images[0] = ImageBarrier(source, TextureBarriers.Begin(TextureAccess.CopySource, source.Resting));
+        images[1] = ImageBarrier(destination, TextureBarriers.Begin(TextureAccess.CopyDestination, destination.Resting));
+        Dependency(cmd, images, 2);
+        _api.vkCmdCopyImage(cmd, source.Image, TextureBarriers.LayoutFor(TextureAccess.CopySource, source.Resting),
+            destination.Image, TextureBarriers.LayoutFor(TextureAccess.CopyDestination, destination.Resting), (uint)levels, regions);
+        images[0] = ImageBarrier(source, TextureBarriers.End(TextureAccess.CopySource, source.Resting));
+        images[1] = ImageBarrier(destination, TextureBarriers.End(TextureAccess.CopyDestination, destination.Resting));
+        Dependency(cmd, images, 2);
+    }
+
     // ------------------------------------------------------------------ barriers
 
     private const uint QueueFamilyIgnored = ~0u;

@@ -97,7 +97,7 @@ public sealed class ImportProductLoadTests : IDisposable
             window.Opened(new NullWindowSurface(new NullPlatformOptions()), gpu: true);
             var textures = new Textures(window, assets)
             {
-                Streaming = new TextureStreaming(assets, NullLogger.Instance) { Enabled = true, StartResidentBytes = 1024, CooldownSeconds = 0, ReadInline = true },
+                Streaming = new TextureStreaming(assets, NullLogger.Instance) { Enabled = true, StartResidentBytes = 1024, CooldownSeconds = 0, EvictAfterSeconds = 0, LingerSeconds = 0, GraceSeconds = 0, ReadInline = true },
             };
             var texture = textures.Load("gradient.tga.ktx2");
             var small = device.Describe(textures.Handle(texture.Id));

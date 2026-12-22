@@ -177,7 +177,7 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
         var bytes = context.ReadAllBytes();
         var header = Ktx2Header.Parse(bytes, bytes.Length);
         // Streaming (M21 CT4): only the smallest mips that fit its starting budget; the rest stream in later.
-        var top = streaming?.Invoke()?.StartTop(header, GpuInterop.SupportsFormat) ?? 0;
+        var top = streaming?.Invoke()?.StartTop(header, GpuInterop.SupportsFormat, context.Path) ?? 0;
         var levels = PrepareLevels(header, bytes, top, GpuInterop.SupportsFormat);
         var bit = 1 << (int)header.Format;
         if (levels.Decoded && (Interlocked.Or(ref _cpuDecodeWarned, bit) & bit) == 0)
@@ -226,16 +226,25 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
             asset.Handle = CreateFromLevels(levels, filter, context.Path);
             var header = asset.Ktx!;
             asset.Gpu = new TextureView(asset.Handle, header.Width, header.Height); // the file's size, whatever mips are resident
-            if (header.Levels.Count > 1 && streaming?.Invoke() is { Enabled: true } s) s.Loaded(asset, context.Path);
+            if (header.Levels.Count > 1) streaming?.Invoke()?.Loaded(asset, context.Path);
             return true;
         }
         var imageFilter = filterFor(AssetServer.ToKey(context.Path));
         var image = asset.Cpu ?? throw new InvalidOperationException($"'{context.Path}' has no decoded image.");
         asset.Cpu = null;
-        asset.Handle = imageFilter == TextureFilter.Trilinear && image.Format == TextureFormat.Rgba8
-            ? CreateMipmapped(image, context.Path)
+        var mipmapped = imageFilter == TextureFilter.Trilinear && image.Format == TextureFormat.Rgba8 && Math.Max(image.Width, image.Height) > 1;
+        // M24 A7: with streaming, only the smallest mips (made on the CPU); the rest stream in later.
+        asset.TopLevel = mipmapped ? streaming?.Invoke()?.StartTop(image.Width, image.Height, context.Path) ?? 0 : 0;
+        if (asset.TopLevel > 0)
+        {
+            var (w, h) = TextureFormats.LevelSize(image.Width, image.Height, asset.TopLevel);
+            var data = MipChain.Build(image, asset.TopLevel, MipChain.Levels(image.Width, image.Height) - asset.TopLevel);
+            asset.Handle = CreateFromLevels(new TextureLevels(image.Format, w, h, data, false), TextureFilter.Trilinear, context.Path);
+        }
+        else asset.Handle = mipmapped ? CreateMipmapped(image, context.Path)
             : GpuInterop.CreateTexture(image, GpuInterop.WithFilter(new SamplerDesc(), imageFilter, 1), context.Path);
         asset.Gpu = new TextureView(asset.Handle, image.Width, image.Height);
+        if (mipmapped) streaming?.Invoke()?.Loaded(asset, context.Path);
         return true;
     }
 
@@ -589,6 +598,7 @@ public sealed class Textures
         {
             asset.Handle = copy;
             asset.Gpu = replaced;
+            if (desc.Format == TextureFormat.Rgba8 && asset.Ktx == null && _assets.GetPath(id) is { } key) Streaming?.Loaded(asset, _assets.ResolvePath(key)); // M24 A7: it has mips to stream now
         }
         else _created[-id] = replaced;
         GpuInterop.Destroy(handle);

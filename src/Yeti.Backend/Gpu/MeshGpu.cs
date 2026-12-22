@@ -25,6 +25,9 @@ internal sealed class MeshGpu
     /// <summary>The index type: 16-bit for raylib's meshes, 32-bit for meshes of more than 65,535 vertices (S7a).</summary>
     public IndexFormat IndexFormat = IndexFormat.UInt16;
 
+    /// <summary>How densely the mesh's UVs pack a texture (M24 A7, texture streaming: the client measures it when it first needs it); NaN until then, 0 without usable UVs.</summary>
+    public float UvDensity = float.NaN;
+
     private VertexLayout? _layout, _instanced, _skinned, _skinnedInstanced;
 
     /// <summary>The per-instance stream after a mesh's streams: the model matrix at 10..13, the tint at 14, the bone offset at 15.</summary>

@@ -90,6 +90,19 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows); // HideShadow per camera
     }
 
+    /// <inheritdoc />
+    public override void ReportTextures(int payload, TextureStreaming streaming, float pixelsPerUnit)
+    {
+        ref readonly var p = ref Payloads[payload];
+        if (!_models.TryGet(p.Model, out var asset)) return;
+        streaming.ReportModel(asset, 0, pixelsPerUnit * Scale(asset, p.Transform));
+        streaming.ReportUniforms(p.Uniforms, pixelsPerUnit > 0f ? 0.5f / (MathF.Max(asset.Bounds.Radius, 1e-6f) * pixelsPerUnit) : 0f);
+    }
+
+    /// <summary>How much an entity scales its model, from its <paramref name="world"/> (the model's own transform included).</summary>
+    internal static float Scale(ModelAsset asset, in Matrix4x4 world) =>
+        RenderQueue3D.MaxScale(world) / MathF.Max(1e-6f, RenderQueue3D.MaxScale(asset.Transform));
+
     /// <summary>The occluder fade the current camera applies to a payload.</summary>
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 

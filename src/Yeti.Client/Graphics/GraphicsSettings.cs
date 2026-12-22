@@ -76,6 +76,18 @@ public sealed class GraphicsSettings
     /// </summary>
     public float? RenderScale;
 
+    /// <summary>
+    /// Whether textures stream (<see cref="Graphics.TextureStreaming"/>, M24); null: the game's choice, or the quality tier's
+    /// <see cref="QualityTier.TextureStreaming"/>. Applied live on native Vulkan.
+    /// </summary>
+    public bool? TextureStreaming;
+
+    /// <summary>
+    /// The texture streaming budget in MiB (<see cref="Graphics.TextureStreaming.EffectiveBudgetBytes"/>); null: the game's
+    /// own, or the quality tier's <see cref="QualityTier.TextureBudgetBytes"/>. Applied live.
+    /// </summary>
+    public int? TextureBudgetMegabytes;
+
     /// <summary>A backend registered in <see cref="ClientBackends"/> (<c>"vulkan"</c>, <c>"sdl3"</c>, <c>"raylib"</c>); null: the game's own. Applies at the next launch.</summary>
     public string? Backend;
 
@@ -237,8 +249,15 @@ public sealed record QualityTier(string Name)
     public float FoliageDistance { get; init; } = 1;
 
     /// <summary>
-    /// The memory budget of <see cref="TextureStreaming"/>, in bytes, unless the game sets
-    /// <see cref="TextureStreaming.BudgetBytes"/> itself. Default 1 GiB (the default tiers: 256 MiB Low, 512 MiB Medium,
+    /// Whether textures stream (<see cref="Graphics.TextureStreaming"/>, M24) unless the game sets
+    /// <see cref="Graphics.TextureStreaming.Enabled"/> or the player <see cref="GraphicsSettings.TextureStreaming"/>. Default false, in
+    /// every default tier.
+    /// </summary>
+    public bool TextureStreaming { get; init; }
+
+    /// <summary>
+    /// The memory budget of <see cref="Graphics.TextureStreaming"/>, in bytes, unless the game sets
+    /// <see cref="Graphics.TextureStreaming.BudgetBytes"/> itself. Default 1 GiB (the default tiers: 256 MiB Low, 512 MiB Medium,
     /// 1 GiB High, 2 GiB Ultra).
     /// </summary>
     public long TextureBudgetBytes { get; init; } = 1L << 30;
@@ -354,6 +373,13 @@ public sealed class QualityTiers
     /// </summary>
     internal float? RenderScaleOverride { get; set; }
 
+    /// <summary>
+    /// The player's texture streaming and budget (<see cref="GraphicsSettings.TextureStreaming"/>,
+    /// <see cref="GraphicsSettings.TextureBudgetMegabytes"/>), which <see cref="Set"/> passes on; null leaves the game's or
+    /// the tier's. Set by <see cref="GraphicsSettingsPlugin"/>.
+    /// </summary>
+    internal (bool? Enabled, int? Megabytes) TextureStreamingOverride { get; set; }
+
     /// <summary>Raised after <see cref="Set"/> changes the tier.</summary>
     public event Action<QualityTier>? Changed;
 
@@ -382,6 +408,11 @@ public sealed class QualityTiers
         _quality?.Apply(tier);
         if (_quality != null && AnisotropyOverride is { } anisotropy) _quality.Anisotropy = anisotropy;
         if (_quality != null && RenderScaleOverride is { } renderScale) _quality.RenderScale = renderScale;
+        if (_quality != null)
+        {
+            _quality.PlayerTextureStreaming = TextureStreamingOverride.Enabled;
+            _quality.PlayerTextureBudgetBytes = TextureStreamingOverride.Megabytes is { } mib and > 0 ? (long)mib << 20 : null;
+        }
         if (_app != null) tier.Apply?.Invoke(_app);
         if (changed) Changed?.Invoke(tier);
         return found;
@@ -498,7 +529,16 @@ public sealed class RenderQuality
     /// <summary>Multiplies foliage rings and draw distances. Default 1.</summary>
     public float FoliageDistance { get; set; } = 1;
 
-    /// <summary>The texture memory budget in bytes, which <see cref="TextureStreaming"/> follows. Default no limit (streaming then uses its own 512 MiB).</summary>
+    /// <summary>Whether textures stream, unless the game sets <see cref="Graphics.TextureStreaming.Enabled"/> itself. Default false.</summary>
+    public bool TextureStreaming { get; set; }
+
+    /// <summary>The player's choices (<see cref="GraphicsSettings.TextureStreaming"/>, <see cref="GraphicsSettings.TextureBudgetMegabytes"/>), which win over the game's; null for none. Set by <see cref="QualityTiers.Set"/>.</summary>
+    internal bool? PlayerTextureStreaming { get; set; }
+
+    /// <inheritdoc cref="PlayerTextureStreaming" />
+    internal long? PlayerTextureBudgetBytes { get; set; }
+
+    /// <summary>The texture memory budget in bytes, which <see cref="Graphics.TextureStreaming"/> follows. Default no limit (streaming then uses its own 512 MiB).</summary>
     public long TextureBudgetBytes { get; set; } = long.MaxValue;
 
     /// <summary>The anisotropy <see cref="Anisotropy"/> and <see cref="QualityTier.Anisotropy"/> start at: 8.</summary>
@@ -559,6 +599,7 @@ public sealed class RenderQuality
         MaxGpuFoliageInstances = tier.GpuFoliageInstances;
         FoliageDensity = tier.FoliageDensity;
         FoliageDistance = tier.FoliageDistance;
+        TextureStreaming = tier.TextureStreaming;
         TextureBudgetBytes = tier.TextureBudgetBytes;
         Anisotropy = tier.Anisotropy;
         RenderScale = tier.RenderScale;
@@ -578,6 +619,7 @@ public sealed class RenderQuality
         MaxGpuParticles = int.MaxValue;
         MaxGpuFoliageInstances = int.MaxValue;
         FoliageDensity = FoliageDistance = 1;
+        TextureStreaming = false;
         TextureBudgetBytes = long.MaxValue;
         Anisotropy = DefaultAnisotropy;
         RenderScale = 1f;

@@ -24,7 +24,7 @@ public sealed class TextureStreamingTests : IDisposable
         int hysteresis = 1, double cooldown = 0)
     {
         var changes = new List<StreamingPlanner.Change>();
-        planner.Plan(now, budget, upload, hysteresis, cooldown, changes);
+        planner.Plan(now, new StreamingPlanner.Limits(budget, upload, hysteresis, cooldown), changes);
         return changes;
     }
 
@@ -160,7 +160,7 @@ public sealed class TextureStreamingTests : IDisposable
             var window = new Window("t", 64, 64);
             window.Opened(new NullWindowSurface(new NullPlatformOptions()), gpu: true);
             var textures = new Textures(window, assets);
-            var streaming = new TextureStreaming(assets, NullLogger.Instance) { Enabled = true, StartResidentBytes = 64, CooldownSeconds = 0, ReadInline = true };
+            var streaming = new TextureStreaming(assets, NullLogger.Instance) { Enabled = true, StartResidentBytes = 64, CooldownSeconds = 0, EvictAfterSeconds = 0, LingerSeconds = 0, GraceSeconds = 0, ReadInline = true };
             textures.Streaming = streaming;
 
             var rock = textures.Load("rock.ktx2");
@@ -232,7 +232,7 @@ public sealed class TextureStreamingTests : IDisposable
             using var assets = new AssetServer(config);
             var window = new Window("t", 64, 64);
             window.Opened(new NullWindowSurface(new NullPlatformOptions()), gpu: true);
-            var streaming = new TextureStreaming(assets, NullLogger.Instance) { Enabled = true, StartResidentBytes = 64, CooldownSeconds = 0, ReadInline = true };
+            var streaming = new TextureStreaming(assets, NullLogger.Instance) { Enabled = true, StartResidentBytes = 64, CooldownSeconds = 0, EvictAfterSeconds = 0, LingerSeconds = 0, GraceSeconds = 0, ReadInline = true };
             var textures = new Textures(window, assets) { Streaming = streaming };
             var rock = textures.Load("rock.ktx2");
             streaming.Update(1);

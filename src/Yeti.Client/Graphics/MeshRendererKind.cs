@@ -87,7 +87,12 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     }
 
     /// <inheritdoc />
-    public override int StreamedTexture(int payload) => Payloads[payload].Material.Texture.Id;
+    public override void ReportTextures(int payload, TextureStreaming streaming, float pixelsPerUnit)
+    {
+        ref readonly var p = ref Payloads[payload];
+        if (_meshes.TryGet(p.Mesh, out var mesh, out var bounds))
+            streaming.ReportMaterial(p.Material, mesh, bounds.Radius, pixelsPerUnit > 0f ? pixelsPerUnit * RenderQueue3D.MaxScale(p.Transform) : 0f);
+    }
 
     /// <inheritdoc />
     public override void CollectRayTracing(int payload, RayTracingScene scene)
