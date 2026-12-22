@@ -474,6 +474,12 @@ Rework the Forest sample so it models a real team's workflow on Yeti. Engineers 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
 
+## M23b follow-ups
+- [ ] **Rare crash on exit (NVIDIA):** about 2 in 80 sample runs on 2026-12-22 ended with an access violation in `nvoglv64.dll_unloaded` (NVIDIA's GL/Vulkan driver), after the frame and screenshot were done. A driver thread outlives the driver DLL when SDL or the Vulkan loader unloads it at shutdown. Not reproduced in 20 targeted runs; not yet checked on `main`. Options: wait for the device to be idle and destroy everything before the window, or pin the driver module until the process exits.
+- [ ] **SDL3 shader validation error from before M23b:** `particles_prefix.comp`'s `shared uint sums[256]` hits `VUID-StandaloneSpirv-None-10684` on SDL3. `SpirvLayout.Fix` runs only on the native compile path, not on the SDL3 seed.
+- [ ] **GI look under canopy:** the Forest woods are darker with GI because the trees block about half the sky (D-077 B7a). Needs scene tuning, e.g. auto-exposure or a character fill light. The terrain is white to probe rays (needs per-layer average colours).
+- [ ] **D32F camera depth:** reverse-Z with the infinite far plane gains no precision while depth stays 24-bit (D-077 B5c part 3).
+
 ## M22 follow-ups
 - [ ] **Grass shimmer:** thin blades alias in motion, and TAA only partly resolves them (found in the Showcase tour recording, 2026-12-20).
   - **GTAO part fixed (2026-12-21):** most of the flicker on a still camera was the occlusion, which was recomputed after TAA from each frame's jittered depth. It is now averaged over `AmbientOcclusion.TemporalFrames` (default 8) along the motion vectors (D-076 GTAO flicker addendum). In the Showcase's dawn meadow, the pixels changing by more than 20 luma between still frames went from 3.15 % to 0.09 %.
