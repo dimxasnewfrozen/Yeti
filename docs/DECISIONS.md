@@ -1590,3 +1590,7 @@ The human wants raylib removed and native Vulkan as the only renderer, to cut co
   - A `PostProcess` on the settings entity is the default for 3D cameras without their own.
   - Inspector metadata is attributes in Core (`[Range]`, `[Unit]`, `[Step]`, `[Header]`, `[ShowIf]`, `[Tooltip]`); help text comes from XML docs by default.
   - JPEG decoding is one vendored file from StbImageSharp (public domain or MIT), not a package. TGA and HDR are refused with a clear message.
+- **Step 2, reusable pieces:**
+  - **Materials** are `.material.json` data assets. `Material.Shared` points at one, and `Material.Overrides` names the values an object keeps. Renderers resolve them as they gather, so file edits show at once and batching compares resolved values.
+  - **Prefab overrides** (`docs/design/prefab-overrides.md`): `SceneOverrides` on the instance root stores only differences, keyed by file id. The editor finds them by comparing with a clean spawn after each edit, not command by command, so every tool works on prefab parts. An override whose target is gone is kept and reported.
+  - The 5 FPS seen in step 1's screenshots couldn't be reproduced: the same scene runs at 75–110 FPS on native Vulkan in Debug.
