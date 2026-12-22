@@ -60,7 +60,10 @@ hut, the green tint near grass-covered ground. It works like DDGI (dynamic diffu
   back on the other and start again.
 - Every frame each probe traces `RaysPerProbe` rays through the scene. A hit is lit by the sun (shadowed by a second ray),
   plus the probes' own light from the last frame, which gives more than one bounce over time (`MultiBounce`), plus the
-  colour its material emits (`Emission`). A ray that hits nothing brings back the sky.
+  colour its material emits (`Emission`). A ray that hits nothing brings back the sky's light from that direction (the
+  image-based sky, lightly blurred, or the hemispheric ambient), so in the open the probes give what the usual ambient
+  gives: within about 3 % in the Forest at dawn. Alpha-tested surfaces such as leaf cards block a ray only where their
+  texture is solid, as in the raster.
 - A quarter of each probe's rays (16 of the default 64) are **fixed**: they go the same way every frame and only look
   about a cell far. They don't feed the probe's light. They tell whether the probe is stuck inside geometry or close to
   a surface (**relocation** moves it, up to `MaxProbeOffset` of the spacing), and whether any surface is near enough to
@@ -71,6 +74,13 @@ hut, the green tint near grass-covered ground. It works like DDGI (dynamic diffu
 - PBR surfaces in the built-in lit and terrain shaders take their diffuse ambient from the eight probes around them,
   weighted by distance, by which side of the surface they are on, and by whether they can see it. Near the edge of the
   box the probes fade out, and the usual ambient takes over.
+- The reflected (specular) ambient still comes from the sky's image-based light, so it is darkened by how much of the
+  sky the probes see there (`SpecularOcclusion`): rough reflections and grazing angles by as much as the diffuse light,
+  a mirror seen head-on less. Reflection probes' captures, ray-traced and screen-space reflections already see the scene
+  and aren't darkened. Without this, a surface under trees keeps the open sky's sheen over its darker diffuse light and
+  looks grey.
+- Screen-space or ray-traced ambient occlusion still multiplies the image. Its radius (0.6 m by default) is small next to
+  the probes' spacing, so it adds the contact shadows the probes can't resolve rather than darkening the same thing twice.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -91,9 +101,10 @@ hut, the green tint near grass-covered ground. It works like DDGI (dynamic diffu
 | `BackfaceThreshold` | 0.25 | The share of fixed rays that must hit back faces for a probe to count as inside geometry (0 to 1). |
 | `UpdatePeriod` | 1 | Every how many frames each probe updates (1 to 8). At 2, half the probes update each frame (interleaved): the rays and the update cost about half, and the light follows changes twice as slowly. Probes that wrap around as the box moves update at once. |
 | `Emission` | true | Whether a ray's hit adds its material's emitted colour (`EmissiveColor` times `EmissiveIntensity`, or a model's emissive factor; emission maps aren't read). |
+| `SpecularOcclusion` | 1 | How much the probes darken the sky's share of the reflected ambient (0 to 1). 0 keeps the sky's reflections everywhere. |
 
-**What doesn't change:** reflections and other specular light, the Classic lighting model, grass, impostors and custom
-shaders. Point and spot lights don't light the probes (only the sun, the sky and emissive surfaces do), and grass,
+**What doesn't change:** the Classic lighting model, grass, impostors and custom shaders, and specular light other than
+the sky's reflected ambient. Point and spot lights don't light the probes (only the sun, the sky and emissive surfaces do), and grass,
 particles and skinned models don't block their rays.
 
 **Known limits:**
@@ -112,6 +123,16 @@ particles and skinned models don't block their rays.
   in brightness at a distance.
 - **Lag:** with the default hysteresis the light takes about half a second to follow a sudden change, such as a door
   opening or the sun jumping.
+- **Under trees it is darker than the usual ambient, and that is mostly right.** The usual ambient lights every surface
+  with the open sky; the probes see the canopy. In the Forest at dawn, shaded ground under the trees gets about 0.7 of
+  the image-based ambient and the robot about 0.4, and a brute-force check (rays from each pixel, lit the same way)
+  agrees within 5 % on the ground (the probes are brighter than it on the robot). If a scene was tuned with the usual
+  ambient, raise `Intensity` or the ambient for the look you want. Leaves don't let light through, as in the raster.
+- **Terrain is white to the rays:** a terrain's ray-tracing geometry has no colour yet, so light bouncing off the ground
+  is brighter and less green than the ground looks (about +20 % on the Forest's robot against a grass colour).
+- **Probes below the ground:** the box is centred on the camera, so with a third-person camera close to the ground its
+  lower probes are under the terrain. They are turned off (the terrain's back faces count as inside), so they cost only
+  their fixed rays. Set `Anchor` to keep more of the box above the ground.
 
 ## What is in the scene
 
