@@ -56,8 +56,10 @@ internal static class Foliage
         var crown = ScatterPrototype.ForMesh(Crown(meshes), new Material(new Color(46, 84, 50)) { Roughness = 0.9f }, "crown");
         trunk.DrawDistance = crown.DrawDistance = 420f;
         trunk.FadeDistance = crown.FadeDistance = 40f;
-        foreach (var (name, prototype) in new[] { ("Tree trunks", trunk), ("Tree crowns", crown) })
-            state.Layers.Add(Layer(app, valley, name, new FoliageLayer(treeRules, new FoliagePrototype(prototype) { Stiffness = 12f, BendHeight = 10f })
+        // M24 A3: the crowns' branches bend and their leaves flutter in the world wind (Wind), on top of the trees' sway.
+        var crownWind = new WindResponse(0f, branch: 0.12f, flutter: 0.04f);
+        foreach (var (name, prototype, wind) in new[] { ("Tree trunks", trunk, default(WindResponse)), ("Tree crowns", crown, crownWind) })
+            state.Layers.Add(Layer(app, valley, name, new FoliageLayer(treeRules, new FoliagePrototype(prototype) { Stiffness = 12f, BendHeight = 10f, Wind = wind })
             {
                 Seed = 22, TileSize = 32f, CastShadows = true, Placement = FoliagePlacement.Auto, ExclusionGroup = 1,
             }));

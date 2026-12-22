@@ -775,6 +775,16 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
     /// <summary>Draws one slot of a prototype: a mesh level, a model level or the impostor, from CPU instances or a GPU list.</summary>
     private void DrawSlot(FoliageProto proto, int slot, bool depth, ReadOnlySpan<InstanceData> items, in IndirectInstances indirect, bool gpu, ImpostorAtlas? atlas)
     {
+        // M24 A3: the prototype's branch bend and leaf flutter in the world wind (its trunk is the foliage bend).
+        var wind = proto.Source.Wind;
+        wind.Trunk = 0f;
+        var windy = slot < proto.MeshLevels && _shader.MeshDraw.BeginWind(wind, proto.BendHeight);
+        DrawSlotLevel(proto, slot, depth, items, indirect, gpu, atlas);
+        if (windy) _shader.MeshDraw.WindResponse = Vector4.Zero;
+    }
+
+    private void DrawSlotLevel(FoliageProto proto, int slot, bool depth, ReadOnlySpan<InstanceData> items, in IndirectInstances indirect, bool gpu, ImpostorAtlas? atlas)
+    {
         if (!gpu && items.IsEmpty) return;
         ref readonly var prototype = ref proto.Prototype;
         if (slot < proto.MeshLevels)

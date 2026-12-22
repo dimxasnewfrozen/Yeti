@@ -188,6 +188,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimationHitboxSystem(animators, app.Resources), SystemOrder.Late + 5);
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Quality = quality, Streaming = streaming };
+        // M24 A3 (D-078): the world wind for surfaces with a WindResponse (native Vulkan's v2 draws).
+        renderer3D.Wind = app.Resources.GetOrInsert(() => new Wind());
+        renderer3D.Clock = app.Time;
         // M23b B1 (D-077): the ray-tracing scene (off by default; native Vulkan with ray queries).
         var rayTracing = app.Resources.GetOrInsert(() => new RayTracing());
         if (Environment.GetEnvironmentVariable(RayTracing.EnableVariable) == "1") rayTracing.Mode = RayTracingMode.Auto; // an A/B switch

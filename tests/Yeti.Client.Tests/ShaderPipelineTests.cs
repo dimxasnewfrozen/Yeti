@@ -398,7 +398,9 @@ public class ShaderPipelineTests
     /// specular occlusion (and <c>yetiEnvSkyShare</c>); GL's text changes, its output doesn't. Updated for M24 A1: yeti_lighting.glsl
     /// gained <c>yetiShadePbrFoliage</c> (yetiShadePbr calls it with no translucency and no foliage), lit.frag its coverage
     /// modes (behind <c>#ifdef YETI_V2</c>) and translucency (a zero constant on GL, which has no <c>YETI_CLUSTERS</c>), and
-    /// foliage.vert the blade width; GL's text changes, its output doesn't.
+    /// foliage.vert the blade width; GL's text changes, its output doesn't. Updated for M24 A3: lit.vert and shadow.vert
+    /// gained the wind (yeti_wind.glsl and its use, all behind <c>#ifdef YETI_V2</c>, which GL never defines); GL's text
+    /// changes, its output doesn't.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -423,7 +425,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "8311E4822C81D45EAA2AD879D8E88684D8488487DE5100CAFBABE50A49998BC4";
+    private const string GlEngineShadersHash = "1D09CC192611E1329E84CEA56D4C04048B878D04AC96A731A28FFB1404E8CC71";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()

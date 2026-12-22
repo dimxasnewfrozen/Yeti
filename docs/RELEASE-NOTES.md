@@ -11,6 +11,13 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   `GraphicsSettings.Anisotropy`, `QualityTier.Anisotropy` or `RenderQuality.Anisotropy` (1 turns it off). See
   [Anisotropic filtering](guides/textures-and-import.md#anisotropic-filtering).
 
+### Added
+
+- **Hierarchical wind** (M24 A3): the `Wind` resource (direction, strength, travelling gusts) and `WindResponse` on
+  `Material.Wind`, `ModelRenderer.Wind` and `FoliagePrototype.Wind`: trunk sway, branch bend and leaf flutter from the
+  height or from wind-painted vertex colours, in the motion vectors and the shadow maps. Off by default; native Vulkan
+  only. See [Wind](guides/rendering-and-shadows.md#wind).
+
 ## Unreleased (M23b)
 
 ### Behaviour changes

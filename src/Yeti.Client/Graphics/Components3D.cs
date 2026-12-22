@@ -261,6 +261,13 @@ public struct Material
     /// </summary>
     public float Thickness;
 
+    /// <summary>
+    /// How the surface moves in the world's <see cref="Graphics.Wind"/> (M24): trunk sway, branch bend and leaf flutter,
+    /// weighted by height or by the mesh's vertex colours (<see cref="WindResponse"/>). Off (the default) for ordinary
+    /// meshes. Native Vulkan backend only; shadows move with it, ray-traced effects see the surface at rest.
+    /// </summary>
+    public WindResponse Wind;
+
     /// <summary>The largest <see cref="Translucency"/>: 4.</summary>
     public const float MaxTranslucency = 4f;
 
@@ -507,6 +514,13 @@ public struct ModelRenderer : IComponent
     /// <c>"doubleSided"</c> is honoured on cutout (<c>MASK</c>) materials.
     /// </summary>
     public bool TwoSided;
+
+    /// <summary>
+    /// How the model's meshes move in the world's <see cref="Graphics.Wind"/> (M24): trunk sway, branch bend and leaf
+    /// flutter, weighted by height (up to the top of the model's bounds when <see cref="WindResponse.Height"/> is 0) or by
+    /// its vertex colours. Off (the default). Native Vulkan backend only; animated models and LOD groups ignore it.
+    /// </summary>
+    public WindResponse Wind;
 
     /// <summary>
     /// Whether the model draws in the transparent pass: tint alpha below 255 and no <see cref="AlphaCutoff"/>, the same

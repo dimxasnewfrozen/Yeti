@@ -5,14 +5,21 @@
 // of the vertex's object-space height over the prototype's bend height, and the vertex sinks a little to keep the
 // length. Wind is a travelling wave along the wind direction plus gusts; interactors (FoliageInteractor) push the
 // instance away from them within their radius. FoliageWind.Offset is the same math in C#. Compiled a second time with
-// SHADOW_PASS defined for the shadow maps (with shadow.frag or shadow_cutout.frag), so shadows sway too.
+// SHADOW_PASS defined for the shadow maps (with shadow.frag or shadow_cutout.frag), so shadows sway too. M24 A3: the v2
+// twins add the world wind's branch bend and leaf flutter (yeti_wind.glsl, FoliagePrototype.Wind).
 #ifndef SHADOW_PASS
 #define YETI_MOTION_OUTPUTS 1 // M22 S4 (with YETI_GBUFFER): the motion vector and reflection inputs of lit.frag
 #endif
 #include "yeti_vertex.glsl"
+#ifdef YETI_V2
+#include "yeti_wind.glsl" // M24 A3: branch bend and leaf flutter (FoliagePrototype.Wind) on top of the bend below
+#endif
 
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;
+#if defined(YETI_V2) && defined(SHADOW_PASS)
+in vec4 vertexColor;      // M24 A3: the wind's vertex-colour weights
+#endif
 #ifndef SHADOW_PASS
 in vec3 vertexNormal;
 in vec4 vertexColor;
@@ -120,6 +127,18 @@ void main()
         before.y -= min(dot(last, last) / (2.0 * height), height * 0.9);
 #endif
     }
+#ifdef YETI_V2
+    // M24 A3 (D-078): the prototype's branch bend and leaf flutter in the world wind (its trunk is the bend above).
+    if (yetiWindOn())
+    {
+        vec3 root = model[3].xyz;
+        vec3 ywNow = yetiWindOffset(position, vertexColor, root, yetiWind.w);
+        world.xyz += ywNow;
+#if defined(YETI_GBUFFER) && !defined(SHADOW_PASS)
+        before.xyz += yetiWindGust.w > 0.0 ? yetiWindOffset(position, vertexColor, root, yetiWind.w - yetiWindGust.w) : ywNow;
+#endif
+    }
+#endif
 #if defined(YETI_GBUFFER) && !defined(SHADOW_PASS)
     yetiWriteMotion(world.xyz, before.xyz);
 #endif

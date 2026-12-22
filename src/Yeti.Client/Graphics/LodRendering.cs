@@ -86,6 +86,7 @@ internal static class LodDraw
     {
         if (items.IsEmpty) return;
         var texture = material.Texture.IsValid ? textures.Resolve(material.Texture.Id) : default;
+        var windy = lit.MeshDraw.BeginWind(material.Wind, 0f); // M24 A3: Wind.DefaultHeight unless the response has its own
         if (depth)
         {
             var program = lit.Depth.Resolve(material.Shader);
@@ -102,6 +103,7 @@ internal static class LodDraw
             lit.ApplyUniforms(program, material.Uniforms, ref m);
             Instanced(lit, native, m, program.Program, program.CanInstance, items, material.TwoSided);
         }
+        if (windy) lit.MeshDraw.WindResponse = Vector4.Zero;
     }
 
     /// <summary>
@@ -523,6 +525,6 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         ref readonly var y = ref b.Material;
         return x.Shader.Id == y.Shader.Id && x.Texture.Id == y.Texture.Id && x.Emissive.Equals(y.Emissive) && x.Unlit == y.Unlit
                && x.AlphaCutoff == y.AlphaCutoff && x.TwoSided == y.TwoSided && x.Albedo.A == y.Albedo.A && InstanceMath.SameUniforms(x.Uniforms, y.Uniforms)
-               && x.SamePbr(y);
+               && x.SamePbr(y) && WindMath.Same(x.Wind, y.Wind);
     }
 }

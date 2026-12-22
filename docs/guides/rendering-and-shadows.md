@@ -137,6 +137,59 @@ var prototype = new FoliagePrototype(grass) { BladeWidth = 0.05f, RootOcclusion 
 
 **Cost and effect** (Showcase dawn view, 1280×720, RTX 4060 Laptop, M24 A1). The grass uses `Translucency` 0.6, `Thickness` 0.2, `BladeWidth` 0.05 m and `RootOcclusion` 0.5. There are no new passes: the work is in the camera pass, whose GPU time (13.7 and 13.6 ms before, 14.6 and 12.2 ms after, `YETI_DEBUG_GPU_PASSES=300`, v-sync off) moved within its run-to-run noise. On a still camera (frames 200 and 201, rows 400 and below, pixels changing by more than 20 luma), the flicker went from 0.091 % to 0.097 %. That is wind and fireflies on near grass, which the brighter, back-lit blades make a little more visible, not shimmer. The widening acts on the distant meadow, which this view keeps under the fog, and it doesn't show in that count (with the fireflies off, rows 250..400: 0.015 % before, 0.016 % after; panned at 0.2 rad/s with motion compensation, 0.054 % both).
 
+### Wind
+
+Since M24, trees and plants can move in a world wind, hierarchically: the trunk sways from its base, the branches bend and the leaves flutter, and gusts travel across the world. The wind is the `Wind` resource (added by `ClientPlugin`); each surface opts in with a `WindResponse`, so ordinary meshes and existing scenes don't move.
+
+| `Wind` | Default | What |
+|---|---|---|
+| `Direction` | (1, 0.35) | The direction on XZ (normalized; zero: no wind). The same default as `FoliageSettings.WindDirection`. |
+| `Strength` | 1 | Multiplies every response: 1 moves a surface by its response's meters, 0 stills everything. |
+| `GustStrength` | 0.6 | How much a gust adds to `Strength` at its peak. |
+| `GustScale`, `GustSpeed` | 40 m, 8 m/s | The size of a gust's patch and how fast gusts travel downwind (a noise that scrolls along `Direction`). |
+| `TrunkFrequency`, `BranchFrequency`, `FlutterFrequency` | 0.25, 0.9, 4 Hz | How often each level moves. |
+| `DefaultHeight` | 8 m | The trunk height of a response without one, when the renderer doesn't know the mesh's bounds. |
+
+| `WindResponse` | Default | What |
+|---|---|---|
+| `Trunk` | 0 | How far the top of the trunk moves (m at strength 1): it leans downwind, sways around the lean and sinks a little to keep its length. Trees about 0.1 to 0.4. |
+| `Branch` | 0 | How far a branch tip bends, downwind and up (m). Trees about 0.05 to 0.2. |
+| `Flutter` | 0 | How far a leaf flutters, fast, up and down (m). About 0.01 to 0.05. |
+| `Height` | 0 | The object-space trunk height: the sway grows from nothing at the object's origin to full there. 0 uses the top of the mesh's (or model's) bounds, else `Wind.DefaultHeight`. |
+| `VertexColors` | off | Take the weights from the vertex colours (below) instead of the height. |
+
+Put it on `Material.Wind` (`MeshRenderer`, scatter and LOD meshes), `ModelRenderer.Wind`, or `FoliagePrototype.Wind`. A foliage prototype uses only `Branch` and `Flutter`: its trunk is the bend from the root that `Stiffness` and `FoliageSettings` already give it, and its grass keeps its interaction with `FoliageInteractor`s. Its `Height` defaults to `BendHeight`.
+
+```csharp
+// A CC0 tree without painted colours: the height gives the weights.
+world.CreateEntity(new Transform3D(at), new ModelRenderer(oak) { Wind = new WindResponse(trunk: 0.25f, branch: 0.1f, flutter: 0.03f) });
+
+// A wind-painted tree: R flutter mask, G branch phase, B branch stiffness, A trunk weight.
+var bark = new Material(Color.White, barkTexture) { Wind = new WindResponse(0.25f, 0.12f, 0.03f) { VertexColors = true } };
+
+// Crowns in a foliage layer: branches and leaves on top of the layer's sway.
+var crown = new FoliagePrototype(crownPrototype) { Stiffness = 12f, Wind = new WindResponse(0f, branch: 0.12f, flutter: 0.04f) };
+
+app.Resources.Get<Wind>().Strength = 1.6f; // a storm
+```
+
+**The vertex-colour convention** (`VertexColors = true`), the common one for wind-painted trees:
+
+| Channel | Meaning |
+|---|---|
+| R | Leaf flutter mask: 1 flutters, 0 doesn't. |
+| G | Branch phase, 0..1: give each branch its own value so they don't move in step. |
+| B | Branch stiffness: 1 doesn't bend, 0 bends fully. |
+| A | Trunk weight: 0 at the base, 1 where the trunk sway is full. |
+
+Without it, the weights come from the vertex's object-space height `h` over `Height`: the trunk sway with `h²`, the branch bend and the flutter with `h`, and the branch phase from the vertex's position. A mesh without vertex colours reads white (everything moves fully), so leave `VertexColors` off for unpainted meshes.
+
+**Motion, shadows and ray tracing.** The previous frame's wind goes into the motion vectors, so temporal anti-aliasing and the occlusion history don't smear moving leaves. Shadow maps draw the same displacement, so shadows stay attached. The ray-tracing scene (its acceleration structures) keeps the rest pose: ray-traced shadows, reflections and GI see the plants unmoved. Windy surfaces skip the meshlet path (its culling bounds don't know the wind) and draw through the classic one. Each object takes its phase and its gust from where it stands, and the time is `Time.Elapsed`, so fixed-step captures repeat exactly.
+
+**Where it runs.** The native Vulkan backend (renderer v2). SDL3 and OpenGL draw these surfaces at rest; SDL3's foliage keeps its sway from `FoliageSettings`. Animated (skinned) models ignore `ModelRenderer.Wind`.
+
+**Cost** (Showcase dawn view, 1280×720, RTX 4060 Laptop, M24 A3; its tree crowns use `Branch` 0.12 and `Flutter` 0.04). There are no new passes: every draw record grows by 64 bytes, and only surfaces with a response run the wind in their vertex stage (two evaluations in the lit pass, this frame's and last frame's for the motion vectors, one in the shadow pass). One reading with `YETI_DEBUG_GPU_PASSES=300`: camera pass 9.00 ms (p10 8.89, p90 9.17), shadow atlas 0.12 ms, all passes 10.05 ms.
+
 ### Image-based lighting
 
 With PBR, surfaces take their indirect light from the **sky** rather than the flat or hemispheric ambient: the sky of the first 3D camera that has a `Sky` is captured into an environment map and prefiltered (diffuse irradiance, and a reflection map per roughness level). Shiny surfaces reflect the sky, and rough ones pick up its colours by direction (darker below, the horizon's tint at the sides). Without a sky, or with it off, the hemispheric ambient stays.

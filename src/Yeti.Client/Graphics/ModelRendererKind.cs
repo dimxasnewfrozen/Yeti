@@ -26,6 +26,8 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         /// <summary>M22 S4: last frame's transform in this frame's motion data (<see cref="MotionVectors.Track"/>) when <see cref="Moving"/>.</summary>
         public int PreviousSlot;
         public bool Moving;
+        /// <summary>M24 A3: how the model moves in the wind (<see cref="ModelRenderer.Wind"/>).</summary>
+        public WindResponse Wind;
     }
 
     private Models _models = null!;
@@ -81,7 +83,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         {
             Transform = Matrix4x4.Transpose(world), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
             Shader = r.Shader, Uniforms = r.Uniforms, Cutoff = r.AlphaCutoff, TwoSided = r.TwoSided, Fade = fade,
-            FadeViewers = viewers, HideShadow = !castShadows, PreviousSlot = slot, Moving = slot >= 0,
+            FadeViewers = viewers, HideShadow = !castShadows, PreviousSlot = slot, Moving = slot >= 0, Wind = r.Wind,
         });
         queue.Add(Id, payload, layer, ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)r.Shader.Id & 0xFF) << 48)
             | ((ulong)((uint)id & 0xFFFFF) << 16), r.IsTransparent,
@@ -107,8 +109,10 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset)) continue;
             if (p.Moving) _shader.MeshDraw.BeginMotion(p.PreviousSlot); // M22 S4
+            var windy = _shader.MeshDraw.BeginWind(p.Wind, WindMath.BoundsHeight(asset.Bounds)); // M24 A3
             DrawModel(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms,
                 info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided, occluderFade: ViewFade(p) / 255f);
+            if (windy) _shader.MeshDraw.WindResponse = Vector4.Zero;
             if (p.Moving) _shader.MeshDraw.EndMotion();
         }
     }
@@ -202,8 +206,10 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         {
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset) || (p.HideShadow && ViewFade(p) != 0)) continue;
+            var windy = _shader.MeshDraw.BeginWind(p.Wind, WindMath.BoundsHeight(asset.Bounds)); // M24 A3: shadows move with the model
             DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Shader, p.Uniforms,
                 info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided);
+            if (windy) _shader.MeshDraw.WindResponse = Vector4.Zero;
         }
     }
 

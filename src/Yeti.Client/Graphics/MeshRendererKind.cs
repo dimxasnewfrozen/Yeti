@@ -112,11 +112,12 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         {
             var end = instancing.Enabled ? BatchEnd(run, payloads, i, false) : i + 1;
             ref readonly var p = ref payloads[run[i].Payload];
-            if (!_meshes.TryGet(p.Mesh, out var mesh, out _) || mesh.Gpu is not { } gpu)
+            if (!_meshes.TryGet(p.Mesh, out var mesh, out var bounds) || mesh.Gpu is not { } gpu)
             {
                 i = end;
                 continue;
             }
+            var windy = _shader.MeshDraw.BeginWind(p.Material.Wind, WindMath.BoundsHeight(bounds)); // M24 A3: the batch shares it (SameBatch)
             var texture = p.Material.Texture.IsValid ? _textures.Resolve(p.Material.Texture.Id) : default;
             var program = _shader.Resolve(p.Material.Shader);
             _ = _shader.Material(program, p.Material, Color.White, texture, out var pbr); // M22 S2: the batch shares its PBR inputs (SameBatch)
@@ -147,6 +148,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                 stats.MeshDraws += end - i;
             }
             if (fade != 0) program.SetOccluderFade(0f);
+            if (windy) _shader.MeshDraw.WindResponse = Vector4.Zero;
             i = end;
         }
     }
@@ -180,11 +182,12 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         {
             var end = instancing.Enabled ? BatchEnd(run, payloads, i, true) : i + 1;
             ref readonly var p = ref payloads[run[i].Payload];
-            if (!_meshes.TryGet(p.Mesh, out var mesh, out _) || mesh.Gpu is not { } gpu || (p.HideShadow && ViewFade(p) != 0))
+            if (!_meshes.TryGet(p.Mesh, out var mesh, out var bounds) || mesh.Gpu is not { } gpu || (p.HideShadow && ViewFade(p) != 0))
             {
                 i = end; // the batch shares HideShadow and viewers (SameBatch)
                 continue;
             }
+            var windy = _shader.MeshDraw.BeginWind(p.Material.Wind, WindMath.BoundsHeight(bounds)); // M24 A3: shadows move with the surface
             var program = _shader.Depth.Resolve(p.Material.Shader);
             var material = _shader.Depth.Material(program, p.Material.Uniforms);
             if (p.Material.AlphaCutoff > 0)
@@ -206,6 +209,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                     _shader.MeshDraw.Draw(gpu, program.Program, payloads[run[k].Payload].Transform, albedo, textures[..count], twoSided);
                 _shader.Stats.MeshDraws += end - i;
             }
+            if (windy) _shader.MeshDraw.WindResponse = Vector4.Zero;
             i = end;
         }
     }
@@ -248,7 +252,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     internal static bool SameBatch(in Item a, in Item b, bool depth)
     {
         if (a.Mesh != b.Mesh || a.Material.Shader.Id != b.Material.Shader.Id || !InstanceMath.SameUniforms(a.Material.Uniforms, b.Material.Uniforms)
-            || a.Material.AlphaCutoff != b.Material.AlphaCutoff || a.Material.TwoSided != b.Material.TwoSided)
+            || a.Material.AlphaCutoff != b.Material.AlphaCutoff || a.Material.TwoSided != b.Material.TwoSided || !WindMath.Same(a.Material.Wind, b.Material.Wind))
             return false;
         if (a.Material.AlphaCutoff > 0 && (a.Material.Texture.Id != b.Material.Texture.Id || a.Material.Albedo.A != b.Material.Albedo.A))
             return false; // the cutout depth pass reads the texture and the albedo alpha

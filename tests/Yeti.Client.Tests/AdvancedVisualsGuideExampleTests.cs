@@ -64,6 +64,22 @@ public class AdvancedVisualsGuideExampleTests
             Assert.True(app.Resources.Get<Lighting>().AntiAliasCutouts);
         }
 
+        // rendering-and-shadows.md: wind (M24).
+        {
+            Model oak = default;
+            Texture barkTexture = default;
+            ScatterPrototype crownPrototype = default;
+            var world = app.World;
+            var at = new Vector3(4f, 0f, 2f);
+            world.CreateEntity(new Transform3D(at), new ModelRenderer(oak) { Wind = new WindResponse(trunk: 0.25f, branch: 0.1f, flutter: 0.03f) });
+            var bark = new Material(Color.White, barkTexture) { Wind = new WindResponse(0.25f, 0.12f, 0.03f) { VertexColors = true } };
+            var crown = new FoliagePrototype(crownPrototype) { Stiffness = 12f, Wind = new WindResponse(0f, branch: 0.12f, flutter: 0.04f) };
+            app.Resources.Get<Wind>().Strength = 1.6f; // a storm
+            Assert.True(bark.Wind.VertexColors);
+            Assert.Equal(0.04f, crown.Wind.Flutter);
+            Assert.Equal(1.6f, app.Resources.Get<Wind>().Strength);
+        }
+
         // rendering-and-shadows.md: image-based lighting.
         {
             var lighting = app.Resources.Get<Lighting>();

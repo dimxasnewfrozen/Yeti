@@ -486,6 +486,10 @@ internal static class LitInterface2
         new("yetiFogImage", UniformType.Int),
         new("yetiCoverage", UniformType.Int), // M24 A1: the camera's coverage mode for cut-out surfaces (MeshDraw.CoverageMode)
         new("yetiTranslucency", UniformType.Vec4), // M24 A1: the material's translucency (PbrSurface.Translucency)
+        new("yetiWind", UniformType.Vec4), // M24 A3: the world wind (WindMath.Frame; yeti_wind.glsl)
+        new("yetiWindGust", UniformType.Vec4),
+        new("yetiWindWave", UniformType.Vec4),
+        new("yetiWindResponse", UniformType.Vec4), // M24 A3: the draw's response (WindMath.Pack); zero: no wind
         new("yetiTextures", UniformType.Int, Units),
         new("yetiBuffers", UniformType.Int, Buffers),
     ]);
@@ -541,7 +545,8 @@ internal static class LitInterface2
         LitInclude => LitGlsl,
         ShaderPreprocessor.PlatformInclude => Platform,
         "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or ClusteredLights.IncludeFile or FroxelFog.IncludeFile or MeshletInclude
-            or RayTracedFrame.IncludeFile or RayTracedFrame.GiIncludeFile or FroxelFog.CommonFile or GpuParticles.IncludeFile => LitShader.ReadResourceRaw(name),
+            or RayTracedFrame.IncludeFile or RayTracedFrame.GiIncludeFile or FroxelFog.CommonFile or GpuParticles.IncludeFile
+            or GpuProgram.WindIncludeFile => LitShader.ReadResourceRaw(name),
         _ => null,
     };
 

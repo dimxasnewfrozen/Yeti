@@ -74,6 +74,14 @@ public struct FoliagePrototype
     /// </summary>
     public float RootOcclusion;
 
+    /// <summary>
+    /// The prototype's branch bend and leaf flutter in the world's <see cref="Graphics.Wind"/> (M24, on top of the bend
+    /// from the root that <see cref="Stiffness"/> and <see cref="FoliageSettings"/> give): <see cref="WindResponse.Branch"/>,
+    /// <see cref="WindResponse.Flutter"/>, the height (0: <see cref="BendHeight"/>) and the vertex-colour weights;
+    /// <see cref="WindResponse.Trunk"/> is ignored. Off (the default). Native Vulkan backend only.
+    /// </summary>
+    public WindResponse Wind;
+
     /// <summary>A prototype with the defaults (weight 1, stiffness 1, bend height from the mesh).</summary>
     public FoliagePrototype(ScatterPrototype prototype)
     {

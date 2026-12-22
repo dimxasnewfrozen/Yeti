@@ -546,9 +546,30 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     }
 
     /// <summary>Gathers renderables and lights once per frame (only when a 3D camera exists).</summary>
+    /// <summary>The world wind (M24 A3) the v2 draws carry; null: none.</summary>
+    internal Wind? Wind { get; set; }
+
+    /// <summary>The clock the wind's time comes from (M24 A3, <see cref="Time.Elapsed"/>); null: none.</summary>
+    internal Time? Clock { get; set; }
+
+    private float _lastWindTime = float.NaN;
+
+    /// <summary>Gives the mesh draws this frame's world wind (M24 A3): its values, the time and the step since last frame's.</summary>
+    private void PrepareWind()
+    {
+        if (Wind == null || Clock == null) return;
+        var time = (float)(Clock.Elapsed % 100_000.0);
+        var step = float.IsNaN(_lastWindTime) ? 0f : time - _lastWindTime;
+        _lastWindTime = time;
+        var (wind, gust, wave) = WindMath.Frame(Wind, time, step);
+        shader.MeshDraw.SetWindFrame(wind, gust, wave);
+        shader.MeshDraw.WindDefaultHeight = Wind.DefaultHeight;
+    }
+
     public void Gather()
     {
         SyncCustomKinds();
+        PrepareWind();
         _queue.Clear();
         foreach (var kind in _kinds)
             kind.Gather(_queue);
