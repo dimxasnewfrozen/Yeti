@@ -1558,3 +1558,10 @@ The human's choices when M24 started:
   - Left out: KTX2 inside glTF, OBJ and data-URI textures.
 - **The Showcase is deleted (the human, 2026-12-22).** Wildwood's four golden shots, approved the same day, replace its goldens. No new test scenes were added for what only the Showcase covered (hundreds of clustered lights, baked reflection probes, SSR on large water): nothing uses them now. This replaces the plan above to move that coverage to Sandbox3D.
 - **Character shading is parked (the human, 2026-12-22)** until a realistic character needs it.
+
+## D-079: The editor's Graphite look (2026-12-22)
+The human finds ImGui too limited for a cutting-edge editor and chose to restyle it first, in the "Graphite" style, before deciding on another UI toolkit.
+- `EditorTheme` holds every panel colour, size and spacing; the extension facade picks it up, so extensions need no changes.
+- Inter 4.1 (SIL OFL 1.1) is embedded for the editor's text, beside Font Awesome (D-073). No packages were added.
+- Extensions can give an entity kind an icon with `EditorExtensions.AddEntityIcon<T>`.
+- Avalonia is the leading alternative (C#, MIT core, can show Vulkan images). It needs the human's approval and a spike first.

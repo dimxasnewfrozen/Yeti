@@ -449,7 +449,7 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 6. [x] **B6:** Showcase: each feature toggles live and shows its GPU time. `GpuPassTimings` and `FrameTimeProbe`'s GPU-time mode (D9); the panel shows each feature's GPU time beside its toggle (both numbers against a fallback; "in camera pass" where the cost can't be timed by pass) and the GPU frame; meshlets now switch live (`MeshletRendering.BuildWhileOff`), and a GPU/CPU particles toggle. The design row's pitch-deck update is skipped: no deck exists in the repo. Details in D-077's B6 addendum.
 7. [ ] **B7:** docs, review, then a PR merged on green CI. Human check on the RTX 4060. **Before the PR:** the Forest woods with GI look too dark and muddy (the robot loses its form; `yeti-goldens/m23b-b3b-gi/forest-woods-*`). Check the probes' sky term and how much the solid trees block before the human look. **Done (B7a, D-077 addendum):** the darkening is physically right (the probes match the IBL in the open within 3 % and a brute-force reference under the trees; the alpha-tested canopy blocks the sky); fixed a leak from probes under the terrain and the sky blurred twice, and added `SpecularOcclusion` against the grey sheen, so the woods get darker, not lighter (`yeti-goldens/m23b-b7a-gi`); white terrain in the ray-tracing scene is a follow-up.
 
-## M24: Foliage, characters and a playable forest hunt (in progress, branch `m24-wildwood`; D-078)
+## M24: Foliage, characters and a playable forest hunt ✅ (D-078; PR #14, merged 2026-12-22; its macOS CI job never got a runner)
 Close the technical gap to an AAA forest shot (the human's reference: a sunlit forest with ferns, light shafts and a hunter with a bow), then prove it with a short playable demo. Most of the look is content and art direction; these are the engine pieces that are actually missing. Native Vulkan first; each falls back quietly elsewhere (D-077).
 - [x] **Foliage shading (c73188c):** leaf and grass translucency (sun through thin leaves, two-sided lighting with a thickness term); alpha-to-coverage and distance-aware blade width so cut-out foliage stops shimmering; specular occlusion on foliage.
 - [x] **Wind (0dc8a0d, native only):** hierarchical wind (trunk sway, branch bend, leaf flutter) from vertex colours or baked pivots, with gusts; the grass keeps its interaction.
@@ -460,6 +460,12 @@ Close the technical gap to an AAA forest shot (the human's reference: a sunlit f
 - [x] **Wildwood with ray tracing on (0cce173):** the black patches are fixed. Open: thin branch shadows nearly disappear with ray-traced shadows.
 - [ ] **A panorama sky ignores the time of day,** so Wildwood at night keeps a bright sky unless the look overrides it.
 - [x] Docs, goldens for the demo's fixed shots, a review, and a PR merged on green CI with the human's look.
+
+## Editor restyle: Graphite (in progress, branch `editor-graphite`; D-079)
+- [x] One theme, Inter, a regrouped toolbar, icons in the hierarchy, a sectioned inspector, asset tiles (0b07e97).
+- [ ] The human tries it. Known rough edges: letter spacing at 100 %, labels and help text that overflow in the animation graph.
+- [ ] Asset thumbnails.
+- [ ] Decide on an Avalonia spike after using it (not approved as a dependency).
 
 ## After M24: Forest, built the way a studio would (queued 2026-12-21, the human; moved after M24, whose demo is built the same way)
 Rework the Forest sample so it models a real team's workflow on Yeti. Engineers write systems and components with tunable fields; designers build the level and tune the game in the editor. Code finds things by what they are (components), never by coordinates. Sample only, no engine features (editor friction is recorded as feedback).
