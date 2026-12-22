@@ -1507,3 +1507,10 @@ The human's choices when M24 started:
 - **Upscaling is Yeti's own temporal upscaler (TAAU)**, built on the existing TAA (jitter, motion vectors, history), on native and SDL3. AMD FSR stays out (it would be a vendored dependency, rule 8); DLSS stays out unless the human approves its SDK.
 - **The Wildwood demo's asset budget is 150 MB in the repo, with 2k textures at most**, CC0 only (Poly Haven, ambientCG, Quaternius), credited in the sample's CREDITS.md, in plain git (no LFS). It replaces the Showcase's 60 MB policy (D-076 D5) for this sample; the Showcase's assets are deleted with it.
 - **The demo is original.** It uses the reference's style (a sunlit, dense forest; a hunter with a bow), never characters, creatures, names, art, music or levels from an existing game.
+- **A1+A2 foliage shading (2026-12-22):**
+  - `Material.Translucency`/`TranslucencyColor`/`Thickness` add sun transmission through thin surfaces; at the defaults nothing changes.
+  - `Lighting.AntiAliasCutouts` (on) uses alpha-to-coverage on multisampled window cameras, a dithered edge on cameras with motion vectors, and the plain alpha test elsewhere.
+  - `FoliagePrototype.BladeWidth` (off by default) widens blades thinner than `FoliageSettings.MinBladePixels` on screen.
+  - `FoliagePrototype.RootOcclusion` darkens a plant's ambient light towards its root; foliage gets specular occlusion.
+  - SDL3 gets the translucency only. OpenGL gets none of it (a zero constant, so its output is unchanged).
+  - The still-camera flicker metric can't show the widening (0.091 % → 0.097 %; the far grass is under fog). It is measured again in Wildwood with a moving camera.
