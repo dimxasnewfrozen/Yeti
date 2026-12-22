@@ -89,13 +89,6 @@ internal static class ShadingRates
     /// <summary>The rate whose fragment is 2^<paramref name="log2Width"/> × 2^<paramref name="log2Height"/> pixels (each 0..2).</summary>
     public static ShadingRate FromLog2(int log2Width, int log2Height) => (ShadingRate)(Math.Clamp(log2Width, 0, 2) << 2 | Math.Clamp(log2Height, 0, 2));
 
-    /// <summary>"2x2" and so on.</summary>
-    public static string Text(this ShadingRate rate)
-    {
-        var (w, h) = rate.Size();
-        return $"{w}x{h}";
-    }
-
     /// <summary>Whether <paramref name="set"/> holds <paramref name="rate"/>.</summary>
     public static bool Contains(this ShadingRateSet set, ShadingRate rate) => ((int)set & (1 << (int)rate)) != 0;
 

@@ -12,8 +12,6 @@ internal readonly record struct GraphTexture(int Id)
 /// <param name="Id">The graph's resource index plus one.</param>
 internal readonly record struct GraphBuffer(int Id)
 {
-    /// <summary>Whether this names a resource.</summary>
-    public bool IsValid => Id > 0;
 }
 
 /// <summary>What a graph pass does (design D5, Passes).</summary>
@@ -283,9 +281,6 @@ internal readonly record struct GraphBarrier(
 
     /// <summary>The buffer, filled in when the graph executes (default before).</summary>
     public GpuBuffer Buffer { get; init; }
-
-    /// <summary>Whether it changes the layout.</summary>
-    public bool IsTransition => !IsBuffer && From != To;
 }
 
 /// <summary>How an imported texture enters and leaves the graph.</summary>

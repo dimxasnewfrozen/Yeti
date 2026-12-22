@@ -121,7 +121,7 @@ internal readonly record struct VulkanImage(VkImage Handle, VmaAllocation Alloca
 /// </remarks>
 internal sealed unsafe class VulkanDevice : IDisposable
 {
-    private enum ReleaseKind : byte { Buffer, Image, ImageView, QueryPool, Pipeline, PipelineLayout, ShaderModule, AccelerationStructure }
+    private enum ReleaseKind : byte { Buffer, Image, ImageView, QueryPool, Pipeline, ShaderModule, AccelerationStructure }
 
     private readonly record struct Release(ReleaseKind Kind, ulong Handle, nint Allocation);
 
@@ -220,9 +220,6 @@ internal sealed unsafe class VulkanDevice : IDisposable
     /// <summary>The persistent pipeline cache every pipeline is created through (design D4, Pipelines).</summary>
     public VkPipelineCache PipelineCache { get; private set; }
 
-    /// <summary>The timeline value of the last submit (a frame or a batch); 0 before any.</summary>
-    public ulong LastSubmitted => _pacing.LastSignalled;
-
     /// <summary>The GPU, its kind, the Vulkan version and the driver, for logs and crash reports.</summary>
     public string Description => $"{Features.Name} ({Features.Kind}, Vulkan {Features.VersionText}{(Features.Driver.Length > 0 ? ", " + Features.Driver : "")})";
 
@@ -231,12 +228,6 @@ internal sealed unsafe class VulkanDevice : IDisposable
 
     /// <summary>Frames submitted so far.</summary>
     public long Frame => _pacing.Frame;
-
-    /// <summary>The timeline bookkeeping, for tests.</summary>
-    internal FramePacing Pacing => _pacing;
-
-    /// <summary>Whether a frame is being recorded.</summary>
-    public bool InFrame => _inFrame;
 
     /// <summary>Timestamp queries one frame may record (<see cref="VulkanDeviceOptions.TimestampsPerFrame"/>).</summary>
     public int TimestampsPerFrame => _timestampCapacity;
@@ -930,13 +921,6 @@ internal sealed unsafe class VulkanDevice : IDisposable
         _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.Pipeline, pipeline.Handle, 0));
     }
 
-    /// <summary>Destroys a pipeline layout once the GPU is done with it.</summary>
-    public void Destroy(VkPipelineLayout layout)
-    {
-        if (layout.IsNull) return;
-        _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.PipelineLayout, layout.Handle, 0));
-    }
-
     /// <summary>Destroys an acceleration structure (not its buffer) once the GPU is done with it (M23b B1).</summary>
     public void Destroy(VkAccelerationStructureKHR structure)
     {
@@ -1022,9 +1006,6 @@ internal sealed unsafe class VulkanDevice : IDisposable
                 break;
             case ReleaseKind.Pipeline:
                 Api.vkDestroyPipeline(new VkPipeline(item.Handle));
-                break;
-            case ReleaseKind.PipelineLayout:
-                Api.vkDestroyPipelineLayout(new VkPipelineLayout(item.Handle));
                 break;
             case ReleaseKind.ShaderModule:
                 Api.vkDestroyShaderModule(new VkShaderModule(item.Handle));

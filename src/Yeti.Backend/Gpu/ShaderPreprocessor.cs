@@ -31,7 +31,7 @@ internal enum ShaderStage
 ///   include), so compiler errors name the user's own line (see <see cref="LineDirectives"/>).</item>
 ///   <item>M22 S4 (D-076): on every backend but GL, <see cref="GBufferDefine"/> is defined in both stages, and a fragment
 ///   shader with one colour output and no output locations of its own writes zero to the G-buffer-lite targets at
-///   locations 1 and 2 (<see cref="GBufferLocations"/>) after its own <c>main</c>, so it draws correctly into a camera
+///   locations 1 and 2 after its own <c>main</c>, so it draws correctly into a camera
 ///   pass with motion-vector and surface targets (zero velocity is "camera motion only", zero surface is "no screen-space
 ///   reflection"). Blended pipelines leave those targets as they are: a zero output has zero alpha.</item>
 /// </list>
@@ -50,9 +50,6 @@ internal static partial class ShaderPreprocessor
     /// motion vector at location 1 and the surface (normal and roughness) at location 2.
     /// </summary>
     public const string GBufferDefine = "YETI_GBUFFER";
-
-    /// <summary>The colour outputs a G-buffer pass has: the scene colour (0), the motion vector (1) and the surface (2).</summary>
-    public const int GBufferLocations = 3;
 
     [GeneratedRegex(@"layout\s*\(\s*location\s*=\s*\d+\s*\)\s*out\b")]
     private static partial Regex LocatedOutputRegex();

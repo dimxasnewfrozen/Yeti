@@ -196,9 +196,6 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     /// <summary>The MSAA samples the back buffer asks for when there is no window (tests); a window's own setting wins.</summary>
     internal int WindowlessMsaa { get; set; }
 
-    /// <summary>Pipelines created (distinct descriptions), for tests and stats.</summary>
-    internal int PipelineCount => _pipelines.Count;
-
     /// <inheritdoc />
     /// <remarks>Uncompressed formats always; block-compressed ones where the GPU samples them (<c>textureCompressionBC</c>).</remarks>
     public bool SupportsFormat(TextureFormat format) =>
@@ -306,23 +303,12 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         return view;
     }
 
-    /// <summary>A single-mip view of <paramref name="mip"/> (storage writes), created on first use.</summary>
-    private VkImageView MipView(NativeTexture texture, int mip)
-    {
-        if (mip == 0) return texture.Attachment;
-        texture.MipViews ??= new VkImageView[Math.Max(1, texture.Desc.MipLevels)];
-        if (texture.MipViews[mip].IsNull) texture.MipViews[mip] = CreateView(texture, mip, 1);
-        return texture.MipViews[mip];
-    }
-
     private void ReleaseTexture(NativeTexture t)
     {
         _heap.Textures.Free(t.Heap, _device.ReleaseValue); // reused once the GPU is past every frame that may read it
         ReleaseCombined(t);
         if (!t.Owned) return; // a swapchain image: the swapchain owns it and its view
         if (t.Attachment != t.View) _device.Destroy(t.Attachment);
-        if (t.MipViews != null)
-            foreach (var view in t.MipViews) _device.Destroy(view);
         _device.Destroy(new VulkanImage(t.Image, t.Allocation, t.View, t.Format, (uint)t.Desc.Width, (uint)t.Desc.Height));
     }
 
@@ -359,7 +345,6 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     {
         var t = _textures.Get(texture.Value);
         t.Sampler = sampler;
-        t.SamplerHeap = HeapIndex.None; // M23 A6c: SamplerHeapIndexOf looks it up again
         // M23b B0a: a new combined slot at its next use (frames in flight may still read the old one, freed when they are done).
         _heap.Combined.Free(t.Combined, _device.ReleaseValue);
         t.Combined = HeapIndex.None;
@@ -525,9 +510,6 @@ internal sealed class NativeTexture
     /// <summary>A view of mip 0 only (attachments; the same as <see cref="View"/> without mips).</summary>
     public VkImageView Attachment;
 
-    /// <summary>Single-mip views for storage writes of other levels, created on first use.</summary>
-    public VkImageView[]? MipViews;
-
     /// <summary>The description.</summary>
     public TextureDesc Desc;
 
@@ -555,9 +537,6 @@ internal sealed class NativeTexture
     /// <summary>Its bindless heap slot (sampled or storage textures, M23 A5), else <see cref="HeapIndex.None"/>.</summary>
     public HeapIndex Heap = HeapIndex.None;
 
-    /// <summary>The heap slot of <see cref="Sampler"/>'s sampler, looked up on first use (M23 A6c); None until then.</summary>
-    public HeapIndex SamplerHeap = HeapIndex.None;
-
     /// <summary>Its combined image-sampler slot with <see cref="Sampler"/>'s sampler, made on first use (M23b B0a); None until then.</summary>
     public HeapIndex Combined = HeapIndex.None;
 
@@ -574,9 +553,6 @@ internal sealed class NativeTexture
 /// </summary>
 internal sealed class NativeProgram
 {
-    /// <summary>A v2 graphics program's compiled stages, or null (v1 programs, compute shaders, mesh-shader programs).</summary>
-    public Sdl3CompiledProgram? Program;
-
     /// <summary>The compute shader, or null for a graphics program.</summary>
     public Sdl3CompiledCompute? Compute;
 

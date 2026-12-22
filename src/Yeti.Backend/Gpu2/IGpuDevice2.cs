@@ -52,13 +52,6 @@ internal interface IGpuDevice2
     HeapIndex HeapIndexOf(GpuSampler sampler);
 
     /// <summary>
-    /// The heap index of the sampler <paramref name="texture"/> samples with by its own sampling
-    /// (<see cref="IGpuDevice.TextureSampler"/>): what a v2 draw passes next to <see cref="HeapIndexOf(GpuTexture)"/> to
-    /// sample it as a v1 unit would (M23 A6c). Devices may cache it per texture.
-    /// </summary>
-    HeapIndex SamplerHeapIndexOf(GpuTexture texture) => HeapIndexOf(V1.GetSampler(V1.TextureSampler(texture)));
-
-    /// <summary>
     /// The combined image-sampler heap slot of the 2D <paramref name="texture"/> with <paramref name="sampler"/> (null: its
     /// own sampling, <see cref="IGpuDevice.TextureSampler"/>), made on first use (M23b B0a): what the engine's v2 programs
     /// sample through (<c>yetiHeapCombined</c>, one descriptor fetch where a texture and a sampler slot take two). Slot 0

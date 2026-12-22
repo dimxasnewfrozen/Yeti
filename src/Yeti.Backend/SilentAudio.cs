@@ -23,9 +23,6 @@ internal sealed class SilentAudio(bool simulateDevice = false) : IAudioBackend
     private bool _open;
 
     /// <inheritdoc />
-    public string Name => simulateDevice ? "silent (simulated device)" : "silent";
-
-    /// <inheritdoc />
     public bool HasDevice => false;
 
     /// <inheritdoc />
@@ -84,9 +81,6 @@ internal sealed class SilentAudio(bool simulateDevice = false) : IAudioBackend
     /// <summary>Ends a voice as if its clip played to the end.</summary>
     public void Finish(AudioVoice voice) => _voices[voice.Id].Playing = false;
 
-    /// <summary>Ends a stream as if it played to the end without looping.</summary>
-    public void Finish(AudioStream stream) => _streams[stream.Id].Playing = false;
-
     // ---------------------------------------------------------------- sounds
 
     /// <inheritdoc />
@@ -130,7 +124,7 @@ internal sealed class SilentAudio(bool simulateDevice = false) : IAudioBackend
     {
         if (!_clips.ContainsKey(clip.Id)) return default;
         var voice = new AudioVoice(++_nextId);
-        _voices.Add(voice.Id, new VoiceState(voice, clip));
+        _voices.Add(voice.Id, new VoiceState(voice));
         return voice;
     }
 
@@ -200,7 +194,7 @@ internal sealed class SilentAudio(bool simulateDevice = false) : IAudioBackend
     {
         if (encoded.Length == 0) return default;
         var stream = new AudioStream(++_nextId);
-        _streams.Add(stream.Id, new StreamState(stream));
+        _streams.Add(stream.Id, new StreamState());
         return stream;
     }
 
@@ -271,13 +265,10 @@ internal sealed class SilentAudio(bool simulateDevice = false) : IAudioBackend
     public unsafe void DetachSendProcessor(delegate* unmanaged[Cdecl]<float*, float*, uint, void> process) => SendProcessors = Math.Max(0, SendProcessors - 1);
 
     /// <summary>What a simulated voice was told.</summary>
-    internal sealed class VoiceState(AudioVoice voice, AudioClip clip)
+    internal sealed class VoiceState(AudioVoice voice)
     {
         /// <summary>The voice.</summary>
         public AudioVoice Voice { get; } = voice;
-
-        /// <summary>The clip it plays.</summary>
-        public AudioClip Clip { get; } = clip;
 
         /// <summary>Started and not stopped or finished.</summary>
         public bool Playing { get; set; }
@@ -302,11 +293,8 @@ internal sealed class SilentAudio(bool simulateDevice = false) : IAudioBackend
     }
 
     /// <summary>What a simulated stream was told.</summary>
-    internal sealed class StreamState(AudioStream stream)
+    internal sealed class StreamState
     {
-        /// <summary>The stream.</summary>
-        public AudioStream Stream { get; } = stream;
-
         /// <summary>Started and not stopped or finished.</summary>
         public bool Playing { get; set; }
 

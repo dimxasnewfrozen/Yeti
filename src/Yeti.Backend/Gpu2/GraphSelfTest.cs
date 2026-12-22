@@ -153,7 +153,7 @@ internal static class GraphSelfTest
     }
 
     /// <summary>Draws a flat triangle from <paramref name="vertices"/> at clip depth <paramref name="depth"/>.</summary>
-    private static void DrawFlat(Run run, ICommandEncoder encoder, GpuPipeline pipeline, GpuBuffer vertices, Color color, float depth = 0)
+    private static void DrawFlat(ICommandEncoder encoder, GpuPipeline pipeline, GpuBuffer vertices, Color color, float depth = 0)
     {
         Span<float> words = [color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f, depth];
         encoder.PushConstants(MemoryMarshal.AsBytes(words));
@@ -187,12 +187,12 @@ internal static class GraphSelfTest
         var unused = graph.CreateTexture(Target("nobody reads this"));
         var output = graph.Import(result, v1.Describe(result), "result");
         graph.AddClear("clear scene", scene, Blue);
-        var draw = graph.AddRenderPass("draw", (ctx, s) => DrawFlat((Run)s!, ctx.Encoder, ((Run)s!).FlatPipeline, ((Run)s!).Triangle, Red), run).Color(scene).Index;
+        var draw = graph.AddRenderPass("draw", (ctx, s) => DrawFlat(ctx.Encoder, ((Run)s!).FlatPipeline, ((Run)s!).Triangle, Red), run).Color(scene).Index;
         var sample = graph.AddRenderPass("sample", (ctx, s) => DrawCopy((Run)s!, ctx.Encoder, ctx.Texture(scene)), run).Color(copy, LoadOp.DontCare).Read(scene).Index;
         graph.AddRenderPass("sample again", (ctx, s) => DrawCopy((Run)s!, ctx.Encoder, ctx.Texture(copy)), run).Color(again, LoadOp.DontCare).Read(copy);
         graph.AddCopyPass("copy out", (ctx, _) => ctx.Encoder.CopyTexture(new TextureCopy(ctx.Texture(again), ctx.Texture(output), new RectI(0, 0, Size, Size))))
             .CopyFrom(again).CopyTo(output);
-        graph.AddRenderPass("culled", (ctx, s) => DrawFlat((Run)s!, ctx.Encoder, ((Run)s!).FlatPipeline, ((Run)s!).Triangle, Green), run).Color(unused, LoadOp.Clear);
+        graph.AddRenderPass("culled", (ctx, s) => DrawFlat(ctx.Encoder, ((Run)s!).FlatPipeline, ((Run)s!).Triangle, Green), run).Color(unused, LoadOp.Clear);
         var ok = graph.Compile(run.Device.Caps2);
         run.Check(ok, "transients: the graph compiles" + (ok ? "" : ": " + string.Join("; ", graph.Errors)));
         if (!ok) return;
@@ -272,7 +272,7 @@ internal static class GraphSelfTest
         var depth = graph.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Depth24, TextureUsage.RenderTarget, Name: "depth"));
         var output = graph.Import(result, v1.Describe(result), "depth result");
         graph.AddClear("clear depth", depth, run.Device.Conventions2.FarDepth);
-        graph.AddRenderPass("depth test", (ctx, s) => DrawFlat((Run)s!, ctx.Encoder, ((Run)s!).DepthPipeline, ((Run)s!).Triangle, Red, 0f), run)
+        graph.AddRenderPass("depth test", (ctx, s) => DrawFlat(ctx.Encoder, ((Run)s!).DepthPipeline, ((Run)s!).Triangle, Red, 0f), run)
             .Color(output, LoadOp.Clear, StoreOp.Store, Blue).Depth(depth, LoadOp.Load, StoreOp.DontCare);
         var ok = graph.Compile(run.Device.Caps2);
         run.Check(ok && graph.FoldedClears == 1, "depth: the graph compiles, the far clear folded into the depth load" + (ok ? "" : ": " + string.Join("; ", graph.Errors)));
@@ -358,7 +358,7 @@ internal static class GraphSelfTest
             graph.Reset();
             var output = graph.Import(result, v1.Describe(result), "timed result");
             var scene = graph.CreateTexture(Target("timed scene"));
-            graph.AddRenderPass("timed draw", (ctx, s) => DrawFlat((Run)s!, ctx.Encoder, ((Run)s!).FlatPipeline, ((Run)s!).Triangle, Red), run).Color(scene, LoadOp.Clear);
+            graph.AddRenderPass("timed draw", (ctx, s) => DrawFlat(ctx.Encoder, ((Run)s!).FlatPipeline, ((Run)s!).Triangle, Red), run).Color(scene, LoadOp.Clear);
             graph.AddCopyPass("timed copy", (ctx, _) => ctx.Encoder.CopyTexture(new TextureCopy(ctx.Texture(scene), ctx.Texture(output), new RectI(0, 0, Size, Size))))
                 .CopyFrom(scene).CopyTo(output);
             if (!graph.Compile(run.Device.Caps2)) break;

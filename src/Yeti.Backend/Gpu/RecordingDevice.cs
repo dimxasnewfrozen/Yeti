@@ -516,9 +516,6 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList, ITransientMemo
     /// <summary>Whether a texture handle is live.</summary>
     public bool IsValid(GpuTexture texture) => _textures.IsValid(texture.Value);
 
-    /// <summary>Whether a shader handle is live.</summary>
-    public bool IsValid(GpuShader shader) => _shaders.IsValid(shader.Value);
-
     /// <summary>Whether a pipeline handle is live.</summary>
     public bool IsValid(GpuPipeline pipeline) => _pipelines.IsValid(pipeline);
 

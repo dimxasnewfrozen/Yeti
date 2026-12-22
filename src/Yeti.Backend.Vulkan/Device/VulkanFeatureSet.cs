@@ -39,9 +39,6 @@ internal sealed record VulkanFeatureSet
     /// <summary>The driver's name and version (<c>driverName driverInfo</c>), for logs.</summary>
     public string Driver { get; init; } = "";
 
-    /// <summary>The PCI vendor id.</summary>
-    public uint VendorId { get; init; }
-
     /// <summary>The largest device-local memory heap, in bytes.</summary>
     public ulong DeviceLocalBytes { get; init; }
 

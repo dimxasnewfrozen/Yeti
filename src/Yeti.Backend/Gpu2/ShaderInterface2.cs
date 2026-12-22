@@ -121,9 +121,6 @@ internal static partial class ShaderInterface2
     /// <summary>The include name of the prelude (a source may include it; it is always there).</summary>
     public const string Include = "yeti.glsl";
 
-    /// <summary>Push constant words (<see cref="PushConstants.Bytes"/> / 4).</summary>
-    public const int PushWords = PushConstants.Bytes / 4;
-
     /// <summary>The texture units the portable tier binds a draw's heap textures to (0..7): at most this many per draw.</summary>
     public const int PortableTextures = 8;
 

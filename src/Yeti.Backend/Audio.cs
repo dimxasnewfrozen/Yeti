@@ -12,9 +12,6 @@ namespace Yeti.Backend;
 /// </remarks>
 internal interface IAudioBackend
 {
-    /// <summary>A short name for logs.</summary>
-    string Name { get; }
-
     /// <summary>
     /// Whether this backend drives a real audio device. False for <see cref="SilentAudio"/>, which never has one by
     /// design, so the runner doesn't warn that no device could be opened.

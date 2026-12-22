@@ -43,9 +43,6 @@ internal sealed unsafe partial class VulkanGpuDevice
     /// <summary>The bindless heap (tests read its allocators).</summary>
     internal BindlessHeap Heap => _heap;
 
-    /// <summary>Contract v2's one pipeline layout (set 0 the heap, set 1 the frame constants, 128 B of push constants).</summary>
-    internal VkPipelineLayout Layout2 => _layout2;
-
     /// <summary>Creates the heap, the one pipeline layout and the full tier's compiler (before any resource exists).</summary>
     private void InitBindless(in DeviceOptions options)
     {
@@ -158,7 +155,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var result = _native.Compile(prepared);
         if (!result.Ok) return new ShaderResult(default, null, result.Log);
         var compiled = result.Program!;
-        var program = new NativeProgram { Program = compiled, Reflection = compiled.Reflection, V2 = true, Name = desc.Name ?? "" };
+        var program = new NativeProgram { Reflection = compiled.Reflection, V2 = true, Name = desc.Name ?? "" };
         program.Vertex = CreateModule(compiled.Vertex.Code);
         SetFragment(program, compiled.Fragment.Code);
         return new ShaderResult(new GpuShader(_shaders.Add(program)), compiled.Reflection, "");
@@ -211,15 +208,6 @@ internal sealed unsafe partial class VulkanGpuDevice
         if (!_shaders.TryGet(desc.Shader.Value, out var program) || !program.V2 || program.Compute == null)
             throw new ArgumentException("GetComputePipeline2 needs a live v2 compute shader (CreateComputeShader2).", nameof(desc));
         return GetComputePipeline(desc);
-    }
-
-    /// <inheritdoc />
-    /// <remarks>Cached per texture (its sampling changes rarely: <see cref="SetTextureSampler"/> forgets it).</remarks>
-    public HeapIndex SamplerHeapIndexOf(GpuTexture texture)
-    {
-        if (!_textures.TryGet(texture.Value, out var t)) return new HeapIndex(0);
-        if (!t.SamplerHeap.IsValid) t.SamplerHeap = HeapIndexOf(GetSampler(t.Sampler));
-        return t.SamplerHeap;
     }
 
     /// <inheritdoc />

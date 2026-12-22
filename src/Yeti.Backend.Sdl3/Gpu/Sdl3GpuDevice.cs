@@ -231,9 +231,6 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     /// <summary>The SDL buffer behind a live handle, for tests.</summary>
     internal nint NativeOf(GpuBuffer buffer) => _buffers.Get(buffer.Value).Native;
 
-    /// <summary>Pipelines created (distinct descriptions), for tests and stats.</summary>
-    internal int PipelineCount => _pipelines.Count;
-
     // ------------------------------------------------------------------ resources
 
     /// <inheritdoc />

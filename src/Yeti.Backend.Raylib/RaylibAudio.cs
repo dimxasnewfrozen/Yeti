@@ -25,9 +25,6 @@ internal sealed unsafe class RaylibAudio : IAudioBackend
     private readonly Dictionary<int, float> _volumes = []; // each voice's last volume, for its send
 
     /// <inheritdoc />
-    public string Name => "raylib";
-
-    /// <inheritdoc />
     public bool HasDevice => true;
 
     /// <inheritdoc />

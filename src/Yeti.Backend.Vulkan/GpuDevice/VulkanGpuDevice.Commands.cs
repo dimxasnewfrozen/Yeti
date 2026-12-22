@@ -18,7 +18,6 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     private readonly VkAttachmentStoreOp[] _passStore = new VkAttachmentStoreOp[4];
     private readonly VkClearValue[] _passClear = new VkClearValue[4];
     private NativeTexture? _passDepth;
-    private bool _passOnWindow; // the pass draws on the back buffer (a v1 window pass, or a graph pass on it: A6b)
     private VkAttachmentLoadOp _depthLoad;
     private VkAttachmentStoreOp _depthStore;
     private float _depthClear;
@@ -156,7 +155,6 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         }
         _inPass = true;
         _begun = false;
-        _passOnWindow = _passWindow;
         _viewport = new RectI(0, 0, _passWidth, _passHeight);
         (_minDepth, _maxDepth) = (0, 1);
         _scissor = null;

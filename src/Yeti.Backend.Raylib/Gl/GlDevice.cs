@@ -420,9 +420,6 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         if (_shaders.Destroy(shader.Value, Frame)) _pipelines.RemoveShader(shader, Frame);
     }
 
-    /// <summary>Whether a render pass is open (between <see cref="BeginRenderPass"/> and <see cref="EndRenderPass"/>).</summary>
-    public bool InPass => _inPass;
-
     /// <summary>
     /// Forgets what the state cache knows about the context (bound program, VAO, textures and samplers, pipeline state,
     /// viewport, scissor and framebuffer), so the next commands set everything they rely on. Issues no GL call. The
@@ -1049,15 +1046,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             GlApi.ColorMask(Bit(m, ColorMask.R), Bit(m, ColorMask.G), Bit(m, ColorMask.B), Bit(m, ColorMask.A));
         }
         _applied = PipelineDiff.Merge(_applied, desc, changes);
-        AppliedCount++;
-        AppliedChanges |= changes;
     }
-
-    /// <summary>Pipelines applied (for tests and stats).</summary>
-    internal int AppliedCount { get; private set; }
-
-    /// <summary>Every state group touched so far (for tests and stats).</summary>
-    internal PipelineChanges AppliedChanges { get; private set; }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     private void PrepareDraw(bool indexed, int firstInstance)

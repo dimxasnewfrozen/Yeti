@@ -180,7 +180,6 @@ internal static unsafe class VulkanProbe
             },
             ApiVersion = version,
             Driver = is12 ? (Utf8Strings.Read(props12.driverName) + " " + Utf8Strings.Read(props12.driverInfo)).Trim() : "",
-            VendorId = props.properties.vendorID,
             DeviceLocalBytes = deviceLocal,
             GraphicsQueueFamily = family,
             CanPresent = canPresent,

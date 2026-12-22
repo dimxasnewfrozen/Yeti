@@ -48,9 +48,6 @@ internal sealed class Sdl3WindowSurface(Sdl3Platform platform) : IWindowSurface
     /// <summary>The multisample count asked for at creation; 0 = off. The GPU device sizes its back buffer with it.</summary>
     internal int MsaaSamples { get; private set; }
 
-    /// <summary>The frame cap <see cref="Present"/> waits for, in frames per second; 0 = none.</summary>
-    internal int TargetFps => Math.Max(_appliedFps, 0);
-
     /// <summary>Whether the window is minimized (no swapchain image to draw to).</summary>
     internal bool Minimized => Handle != 0 && (SDL.GetWindowFlags(Handle) & SDL.WindowFlags.Minimized) != 0;
 

@@ -57,9 +57,6 @@ internal sealed unsafe partial class VulkanGpuDevice
     /// <summary>Whether this device builds acceleration structures (<see cref="GpuFeatures2.RayQuery"/>).</summary>
     private bool HasStructures => Caps2.Has(GpuFeatures2.RayQuery);
 
-    /// <summary>Acceleration structures alive (tests and stats).</summary>
-    internal int StructureCount => _structures?.LiveCount ?? 0;
-
     /// <summary>Sets up the structures' state when the GPU has them: the scratch alignment and the compaction query pool.</summary>
     private void InitStructures()
     {

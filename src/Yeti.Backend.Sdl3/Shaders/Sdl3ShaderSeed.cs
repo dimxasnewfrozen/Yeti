@@ -74,9 +74,6 @@ internal sealed class Sdl3ShaderSeed
     /// <summary>The <see cref="Sdl3ShaderCompiler.CompilerVersion"/> the seed was built with.</summary>
     public string CompilerVersion { get; }
 
-    /// <summary>The entries' names, in order.</summary>
-    public IEnumerable<string> Names => _byName.Keys;
-
     /// <summary>The number of programs.</summary>
     public int Count => _byName.Count;
 

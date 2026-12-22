@@ -277,9 +277,8 @@ public class VulkanBindlessDeviceTests
         Assert.True(device.HeapIndexOf(slice.Buffer).IsValid);
         Assert.Equal(7, device.TransientData(slice)[5]);
         var arena = new RecordArena(592, recordsPerSlice: 4);
-        var a = arena.Allocate(cmd, device, device.Frame, out var first);
-        var b = arena.Allocate(cmd, device, device.Frame, out _);
-        first[0] = 1;
+        var a = arena.Write(cmd, device, device.Frame, new byte[592]);
+        var b = arena.Write(cmd, device, device.Frame, new byte[592]);
         Assert.Equal(a.Slice.Buffer, b.Slice.Buffer);
         Assert.Equal(a.Slice.Offset + arena.Stride, b.Slice.Offset);
         // M23b B0a: records sit at uniform offsets the device's draw-record binding takes, and have GPU addresses.

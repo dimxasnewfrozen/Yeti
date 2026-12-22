@@ -227,9 +227,6 @@ internal readonly record struct BlendState(
     /// <summary>raylib's <c>BLEND_ADDITIVE</c>: src·a + dst.</summary>
     public static BlendState Additive => new(true, BlendFactor.SrcAlpha, BlendFactor.One, BlendOp.Add, BlendFactor.SrcAlpha, BlendFactor.One, BlendOp.Add);
 
-    /// <summary>raylib's <c>BLEND_MULTIPLIED</c>: src·dst + dst·(1-a).</summary>
-    public static BlendState Multiply => new(true, BlendFactor.DstColor, BlendFactor.OneMinusSrcAlpha, BlendOp.Add, BlendFactor.DstColor, BlendFactor.OneMinusSrcAlpha, BlendOp.Add);
-
 
     /// <summary>The same factors with blending off are the same state: compare only what applies.</summary>
     public bool SameFunction(in BlendState other) =>

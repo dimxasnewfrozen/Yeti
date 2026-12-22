@@ -66,40 +66,38 @@ internal sealed unsafe class Sdl3Input : IPlatformInput
         _fingerCount = kept;
     }
 
-    /// <summary>Takes one SDL event; returns false when it isn't an input event.</summary>
-    internal bool Handle(in SDL.Event e)
+    /// <summary>Takes one SDL event; ignores those that aren't input.</summary>
+    internal void Handle(in SDL.Event e)
     {
         switch ((SDL.EventType)e.Type)
         {
             case SDL.EventType.MouseMotion:
                 _delta += new Vector2(e.Motion.XRel, e.Motion.YRel);
-                return true;
+                break;
             case SDL.EventType.MouseWheel:
                 _wheel += new Vector2(e.Wheel.X, e.Wheel.Y);
-                return true;
+                break;
             case SDL.EventType.TextInput:
                 AddText(e.Text.Text);
-                return true;
+                break;
             case SDL.EventType.GamepadAdded:
                 OpenGamepad(e.GDevice.Which);
-                return true;
+                break;
             case SDL.EventType.GamepadRemoved:
                 CloseGamepad(e.GDevice.Which);
-                return true;
+                break;
             case SDL.EventType.FingerDown:
                 FingerDown(e.TFinger);
-                return true;
+                break;
             case SDL.EventType.FingerMotion:
                 FingerMoved(e.TFinger, FingerState.Down);
-                return true;
+                break;
             case SDL.EventType.FingerUp:
                 FingerMoved(e.TFinger, FingerState.Up);
-                return true;
+                break;
             case SDL.EventType.FingerCanceled:
                 FingerMoved(e.TFinger, FingerState.Canceled);
-                return true;
-            default:
-                return false;
+                break;
         }
     }
 

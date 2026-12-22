@@ -27,9 +27,6 @@ internal readonly record struct GpuConventions2(bool TopRowFirst, bool ReverseZ)
     /// <summary>The depth value of the far plane, which depth attachments clear to: 0 with reverse-Z, else 1.</summary>
     public float FarDepth => ReverseZ ? 0f : 1f;
 
-    /// <summary>The depth value of the near plane: 1 with reverse-Z, else 0.</summary>
-    public float NearDepth => ReverseZ ? 1f : 0f;
-
     /// <summary>
     /// The depth test that means <paramref name="standard"/> (written for standard depth, where nearer is less) under
     /// these conventions: with reverse-Z, less becomes greater and the other way round.

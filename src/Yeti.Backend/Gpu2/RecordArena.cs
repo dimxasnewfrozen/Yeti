@@ -98,19 +98,6 @@ internal sealed class RecordArena
         return r;
     }
 
-    /// <summary>
-    /// A new record for this frame on <paramref name="cmd"/>: its reference and its zeroed bytes to fill (the ring memory
-    /// the GPU reads once the frame is submitted; prefer <see cref="Write"/> on a hot path). <paramref name="frame"/> is the
-    /// device's frame number (<see cref="IGpuDevice.Frame"/>): the ring starts over each frame, and so does the arena.
-    /// </summary>
-    /// <exception cref="InvalidOperationException"><paramref name="cmd"/> can't give its transient memory back.</exception>
-    public RecordRef Allocate(ICommandList cmd, IGpuDevice2 device, long frame, out Span<byte> data)
-    {
-        var r = Next(cmd, device, frame, out data);
-        data.Clear();
-        return r;
-    }
-
     private RecordRef Next(ICommandList cmd, IGpuDevice2 device, long frame, out Span<byte> data)
     {
         if (frame != _frame || !ReferenceEquals(cmd, _list))

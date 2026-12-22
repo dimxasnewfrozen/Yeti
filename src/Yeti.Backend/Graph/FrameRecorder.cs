@@ -103,7 +103,6 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
 
     private struct Segment
     {
-        public SegmentKind Kind;
         public int Start, End; // commands [Start, End)
         public int PrologueStart, PrologueEnd; // light commands before the pass: timestamps, debug groups
         public bool Island;
@@ -192,9 +191,6 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
 
     /// <summary>Whether the last frame ran through its graph (false: replayed straight, after a compile failure or with <see cref="Direct"/>).</summary>
     public bool LastFrameUsedGraph { get; private set; }
-
-    /// <summary>The number of graph passes the last frame had.</summary>
-    public int LastPassCount => _segmentCount;
 
     /// <summary>The push-constant writes the last frame recorded: one per v2 mesh draw (M23 A6c; tests and the debug report).</summary>
     public int LastPushConstants { get; private set; }
@@ -413,7 +409,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     {
         if (_segmentCount == _segments.Length) Array.Resize(ref _segments, _segmentCount * 2);
         var index = _segmentCount++;
-        _segments[index] = new Segment { Kind = kind, Start = start, End = end, PrologueStart = prologueStart, PrologueEnd = prologueEnd, Island = island };
+        _segments[index] = new Segment { Start = start, End = end, PrologueStart = prologueStart, PrologueEnd = prologueEnd, Island = island };
         if (_refs.Count <= index) _refs.Add(new PassRef(this));
         var state = _refs[index];
         state.Segment = index;

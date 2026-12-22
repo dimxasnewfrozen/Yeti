@@ -147,9 +147,6 @@ internal sealed unsafe class BindlessHeap : IDisposable
     /// <summary>Combined image-sampler slots (M23b B0a): a 2D texture's sampled view with one sampler each.</summary>
     public HeapAllocator Combined { get; }
 
-    /// <summary>Descriptor writes since the heap was made (tests, stats).</summary>
-    public int Writes { get; private set; }
-
     /// <summary>Writes a texture's sampled view (<paramref name="layout"/>: the layout it rests in) at <paramref name="index"/>.</summary>
     public void WriteSampled(HeapIndex index, VkImageView view, VkImageLayout layout)
     {
@@ -196,7 +193,6 @@ internal sealed unsafe class BindlessHeap : IDisposable
             dstSet = Set, dstBinding = (uint)binding, dstArrayElement = index.Value, descriptorCount = 1, descriptorType = type, pImageInfo = image, pBufferInfo = buffer,
         };
         _api.vkUpdateDescriptorSets(1, &write, 0, null);
-        Writes++;
     }
 
     /// <summary>Releases every freed slot whose timeline value the GPU has reached (<see cref="HeapAllocator.Collect"/>).</summary>

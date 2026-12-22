@@ -113,15 +113,6 @@ internal static unsafe class RaylibSendBus
         public float Level, Volume;
     }
 
-    /// <summary>Voices feeding the bus now.</summary>
-    public static int Feeding
-    {
-        get
-        {
-            lock (Gate) return ByVoice.Count;
-        }
-    }
-
     /// <summary>Sets a voice's send level (0 removes its tap); <paramref name="volume"/> is the voice's volume.</summary>
     public static void SetLevel(RlSound sound, float level, float volume)
     {

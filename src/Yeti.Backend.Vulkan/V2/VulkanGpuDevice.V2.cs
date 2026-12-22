@@ -47,9 +47,6 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
     /// <inheritdoc />
     public GpuConventions2 Conventions2 => GpuConventions2.Full;
 
-    /// <summary>The graph that presents the window each frame (tests read its barriers).</summary>
-    internal RenderGraph? PresentGraph => _presentGraph;
-
     private NativeEncoder Encoder2 => _nativeEncoder ??= new NativeEncoder(this);
 
     /// <inheritdoc />
@@ -170,7 +167,6 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
             };
         }
         _passColors = pass.ColorCount;
-        _passOnWindow = pass.ColorCount > 0 && pass.Color0.Texture == _backColor; // the window's pass on the graph (A6b)
         (_passWidth, _passHeight, _passSamples) = (pass.Width, pass.Height, Math.Max(1, pass.Samples));
         var rendering = new VkRenderingInfo
         {

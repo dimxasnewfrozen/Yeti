@@ -315,9 +315,6 @@ internal sealed partial class RenderGraph
         else p.V1Conventions = true;
     }
 
-    /// <summary>Whether render pass <paramref name="pass"/> draws in v1's conventions.</summary>
-    public bool HasV1Conventions(int pass) => _passes[pass].V1Conventions;
-
     /// <summary>The kind of pass <paramref name="pass"/>.</summary>
     internal GraphPassKind KindOf(int pass) => _passes[pass].Kind;
 
@@ -344,9 +341,6 @@ internal sealed partial class RenderGraph
 
     /// <summary>Whether pass <paramref name="pass"/> (declaration index) runs after the last compile.</summary>
     public bool IsLive(int pass) => _passes[pass].Live;
-
-    /// <summary>The name of pass <paramref name="pass"/>.</summary>
-    public string PassName(int pass) => _passes[pass].Name;
 
     /// <summary>The barriers the last compile placed before pass <paramref name="pass"/> (declaration index; empty on the portable tier).</summary>
     public ReadOnlySpan<GraphBarrier> BarriersBefore(int pass)

@@ -15,23 +15,18 @@ internal static unsafe class GlApi
 #pragma warning disable CS1591 // GL enum values: named as in the GL headers, documented there.
     public const int DepthBufferBit = 0x0100, ColorBufferBit = 0x4000;
     public const int Points = 0x0000, Lines = 0x0001, Triangles = 0x0004;
-    public const int Never = 0x0200, Less = 0x0201, Equal = 0x0202, LEqual = 0x0203, Greater = 0x0204, NotEqual = 0x0205, GEqual = 0x0206, Always = 0x0207;
+    public const int Never = 0x0200, Less = 0x0201, Equal = 0x0202, LEqual = 0x0203, Greater = 0x0204, GEqual = 0x0206, Always = 0x0207;
     public const int Zero = 0, One = 1, SrcColor = 0x0300, OneMinusSrcColor = 0x0301, SrcAlpha = 0x0302, OneMinusSrcAlpha = 0x0303;
     public const int DstAlpha = 0x0304, OneMinusDstAlpha = 0x0305, DstColor = 0x0306, OneMinusDstColor = 0x0307;
     public const int FuncAdd = 0x8006, Min = 0x8007, Max = 0x8008, FuncSubtract = 0x800A, FuncReverseSubtract = 0x800B;
     public const int Front = 0x0404, Back = 0x0405, Cw = 0x0900, Ccw = 0x0901;
     public const int CullFaceCap = 0x0B44, DepthTest = 0x0B71, Blend = 0x0BE2, ScissorTest = 0x0C11;
-    public const int CullFaceMode = 0x0B45, FrontFaceMode = 0x0B46, DepthWriteMask = 0x0B72, DepthFunc = 0x0B74;
-    public const int Viewport = 0x0BA2, ScissorBox = 0x0C10, ColorWriteMask = 0x0C23;
-    public const int BlendSrcRgb = 0x80C9, BlendDstRgb = 0x80C8, BlendSrcAlpha = 0x80CB, BlendDstAlpha = 0x80CA;
-    public const int BlendEquationRgb = 0x8009, BlendEquationAlpha = 0x883D;
-    public const int CurrentProgram = 0x8B8D, VertexArrayBinding = 0x85B5, ActiveTextureBinding = 0x84E0, TextureBinding2D = 0x8069;
-    public const int ArrayBufferBinding = 0x8894, FramebufferBinding = 0x8CA6, MaxTextureSize = 0x0D33, MaxSamples = 0x8D57;
+    public const int MaxTextureSize = 0x0D33, MaxSamples = 0x8D57;
     public const int UnsignedByte = 0x1401, UnsignedShort = 0x1403, UnsignedInt = 0x1405, Float = 0x1406, HalfFloat = 0x140B;
-    public const int ArrayBuffer = 0x8892, ElementArrayBuffer = 0x8893, UniformBuffer = 0x8A11, StaticDraw = 0x88E4, DynamicDraw = 0x88E8, StreamDraw = 0x88E0;
+    public const int ArrayBuffer = 0x8892, ElementArrayBuffer = 0x8893, StaticDraw = 0x88E4, DynamicDraw = 0x88E8, StreamDraw = 0x88E0;
     public const int Texture2D = 0x0DE1, Texture2DMultisample = 0x9100, Texture0 = 0x84C0;
     public const int TextureMinFilter = 0x2801, TextureMagFilter = 0x2800, TextureWrapS = 0x2802, TextureWrapT = 0x2803;
-    public const int TextureBaseLevel = 0x813C, TextureMaxLevel = 0x813D, TextureCompareMode = 0x884C, TextureCompareFunc = 0x884D, CompareRefToTexture = 0x884E;
+    public const int TextureMaxLevel = 0x813D, TextureCompareMode = 0x884C, TextureCompareFunc = 0x884D, CompareRefToTexture = 0x884E;
     public const int Nearest = 0x2600, Linear = 0x2601, NearestMipmapNearest = 0x2700, LinearMipmapNearest = 0x2701, NearestMipmapLinear = 0x2702, LinearMipmapLinear = 0x2703;
     public const int Repeat = 0x2901, ClampToEdge = 0x812F, MirroredRepeat = 0x8370;
     public const int Red = 0x1903, Rgba = 0x1908, DepthComponent = 0x1902, Rg = 0x8227, Rg16F = 0x822F;
@@ -45,7 +40,6 @@ internal static unsafe class GlApi
     public const int Bool = 0x8B56, BoolVec2 = 0x8B57, BoolVec3 = 0x8B58, BoolVec4 = 0x8B59, FloatMat3 = 0x8B5B, FloatMat4 = 0x8B5C;
     public const int Timestamp = 0x8E28, QueryResult = 0x8866, QueryResultAvailable = 0x8867;
     public const int DebugSourceApplication = 0x824A, ColorBuffer = 0x1800, DepthBuffer = 0x1801;
-    public const int ReadFramebufferBinding = 0x8CAA;
     public const int Extensions = 0x1F03, NumExtensions = 0x821D;
     public const int Vendor = 0x1F00, Renderer = 0x1F01, Version = 0x1F02;
     public const int CompressedRgbaS3tcDxt1 = 0x83F1, CompressedRedRgtc1 = 0x8DBB, CompressedRgRgtc2 = 0x8DBD, CompressedRgbaBptcUnorm = 0x8E8C;
@@ -112,7 +106,6 @@ internal static unsafe class GlApi
     public static delegate* unmanaged<int, int, int*, void> Uniform1iv, Uniform2iv, Uniform3iv, Uniform4iv;
     public static delegate* unmanaged<int, int, byte, float*, void> UniformMatrix3fv, UniformMatrix4fv;
     public static delegate* unmanaged<int, int, void> Uniform1i;
-    public static delegate* unmanaged<uint, int, float*, void> GetUniformfv;
     public static delegate* unmanaged<int, uint*, void> GenSamplers, DeleteSamplers, GenQueries, DeleteQueries;
     public static delegate* unmanaged<uint, int, int, void> SamplerParameteri;
     public static delegate* unmanaged<uint, uint, void> BindSampler;
@@ -143,13 +136,6 @@ internal static unsafe class GlApi
         Available && GenQueries != null && DeleteQueries != null && QueryCounter != null && GetQueryObjectiv != null && GetQueryObjectui64v != null;
 
     private static bool _core;
-
-    /// <summary>Forgets the entry points (the context is gone); the next use loads them again.</summary>
-    public static void Reset()
-    {
-        _tried = false;
-        _core = false;
-    }
 
     private static void Load()
     {
@@ -244,7 +230,6 @@ internal static unsafe class GlApi
             UniformMatrix3fv = (delegate* unmanaged<int, int, byte, float*, void>)Proc("glUniformMatrix3fv");
             UniformMatrix4fv = (delegate* unmanaged<int, int, byte, float*, void>)Proc("glUniformMatrix4fv");
             Uniform1i = (delegate* unmanaged<int, int, void>)Proc("glUniform1i");
-            GetUniformfv = (delegate* unmanaged<uint, int, float*, void>)Proc("glGetUniformfv"); // optional: the device self-test
             GenSamplers = (delegate* unmanaged<int, uint*, void>)Proc("glGenSamplers");
             DeleteSamplers = (delegate* unmanaged<int, uint*, void>)Proc("glDeleteSamplers");
             SamplerParameteri = (delegate* unmanaged<uint, int, int, void>)Proc("glSamplerParameteri");

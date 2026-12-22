@@ -72,7 +72,7 @@ internal sealed partial class RenderGraph
 
     private void Run(IGpuDevice2 device, ref PassEntry p)
     {
-        _context.Begin(p.Name, p.Kind, device);
+        _context.Begin(p.Name, device);
         switch (p.Kind)
         {
             case GraphPassKind.Render:
@@ -386,15 +386,6 @@ internal sealed class GraphContext
     /// <summary>The running pass's name.</summary>
     public string PassName { get; private set; } = "";
 
-    /// <summary>The running pass's kind.</summary>
-    public GraphPassKind Kind { get; private set; }
-
-    /// <summary>The device's tier.</summary>
-    public GpuTier Tier { get; private set; }
-
-    /// <summary>The device's v2 conventions.</summary>
-    public GpuConventions2 Conventions { get; private set; }
-
     /// <summary>The device the graph runs on (null between passes).</summary>
     internal IGpuDevice2? Device { get; private set; }
 
@@ -431,12 +422,9 @@ internal sealed class GraphContext
     /// <summary>Records that the copy pass's blit flipped rows (its destination's row order is the source's, inverted).</summary>
     public void MarkFlipped() => FlippedCopy = true;
 
-    internal void Begin(string name, GraphPassKind kind, IGpuDevice2 device)
+    internal void Begin(string name, IGpuDevice2 device)
     {
         PassName = name;
-        Kind = kind;
-        Tier = device.Caps2.Tier;
-        Conventions = device.Conventions2;
         Device = device;
         Width = Height = 1;
         FlippedCopy = false;
