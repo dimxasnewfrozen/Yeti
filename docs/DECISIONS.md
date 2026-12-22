@@ -1533,3 +1533,10 @@ The human's choices when M24 started:
   - Cost: +1.4 ms at 12 steps, +1.0 ms at 8, on a screen of sunlit ferns at 1600×900.
   - The engine default stays 12 steps; a game tunes `Steps` (Wildwood picks its own).
   - Limits: one frame of lag on fast movers; none on a camera's first frame.
+- **A8 animation import and scatter cost (2026-12-22, gaps found by Wildwood):**
+  - glTF bind poses come from skin 0's `inverseBindMatrices` on every import path (files that agree with the rest pose stay bit-identical, within 1e-4).
+  - Clips hold their last key, and every root joint is placed by its parent node.
+  - Clip and bone names are kept whole; a name cut at 31 characters still resolves to the first longer name it begins, so old content loads.
+  - `ScatterPrototype.ShadowDistance` (0 = cast as far as drawn) and `ScatterPrototype.ForModel(model, detail, draw, shadow)`.
+  - Wildwood: 16.6 → 13.5 ms per frame with the new distances.
+  - raylib keeps its own animation sampling (frozen backend).
