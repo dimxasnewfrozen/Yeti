@@ -56,9 +56,6 @@ internal sealed class SpirvStageInfo
     /// <summary>The number of uniform blocks found (the toolchain expects at most one).</summary>
     public int BlockCount { get; set; }
 
-    /// <summary>Block members of types Yeti can't write (structs, <c>mat2</c>, ...): left out of the reflection, as GL leaves them unsettable.</summary>
-    public List<string> Unsupported { get; } = [];
-
     /// <summary>Resources SDL3 programs can't use (separate samplers, texel buffers, read-only storage images), by name.</summary>
     public List<string> UnsupportedResources { get; } = [];
 
@@ -208,7 +205,7 @@ internal static unsafe class SpirvReflector
     }
 
     // The uniform block's members with the offsets SPIRV-Cross declares, and how many of its bytes the stage really reads
-    // (ActiveBytes). A member Yeti has no type for goes to Unsupported, which the caller reports.
+    // (ActiveBytes). Members of types Yeti can't write (structs, mat2, ...) are left out, as GL leaves them unsettable.
     private static void ReflectBlock(spvc_compiler compiler, in spvc_reflected_resource block, SpirvStageInfo info)
     {
         info.BlockSetWord = Offset(compiler, block.id, SpvDecoration.DescriptorSet);
@@ -233,10 +230,7 @@ internal static unsafe class SpirvReflector
             }
             var yeti = TypeOf(memberType);
             if (yeti == null || dims > 1 || length < 1)
-            {
-                info.Unsupported.Add(name);
                 continue;
-            }
             info.Members.Add(new UniformMember(name, yeti.Value, length, (int)offset, length > 1 ? (int)stride : UniformLayout.SizeOf(yeti.Value)));
         }
 
