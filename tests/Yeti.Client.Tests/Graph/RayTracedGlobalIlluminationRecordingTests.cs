@@ -59,6 +59,7 @@ public class RayTracedGlobalIlluminationRecordingTests
         settings.GlobalIllumination.ProbeCountY = 2;
         settings.GlobalIllumination.ProbeCountZ = 3;
         settings.GlobalIllumination.RaysPerProbe = 32;
+        settings.GlobalIllumination.SpecularOcclusion = 0.75f;
         var frame = new RayTracedFrame(settings, new RayTracingScene(settings));
         var recorder = new FrameRecorder(v2);
         var draws = new MeshDraw();
@@ -139,6 +140,7 @@ public class RayTracedGlobalIlluminationRecordingTests
         Assert.Equal(gi!.Value.IrradianceSlot, At(views[0], LitInterface2.GiAtlas, 0));
         Assert.Equal(gi.Value.VisibilitySlot, At(views[0], LitInterface2.GiAtlas, 1));
         Assert.Equal(gi.Value.ProbeDataSlot, At(views[0], LitInterface2.GiAtlas, 2));
+        Assert.Equal(0.75f, BitConverter.Int32BitsToSingle(At(views[0], LitInterface2.GiAtlas, 3))); // M23b B7a: the specular occlusion
         Assert.Equal(new Vector4(0.1f, 0.3f, 1f, RayTracedFrame.VisibilityDistance(2f)), MemoryMarshal.Read<Vector4>(views[0].AsSpan(layout.OffsetOf(LitInterface2.GiBias))));
         Assert.Equal(0, At(views[1], LitInterface2.GiCells, 3)); // the second camera doesn't sample it
         Assert.Empty(device.Validate());

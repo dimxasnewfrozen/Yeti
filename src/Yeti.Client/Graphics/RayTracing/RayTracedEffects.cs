@@ -312,13 +312,14 @@ public sealed class RayTracedReflections
 /// structures every frame and blending what they see into its irradiance (and its distances, for visibility) with
 /// <see cref="Hysteresis"/>. The built-in lit and terrain shaders (PBR) then take their diffuse indirect light from the
 /// eight probes around each pixel, in place of the image-based (or hemispheric) ambient; outside the volume it fades back
-/// to that ambient. Specular indirect light (the reflection probes, the sky, the reflections) is unchanged.
+/// to that ambient. Specular indirect light keeps its sources (the reflection probes, the sky, the reflections); the sky's
+/// share of it is darkened where the probes see less of the sky (<see cref="SpecularOcclusion"/>, M23b B7a).
 /// </summary>
 /// <remarks>
 /// <para><b>What a ray sees.</b> A hit is lit as the ray-traced reflections light theirs (base colour, the directional light
 /// shadowed by one more ray), plus the probes' own light at the hit (more bounces, through the feedback, scaled by
 /// <see cref="MultiBounce"/>) and its material's emission (<see cref="Emission"/>); a ray that escapes brings back the sky
-/// (the image-based sky light where it is on, matched to the ambient as the lit shaders match it, else the hemispheric
+/// (the image-based sky's radiance where it is on, matched to the ambient as the lit shaders match it, else the hemispheric
 /// ambient). Point and spot lights and anything not in the ray-tracing scene (grass, particles, skinned models) don't
 /// light the probes.</para>
 /// <para><b>The volume</b> holds <see cref="ProbeCountX"/> × <see cref="ProbeCountY"/> × <see cref="ProbeCountZ"/> probes
@@ -337,7 +338,7 @@ public sealed class RayTracedReflections
 public sealed class RayTracedGlobalIllumination
 {
     private float _spacing = 2f, _hysteresis = 0.97f, _intensity = 1f, _multiBounce = 1f, _normalBias = 0.1f, _viewBias = 0.3f, _distance = 100f;
-    private float _maxOffset = 0.45f, _clearance = 0.25f, _backface = 0.25f;
+    private float _maxOffset = 0.45f, _clearance = 0.25f, _backface = 0.25f, _specularOcclusion = 1f;
     private int _x = 32, _y = 8, _z = 32, _rays = 64, _period = 1;
 
     /// <summary>When the probes replace the image-based diffuse ambient (default <see cref="RayTracedEffectMode.Auto"/>: Ultra while the scene is on).</summary>
@@ -545,6 +546,20 @@ public sealed class RayTracedGlobalIllumination
     /// glowing surfaces light their surroundings. Emission maps aren't read: the factor stands for the whole surface.
     /// </summary>
     public bool Emission { get; set; } = true;
+
+    /// <summary>
+    /// How much the probes darken the sky's share of the reflected (specular) ambient, 0..1 (default 1; M23b B7a). Where the
+    /// probes give a surface less diffuse light than the sky would (under a canopy, in a room), that share stands for how
+    /// much of the sky the surface sees; at 1 its reflection of the sky darkens accordingly (rough and grazing reflections
+    /// by the same share, a mirror seen head-on less), at 0 not at all. Reflection probes' captures and ray-traced and
+    /// screen-space reflections, which see the scene, aren't affected.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..1.</exception>
+    public float SpecularOcclusion
+    {
+        get => _specularOcclusion;
+        set => _specularOcclusion = Fraction(value, 1f);
+    }
 
     /// <summary>The number of probes in the volume.</summary>
     public int ProbeCount => _x * _y * _z;

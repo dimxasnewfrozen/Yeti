@@ -21,7 +21,8 @@ struct YetiGi
     vec4 volume;  // xyz the first probe's grid point (world), w the spacing (m)
     ivec4 counts; // xyz probes per axis, w atlas tiles per row
     ivec4 cells;  // xyz the first probe's world cell, w 1 while the volume is on
-    ivec4 atlas;  // combined slots: x the irradiance atlas, y the visibility atlas (bilinear, clamped), z the probe data
+    ivec4 atlas;  // combined slots: x the irradiance atlas, y the visibility atlas (bilinear, clamped), z the probe data;
+                  // w the lit shaders' specular occlusion (a float's bits; M23b B7a), 0 in the kernels
     vec4 bias;    // x normal bias (m), y view bias (m), z intensity, w the visibility's maximum distance (m)
 };
 

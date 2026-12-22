@@ -668,6 +668,21 @@ vec3 yetiEnvDiffuse(vec3 position, vec3 n)
     return sum + yetiIblIrradianceRow(0, n) * (1.0 - covered);
 }
 
+#ifdef YETI_RT_GI
+// M23b B7a: the share of the image-based light at position that comes from the sky, not from the reflection probes
+// around it (whose captures already hold the scene's occlusion).
+float yetiEnvSkyShare(vec3 position)
+{
+    float covered = 0.0;
+    for (int i = 0; i < MAX_PROBES; i++)
+    {
+        if (i >= yetiProbeCount || covered >= 0.999) break;
+        covered += yetiProbeWeight(i, position) * (1.0 - covered);
+    }
+    return 1.0 - covered;
+}
+#endif
+
 // One light's Cook-Torrance contribution (linear): GGX, height-correlated Smith visibility, Schlick Fresnel, and a
 // Lambert diffuse scaled by (1 - F), with pi folded into the light (a white surface facing a light of colour c shows c).
 void yetiAddLightPbr(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 diffuseColor, vec3 f0, float a, inout vec3 total)
@@ -784,8 +799,20 @@ vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion,
         // M23b B3a: the probes' irradiance in place of the sky's and the probes' (or the hemispheric) diffuse ambient,
         // faded back to it at the volume's edge.
         float inside;
-        vec3 gi = yetiGiIrradiance(YetiGi(yetiGiVolume, yetiGiCounts, yetiGiCells, yetiGiAtlas, yetiGiBias), position, n, v, inside);
-        irradiance = mix(irradiance, gi * yetiGiBias.z, inside);
+        vec3 gi = yetiGiIrradiance(YetiGi(yetiGiVolume, yetiGiCounts, yetiGiCells, yetiGiAtlas, yetiGiBias), position, n, v, inside) * yetiGiBias.z;
+        // M23b B7a: specular occlusion. The reflected ambient still comes from the sky, which the probes see only part
+        // of here. The share of the replaced diffuse ambient the probes give (at most all of it) stands for the sky's
+        // visibility, turned into the reflection's by roughness and view angle (Lagarde and de Rousiers 2014: rough
+        // and grazing reflections lose as much as the diffuse light, a mirror seen head-on less), and applied to the
+        // sky's share of the reflection (the reflection probes' captures already hold the occlusion), scaled by
+        // RayTracedGlobalIllumination.SpecularOcclusion (yetiGiAtlas.w, a float's bits). Without it a surface under a
+        // canopy keeps the open sky's sheen over its darker diffuse light, a grey film.
+        const vec3 giLuma = vec3(0.2126, 0.7152, 0.0722);
+        float seen = clamp(dot(gi, giLuma) / max(dot(irradiance, giLuma), 1e-4), 0.0, 1.0);
+        float specularSeen = clamp(pow(nv + seen, exp2(-16.0 * a - 1.0)) - 1.0 + seen, 0.0, 1.0);
+        float skyShare = yetiIblParams.x > 0.5 ? yetiEnvSkyShare(position) : 1.0;
+        prefiltered *= mix(1.0, specularSeen, inside * skyShare * intBitsToFloat(yetiGiAtlas.w));
+        irradiance = mix(irradiance, gi, inside);
     }
 #endif
 #ifdef YETI_SPECULAR_HOOK

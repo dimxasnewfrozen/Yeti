@@ -19,8 +19,9 @@ namespace Yeti.Graphics;
 /// <param name="VisibilitySlot">The visibility atlas's combined heap slot.</param>
 /// <param name="ProbeDataSlot">The probe data's combined heap slot (read with texel fetches).</param>
 /// <param name="Bias">The normal bias, the view bias (m), the intensity, the visibility's maximum distance (m).</param>
+/// <param name="SpecularOcclusion">How much the probes darken the reflected ambient (M23b B7a, <see cref="RayTracedGlobalIllumination.SpecularOcclusion"/>).</param>
 internal readonly record struct RayTracedGiView(GpuTexture Irradiance, GpuTexture Visibility, GpuTexture ProbeData, Vector4 Volume, ProbeCell Counts, int TilesPerRow,
-    ProbeCell Cells, int IrradianceSlot, int VisibilitySlot, int ProbeDataSlot, Vector4 Bias);
+    ProbeCell Cells, int IrradianceSlot, int VisibilitySlot, int ProbeDataSlot, Vector4 Bias, float SpecularOcclusion);
 
 internal sealed partial class RayTracedFrame
 {
@@ -166,7 +167,8 @@ internal sealed partial class RayTracedFrame
         }
         _giOrigin = origin;
         _giHistory = true;
-        _giView = new RayTracedGiView(_giIrradiance, _giVisibility, _giProbes, p.Volume, counts, tiles, origin, irradianceSlot, visibilitySlot, probeSlot, p.Bias);
+        _giView = new RayTracedGiView(_giIrradiance, _giVisibility, _giProbes, p.Volume, counts, tiles, origin, irradianceSlot, visibilitySlot, probeSlot, p.Bias,
+            g.SpecularOcclusion);
         return true;
     }
 

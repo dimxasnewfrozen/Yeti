@@ -116,7 +116,7 @@ internal sealed partial class MeshDraw
             MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiCounts)..], in counts);
             var cells = new Int4(gi.Cells.X, gi.Cells.Y, gi.Cells.Z, 1);
             MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiCells)..], in cells);
-            var atlas = new Int4(gi.IrradianceSlot, gi.VisibilitySlot, gi.ProbeDataSlot, 0);
+            var atlas = new Int4(gi.IrradianceSlot, gi.VisibilitySlot, gi.ProbeDataSlot, BitConverter.SingleToInt32Bits(gi.SpecularOcclusion)); // w: M23b B7a
             MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiAtlas)..], in atlas);
             MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiBias)..], gi.Bias);
         }

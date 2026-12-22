@@ -29,6 +29,7 @@ public class RayTracedGlobalIlluminationTests
         Assert.Equal(0.3f, gi.ViewBias);
         Assert.Equal(100f, gi.MaxDistance);
         Assert.Null(gi.Anchor);
+        Assert.Equal(1f, gi.SpecularOcclusion); // M23b B7a
 
         Assert.Throws<ArgumentOutOfRangeException>(() => gi.ProbeSpacing = 0);
         Assert.Throws<ArgumentOutOfRangeException>(() => gi.ProbeSpacing = 1001);
@@ -45,10 +46,14 @@ public class RayTracedGlobalIlluminationTests
         Assert.Throws<ArgumentOutOfRangeException>(() => gi.NormalBias = -0.1f);
         Assert.Throws<ArgumentOutOfRangeException>(() => gi.ViewBias = -0.1f);
         Assert.Throws<ArgumentOutOfRangeException>(() => gi.MaxDistance = 0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => gi.SpecularOcclusion = -0.1f);
+        Assert.Throws<ArgumentOutOfRangeException>(() => gi.SpecularOcclusion = 1.1f);
 
         gi.ProbeCountY = 64;
         gi.RaysPerProbe = 256;
         gi.Hysteresis = 0.999f;
+        gi.SpecularOcclusion = 0f;
+        Assert.Equal(0f, gi.SpecularOcclusion);
         Assert.Equal(32 * 64 * 32, gi.ProbeCount);
     }
 
