@@ -459,7 +459,7 @@ Close the technical gap to an AAA forest shot (the human's reference: a sunlit f
 - [x] **The demo replaces the Showcase sample (the human, 2026-12-21; working title "Wildwood"):** a short (2–5 minute), playable, third-person forest hunt in that style, fully original (no characters, creatures, names or art from an existing game). A hunter with a bow tracks a creature through a dense, set-dressed sunlit forest (ferns, old trees, light shafts, a clearing), takes it down, and the scene ends. Built the studio way (levels and tuning in the editor, see the Forest rework), with CC0 scanned assets (Poly Haven, ambientCG, Quaternius characters and animations) credited, at most 150 MB with 2k textures (the human, 2026-12-22, D-078). It becomes the pitch video. The Showcase's test-bench tools carry over into the demo as a developer panel (F1): the per-feature toggles, the A/B and GPU-time measurements, `--rt`/`--meshlets` and the fixed golden shots (re-shot in the new scene, re-baselined once with the human's look). Order: after M23b (the human, 2026-12-21).
 - [x] **Wildwood with ray tracing on (0cce173):** the black patches are fixed. Open: thin branch shadows nearly disappear with ray-traced shadows.
 - [ ] **A panorama sky ignores the time of day,** so Wildwood at night keeps a bright sky unless the look overrides it.
-- [ ] Docs, goldens for the demo's fixed shots, a review, and a PR merged on green CI with the human's look.
+- [x] Docs, goldens for the demo's fixed shots, a review, and a PR merged on green CI with the human's look.
 
 ## After M24: Forest, built the way a studio would (queued 2026-12-21, the human; moved after M24, whose demo is built the same way)
 Rework the Forest sample so it models a real team's workflow on Yeti. Engineers write systems and components with tunable fields; designers build the level and tune the game in the editor. Code finds things by what they are (components), never by coordinates. Sample only, no engine features (editor friction is recorded as feedback).
@@ -474,6 +474,10 @@ Rework the Forest sample so it models a real team's workflow on Yeti. Engineers 
 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
+
+## M24 follow-ups
+- [ ] **glTF interpolation is kept per bone, not per channel:** a bone with a LINEAR rotation and a STEP scale plays its rotation as STEP.
+- [ ] **`Renderer3D`'s draw sorts box their struct comparers** (`Span.Sort`), a small allocation per frame.
 
 ## M23b follow-ups
 - [ ] **Rare crash on exit (NVIDIA):** about 2 in 80 sample runs on 2026-12-22 ended with an access violation in `nvoglv64.dll_unloaded` (NVIDIA's GL/Vulkan driver), after the frame and screenshot were done. Both crashes were in Sandbox3D, at the same offset. A driver thread outlives the driver DLL.
