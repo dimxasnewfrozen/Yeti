@@ -28,10 +28,12 @@ internal static class RayTracingPolicy
     /// (<paramref name="previous"/>, null when there is no top level yet): rebuilt when there was none, the instance count
     /// changed, the capacity grew (<paramref name="recreated"/>), an instance names another bottom level or changed its custom
     /// index, mask or flags, or after <paramref name="rebuildInterval"/> refits in a row
-    /// (<paramref name="refitsSinceRebuild"/>); refitted when only transforms moved; kept when nothing changed.
+    /// (<paramref name="refitsSinceRebuild"/>); refitted when only transforms moved, or when a bottom level an instance
+    /// references was refitted this frame (<paramref name="bottomLevelsRefitted"/>: a dynamic mesh, whose new bounds the top
+    /// level must take, as Vulkan and DXR require); kept when nothing changed.
     /// </summary>
     public static RayTracingTopLevelAction TopLevel(ReadOnlySpan<AccelerationStructureInstance> current, ReadOnlySpan<AccelerationStructureInstance> previous,
-        bool hasTopLevel, bool recreated, int refitsSinceRebuild, int rebuildInterval)
+        bool hasTopLevel, bool recreated, int refitsSinceRebuild, int rebuildInterval, bool bottomLevelsRefitted = false)
     {
         if (!hasTopLevel || recreated || current.Length != previous.Length) return RayTracingTopLevelAction.Rebuilt;
         var moved = false;
@@ -43,7 +45,7 @@ internal static class RayTracingPolicy
                 return RayTracingTopLevelAction.Rebuilt;
             moved |= a.Row0 != b.Row0 || a.Row1 != b.Row1 || a.Row2 != b.Row2;
         }
-        if (!moved) return RayTracingTopLevelAction.Kept;
+        if (!moved && !bottomLevelsRefitted) return RayTracingTopLevelAction.Kept;
         return refitsSinceRebuild >= rebuildInterval ? RayTracingTopLevelAction.Rebuilt : RayTracingTopLevelAction.Refitted;
     }
 

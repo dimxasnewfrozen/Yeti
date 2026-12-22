@@ -72,6 +72,7 @@ internal sealed class RayTracingScene(RayTracing settings)
     private GpuAccelerationStructure _topLevel;
     private int _capacity, _refits;
     private bool _topBuilt, _warnedOverflow;
+    private bool _refittedInstanced; // an instance this frame references a dynamic (refitted) bottom level
     private int _compacted;
     private readonly List<(string Pass, double Milliseconds)> _timings = [];
     private readonly (long Frame, RayTracingTopLevelAction Action)[] _actions = new (long, RayTracingTopLevelAction)[4]; // the device frames' top-level work, for their timings
@@ -285,9 +286,11 @@ internal sealed class RayTracingScene(RayTracing settings)
 
     private void BuildBottomLevels(ICommandList cmd, ICommandListV2 list, IGpuDevice2 device, RayTracingStats stats)
     {
-        // Drop what was released while queued; then the batch within the budget.
+        // Drop what was released while queued or built (every frame, so the statistics stop counting an unloaded mesh even
+        // in a frame that builds and refits nothing); then the batch within the budget.
         _queue.RemoveAll(static g => g.State != RayTracingGeometryState.Queued);
         _dynamic.RemoveAll(static g => g.State != RayTracingGeometryState.Built);
+        _built.RemoveAll(static g => g.State != RayTracingGeometryState.Built);
         if (_triangles.Length < _queue.Count) _triangles = new int[Math.Max(_queue.Count, _triangles.Length * 2)];
         for (var i = 0; i < _queue.Count; i++) _triangles[i] = _queue[i].Triangles;
         var batch = RayTracingPolicy.BuildBatch(_triangles.AsSpan(0, _queue.Count), settings.BuildBudgetTriangles);
@@ -316,7 +319,6 @@ internal sealed class RayTracingScene(RayTracing settings)
             cmd.EndComputePass();
         }
         _queue.RemoveRange(0, batch);
-        _built.RemoveAll(static g => g.State != RayTracingGeometryState.Built);
     }
 
     /// <summary>Makes <paramref name="g"/>'s bottom level; false (and the geometry failed, with a warning) when the device refuses it.</summary>
@@ -346,6 +348,7 @@ internal sealed class RayTracingScene(RayTracing settings)
     private void WriteInstances(IGpuDevice2 device)
     {
         _count = 0;
+        _refittedInstanced = false;
         var max = settings.MaxInstances;
         if (_instances.Length < Math.Min(_pendingCount, max))
         {
@@ -368,6 +371,7 @@ internal sealed class RayTracingScene(RayTracing settings)
             var flags = s.TwoSided ? InstanceFlags.TriangleCullDisable : InstanceFlags.None;
             flags |= s.AlphaCutoff > 0 || s.Transparent ? InstanceFlags.ForceNoOpaque : InstanceFlags.ForceOpaque;
             if (p.World.GetDeterminant() < 0) flags |= InstanceFlags.TriangleFlipFacing;
+            _refittedInstanced |= g.Dynamic; // its bottom level was refitted (or built) this frame: the top level takes its new bounds
             _instances[_count] = AccelerationStructureInstance.Create(p.World, g.Address, (uint)_count, p.Mask, flags);
             _records[_count] = Record(device, g, s, p.Kind);
             _count++;
@@ -415,7 +419,8 @@ internal sealed class RayTracingScene(RayTracing settings)
             recreated = true;
         }
         var current = _instances.AsSpan(0, _count);
-        var action = RayTracingPolicy.TopLevel(current, _previous.AsSpan(0, _previousCount), _topBuilt, recreated, _refits, settings.TopLevelRebuildInterval);
+        var action = RayTracingPolicy.TopLevel(current, _previous.AsSpan(0, _previousCount), _topBuilt, recreated, _refits, settings.TopLevelRebuildInterval,
+            _refittedInstanced);
         stats.TopLevelAction = action;
         _actions[(int)(device.V1.Frame & 3)] = (device.V1.Frame, action);
         if (action != RayTracingTopLevelAction.Kept)

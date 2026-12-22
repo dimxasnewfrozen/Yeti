@@ -221,13 +221,35 @@ public class VulkanRayQueryDeviceTests
             Frame();
             Assert.Equal(RayTracingTopLevelAction.Kept, settings.Stats.TopLevelAction);
 
+            // The M23b review: an unloaded mesh leaves the statistics at once, though the frame builds and refits nothing.
+            Assert.Equal(2, settings.Stats.BottomLevels);
+            var bytes = settings.Stats.BottomLevelBytes;
+            queue = [queue[0]];
+            GpuInterop.Destroy(sphere);
+            Frame();
+            Assert.Equal((0, 0), (settings.Stats.BuiltBottomLevels, settings.Stats.RefittedBottomLevels));
+            Assert.Equal(1, settings.Stats.BottomLevels);
+            Assert.True(settings.Stats.BottomLevelBytes < bytes);
+
+            // And a dynamic mesh refits its bottom level every frame (it may have grown), so the top level refits too,
+            // though no instance moved.
+            var wave = MeshGen.Cube(1, 1, 1);
+            GpuInterop.UploadMesh(wave, dynamic: true);
+            items.Add((wave, Matrix4x4.CreateTranslation(0, 3, 0)));
+            queue = [queue[0], new() { Kind = 0, Payload = 2 }];
+            Frame();
+            Assert.Equal(1, settings.Stats.BuiltBottomLevels);
+            Frame();
+            Assert.Equal(1, settings.Stats.RefittedBottomLevels);
+            Assert.Equal(RayTracingTopLevelAction.Refitted, settings.Stats.TopLevelAction);
+
             // Off: everything is freed.
             settings.Mode = RayTracingMode.Off;
             Frame();
             Assert.False(scene.Ready);
             Assert.False(settings.Stats.Active);
             GpuInterop.Destroy(cube);
-            GpuInterop.Destroy(sphere);
+            GpuInterop.Destroy(wave);
             device.Destroy(hits);
             AssertNoValidationErrors(device);
         }

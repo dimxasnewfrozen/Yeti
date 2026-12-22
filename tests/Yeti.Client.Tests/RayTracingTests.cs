@@ -69,6 +69,17 @@ public class RayTracingTests
     }
 
     [Fact]
+    public void A_refitted_bottom_level_makes_the_top_level_at_least_refit_though_nothing_moved()
+    {
+        // The M23b review: a dynamic mesh (rewritten through UpdateStream) refits its bottom level every frame, and may grow
+        // past its old bounds; the top level holds the instance bounds, so it must take the new ones (Vulkan and DXR require it).
+        AccelerationStructureInstance[] last = [Instance(0), Instance(1, index: 1)];
+        Assert.Equal(RayTracingTopLevelAction.Refitted, RayTracingPolicy.TopLevel(last, last, true, false, 5, 30, bottomLevelsRefitted: true));
+        Assert.Equal(RayTracingTopLevelAction.Rebuilt, RayTracingPolicy.TopLevel(last, last, true, false, 30, 30, bottomLevelsRefitted: true)); // the interval still applies
+        Assert.Equal(RayTracingTopLevelAction.Kept, RayTracingPolicy.TopLevel(last, last, true, false, 5, 30, bottomLevelsRefitted: false));
+    }
+
+    [Fact]
     public void The_top_levels_capacity_has_headroom_within_the_limit()
     {
         Assert.Equal(64, RayTracingPolicy.Capacity(0, 1000));
