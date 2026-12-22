@@ -52,6 +52,11 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   small contacts the cascades miss (grass on the ground, feet, stones). The darker of it and the cascaded or ray-traced
   shadow; translucent foliage keeps its back-lit glow. Off by default; native Vulkan only; off at the Low tier
   (`QualityTier.ContactShadows`). See [Contact shadows](guides/rendering-and-shadows.md#contact-shadows).
+- **`ScatterPrototype.ShadowDistance`** (M24 A8): beyond it scatter and foliage instances still draw but cast no
+  shadows (CPU and GPU paths; 0, the default, casts as far as they are drawn). **`ScatterPrototype.ForModel(model,
+  detailDistance, drawDistance, shadowDistance)`** puts a model prototype on the LOD path in one call: the model, then
+  an impostor baked from it, dithered in between and out at the draw distance. See
+  [Model prototypes and shadow cost](guides/large-scenes.md#model-prototypes-and-shadow-cost).
 
 ## Unreleased (M23b)
 

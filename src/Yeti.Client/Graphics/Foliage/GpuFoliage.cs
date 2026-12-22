@@ -501,6 +501,16 @@ internal sealed class GpuFoliage
 
     private static float Finite(float value, float fallback) => float.IsFinite(value) ? value : fallback;
 
+    /// <summary>
+    /// A prototype's <c>protoThresholdsB</c>: threshold 4, the slot count, the mesh levels, and how far it casts
+    /// shadows (its shadow distance, else its draw distance; 1e30 for no limit).
+    /// </summary>
+    internal static Vector4 ThresholdsB(FoliageProto proto)
+    {
+        var shadows = proto.Bounds.ShadowDistance > 0f ? proto.Bounds.ShadowDistance : proto.Bounds.DrawDistance;
+        return new Vector4(proto.Thresholds[4], proto.SlotCount, proto.MeshLevels, Finite(shadows, 1e30f));
+    }
+
     private void WritePrototypes(ref UniformWriter w, Program place, FoliageLayerState layer)
     {
         var count = layer.ProtoCount;
@@ -536,7 +546,7 @@ internal sealed class GpuFoliage
         for (var p = 0; p < count; p++)
         {
             var proto = layer.Protos[p];
-            _v4[p] = new Vector4(proto.Thresholds[4], proto.SlotCount, proto.MeshLevels, 0f);
+            _v4[p] = ThresholdsB(proto);
         }
         w.SetArray(place.Find("protoThresholdsB"), _v4.AsSpan(0, count));
         for (var p = 0; p < count; p++)

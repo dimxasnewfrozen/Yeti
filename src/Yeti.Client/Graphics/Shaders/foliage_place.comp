@@ -82,7 +82,7 @@ uniform vec4 protoPick[2];      // the cumulative weights, normalized: 8 values
 uniform vec4 protoBounds[8];    // xyz bounds center (instance space), w radius
 uniform vec4 protoDistance[8];  // x: draw distance (m, +inf none), y: fade start (m), z: metric (0 screen size, 1 distance), w: crossfade band
 uniform vec4 protoThresholdsA[8]; // slot thresholds 0..3 ("bigger is more detail")
-uniform vec4 protoThresholdsB[8]; // x: threshold 4, y: slot count, z: mesh levels, w: unused
+uniform vec4 protoThresholdsB[8]; // x: threshold 4, y: slot count, z: mesh levels, w: shadow distance (m, 1e30 none)
 uniform vec4 protoSlots[8];     // (whole numbers) x: first camera slot, y: first shadow slot (-1: casts none), z: shadow mode (0 same, 1 one coarser, 2 coarsest), w: 1 when the impostor casts none
 
 // Hi-Z occlusion (last frame's depth of this camera).
@@ -394,7 +394,7 @@ void main()
     }
 
     ivec4 ps = ivec4(floor(protoSlots[p] + 0.5));
-    if (ps.y >= 0)
+    if (ps.y >= 0 && dist <= protoThresholdsB[p].w)
     {
         int shadow = fade > 0.5 ? next : slot;
         if (shadow >= 0 && shadow < meshLevels)

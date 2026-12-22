@@ -386,7 +386,9 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
             {
                 Valid = true, Center = sphere.Center, Radius = sphere.Radius, DrawDistance = draw, DrawDistanceSquared = draw * draw,
                 FadeStart = ScatterFade.Start(proto.DrawDistance * distanceScale, proto.FadeDistance * distanceScale), CastShadows = proto.CastShadows,
+                ShadowDistance = ScatterBounds.ShadowReach(proto.ShadowDistance * distanceScale, draw),
             };
+            fp.Bounds.ShadowDistanceSquared = fp.Bounds.ShadowDistance * fp.Bounds.ShadowDistance;
             fp.Casts = layer.CastShadows && proto.CastShadows;
             state.CastsShadows |= fp.Casts;
             fp.MeshLevels = proto.Lod.LevelCount;
@@ -704,7 +706,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
                 var center = Vector3.Transform(bounds.Center, world);
                 var radius = bounds.Radius * tile.Scales[i];
                 var distance = Vector3.Distance(center, _eye);
-                if (distance > bounds.DrawDistance) continue;
+                if (distance > bounds.DrawDistance || (depth && !bounds.CastsAt(distance))) continue;
                 if (!frustum.Intersects(center, radius)) continue;
                 proto.Thresholds.AsSpan(0, proto.SlotCount).CopyTo(thresholds);
                 var choice = Choose(proto, thresholds[..proto.SlotCount], radius, distance, lodOn, force);

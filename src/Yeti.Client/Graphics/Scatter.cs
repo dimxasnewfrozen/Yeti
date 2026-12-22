@@ -9,7 +9,7 @@ namespace Yeti.Graphics;
 /// One kind of thing a <see cref="ScatterRenderer"/> draws (a tree, a rock, a bush): its geometry and levels of detail,
 /// material, shadows and draw distance. Instances in the <see cref="ScatterData"/> pick it by index.
 /// </summary>
-/// <remarks>Create it with <c>new ScatterPrototype()</c> (or <see cref="ForMesh"/>, <see cref="ForModel"/>) for the defaults:
+/// <remarks>Create it with <c>new ScatterPrototype()</c> (or <see cref="ForMesh"/>, <see cref="ForModel(Model, string)"/>) for the defaults:
 /// a white material, casting and receiving shadows, no draw distance limit.</remarks>
 public struct ScatterPrototype
 {
@@ -38,6 +38,15 @@ public struct ScatterPrototype
 
     /// <summary>Whether the instances cast shadows. On by default.</summary>
     public bool CastShadows;
+
+    /// <summary>
+    /// Beyond this distance from the camera (meters) instances still draw but cast no shadows (M24): far scatter's
+    /// shadows cost whole shadow-map passes and are mostly lost in the farthest cascade. 0 (the default) casts as far
+    /// as they are drawn (<see cref="DrawDistance"/>). Scaled with the draw distance by the quality tier, like it. Pair
+    /// it with the LOD group's <see cref="LodGroup.Shadows"/> (shadows from a coarser level) and
+    /// <see cref="LodGroup.ImpostorShadows"/>.
+    /// </summary>
+    public float ShadowDistance;
 
     /// <summary>Whether shadows darken the instances. On by default.</summary>
     public bool ReceiveShadows;
@@ -79,6 +88,33 @@ public struct ScatterPrototype
     {
         var p = new ScatterPrototype { Name = name };
         p.Lod.Level0 = new LodLevel(model, 0f);
+        return p;
+    }
+
+    /// <summary>
+    /// A prototype drawing <paramref name="model"/> through the LOD path (M24): the model out to
+    /// <paramref name="detailDistance"/> meters, then its <see cref="Impostors">impostor</see> (a billboard baked from the
+    /// model) out to <paramref name="drawDistance"/>, dithering between them over a 10% band and out over the last 10%
+    /// of the draw distance. The model casts shadows out to <paramref name="shadowDistance"/> (0: as far as it is drawn),
+    /// the impostor beyond it a cheap billboard shadow. A model whose file has <c>_LOD0</c>, <c>_LOD1</c>... nodes can
+    /// add its own levels between: <c>p.Lod.Level1 = new LodLevel(model, distance)</c>.
+    /// </summary>
+    /// <param name="model">The model.</param>
+    /// <param name="detailDistance">How far (meters) the model itself is drawn; beyond it the impostor. Must be positive.</param>
+    /// <param name="drawDistance">How far (meters) anything is drawn. At least <paramref name="detailDistance"/>.</param>
+    /// <param name="shadowDistance">How far (meters) instances cast shadows at all (<see cref="ShadowDistance"/>); 0 as far as they are drawn.</param>
+    /// <param name="name">A name for tools.</param>
+    public static ScatterPrototype ForModel(Model model, float detailDistance, float drawDistance, float shadowDistance = 0f, string? name = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(detailDistance);
+        ArgumentOutOfRangeException.ThrowIfLessThan(drawDistance, detailDistance);
+        ArgumentOutOfRangeException.ThrowIfNegative(shadowDistance);
+        var p = new ScatterPrototype { Name = name, DrawDistance = drawDistance, FadeDistance = drawDistance * 0.1f, ShadowDistance = shadowDistance };
+        p.Lod.Metric = LodMetric.Distance;
+        p.Lod.Level0 = new LodLevel(model, detailDistance);
+        p.Lod.Impostor = true;
+        p.Lod.ImpostorThreshold = drawDistance;
+        p.Lod.FadeBand = 0.1f;
         return p;
     }
 }
@@ -135,6 +171,22 @@ internal struct ScatterBounds
     public float FadeStart;
 
     public bool CastShadows;
+
+    /// <summary>How far (meters) instances cast shadows, below the draw distance; 0 as far as they are drawn.</summary>
+    public float ShadowDistance;
+
+    /// <summary><see cref="ShadowDistance"/> squared (0 as far as they are drawn).</summary>
+    public float ShadowDistanceSquared;
+
+    /// <summary>
+    /// A prototype's shadow reach for its (scaled) draw distance: <paramref name="shadowDistance"/> when it is positive
+    /// and nearer, else 0 (as far as drawn).
+    /// </summary>
+    public static float ShadowReach(float shadowDistance, float drawDistance) =>
+        shadowDistance > 0f && shadowDistance < drawDistance ? shadowDistance : 0f;
+
+    /// <summary>Whether an instance <paramref name="distance"/> meters from the camera casts (within the shadow distance).</summary>
+    public readonly bool CastsAt(float distance) => !(ShadowDistance > 0f) || distance <= ShadowDistance;
 }
 
 /// <summary>Pure per-instance scatter culling: frustum, draw distance and shadow flags. No GPU, no allocation.</summary>
@@ -142,7 +194,8 @@ internal static class ScatterCulling
 {
     /// <summary>
     /// Writes the indices of the instances of a chunk that are visible into <paramref name="visible"/>: their prototype is
-    /// valid (and casts shadows, for <paramref name="shadows"/>), they are within its draw distance of
+    /// valid (and casts shadows, for <paramref name="shadows"/>), they are within its draw distance (its shadow distance,
+    /// for <paramref name="shadows"/>) of
     /// <paramref name="eye"/>, and their bounding sphere (the prototype's, through <paramref name="matrices"/> times
     /// <paramref name="field"/>) touches <paramref name="frustum"/>. Returns how many were written.
     /// <paramref name="layerDistances"/> and <paramref name="layerBit"/> apply the camera's
@@ -163,7 +216,8 @@ internal static class ScatterCulling
             if (!proto.Valid || (shadows && !proto.CastShadows)) continue;
             var world = identity ? matrices[i] : matrices[i] * field;
             var center = Vector3.Transform(proto.Center, world);
-            if (Vector3.DistanceSquared(center, eye) > proto.DrawDistanceSquared * distanceScale * distanceScale) continue;
+            var reach = shadows && proto.ShadowDistanceSquared > 0f ? proto.ShadowDistanceSquared : proto.DrawDistanceSquared;
+            if (Vector3.DistanceSquared(center, eye) > reach * distanceScale * distanceScale) continue;
             if (!RenderQuality.KeepInstance(i, density)) continue; // M21: the quality tier thins scatter evenly
             var radius = proto.Radius * (instance.Scale > 0 ? instance.Scale : 1f) * fieldScale;
             if (!frustum.Intersects(center, radius)) continue;
@@ -342,6 +396,8 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
             bounds.DrawDistanceSquared = proto.DrawDistance > 0 ? proto.DrawDistance * proto.DrawDistance : float.PositiveInfinity;
             bounds.DrawDistance = proto.DrawDistance > 0 ? proto.DrawDistance : float.PositiveInfinity;
             bounds.FadeStart = ScatterFade.Start(proto.DrawDistance, proto.FadeDistance);
+            bounds.ShadowDistance = ScatterBounds.ShadowReach(proto.ShadowDistance, bounds.DrawDistance);
+            bounds.ShadowDistanceSquared = bounds.ShadowDistance * bounds.ShadowDistance;
             field.MeshLevels[p] = proto.Lod.LevelCount;
             if (proto.Lod.Impostor && _lods.ImpostorsEnabled)
                 field.Atlases[p] = level0.Model.IsValid ? _impostors.Request(ImpostorSource.Of(level0.Model))
