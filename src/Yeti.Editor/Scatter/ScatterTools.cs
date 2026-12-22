@@ -71,21 +71,13 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
         if (!ctx.IsEditView || !target.IsAlive || !ctx.Viewport.Is3D) return;
         if (!ImGui.GetIO().WantTextInput)
         {
-            if (Tiles.TileEditor.Pressed(_config.Paint)) Brush.Tool = ScatterTool.Paint;
-            else if (Tiles.TileEditor.Pressed(_config.Erase)) Brush.Tool = ScatterTool.Erase;
-            else if (Tiles.TileEditor.Pressed(_config.Select)) Brush.Tool = ScatterTool.Select;
-            else if (Bracket(_config.Smaller)) Brush.Settings.Radius = MathF.Max(0.25f, Brush.Settings.Radius / _config.RadiusStep);
-            else if (Bracket(_config.Larger)) Brush.Settings.Radius = MathF.Min(500f, Brush.Settings.Radius * _config.RadiusStep);
+            if (_config.Paint.PressedOnce()) Brush.Tool = ScatterTool.Paint;
+            else if (_config.Erase.PressedOnce()) Brush.Tool = ScatterTool.Erase;
+            else if (_config.Select.PressedOnce()) Brush.Tool = ScatterTool.Select;
+            else if (_config.Smaller.PressedOnce()) Brush.Settings.Radius = MathF.Max(0.25f, Brush.Settings.Radius / _config.RadiusStep);
+            else if (_config.Larger.PressedOnce()) Brush.Settings.Radius = MathF.Min(500f, Brush.Settings.Radius * _config.RadiusStep);
         }
         if (Brush.Tool != ScatterTool.Select) ctx.CaptureViewport = true;
-    }
-
-    private static bool Bracket(EditorShortcut shortcut)
-    {
-        if (shortcut.Key is not (Input.Key.LeftBracket or Input.Key.RightBracket)) return Tiles.TileEditor.Pressed(shortcut);
-        var io = ImGui.GetIO();
-        if (io.KeyCtrl != shortcut.Ctrl || io.KeyShift != shortcut.Shift || io.KeyAlt != shortcut.Alt) return false;
-        return ImGui.IsKeyPressed(shortcut.Key == Input.Key.LeftBracket ? ImGuiKey.LeftBracket : ImGuiKey.RightBracket, false);
     }
 
     // ---------------------------------------------------------------- viewport

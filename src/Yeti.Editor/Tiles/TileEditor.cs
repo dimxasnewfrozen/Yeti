@@ -2,7 +2,6 @@ using System.Numerics;
 using ImGuiNET;
 using Yeti.Assets;
 using Yeti.Graphics;
-using Yeti.Input;
 using Yeti.Scenes;
 using Yeti.Tilemaps;
 using Yeti.Transforms;
@@ -111,12 +110,12 @@ internal sealed class TileEditor : IEditorGizmo
 
         if (!ImGui.GetIO().WantTextInput)
         {
-            if (Pressed(Config.Paint)) Tool = TileTool.Paint;
-            else if (Pressed(Config.Erase)) Tool = TileTool.Erase;
-            else if (Pressed(Config.RectFill)) Tool = TileTool.Rect;
-            else if (Pressed(Config.Fill)) Tool = TileTool.Fill;
-            else if (Pressed(Config.Pick)) Tool = TileTool.Pick;
-            else if (Pressed(Config.Select)) Tool = TileTool.Select;
+            if (Config.Paint.PressedOnce()) Tool = TileTool.Paint;
+            else if (Config.Erase.PressedOnce()) Tool = TileTool.Erase;
+            else if (Config.RectFill.PressedOnce()) Tool = TileTool.Rect;
+            else if (Config.Fill.PressedOnce()) Tool = TileTool.Fill;
+            else if (Config.Pick.PressedOnce()) Tool = TileTool.Pick;
+            else if (Config.Select.PressedOnce()) Tool = TileTool.Select;
         }
         if (Tool != TileTool.Select) ctx.CaptureViewport = true;
     }
@@ -457,26 +456,6 @@ internal sealed class TileEditor : IEditorGizmo
     }
 
     // ---------------------------------------------------------------- keys
-
-    internal static bool Pressed(EditorShortcut shortcut)
-    {
-        if (shortcut.Key == Key.None) return false;
-        var io = ImGui.GetIO();
-        if (io.KeyCtrl != shortcut.Ctrl || io.KeyShift != shortcut.Shift || io.KeyAlt != shortcut.Alt) return false;
-        var key = shortcut.Key switch
-        {
-            >= Key.A and <= Key.Z => ImGuiKey.A + (shortcut.Key - Key.A),
-            >= Key.Zero and <= Key.Nine => ImGuiKey._0 + (shortcut.Key - Key.Zero),
-            >= Key.F1 and <= Key.F12 => ImGuiKey.F1 + (shortcut.Key - Key.F1),
-            Key.Escape => ImGuiKey.Escape,
-            Key.Space => ImGuiKey.Space,
-            Key.Tab => ImGuiKey.Tab,
-            Key.Delete => ImGuiKey.Delete,
-            Key.Backspace => ImGuiKey.Backspace,
-            _ => ImGuiKey.None,
-        };
-        return key != ImGuiKey.None && ImGui.IsKeyPressed(key, false);
-    }
 
     /// <summary>Marks a new entity as authored, so scene saves that keep only authored entities include it.</summary>
     internal static void MarkAuthored(Entity e)

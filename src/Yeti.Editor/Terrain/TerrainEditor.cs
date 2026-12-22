@@ -2,7 +2,6 @@ using System.Numerics;
 using ImGuiNET;
 using Microsoft.Extensions.Logging;
 using Yeti.Assets;
-using Yeti.Input;
 using Yeti.Terrains;
 using Yeti.Transforms;
 
@@ -108,15 +107,15 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
 
         if (!ImGui.GetIO().WantTextInput)
         {
-            if (Pressed(_config.Raise)) Tool = TerrainTool.Raise;
-            else if (Pressed(_config.Lower)) Tool = TerrainTool.Lower;
-            else if (Pressed(_config.Smooth)) Tool = TerrainTool.Smooth;
-            else if (Pressed(_config.Flatten)) Tool = TerrainTool.Flatten;
-            else if (Pressed(_config.SetHeight)) Tool = TerrainTool.SetHeight;
-            else if (Pressed(_config.Paint)) Tool = TerrainTool.Paint;
-            else if (Pressed(_config.Select)) Tool = TerrainTool.Select;
-            if (Pressed(_config.SmallerBrush)) Brush.Radius = MathF.Max(0.25f, Brush.Radius / _config.BrushResizeFactor);
-            if (Pressed(_config.LargerBrush)) Brush.Radius = MathF.Min(_config.MaxBrushRadius, Brush.Radius * _config.BrushResizeFactor);
+            if (_config.Raise.PressedOnce()) Tool = TerrainTool.Raise;
+            else if (_config.Lower.PressedOnce()) Tool = TerrainTool.Lower;
+            else if (_config.Smooth.PressedOnce()) Tool = TerrainTool.Smooth;
+            else if (_config.Flatten.PressedOnce()) Tool = TerrainTool.Flatten;
+            else if (_config.SetHeight.PressedOnce()) Tool = TerrainTool.SetHeight;
+            else if (_config.Paint.PressedOnce()) Tool = TerrainTool.Paint;
+            else if (_config.Select.PressedOnce()) Tool = TerrainTool.Select;
+            if (_config.SmallerBrush.PressedOnce()) Brush.Radius = MathF.Max(0.25f, Brush.Radius / _config.BrushResizeFactor);
+            if (_config.LargerBrush.PressedOnce()) Brush.Radius = MathF.Min(_config.MaxBrushRadius, Brush.Radius * _config.BrushResizeFactor);
         }
         if (Tool != TerrainTool.Select) ctx.CaptureViewport = true;
     }
@@ -415,25 +414,5 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             _app.Log.LogWarning("Saving terrain {Path} failed: {Message}", path, ex.Message);
             ctx.SetStatus($"Saving {Path.GetFileName(path)} failed: {ex.Message}");
         }
-    }
-
-    private static bool Pressed(EditorShortcut shortcut)
-    {
-        if (shortcut.Key == Key.None) return false;
-        var io = ImGui.GetIO();
-        if (io.KeyCtrl != shortcut.Ctrl || io.KeyShift != shortcut.Shift || io.KeyAlt != shortcut.Alt) return false;
-        var key = shortcut.Key switch
-        {
-            >= Key.A and <= Key.Z => ImGuiKey.A + (shortcut.Key - Key.A),
-            >= Key.Zero and <= Key.Nine => ImGuiKey._0 + (shortcut.Key - Key.Zero),
-            >= Key.F1 and <= Key.F12 => ImGuiKey.F1 + (shortcut.Key - Key.F1),
-            Key.Escape => ImGuiKey.Escape,
-            Key.LeftBracket => ImGuiKey.LeftBracket,
-            Key.RightBracket => ImGuiKey.RightBracket,
-            Key.Minus => ImGuiKey.Minus,
-            Key.Equal => ImGuiKey.Equal,
-            _ => ImGuiKey.None,
-        };
-        return key != ImGuiKey.None && ImGui.IsKeyPressed(key, false);
     }
 }

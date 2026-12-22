@@ -1,3 +1,4 @@
+using ImGuiNET;
 using Yeti.Input;
 
 namespace Yeti.Editor;
@@ -174,6 +175,14 @@ public readonly record struct EditorShortcut(Key Key, bool Ctrl = false, bool Sh
     /// <summary>The shortcut as text, such as "Ctrl+Shift+Z", or "" for <see cref="None"/>.</summary>
     public override string ToString() => Key == Key.None ? ""
         : (Ctrl ? "Ctrl+" : "") + (Shift ? "Shift+" : "") + (Alt ? "Alt+" : "") + Key;
+
+    /// <summary>Whether it was pressed this frame with exactly its modifiers, without key repeat (the viewport tools' keys).</summary>
+    internal bool PressedOnce()
+    {
+        if (Key == Key.None) return false;
+        var io = ImGui.GetIO();
+        return io.KeyCtrl == Ctrl && io.KeyShift == Shift && io.KeyAlt == Alt && ImGui.IsKeyPressed(ImGuiPlatform.ToImGuiKey(Key), false);
+    }
 }
 
 /// <summary>The editor's keyboard shortcuts (<see cref="EditorConfig.Keys"/>). Set one to <see cref="EditorShortcut.None"/> to turn it off.</summary>
