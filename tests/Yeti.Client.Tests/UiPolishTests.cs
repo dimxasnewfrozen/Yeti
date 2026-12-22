@@ -8,7 +8,7 @@ using Yeti.UI;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M15 UI and window polish without a window: labels sized to their text, the gamepad on-screen keyboard, focus
+/// UI and window polish without a window: labels sized to their text, the gamepad on-screen keyboard, focus
 /// without the outline, the window's close request, and the samples' <c>--window</c> flag.
 /// </summary>
 public class UiPolishTests
@@ -390,7 +390,7 @@ public class UiPolishTests
     {
         var config = new WindowConfig { Width = 1280, Height = 720 };
         Assert.Null(WindowArgs.ParseBackend(["--smoke", "3"]));
-        Assert.Null(WindowArgs.Apply(config, []).Backend); // null: the engine's default (M23b B0a: native Vulkan, SDL3 on macOS)
+        Assert.Null(WindowArgs.Apply(config, []).Backend); // null: the engine's default (native Vulkan, SDL3 on macOS)
         Assert.Equal("raylib", WindowArgs.Apply(config, ["--backend", "raylib"]).Backend?.Name); // raylib only on request
         Assert.Equal("sdl3", WindowArgs.Apply(config, ["--backend", "SDL3"]).Backend?.Name);
         var both = WindowArgs.Apply(config, ["--backend", "sdl3", "--window", "800x600"]);

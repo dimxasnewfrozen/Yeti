@@ -5,7 +5,7 @@ using Yeti.Testing;
 
 namespace Yeti.Client.Tests;
 
-/// <summary>M21: <see cref="TextureStreaming"/>'s budget follows the quality tier unless the game sets one.</summary>
+/// <summary><see cref="TextureStreaming"/>'s budget follows the quality tier unless the game sets one.</summary>
 public sealed class StreamingBudgetTests
 {
     private static App NewApp(bool tiers)

@@ -7,7 +7,7 @@ using Yeti.Tilemaps;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// Tile drawing placement (D-046): a <see cref="TileMap2D"/> imported from Tiled draws every tile exactly where the Tiled
+/// Tile drawing placement: a <see cref="TileMap2D"/> imported from Tiled draws every tile exactly where the Tiled
 /// layer (<c>TileLayerKind</c>) draws it, with the same source rectangle, flips and rotation.
 /// </summary>
 public sealed class TileRenderTests : IDisposable

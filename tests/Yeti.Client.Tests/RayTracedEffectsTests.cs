@@ -4,7 +4,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M23b B2 (D-077): the ray-traced effects' pure parts. Which effects run (the scene's mode, each effect's mode, the tier,
+/// The ray-traced effects' pure parts. Which effects run (the scene's mode, each effect's mode, the tier,
 /// the device) and the one-line fallback; the tiers' rows; the settings' defaults and ranges and the A/B switch; the
 /// denoisers' history weight and their resets on cuts; the blue noise (a deterministic permutation, evenly spread, its
 /// four channels, its R2 steps); the sun's cone; the index buffers padded to whole words.

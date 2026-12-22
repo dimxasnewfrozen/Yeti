@@ -3,7 +3,7 @@
 // Yeti built-in terrain shader (fragment): up to 8 splat-blended layers, each tiled in world space and tinted, with an
 // optional height blend (each texture's brightness sharpens the transitions), triplanar mapping per layer for cliffs,
 // and normal maps while the terrain has at most 4 layers. Per-pixel normals come from the height texture. Lit, shadowed
-// and fogged by yeti_lighting.glsl. M24: anti-tiling per layer (layerParams.w > 0): the layer's colour is read twice,
+// and fogged by yeti_lighting.glsl. Anti-tiling per layer (layerParams.w > 0): the layer's colour is read twice,
 // each read shifted by a random offset that changes smoothly across the ground (a value noise over a few repeats), and
 // the two are blended (Quilez's "texture repetition", technique 3), so the texture no longer repeats in a visible grid;
 // in the distance (from 16 to 64 repeats away) a third read at a rotated, about 6x larger scale is blended in, so far
@@ -13,7 +13,7 @@
 in vec3 fragPosition;
 in vec2 fragSample;
 
-#ifndef YETI_V2 // M23 A6d: the engine's v2 program reads these from the draw's record (yeti_v2_draw.glsl)
+#ifndef YETI_V2 // the engine's v2 program reads these from the draw's record (yeti_v2_draw.glsl)
 uniform sampler2D terrainHeight;
 uniform sampler2D terrainSplat0;   // weights of layers 0..3
 uniform sampler2D terrainSplat1;   // weights of layers 4..7
@@ -42,7 +42,7 @@ uniform vec3 terrainBaseColor;     // the color with no layers
 #endif
 
 #ifdef YETI_V2
-// M23 A6d: the v2 program declares what the v1 toolchain injects: zero G-buffer-lite outputs (camera motion only, no
+// The v2 program declares what the v1 toolchain injects: zero G-buffer-lite outputs (camera motion only, no
 // reflections) for camera passes with motion-vector and surface targets.
 layout(location = 0) out vec4 finalColor;
 #ifdef YETI_GBUFFER
@@ -58,7 +58,7 @@ float heightAt(vec2 s)
     return texture(terrainHeight, (s + 0.5) / terrainSamples).r;
 }
 
-// Anti-tiling (M24): a smooth value noise over the texture's repeats, which picks the offsets.
+// Anti-tiling: a smooth value noise over the texture's repeats, which picks the offsets.
 float yetiTileHash(vec2 p)
 {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -103,7 +103,7 @@ float yetiTileDistance(vec3 p, float scale, float amount)
 }
 
 #ifdef YETI_V2
-// M23 A6d: Vulkan GLSL builds a sampler at its point of use, so the v2 program passes the layer's v1 unit
+// Vulkan GLSL builds a sampler at its point of use, so the v2 program passes the layer's v1 unit
 // (layerAlbedoN, layerNormalN are unit numbers there) and builds the sampler from the draw record here.
 vec3 tiled(int unit, vec2 uv, float amount, float far)
 {

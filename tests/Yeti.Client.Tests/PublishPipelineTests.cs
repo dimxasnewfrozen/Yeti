@@ -10,7 +10,7 @@ using TextureFormat = Yeti.Backend.TextureFormat;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// A scratch <c>dotnet new yeti-3d</c> game (engine source mode) published through Yeti.Build: the import step (M21 CT3)
+/// A scratch <c>dotnet new yeti-3d</c> game (engine source mode) published through Yeti.Build: the import step
 /// puts KTX2 products in the asset pack with redirects that load, and the Steam step (ST2) copies Valve's library from a
 /// fake SDK, fails clearly without one, and leaves <c>steam_appid.txt</c> out. One game, several publishes.
 /// </summary>

@@ -5,7 +5,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S5 (D-073): shaders and uniforms through the device, without a GPU. The preprocessor (defines, includes,
+/// Shaders and uniforms through the device, without a GPU. The preprocessor (defines, includes,
 /// vertex input locations, the logical texture-unit table, the <c>main</c> wrapper, <c>yeti_platform.glsl</c>), the
 /// reflection and <see cref="UniformWriter"/> layout, the variant cache, and a user surface shader, a
 /// <see cref="PostEffect"/> shader and every engine shader compiled through the same path on the
@@ -121,7 +121,7 @@ public class ShaderPipelineTests
         Assert.Equal(1, Count(fs, "void main()"));
         Assert.Equal("float f();", ShaderPreprocessor.WrapMain("float f();", Gl)); // no main: unchanged
 
-        // A backend with 0..1 clip depth (SDL3, M20) gets the depth fix-up in the vertex stage, after the user's main.
+        // A backend with 0..1 clip depth (SDL3) gets the depth fix-up in the vertex stage, after the user's main.
         var sdl = ShaderPreprocessor.WrapMain("void main() { gl_Position = vec4(0.0); }", new GpuConventions(false, true, true));
         Assert.Contains("gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;", sdl, StringComparison.Ordinal);
     }
@@ -331,7 +331,7 @@ public class ShaderPipelineTests
             ("post.vert", "bloom_up.frag", ""),
             ("post.vert", "ssao.frag", ""),
             ("post.vert", "ssao_blur.frag", ""),
-            // M22 S3: GTAO, the fragment auto-exposure meter and depth of field
+            // GTAO, the fragment auto-exposure meter and depth of field
             ("post.vert", "gtao.frag", ""),
             ("post.vert", "exposure_lum.frag", ""),
             ("post.vert", "exposure_reduce.frag", ""),
@@ -361,12 +361,12 @@ public class ShaderPipelineTests
         var post = programs["post_final.frag"];
         Assert.True(post.Find("tint", UniformType.Vec3) >= 0 && post.Find("toneMapper", UniformType.Int) >= 0);
         Assert.Equal(64, programs["ssao.frag"].Reflection.Members[programs["ssao.frag"].Find("kernel")].ArrayLength);
-        // M20: the sky takes the scene's fog (below the horizon), SSAO fades with fog and depth precision, and the blur
+        // The sky takes the scene's fog (below the horizon), SSAO fades with fog and depth precision, and the blur
         // reads depth by texel.
         Assert.True(programs["sky.frag"].Find("fog", UniformType.Vec4) >= 0);
         Assert.True(programs["ssao.frag"].Find("fog", UniformType.Vec3) >= 0 && programs["ssao.frag"].Find("depthStep", UniformType.Float) >= 0);
         Assert.True(programs["ssao_blur.frag"].Find("depthTexel", UniformType.Vec2) >= 0);
-        // M22 S3: the composite's new inputs, with the types PostProcessor writes.
+        // The composite's new inputs, with the types PostProcessor writes.
         Assert.True(post.Find("dofLens", UniformType.Vec4) >= 0 && post.Find("autoExposure", UniformType.Int) >= 0
             && post.Find("bloomScale", UniformType.Float) >= 0 && post.Find("invProjection", UniformType.Mat4) >= 0);
         Assert.True(post.Reflection.FindTexture("exposureTex") >= 0 && post.Reflection.FindTexture("dirtTex") >= 0);
@@ -374,40 +374,12 @@ public class ShaderPipelineTests
     }
 
     /// <summary>
-    /// M20 T0 (D-074): the SDL3 conventions (clip-Y negation, <c>#line</c> directives) must not touch GL. The hash is of
-    /// the GL text of every engine program as M19 prepared it, measured before T0's preprocessor change, and updated
-    /// for the shader changes of the M20 parity pass (SSAO fades and texel fetches, the fixed-point dither, the fogged sky
-    /// below the horizon, the SSAO texel clamp), M22 S2 (PBR, image-based lighting, the sky capture) and M22 S3 (the
-    /// post stack: the composite's linear decode, exposure, AgX and ACES fitted, depth of field and lens dirt; bloom's
-    /// decode; and the new GTAO, exposure and depth-of-field shaders, added to the list) and M22 S5 (clustered lighting:
-    /// yeti_lighting.glsl's cluster loop and debug overlay behind <c>#ifdef YETI_CLUSTERS</c>, which GL never defines, and
-    /// the <c>yeti_clusters.glsl</c> include, empty on GL), and M22 S4 (the motion vectors' and reflections' blocks in
-    /// yeti_vertex.glsl, lit.vert, lit.frag and foliage.vert, the specular hook in yeti_lighting.glsl: all inside
-    /// <c>#ifdef YETI_GBUFFER</c>, which GL never defines), and M22 S8 (volumetric fog: the <c>yeti_fog.glsl</c> include,
-    /// empty on GL, in yeti_lighting.glsl and sky.frag, yetiFog's and the sky's volume lookups behind <c>#ifdef
-    /// YETI_FOG_VOLUME</c>, which GL never defines, and sky.frag including yeti_brdf.glsl in both variants), and M22 S9 (normal maps
-    /// rebuild Z from X and Y in lit.frag, terrain.frag and decal.frag, for two-channel BC5 maps), which change the sources,
-    /// not the preprocessing. Updated deliberately for M23 A6b (D-077): <c>yeti_platform.glsl</c> gained <c>yetiDepth</c>
-    /// (the identity on GL and SDL3; reverse-Z decoding on the native backend), every depth-texture read goes through it,
-    /// and the post shaders that read depth include <c>yeti_platform.glsl</c>; lit.frag's and impostor.frag's dithers read
-    /// <c>yetiFragCoord()</c> (GL: <c>gl_FragCoord</c>): GL's text changes, its output doesn't. Updated for M23b B2: lit.frag's
-    /// discards go through <c>YETI_DISCARD</c> (yeti_lighting.glsl: <c>discard</c>, or <c>demote</c> in the native ray-traced
-    /// shadows variant); GL's text changes, its output doesn't (GL captures identical to B1's). Updated for M23b B3a:
-    /// yeti_lighting.glsl gained the <c>YETI_RT_GI</c> blocks (the probe volume's include and its use in yetiShadePbr), which
-    /// GL never defines; GL's text changes, its output doesn't. Updated for M23b B7a: the <c>YETI_RT_GI</c> blocks gained the
-    /// specular occlusion (and <c>yetiEnvSkyShare</c>); GL's text changes, its output doesn't. Updated for M24 A1: yeti_lighting.glsl
-    /// gained <c>yetiShadePbrFoliage</c> (yetiShadePbr calls it with no translucency and no foliage), lit.frag its coverage
-    /// modes (behind <c>#ifdef YETI_V2</c>) and translucency (a zero constant on GL, which has no <c>YETI_CLUSTERS</c>), and
-    /// foliage.vert the blade width; GL's text changes, its output doesn't. Updated for M24 A3: lit.vert and shadow.vert
-    /// gained the wind (yeti_wind.glsl and its use, all behind <c>#ifdef YETI_V2</c>, which GL never defines); GL's text
-    /// changes, its output doesn't. Updated for M24 crisp: terrain.frag gained the layers' anti-tiling, which GL draws with
-    /// an amount of 0 (<c>TerrainKind.AntiTiling</c>), so each layer still reads its texture once; GL's text changes, its
-    /// output doesn't. Updated for M24 A4: yeti_lighting.glsl gained the contact shadows (<c>yetiContactShadow</c>, behind
-    /// <c>#ifdef YETI_V2</c>) and split <c>yetiDirectionalShadowMapped</c> out of <c>yetiDirectionalShadow</c>, which on GL
-    /// returns it unchanged; GL's text changes, its output doesn't.
+    /// GL compiles exactly the text it is meant to: the other backends' conventions (clip-Y negation, <c>#line</c>
+    /// directives, the v2 branches) must not reach it. The hash is of every engine program's GL text, comments included.
+    /// When it changes because a shader was edited on purpose, check that GL's output didn't change and update the hash.
     /// </summary>
     [Fact]
-    public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
+    public void Gl_preprocessing_of_every_engine_shader_is_pinned()
     {
         var defines = new Lighting().FreezeDefines();
         string[] sources =
@@ -426,10 +398,10 @@ public class ShaderPipelineTests
         }
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(all.ToString())));
 
-        Assert.Equal(GlEngineShadersHash, hash);
+        Assert.True(GlEngineShadersHash == hash, "The GL text changed; its hash is now " + hash);
     }
 
-    private const string GlEngineShadersHash = "3E833D65C58DEB3E15A052056DF7A52CE4DDA0B2E09633F4856119F1D802553B";
+    private const string GlEngineShadersHash = "103B76541225B4AF3BA825F77F15EF09411EF5AA54624ABDFB43B547DA5242ED";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()
@@ -443,7 +415,7 @@ public class ShaderPipelineTests
         var decal = LitShader.ReadResource("decal.frag");
         Assert.Equal(2, Count(decal, "yetiFragCoord()"));
         Assert.DoesNotContain("gl_FragCoord", decal, StringComparison.Ordinal);
-        // M23 A6b: the dithers that can draw on the window read yetiFragCoord, so the native window (drawn flipped) keeps them.
+        // The dithers that can draw on the window read yetiFragCoord, so the native window (drawn flipped) keeps them.
         Assert.DoesNotContain("gl_FragCoord", LitShader.ReadResource("lit.frag"), StringComparison.Ordinal);
         Assert.DoesNotContain("gl_FragCoord", LitShader.ReadResource("impostor.frag"), StringComparison.Ordinal);
     }
@@ -451,8 +423,8 @@ public class ShaderPipelineTests
     [Fact]
     public void Every_depth_texture_read_decodes_through_yeti_depth()
     {
-        // M23 A6b (D-077 A6 answer 3): depth targets hold reverse-Z on the native backend; each read of one (shadow atlases,
-        // the scene depth and its copies) goes through yetiDepth, the identity elsewhere. M24: the TAA resolve reads it twice
+        // Depth targets hold reverse-Z on the native backend; each read of one (shadow atlases,
+        // the scene depth and its copies) goes through yetiDepth, the identity elsewhere. The TAA resolve reads it twice
         // (plain TAA and the temporal-upscaling path).
         (string File, int Reads)[] sites =
         [
@@ -475,7 +447,7 @@ public class ShaderPipelineTests
     [InlineData("decal.frag")]
     public void Normal_maps_rebuild_z_so_two_channel_bc5_maps_work(string name)
     {
-        // BC5 (and RG8) store only X and Y; reading Z from the blue channel gave blotchy surfaces (M22 S9).
+        // BC5 (and RG8) store only X and Y; reading Z from the blue channel gave blotchy surfaces.
         var source = LitShader.ReadResource(name);
         Assert.Contains("sqrt(max(0.0, 1.0 - dot(", source, StringComparison.Ordinal);
         Assert.DoesNotContain(".xyz * 2.0 - 1.0", source, StringComparison.Ordinal);

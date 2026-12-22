@@ -1,5 +1,5 @@
 #version 450
-// Clustered lighting (M22 S5, D-076), pass "build", once per camera: one thread per cluster of the view's grid finds
+// Clustered lighting, pass "build", once per camera: one thread per cluster of the view's grid finds
 // the cluster's view-space box (its screen tile between two logarithmic depth slices) and lists, in light order, the
 // point lights whose range sphere touches the box and the spot lights whose cone does too; thread 0 also writes the view
 // header the lit shaders read (yeti_clusters.glsl's YetiClusterView). ClusterMath.cs is the CPU reference of the same
@@ -26,7 +26,7 @@ struct ClusterViewHeader
 };
 
 #ifdef YETI_V2
-// M23b B5b: the v2 kernel (KernelTwin): its values from the record, its buffers through the heap at their v1 slots. The
+// The v2 kernel (KernelTwin): its values from the record, its buffers through the heap at their v1 slots. The
 // record's include names its values as macros, which would clash with the header's members of the same names, so those
 // are globals that main fills first (clustersLoadView).
 #include "yeti_v2_draw.glsl"

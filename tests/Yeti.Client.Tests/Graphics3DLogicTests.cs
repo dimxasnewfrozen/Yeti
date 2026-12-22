@@ -96,7 +96,7 @@ public class Graphics3DLogicTests
         AssertNear(new Vector3(-1, -1, 1), Vector3.Transform(new Vector3(-8, -5, -100f), o), 1e-4f);
     }
 
-    // ---------- the infinite far plane (M23b B5c part 3, native full tier) ----------
+    // ---------- the infinite far plane (native full tier) ----------
 
     /// <summary>What the native full tier stores for a view-space point: GL's depth reversed, 1 − (NDC z + 1) / 2.</summary>
     private static float Stored(Matrix4x4 projection, float distance)

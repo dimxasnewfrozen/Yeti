@@ -7,7 +7,7 @@ using static Yeti.Client.Tests.Graph.GraphTestKit;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23 A5 (D-077; docs/design/native-vulkan.md D3, D4): shader interface v2 through the portable adapter on the
+/// docs/design/native-vulkan.md D3, D4: shader interface v2 through the portable adapter on the
 /// <see cref="RecordingDevice"/>: v2 programs prepared with the portable <c>yeti.glsl</c>; per draw, the heap textures bound
 /// to the units their samplers read and the push constants, frame constants, unit table and target size written into the
 /// v1 block; heap buffers at storage slots (a kernel's at its pass's write slots). The recording device validates v2 misuse:

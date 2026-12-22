@@ -8,7 +8,7 @@ using Yeti.Testing;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M24 temporal upscaling (TAAU, D-078): the render-scale settings and their defaults (native unless chosen), the
+/// Temporal upscaling (TAAU): the render-scale settings and their defaults (native unless chosen), the
 /// render size and the viewport's mapping onto it, the longer jitter sequence, the mip bias, and on a
 /// <see cref="RecordingDevice"/> the passes' order and sizes: the scene at the render size, TAA's history and output and
 /// everything after them at the output size; GL-like caps (no TAA) render at the output size.
@@ -214,7 +214,7 @@ public class TemporalUpscalingTests
             Assert.Equal((W, H), (passes[history].Width, passes[history].Height)); // the resolve writes the output-size history
             Assert.Equal(("post scene", W, H), passes[history + 1]); // the sharpening: the output-size set's scene colour
             var ao = passes.FindIndex(p => p.Name == "ssao");
-            Assert.InRange(ao, 1, history - 1); // from the render-size depth, before the resolve, which reads it (M24 A6b)
+            Assert.InRange(ao, 1, history - 1); // from the render-size depth, before the resolve, which reads it
             Assert.Equal((W / 2 / 2, H / 2 / 2), (passes[ao].Width, passes[ao].Height)); // half of the render size
             var bloom = passes.FindIndex(p => p.Name == "bloom");
             Assert.True(bloom > history);

@@ -1,4 +1,4 @@
-// Ray-traced reflections, the trace (M23b B2, RayTracedReflections; native full tier, ray queries). For each texel of the
+// Ray-traced reflections, the trace (RayTracedReflections; native full tier, ray queries). For each texel of the
 // reflections (full or half resolution), the surface under it from the scene depth and the G-buffer's surface (octahedral
 // world normal, roughness, reflective), then RaysPerPixel rays along GGX samples of its roughness (blue noise, stepped each
 // frame) through the scene. A hit is shaded once, simply: its base colour (texture and tint, linear) lit by the

@@ -1,4 +1,4 @@
-// Yeti BRDF helpers (M22 S2, D-076 D2): the metallic-roughness GGX model the PBR lighting and the image-based lighting
+// Yeti BRDF helpers: the metallic-roughness GGX model the PBR lighting and the image-based lighting
 // bakes share, plus the octahedral direction mapping of the IBL atlas. Included by yeti_lighting.glsl and the IBL bake
 // shaders; a surface shader gets it through yeti_lighting.glsl. No uniforms.
 //     float yetiD_GGX(float nh, float a)               normal distribution (a = roughness²)

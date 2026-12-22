@@ -1,11 +1,11 @@
 #version 330
 
-// Yeti auto-exposure, fragment meter reduction (M22 S3): each output texel averages a 4x4 block of the level above
+// Yeti auto-exposure, fragment meter reduction: each output texel averages a 4x4 block of the level above
 // (red: weighted EV, green: weight), 64 -> 16 -> 4 -> 1.
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (BatchInterface2)
 #else
 uniform sampler2D texture0;   // the level above, four times the size
 #endif

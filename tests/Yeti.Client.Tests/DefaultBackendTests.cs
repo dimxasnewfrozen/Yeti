@@ -5,7 +5,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M23b (D-077): the default backend's chain, native Vulkan, then SDL3, then raylib, decided from probes before any
+/// The default backend's chain, native Vulkan, then SDL3, then raylib, decided from probes before any
 /// window opens; fed fake probe results here, so it runs the same on any machine.
 /// </summary>
 public class DefaultBackendTests

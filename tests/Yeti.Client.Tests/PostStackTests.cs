@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M22 S3 (D-076): the post stack. The exposure maths (EV and luminance, adaptation, metering, the histogram mean), the
+/// The post stack. The exposure maths (EV and luminance, adaptation, metering, the histogram mean), the
 /// tone-mapping curves at known inputs (reference values computed independently from the published fits), the circle of
 /// confusion and the GTAO arc, the settings' documented defaults and the quality tiers, and the pass sequence on a
 /// <see cref="RecordingDevice"/> with SDL3-like caps (the compute histogram) and GL caps (the fragment meter).

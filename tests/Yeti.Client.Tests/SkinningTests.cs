@@ -7,7 +7,7 @@ using Yeti.Testing;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// Window-free GPU skinning logic (M16 phase 2, D-056): keyframe sampling, crossfade blending and skin matrices,
+/// Window-free GPU skinning logic (phase 2): keyframe sampling, crossfade blending and skin matrices,
 /// CPU/GPU selection and the bone limit, the bone texture's layout and budget, the per-frame bone staging, the model
 /// buffer bookkeeping, skinned batching, and the shader include's skinning variant.
 /// </summary>
@@ -272,7 +272,7 @@ public class SkinningTests
         var end = vertex.IndexOf("#else", start, StringComparison.Ordinal);
         Assert.True(start >= 0 && end > start);
         var block = vertex[start..end];
-        // M22 S4: the SDL3 motion vectors add last frame's bones, a sampler (no uniform bytes), in a block GL never compiles.
+        // The SDL3 motion vectors add last frame's bones, a sampler (no uniform bytes), in a block GL never compiles.
         var gbuffer = block.IndexOf("#ifdef YETI_GBUFFER", StringComparison.Ordinal);
         Assert.True(gbuffer > 0);
         static string[] Uniforms(string text) =>

@@ -7,7 +7,7 @@ using Yeti.Testing;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M24 "crisp" (D-078): the TAA mip bias reaching the eligible samplers and following the post-processor's request,
+/// Crisp images: the TAA mip bias reaching the eligible samplers and following the post-processor's request,
 /// <see cref="TextureFilter.Trilinear"/> giving loaded images a mip chain, imported models' textures following the
 /// anisotropy and bias, and the terrain's anti-tiling amount.
 /// </summary>

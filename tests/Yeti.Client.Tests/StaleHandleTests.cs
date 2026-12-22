@@ -3,7 +3,7 @@ using Yeti.Backend;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 review: a texture handle destroyed while a batch still holds it binds the device's white texture on every device
+/// A texture handle destroyed while a batch still holds it binds the device's white texture on every device
 /// (raylib drew a deleted GL id harmlessly), and Validate still reports it; the transient ring's replaced buffers are
 /// destroyed through <c>Destroy</c>, so their dependents (GL: VAOs) go with them.
 /// </summary>

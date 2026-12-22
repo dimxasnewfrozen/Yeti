@@ -1,8 +1,8 @@
 #version 330
-#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (reverse-Z on the native backend)
 #include "yeti_brdf.glsl"
 
-// Yeti temporal anti-aliasing, the resolve (M22 S4, D-076; SDL3). Each pixel of the camera's viewport blends this
+// Yeti temporal anti-aliasing, the resolve (devices with compute). Each pixel of the camera's viewport blends this
 // frame's (jittered) colour with the history, the anti-aliased image of the frames before, reprojected to where this
 // pixel's surface was last frame:
 //   1. the motion: the nearest depth of the 3x3 neighbourhood (dilation, so edges move with the object in front), its
@@ -15,13 +15,13 @@
 //      agree) to feedbackMin (they differ, or the surface moves fast), each side weighted by 1 / (1 + luma) (Karis 2014)
 //      so a lone bright sample doesn't flicker. History from outside the viewport (disocclusion at the edges) or a
 //      reset history takes the frame as it is.
-// The history is read with a Catmull-Rom filter (M24: five bilinear taps, Jimenez 2016), not one bilinear tap, which
+// The history is read with a Catmull-Rom filter (five bilinear taps, Jimenez 2016), not one bilinear tap, which
 // would soften the image a little more every frame the camera moves; its overshoot is removed by the clipping.
-// M24 A6b: the frame's ambient occlusion darkens the scene here, as it is read, not after the resolve: it comes from the
+// The frame's ambient occlusion darkens the scene here, as it is read, not after the resolve: it comes from the
 // jittered depth, often at half size, so on the resolved image it would put this frame's stair-steps back on every edge.
 // All in linear light: the scene is decoded first when decode is on (PBR cameras), as the rest of the post stack does.
 //
-// M24 temporal upscaling (TAAU, D-078; upscale > 0): the scene was drawn smaller than the output, and this pass runs per
+// Temporal upscaling (TAAU; upscale > 0): the scene was drawn smaller than the output, and this pass runs per
 // output pixel into the output-size history. fragTexCoord is then the output pixel's centre in the render buffer's uv.
 //   1. This frame's colour there: a Catmull-Rom filter of the render pixels at the pixel's unjittered place (each render
 //      pixel's sample sits at its centre minus the jitter), its overshoot clamped to the 3x3 render neighbourhood's range.
@@ -35,13 +35,13 @@
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (BatchInterface2)
 #else
 uniform sampler2D texture0;     // this frame's scene colour
 uniform sampler2D historyTex;   // last frame's resolved history (linear)
 uniform sampler2D velocityTex;  // the motion vectors (rg, viewport uv)
 uniform sampler2D depthTex;     // the scene depth
-uniform sampler2D aoTex;        // M24 A6b: the frame's ambient occlusion (visibility in red, any size), while aoEnabled
+uniform sampler2D aoTex;        // the frame's ambient occlusion (visibility in red, any size), while aoEnabled
 uniform mat4 reprojection;      // this frame's clip (as drawn, jittered) to last frame's (as drawn, unjittered)
 uniform vec4 viewRect;          // the viewport in the buffers: uv min, size
 uniform vec2 texel;             // 1 / buffer size
@@ -51,10 +51,10 @@ uniform float gamma;            // the clip box's half size in standard deviatio
 uniform float motionReject;     // the motion (pixels per frame) at which the feedback reaches its minimum
 uniform int decode;
 uniform int historyValid;       // 0: the history was reset (first frame, cut, resize)
-uniform int aoEnabled;          // M24 A6b: 1 while the camera has ambient occlusion
-uniform vec4 outRect;           // M24: the viewport in the history (output size): uv min, size
-uniform vec2 outTexel;          // M24: 1 / history size
-uniform float upscale;          // M24: output / render size while upscaling; 0: plain TAA (render size = output size)
+uniform int aoEnabled;          // 1 while the camera has ambient occlusion
+uniform vec4 outRect;           // the viewport in the history (output size): uv min, size
+uniform vec2 outTexel;          // 1 / history size
+uniform float upscale;          // output / render size while upscaling; 0: plain TAA (render size = output size)
 #endif
 
 out vec4 finalColor;
@@ -119,7 +119,7 @@ vec3 clipToBox(vec3 history, vec3 lo, vec3 hi)
     return m > 1.0 ? centre + offset / m : history;
 }
 
-// M24: this frame's colour at uv (render-buffer uv, unjittered) through a Catmull-Rom filter of the render pixels: the
+// This frame's colour at uv (render-buffer uv, unjittered) through a Catmull-Rom filter of the render pixels: the
 // same five bilinear taps as the history's, decoded to linear after the filter.
 vec3 sceneCatmullRom(vec2 uv, vec2 lo, vec2 hi)
 {
@@ -143,7 +143,7 @@ vec3 sceneCatmullRom(vec2 uv, vec2 lo, vec2 hi)
     return c / weight;
 }
 
-// M24: the upscaling resolve for the output pixel whose centre is uv in the render buffer.
+// The upscaling resolve for the output pixel whose centre is uv in the render buffer.
 vec3 resolveUpscaled(vec2 uv)
 {
     vec2 lo = viewRect.xy + 0.5 * texel, hi = viewRect.xy + viewRect.zw - 0.5 * texel;

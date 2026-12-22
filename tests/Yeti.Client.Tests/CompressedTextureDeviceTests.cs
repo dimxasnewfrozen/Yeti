@@ -3,7 +3,7 @@ using Yeti.Backend;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M21 CT1 (docs/design/shipping-essentials.md 3.2): the block-compressed texture contract on the recording device:
+/// docs/design/shipping-essentials.md 3.2: the block-compressed texture contract on the recording device:
 /// sizes and regions in 4×4 blocks, sampled-only use, and support checks, each with a legal and an illegal stream.
 /// </summary>
 public class CompressedTextureDeviceTests

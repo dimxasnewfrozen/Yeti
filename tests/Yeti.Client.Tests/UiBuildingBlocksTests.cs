@@ -9,7 +9,7 @@ using Yeti.UI;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M18 phase B UI building blocks without a window: world-space anchors, floating text, rich text parsing and
+/// UI building blocks without a window: world-space anchors, floating text, rich text parsing and
 /// measuring, slot grid drag and drop by mouse and gamepad, and localized UI text.
 /// </summary>
 public class UiBuildingBlocksTests

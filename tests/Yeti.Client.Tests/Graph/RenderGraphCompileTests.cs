@@ -4,7 +4,7 @@ using static Yeti.Client.Tests.Graph.GraphTestKit;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23 A4 (D-077; docs/design/native-vulkan.md D5): the render graph's compiler, pure, with no device: culling and
+/// docs/design/native-vulkan.md D5: the render graph's compiler, pure, with no device: culling and
 /// order, the barriers it derives for each read/write pattern (render→sample, compute→graphics, write-after-read,
 /// write-after-write, MRT, read-only depth), transient pooling and aliasing by lifetime, compute splitting on the
 /// portable tier, timestamp bracketing, clear folding into load operations, v1 island boundaries, and every
@@ -441,7 +441,7 @@ public class RenderGraphCompileTests
         g.AddComputePass("attachment in compute", Nothing).Color(output, LoadOp.Clear);
         var image = g.Import(new GpuTexture(GpuHandle.Pack(9, 1)), new TextureDesc(64, 64, TextureFormat.R32F, TextureUsage.Storage), "image");
         g.AddRenderPass("storage write in render", Nothing).Color(output, LoadOp.Clear).Write(image, 0);
-        // M23b B0: a render pass's shaders may write a storage buffer (the meshlet task stage's visibility).
+        // A render pass's shaders may write a storage buffer (the meshlet task stage's visibility).
         g.AddRenderPass("buffer write in render", Nothing).Color(output, LoadOp.Load).Write(values, 0);
         g.AddRenderPass("vertex texture", Nothing).Color(output, LoadOp.Clear).Read(output, GraphUsage.Vertex);
 

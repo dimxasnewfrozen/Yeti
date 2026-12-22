@@ -1,12 +1,12 @@
 #version 450
-// GPU particles: one emitter's particles as camera-facing quads, an instance each, read from the particle storage
-// (M22 S6). Matches ParticleRenderer.Draw: colour and size over life, sprite-sheet frames, rotation, and the lit and
+// GPU particles: one emitter's particles as camera-facing quads, an instance each, read from the particle storage.
+// Matches ParticleRenderer.Draw: colour and size over life, sprite-sheet frames, rotation, and the lit and
 // fogged colour of ParticleLights (evaluated at the particle's center, half-Lambert, the strongest lights per emitter).
-// M22 S5: while the view lights from its light clusters (yetiClustered), a lit particle takes every light of the
+// While the view lights from its light clusters (yetiClustered), a lit particle takes every light of the
 // cluster its center is in instead of the emitter's uniform lights.
-// M22 S8: a fogged particle takes the camera's volumetric fog at its center while it has one (yeti_fog.glsl).
+// A fogged particle takes the camera's volumetric fog at its center while it has one (yeti_fog.glsl).
 #ifdef YETI_V2
-// M23b B5a: the v2 twin reads its values from its draw record (BatchInterface2.ParticleFamily); the record's `eye` waits
+// The v2 twin reads its values from its draw record (BatchInterface2.ParticleFamily); the record's `eye` waits
 // until after the includes, whose structs and parameters use that name.
 #include "yeti_v2_draw.glsl"
 #undef eye

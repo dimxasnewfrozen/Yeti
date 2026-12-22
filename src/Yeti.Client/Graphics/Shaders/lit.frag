@@ -1,13 +1,13 @@
 #version 330
 
 // Yeti built-in lit shader (fragment): metallic-roughness PBR (GGX) with normal, metalness, roughness, occlusion and
-// emission maps and image-based lighting (M22 S2), or Classic (Lambert diffuse plus a little Blinn-Phong specular,
+// emission maps and image-based lighting, or Classic (Lambert diffuse plus a little Blinn-Phong specular,
 // Lighting.Model); directional, point and spot lights, ambient, emissive, unlit, linear distance fog, cascaded
 // directional shadows and spot/point light shadows, all from yeti_lighting.glsl. The engine injects the light limits (MAX_DIRECTIONAL, MAX_POINT, MAX_SPOT,
 // MAX_SHADOW_SPOT, MAX_SHADOW_POINT, MAX_CASCADES) after the #version line. Also: alpha cutout (alphaCutoff > 0) and
-// the LOD dither crossfade (fragFade >= 0), and the camera-occluder dither (occluderFade > 0, M18 phase B).
+// the LOD dither crossfade (fragFade >= 0), and the camera-occluder dither (occluderFade > 0).
 #ifdef YETI_GBUFFER
-// M22 S4 (SDL3): the screen-space reflections hook (defined below) that yeti_lighting.glsl calls on the indirect specular.
+// The screen-space reflections hook (defined below) that yeti_lighting.glsl calls on the indirect specular.
 vec3 yetiScreenReflection(vec3 prefiltered, float roughness);
 #define YETI_SPECULAR_HOOK yetiScreenReflection
 #endif
@@ -20,10 +20,10 @@ in vec3 fragNormal;
 in float fragFade;
 in vec4 fragTangent;
 #ifdef YETI_FOLIAGE
-in float fragOcclusion;   // M24 A1 (foliage.vert): the plant's own occlusion towards its root, 1 at the bend height
+in float fragOcclusion;   // from foliage.vert: the plant's own occlusion towards its root, 1 at the bend height
 #endif
 
-#ifndef YETI_V2 // M23 A6c: the engine's v2 program reads these from the draw's record (yeti_v2_draw.glsl)
+#ifndef YETI_V2 // the engine's v2 program reads these from the draw's record (yeti_v2_draw.glsl)
 uniform sampler2D texture0;
 uniform vec4 colDiffuse;
 uniform float emissive;
@@ -31,7 +31,7 @@ uniform int unlit;
 uniform float alphaCutoff;   // > 0: alpha test at this threshold, and the surface is opaque
 uniform float occluderFade;  // > 0: drop this fraction of the pixels (an object between the camera and its target)
 
-// PBR inputs (M22 S2). The maps sit on raylib's material map units, as model files bring them.
+// PBR inputs. The maps sit on raylib's material map units, as model files bring them.
 uniform sampler2D yetiMetalnessMap;   // unit 1: metalness in blue (a glTF metallic-roughness texture)
 uniform sampler2D yetiNormalMap;      // unit 2: tangent-space normal, OpenGL convention
 uniform sampler2D yetiRoughnessMap;   // unit 3: roughness in green
@@ -41,14 +41,14 @@ uniform vec4 yetiPbr;                 // metallic, roughness, normal scale, occl
 uniform vec4 yetiEmission;            // rgb: emitted colour (linear, times intensity)
 uniform int yetiPbrMaps;              // bit 1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission
 #ifdef YETI_CLUSTERS
-uniform vec4 yetiTranslucency;        // M24 A1: rgb the light let through (linear tint times strength, 0 opaque), a thickness
+uniform vec4 yetiTranslucency;        // rgb the light let through (linear tint times strength, 0 opaque), a thickness
 #else
-const vec4 yetiTranslucency = vec4(0.0); // M24 A1: OpenGL (frozen, D-077) has no translucency
+const vec4 yetiTranslucency = vec4(0.0); // OpenGL (frozen) has no translucency
 #endif
 #endif
 
 #ifdef YETI_GBUFFER
-// M22 S4 (D-076, SDL3): the G-buffer-lite outputs a camera with temporal anti-aliasing or screen-space reflections
+// The G-buffer-lite outputs a camera with temporal anti-aliasing or screen-space reflections
 // attaches (other passes drop them). Location 1: the motion vector, as the screen-space (uv) offset of this surface
 // point's last position from where the camera's own motion alone would put it (so static surfaces write zero), alpha 1.
 // Location 2: the surface for the reflections, the octahedral world normal (xy), the roughness (z) and 1 in alpha
@@ -88,7 +88,7 @@ out vec4 finalColor;
 // Unlike a small ordered matrix it has no visible repeating grid, so a screen-door fade close to the camera reads as
 // an even veil rather than a coarse checker.
 //
-// Computed in fixed point (M20): the float form, fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))),
+// Computed in fixed point: the float form, fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))),
 // rounds differently per compiler (fused or separate multiply-adds), which moved pixels between kept and discarded
 // from one GPU API to another. Here the inner fraction (at the pixel centre) is 17-bit and the outer 24-bit, all in
 // integers, and the result is exact and never 0, so every backend (and the C# mirror) dithers the same pixels.
@@ -97,7 +97,7 @@ float yetiDither(vec2 p)
     uvec2 c = uvec2(floor(p)) * 2u + 1u;                  // twice the pixel centre
     uint inner = (c.x * 4398u + c.y * 383u) & 131071u;    // fract(dot(centre, (0.06711056, 0.00583715))), 17-bit
 #ifdef YETI_V2
-    // M24 A6b: on a camera with temporal anti-aliasing the threshold moves on every frame (TemporalMath.DitherPhase, 24-bit),
+    // On a camera with temporal anti-aliasing the threshold moves on every frame (TemporalMath.DitherPhase, 24-bit),
     // so its history averages the dither; 0 elsewhere. Every program of a crossfade adds the same phase.
     uint phase = uint(yetiDraw.yetiFragCoordFlip.z);
     return float(max(((((inner * 13564u) >> 1) & 16777215u) + phase) & 16777215u, 1u)) / 16777216.0;
@@ -113,7 +113,7 @@ bool yetiFadeDiscard(float code)
     float a = floor(code * 255.0 + 0.5);
     bool mirror = a >= 128.0;
     float keep = (mirror ? a - 128.0 : a) / 127.0;
-    float t = yetiDither(yetiFragCoord().xy); // the same pattern on every target and backend (M23 A6b: the native window is drawn flipped)
+    float t = yetiDither(yetiFragCoord().xy); // the same pattern on every target and backend (the native window is drawn flipped)
     return (mirror ? 1.0 - t : t) > keep;
 }
 
@@ -162,7 +162,7 @@ void main()
     yetiOutVelocity = vec4(objectUv.z > 0.0 && cameraUv.z > 0.0 ? objectUv.xy - cameraUv.xy : vec2(0.0), 0.0, 1.0);
     yetiOutSurface = vec4(0.5, 0.5, 1.0, 1.0); // not reflective (roughness 1) until the PBR branch says otherwise
 #endif
-    if (fragFade >= 0.0 && yetiFadeDiscard(fragFade)) YETI_DISCARD; // yeti_lighting.glsl: discard (M23b B2: demote where shadows are ray-traced)
+    if (fragFade >= 0.0 && yetiFadeDiscard(fragFade)) YETI_DISCARD; // yeti_lighting.glsl: discard (demote where shadows are ray-traced)
     // The occluder fade samples the noise transposed and offset, so it doesn't correlate with a LOD crossfade's pattern.
     if (occluderFade > 0.0 && yetiDither(yetiFragCoord().yx + vec2(37.0, 17.0)) > 1.0 - occluderFade) YETI_DISCARD;
     vec4 albedo = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
@@ -170,7 +170,7 @@ void main()
     if (alphaCutoff > 0.0)
     {
 #ifdef YETI_V2
-        // M24 A1 (D-078): the camera's coverage mode (MeshDraw). 1, a multisampled target with alpha-to-coverage on the
+        // The camera's coverage mode (MeshDraw). 1, a multisampled target with alpha-to-coverage on the
         // pipeline: the alpha, sharpened to about a pixel's width around the cutoff, becomes the samples' coverage. 2, a
         // camera with motion vectors (temporal anti-aliasing): the sharpened alpha is dithered, so the history averages the
         // edge. 0: the plain alpha test.

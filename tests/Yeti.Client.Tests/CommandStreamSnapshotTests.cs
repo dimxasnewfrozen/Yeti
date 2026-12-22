@@ -7,7 +7,7 @@ using Yeti.Testing;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S11 (docs/design/backend-abstraction.md 5.1): command-stream snapshots. A small deterministic frame is recorded on
+/// docs/design/backend-abstraction.md 5.1: command-stream snapshots. A small deterministic frame is recorded on
 /// the <see cref="RecordingDevice"/> through the real renderers (the window clear, <see cref="Batch2D"/> sections,
 /// <see cref="MeshDraw"/> cameras and a shadow atlas, <see cref="Batch3D"/>, a depth copy between sections), written
 /// as text (passes, pipelines, bindings, uniform members, draw counts) and compared with the snapshot in git

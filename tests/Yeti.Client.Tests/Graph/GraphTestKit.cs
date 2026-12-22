@@ -2,7 +2,7 @@ using Yeti.Backend;
 
 namespace Yeti.Client.Tests.Graph;
 
-/// <summary>Shared caps, descriptions and a recording full-tier device for the render graph tests (M23 A4, D-077).</summary>
+/// <summary>Shared caps, descriptions and a recording full-tier device for the render graph tests.</summary>
 internal static class GraphTestKit
 {
     public static readonly GpuCaps2 Full = new(GpuTier.Full,
@@ -15,10 +15,10 @@ internal static class GraphTestKit
 
     public static readonly GpuCaps2 Portable = GpuCaps2.Portable(Sdl3Caps);
 
-    /// <summary>The full tier with acceleration structures and ray queries (M23b B1).</summary>
+    /// <summary>The full tier with acceleration structures and ray queries.</summary>
     public static readonly GpuCaps2 FullRayQuery = Full with { Features = Full.Features | GpuFeatures2.RayQuery };
 
-    /// <summary>The full tier with variable-rate shading (M23b B4): 16-pixel tiles, every rate, MIN/MAX combiners.</summary>
+    /// <summary>The full tier with variable-rate shading: 16-pixel tiles, every rate, MIN/MAX combiners.</summary>
     public static readonly GpuCaps2 FullVrs = Full with
     {
         Features = Full.Features | GpuFeatures2.VariableRateShading,
@@ -115,7 +115,7 @@ internal sealed class RecordingDevice2 : IGpuDevice2
 
     public void EndCopy() => Log.Add("end copy");
 
-    /// <summary>The window's back buffer the device hands the graph (M23 A6b); none by default (the window's passes stay islands).</summary>
+    /// <summary>The window's back buffer the device hands the graph; none by default (the window's passes stay islands).</summary>
     public (GpuTexture Color, GpuTexture Depth) Window { get; set; }
 
     public bool TryGetWindowTargets(out GpuTexture color, out GpuTexture depth)
@@ -144,11 +144,11 @@ internal sealed class RecordingDevice2 : IGpuDevice2
 
     public HeapIndex HeapIndexOf(GpuSampler sampler) => new(sampler.Value);
 
-    /// <summary>M23b B0a: a texture's own sampling is its texture slot; another sampler gives a distinct, predictable slot.</summary>
+    /// <summary>A texture's own sampling is its texture slot; another sampler gives a distinct, predictable slot.</summary>
     public HeapIndex CombinedHeapIndexOf(GpuTexture texture, GpuSampler sampler = default) =>
         sampler.IsNull ? HeapIndexOf(texture) : new(HeapIndexOf(texture).Value | (sampler.Value + 1) << 20);
 
-    /// <summary>M24 A7: whole mips copied between live textures, checked like the native device does.</summary>
+    /// <summary>Whole mips copied between live textures, checked like the native device does.</summary>
     public void UploadMips(GpuTexture source, int sourceLevel, GpuTexture destination, int destinationLevel, int levels)
     {
         var (from, to) = (Recording.Describe(source), Recording.Describe(destination));
@@ -160,7 +160,7 @@ internal sealed class RecordingDevice2 : IGpuDevice2
 
     public ulong DeviceAddressOf(GpuBuffer buffer) => 0;
 
-    // ---- M23b B1: acceleration structures, faked: each has a recording-device buffer standing for its storage.
+    // ---- Acceleration structures, faked: each has a recording-device buffer standing for its storage.
 
     private readonly List<(AccelerationStructureDesc Desc, GpuBuffer Storage, bool Compacted)> _structures = [];
 
@@ -200,7 +200,7 @@ internal sealed class RecordingDevice2 : IGpuDevice2
         return true;
     }
 
-    /// <summary>The v2 programs made (M23 A6c: the recording device compiles nothing; a v2 program is an empty v1 one).</summary>
+    /// <summary>The v2 programs made (the recording device compiles nothing; a v2 program is an empty v1 one).</summary>
     public HashSet<GpuShader> Programs2 { get; } = [];
 
     public ShaderResult CreateShader2(in ShaderDesc2 desc)
@@ -210,7 +210,7 @@ internal sealed class RecordingDevice2 : IGpuDevice2
         return result;
     }
 
-    /// <summary>M23b B0: a v2 kernel is an empty v1 kernel here (the meshlet fallback's cull kernel in recording tests).</summary>
+    /// <summary>A v2 kernel is an empty v1 kernel here (the meshlet fallback's cull kernel in recording tests).</summary>
     public ShaderResult CreateComputeShader2(in ComputeShaderDesc2 desc)
     {
         var result = Recording.CreateComputeShader(new ComputeShaderDesc("#version 450\nlayout(local_size_x = 64) in;\nvoid main() {}\n", desc.Name));

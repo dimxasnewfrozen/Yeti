@@ -5,7 +5,7 @@ using Yeti.Backend;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S3 (D-073): the GPU device contracts without a GPU: handle generations and deferred destruction, pipeline
+/// The GPU device contracts without a GPU: handle generations and deferred destruction, pipeline
 /// caching and diffing, the transient ring, the uniform model, and every rule <see cref="RecordingDevice.Validate"/>
 /// enforces (each with a legal and an illegal stream). The GL device itself is exercised on a real GPU by the
 /// <c>YETI_DEBUG_DEVICE_SELFTEST</c> switch (Sandbox3D <c>--device-selftest</c>).
@@ -301,7 +301,7 @@ public class GpuDeviceTests
 
         Assert.True(done.IsSet(r.Find("mvp")));
         Assert.False(done.IsSet(r.Find("strength")));
-        // GLSL m[3] (the fourth column) is (M14, M24, M34, M44) = (0, 0, 0, 1): Raylib-cs's SetShaderValueMatrix order.
+        // GLSL m[3] (the fourth column) is (M34, M44) = (0, 0, 0, 1): Raylib-cs's SetShaderValueMatrix order.
         Assert.Equal(1f, F(block, 12 * 4 + 12));
         Assert.Equal(1f, F(block, 3 * 4));   // M41 lands in column 0, row 3
         Assert.Equal(2f, F(block, 7 * 4));

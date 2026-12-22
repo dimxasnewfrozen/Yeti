@@ -9,16 +9,16 @@
 //                                                         the same with the PBR inputs (Classic ignores them)
 //     vec3 yetiShadePbrFoliage(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n,
 //                              vec4 translucency, bool foliage)
-//                                                         M24: yetiShadePbr (linear) with the sun's light through thin
+//                                                         YetiShadePbr (linear) with the sun's light through thin
 //                                                         surfaces (translucency: rgb the tint times the strength, linear;
 //                                                         a the thickness 0..1) and, with foliage, specular occlusion
 //     vec3 yetiFog(vec3 color, vec3 position)
 // It includes yeti_platform.glsl (flipFacing, yetiFragCoord, yetiFrontFacing, yetiNdcToUv, yetiDepth) and yeti_brdf.glsl (the
 // GGX terms, yetiToLinear, yetiToDisplay). Don't redeclare these uniforms in a shader that includes it.
-// M22 S5: on devices with storage buffers (SDL3) it also includes yeti_clusters.glsl, and the point and spot lights come
+// On devices with storage buffers it also includes yeti_clusters.glsl, and the point and spot lights come
 // from the view's light clusters while Lighting.Clustered is active (yetiClustered); directional lights, shadows and
 // the uniform arrays are unchanged.
-// M22 S8: on devices with 3D storage textures (SDL3) it also includes yeti_fog.glsl, and yetiFog applies the camera's
+// On devices with 3D storage textures it also includes yeti_fog.glsl, and yetiFog applies the camera's
 // volumetric fog while it has one (Lighting.VolumetricFog), else the distance fog below.
 #ifndef YETI_LIGHTING_GLSL
 #define YETI_LIGHTING_GLSL
@@ -49,16 +49,16 @@
 #include "yeti_clusters.glsl"
 #include "yeti_fog.glsl"
 #ifdef YETI_RT_SHADOWS
-// M23b B2: the native full tier's ray-traced shadows variant of the built-in lit and terrain shaders (RayTracedShadows).
+// The native full tier's ray-traced shadows variant of the built-in lit and terrain shaders (RayTracedShadows).
 #include "yeti_rt.glsl"
 #endif
 #ifdef YETI_RT_GI
-// M23b B3a: the native full tier's ray-traced global illumination variant (RayTracedGlobalIllumination): the diffuse
+// The native full tier's ray-traced global illumination variant (RayTracedGlobalIllumination): the diffuse
 // indirect light comes from the probe volume (the view constants' yetiGi* members, set by RayTracedFrame).
 #include "yeti_gi.glsl"
 #endif
 
-// What a shader that includes this file discards with: discard, or (M23b B2, the ray-traced shadows variant) demote, so
+// What a shader that includes this file discards with: discard, or (the ray-traced shadows variant) demote, so
 // a cut-out pixel stays a helper of its 2x2 quad and the quad's derivatives (the sun's shadow filter) stay defined.
 #ifndef YETI_DISCARD
 #ifdef YETI_RT_SHADOWS
@@ -68,7 +68,7 @@
 #endif
 #endif
 
-#ifndef YETI_V2 // M23 A6c: the engine's v2 programs read these from the view's and the draw's records (yeti_v2_lit.glsl)
+#ifndef YETI_V2 // the engine's v2 programs read these from the view's and the draw's records (yeti_v2_lit.glsl)
 uniform vec3 viewPos;
 uniform vec3 viewDir;               // the camera's forward axis, normalized
 uniform vec3 ambient;               // color * intensity: the light from above
@@ -130,8 +130,8 @@ uniform int pointShadowCount;
 uniform vec4 pointShadowParams[MAX_SHADOW_POINT]; // near, far (m), texel size at 1 m, first of 6 tiles (+X -X +Y -Y +Z -Z)
 uniform float pointShadowScale;  // the cube faces' projection scale (a little under 1: each face has a border)
 
-// ---- the lighting model and image-based lighting (M22 S2, D-076 D2) ----
-uniform int yetiLightModel;      // 1 PBR (metallic-roughness GGX), 0 Classic (the pre-M22 Blinn-Phong)
+// ---- the lighting model and image-based lighting ----
+uniform int yetiLightModel;      // 1 PBR (metallic-roughness GGX), 0 Classic (Blinn-Phong)
 uniform sampler2D yetiIbl;       // unit 12: the IBL atlas (linear radiance, octahedral tiles; row 0 the sky)
 uniform vec4 yetiIblParams;      // x: 0 no sky IBL, 1 the sky's own brightness, 2 matched to the ambient; y: specular intensity (0 off), z: diffuse intensity, w: atlas rows
 uniform int yetiProbeCount;      // reflection probes affecting this view, smallest first
@@ -197,7 +197,7 @@ float yetiCascade(int k, vec3 position, vec3 n, float ndl)
         {
             if (abs(x) > shadowKernel) continue;
 #ifdef YETI_V2
-            // M23b B0a: the texel a nearest sample picks, fetched without the sampler (a heap texture's sampler costs the
+            // The texel a nearest sample picks, fetched without the sampler (a heap texture's sampler costs the
             // native tier's many-tap loops; same pixels on the reference GPU).
             float d = yetiDepth(texelFetch(shadowMap, ivec2(clamp(uv + vec2(x, y) * shadowAtlasTexel, lo, hi) * shadowSize), 0).r);
 #else
@@ -223,7 +223,7 @@ int yetiCascadeIndex(vec3 position)
 }
 
 #ifdef YETI_RT_SHADOWS
-// ---- ray-traced shadows (M23b B2): the view constants' yetiRt* members (LitInterface2), set by RayTracedFrame ----
+// ---- ray-traced shadows: the view constants' yetiRt* members (LitInterface2), set by RayTracedFrame ----
 // yetiRtScene: the top level's and the records' addresses; yetiRtSun: tan(half the sun's angle), rays, max distance, the
 // quad filter's strength; yetiRtLocal: the light radius (m), rays, strength; yetiRtFrame.xy: the frame's R2 offset;
 // yetiRtFlags: x the blue-noise texture's combined slot, y 1 the sun traces, 2 local lights trace.
@@ -330,7 +330,7 @@ float yetiRtLocalVisibility(vec3 position, vec3 n, vec3 lightPosition)
 #endif
 
 #ifdef YETI_V2
-// ---- M24 A4: the sun's contact shadows (ContactShadows): the view constants' yetiContact* members, set by MeshDraw ----
+// ---- the sun's contact shadows (ContactShadows): the view constants' yetiContact* members, set by MeshDraw ----
 // yetiContactVP: last frame's world-to-clip as drawn; yetiContact: length (m), thickness (m), intensity, steps;
 // yetiContactFade: fade start and end (m from the camera), the frame's jitter offset; yetiContactRow: last frame's view
 // row giving a linear depth; yetiContactDepth: last frame's linear depth (combined slot, width, height, 1 while on).
@@ -395,7 +395,7 @@ float yetiDirectionalShadowMapped(vec3 position, vec3 n, vec3 l)
     return mix(1.0, lit, shadowStrength * (1.0 - fade));
 }
 
-// 1 = fully lit, 0 = fully shadowed by the directional shadow light: its cascades or rays and (M24 A4, v2) the darker of
+// 1 = fully lit, 0 = fully shadowed by the directional shadow light: its cascades or rays and (v2) the darker of
 // that and its contact shadows.
 float yetiDirectionalShadow(vec3 position, vec3 n, vec3 l)
 {
@@ -507,7 +507,7 @@ bool yetiClusterLight(int li, vec3 position, vec3 n, bool shadowed, out vec3 l, 
         float cone = smoothstep(light.extra.x, light.dirInner.w, dot(-l, light.dirInner.xyz));
         if (cone <= 0.0) return false;
 #ifdef YETI_RT_SHADOWS
-        // M23b B2: every light that casts shadows traces them (extra.y), not only the shadow atlas's few.
+        // Every light that casts shadows traces them (extra.y), not only the shadow atlas's few.
         if (yetiRtLocalOn())
         {
             if (shadowed && light.extra.y > 0.5) cone *= yetiRtLocalVisibility(position, n, light.posRange.xyz);
@@ -558,7 +558,7 @@ vec3 yetiDebugOverlays(vec3 color, vec3 position)
     return color;
 }
 
-// Classic (pre-M22): ambient + every light (directional, point, spot, with their shadows), Lambert diffuse plus a little
+// Classic: ambient + every light (directional, point, spot, with their shadows), Lambert diffuse plus a little
 // Blinn-Phong specular, all in display values.
 vec3 yetiLightClassic(vec3 albedo, vec3 position, vec3 n)
 {
@@ -729,7 +729,7 @@ vec3 yetiEnvDiffuse(vec3 position, vec3 n)
 }
 
 #ifdef YETI_RT_GI
-// M23b B7a: the share of the image-based light at position that comes from the sky, not from the reflection probes
+// The share of the image-based light at position that comes from the sky, not from the reflection probes
 // around it (whose captures already hold the scene's occlusion).
 float yetiEnvSkyShare(vec3 position)
 {
@@ -757,7 +757,7 @@ void yetiAddLightPbr(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 diffuseColor, v
     total += (diffuseColor * (vec3(1.0) - f) + YETI_PI * specular) * radiance * nl;
 }
 
-// M24 A1 (D-078): the light a thin surface (a leaf, a blade of grass) lets through from a light behind it (linear):
+// The light a thin surface (a leaf, a blade of grass) lets through from a light behind it (linear):
 // diffuse transmission (the back face's N.L) plus a forward-scattering lobe towards the viewer looking into the light
 // (Barre-Brisebois and Bouchard 2011, the light bent 0.2 towards the normal, power 4), both scaled by how thin the
 // surface is (1 - thickness; the lobe twice), tinted by the surface's diffuse colour and translucency.rgb (the
@@ -781,7 +781,7 @@ float yetiSpecularOcclusion(float nv, float occlusion, float a)
 // linear light. albedo is a display colour; occlusion darkens the indirect light only.
 vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n);
 
-// yetiShadePbr with the foliage inputs (M24 A1): translucency (rgb: the tint times the strength, linear, zero for an
+// yetiShadePbr with the foliage inputs: translucency (rgb: the tint times the strength, linear, zero for an
 // opaque surface; a: the thickness 0..1) lets the directional lights through (yetiTransmission), their shadow then seen
 // from the lit side so a leaf doesn't shadow its own back; foliage turns the occlusion's darkening of the reflections
 // into specular occlusion (yetiSpecularOcclusion), so dense grass and leaves lose the open sky's sheen with their
@@ -806,7 +806,7 @@ vec3 yetiShadePbrFoliage(vec3 albedo, float metallic, float roughness, float occ
         vec3 radiance = dirColor[i];
         // A translucent surface lit from behind takes the shadow on its lit side (the normal offset towards the light).
         bool transmits = translucent && dot(n, dirDirection[i]) > 0.0;
-        // M24 A4: and no contact shadows there, so the leaf keeps its glow (its neighbours would shadow a ray towards the
+        // And no contact shadows there, so the leaf keeps its glow (its neighbours would shadow a ray towards the
         // sun). The mapped shadow is called the same way in every pixel (the ray-traced variant's quad filter).
         if (i == shadowLight && shadowed)
         {
@@ -896,11 +896,11 @@ vec3 yetiShadePbrFoliage(vec3 albedo, float metallic, float roughness, float occ
 #ifdef YETI_RT_GI
     if (yetiGiCells.w != 0)
     {
-        // M23b B3a: the probes' irradiance in place of the sky's and the probes' (or the hemispheric) diffuse ambient,
+        // The probes' irradiance in place of the sky's and the probes' (or the hemispheric) diffuse ambient,
         // faded back to it at the volume's edge.
         float inside;
         vec3 gi = yetiGiIrradiance(YetiGi(yetiGiVolume, yetiGiCounts, yetiGiCells, yetiGiAtlas, yetiGiBias), position, n, v, inside) * yetiGiBias.z;
-        // M23b B7a: specular occlusion. The reflected ambient still comes from the sky, which the probes see only part
+        // Specular occlusion. The reflected ambient still comes from the sky, which the probes see only part
         // of here. The share of the replaced diffuse ambient the probes give (at most all of it) stands for the sky's
         // visibility, turned into the reflection's by roughness and view angle (Lagarde and de Rousiers 2014: rough
         // and grazing reflections lose as much as the diffuse light, a mirror seen head-on less), and applied to the
@@ -916,7 +916,7 @@ vec3 yetiShadePbrFoliage(vec3 albedo, float metallic, float roughness, float occ
     }
 #endif
 #ifdef YETI_SPECULAR_HOOK
-    prefiltered = YETI_SPECULAR_HOOK(prefiltered, r); // M22 S4: lit.frag blends in last frame's screen-space reflections
+    prefiltered = YETI_SPECULAR_HOOK(prefiltered, r); // lit.frag blends in last frame's screen-space reflections
 #endif
     if (foliage) total += diffuseColor * irradiance * occlusion + prefiltered * (f0 * brdf.x + brdf.y) * yetiSpecularOcclusion(nv, occlusion, a);
     else total += (diffuseColor * irradiance + prefiltered * (f0 * brdf.x + brdf.y)) * occlusion;
@@ -949,7 +949,7 @@ vec3 yetiLight(vec3 albedo, vec3 position, vec3 n)
     return yetiLightPbr(albedo, 0.0, YETI_DEFAULT_ROUGHNESS, 1.0, position, n);
 }
 
-// The fog between the camera and position over a display colour: the volumetric fog while the camera has one (M22 S8),
+// The fog between the camera and position over a display colour: the volumetric fog while the camera has one,
 // else the distance fog (Lighting.Fog), else the colour unchanged.
 vec3 yetiFog(vec3 color, vec3 position)
 {

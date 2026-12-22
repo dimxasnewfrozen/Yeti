@@ -5,7 +5,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M21 CT2: the KTX2 reader against hand-written files that follow the product spec (docs/design/shipping-essentials.md
+/// The KTX2 reader against hand-written files that follow the product spec (docs/design/shipping-essentials.md
 /// 3.3), malformed files (each rejected with <see cref="InvalidDataException"/>, never an out-of-range read or a huge
 /// allocation), and the texture loader's choice between uploading blocks and decoding them on the CPU.
 /// </summary>

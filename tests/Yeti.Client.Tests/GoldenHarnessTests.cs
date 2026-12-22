@@ -3,7 +3,7 @@ using Yeti.Tools.CompareShots;
 
 namespace Yeti.Client.Tests;
 
-/// <summary>M19 S0: the golden-screenshot harness (fixed frame time, --smoke-frames, tools/compare-shots).</summary>
+/// <summary>The golden-screenshot harness (fixed frame time, --smoke-frames, tools/compare-shots).</summary>
 public class GoldenHarnessTests
 {
     [Theory]

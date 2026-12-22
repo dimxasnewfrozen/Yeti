@@ -4,11 +4,11 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M23b B3b (D-077): the probe volume's quality and cost settings and their pure math, mirrored by rt_gi_probes.comp,
+/// The probe volume's quality and cost settings and their pure math, mirrored by rt_gi_probes.comp,
 /// rt_gi_trace.comp and rt_gi_blend.comp: the settings' defaults and ranges; the fixed rays (how many, their own steady
 /// directions); the subsets of <see cref="RayTracedGlobalIllumination.UpdatePeriod"/>; relocation (out of geometry, away
 /// from a close surface, back to the grid point, never past the limit); classification (off inside geometry or with
-/// nothing in its cell); the emission's half-float packing in the ray-tracing records. M23b B7a: what a missed ray sees
+/// nothing in its cell); the emission's half-float packing in the ray-tracing records. What a missed ray sees
 /// (the sky's prefiltered radiance) and the back of a surface without normals (a terrain).
 /// </summary>
 public class RayTracedGiProbeTests
@@ -146,7 +146,7 @@ public class RayTracedGiProbeTests
     [Fact]
     public void Missed_rays_take_the_skys_prefiltered_radiance_and_ground_without_normals_has_a_back()
     {
-        // M23b B7a: the sky's radiance (IBL row 0, roughness 0.25: level 1, 64 px right of level 0), not the irradiance
+        // The sky's radiance (IBL row 0, roughness 0.25: level 1, 64 px right of level 0), not the irradiance
         // tile, whose cosine blur the probes would apply a second time. The kernel's constants mirror IblAtlas.
         Assert.Equal(new Yeti.Backend.RectI(128, 0, 64, 64), IblAtlas.Level(0, 1));
         Assert.Equal(0.25f, IblAtlas.Roughness(1));

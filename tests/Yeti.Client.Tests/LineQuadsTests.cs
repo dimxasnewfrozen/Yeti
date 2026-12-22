@@ -5,7 +5,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M20: the batch draws 1-pixel lines as thin triangles (<see cref="LineQuads"/>), because GL and Vulkan rasterize line
+/// The batch draws 1-pixel lines as thin triangles (<see cref="LineQuads"/>), because GL and Vulkan rasterize line
 /// primitives differently. Checked by rasterizing the triangles' coverage of pixel centres on the CPU.
 /// </summary>
 public class LineQuadsTests

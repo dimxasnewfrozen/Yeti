@@ -3,7 +3,7 @@ using Yeti.Backend;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M22 S1 (D-076; docs/design/advanced-visuals.md D3): the compute, storage and indirect additions to the device contract
+/// docs/design/advanced-visuals.md D3: the compute, storage and indirect additions to the device contract
 /// on the <see cref="RecordingDevice"/>, with no GPU: the declarations it reflects, and every new rule
 /// <see cref="RecordingDevice.Validate"/> enforces, each with a legal and an illegal stream.
 /// </summary>

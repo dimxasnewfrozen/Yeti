@@ -7,7 +7,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// The M22 examples from docs/guides/rendering-and-shadows.md (PBR materials, image-based lighting, probes, clustered
+/// The examples from docs/guides/rendering-and-shadows.md (PBR materials, image-based lighting, probes, clustered
 /// lighting, the post stack, motion vectors, the frame-time probe), sky-and-atmosphere.md (volumetric fog, ambient
 /// occlusion) and gpu-effects.md (GPU particles, foliage layers), compiled so the guides stay correct, and run headlessly
 /// (null backend) where they need no GPU.
@@ -46,7 +46,7 @@ public class AdvancedVisualsGuideExampleTests
         Assert.Equal(4f, lantern.EmissiveIntensity);
         Assert.Equal(0f, default(Material).Roughness);
 
-        // rendering-and-shadows.md: foliage shading (M24).
+        // rendering-and-shadows.md: foliage shading.
         {
             Texture leafTexture = default;
             Mesh grass = default;
@@ -64,7 +64,7 @@ public class AdvancedVisualsGuideExampleTests
             Assert.True(app.Resources.Get<Lighting>().AntiAliasCutouts);
         }
 
-        // rendering-and-shadows.md: wind (M24).
+        // rendering-and-shadows.md: wind.
         {
             Model oak = default;
             Texture barkTexture = default;
@@ -203,7 +203,7 @@ public class AdvancedVisualsGuideExampleTests
         Assert.True(probe.Running);
         Assert.Equal(FrameTimeProbeMode.FrameTime, probe.Mode); // no GPU here: the frame time delta
 
-        // M23b B6: the pass timings resource (FrameTimeProbePlugin added it), unsupported without a GPU.
+        // The pass timings resource (FrameTimeProbePlugin added it), unsupported without a GPU.
         var timings = app.Resources.Get<GpuPassTimings>();
         if (timings.Supported)                                    // the native full tier
         {

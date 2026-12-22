@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S7c (D-073): skinning on the device, recorded without a GPU. The bone texture goes up once per frame through the
+/// Skinning on the device, recorded without a GPU. The bone texture goes up once per frame through the
 /// frame's command list before its first pass; skinned meshes bind their bone stream (u8×4 indices at location 6,
 /// float×4 weights at 7) and the bone texture on unit 13; skinned instancing reads each entity's bone offset from the
 /// combined instance stream (matrix, colour, bone offset at location 15; stride 72). CPU skinning matches raylib's

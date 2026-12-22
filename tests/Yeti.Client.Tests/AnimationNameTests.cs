@@ -3,7 +3,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M24 A8: clip and bone names are whole (the importers cut them to 31 bytes before), and a name cut to 31 as older
+/// Clip and bone names are whole (the importers cut them to 31 bytes before), and a name cut to 31 as older
 /// scenes, graphs and event tables saved it still finds the clip or bone it begins.
 /// </summary>
 public sealed class AnimationNameTests

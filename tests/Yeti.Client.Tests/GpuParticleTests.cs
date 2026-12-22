@@ -6,7 +6,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M22 S6 (D-076): GPU particles on the <see cref="RecordingDevice"/>, with no GPU: which emitters go to the GPU and
+/// GPU particles on the <see cref="RecordingDevice"/>, with no GPU: which emitters go to the GPU and
 /// which fall back to the CPU (GL has no compute), the spawn batches and the live-count estimate, the quality tiers'
 /// budget, and the compute passes, sorting and indirect draw a frame records, validated against the SDL3 rules.
 /// </summary>
@@ -387,7 +387,7 @@ public sealed class GpuParticleTests
         });
         var draw = device.Commands.Single(c => c.Kind == RecordedKind.DrawIndexedIndirect);
         Assert.Equal((IndirectArgs.DrawIndexedBytes, IndirectArgs.DrawIndexedBytes), (draw.Slices[0].Offset, draw.Slices[0].Size)); // slot 1
-        // The particle buffers, then the light clusters (M22 S5: a placeholder here, the camera has none).
+        // The particle buffers, then the light clusters (a placeholder here, the camera has none).
         Assert.Equal(4, device.Commands.Last(c => c.Kind == RecordedKind.BindStorage && c.Storage[0].Slot == GpuParticles.SlotParticles).Storage.Length);
         Assert.Equal(3, device.Commands.Last(c => c.Kind == RecordedKind.BindStorage).Storage.Length);
         Assert.Empty(device.Validate());
@@ -415,7 +415,7 @@ public sealed class GpuParticleTests
         }
         var (vertex, fragment) = GpuParticles.PrepareDraw(GpuConventions.Sdl3);
         var draw = GlslDeclarations.Reflect(vertex, fragment);
-        // Its own four, M22 S5's light clusters (13..15) for lit emitters in a clustered view, and M22 S8's volumetric fog
+        // Its own four, light clusters (13..15) for lit emitters in a clustered view, and volumetric fog
         // header (12): all 8 of SDL3's storage buffers per stage; plus the fog's volume, storage texture 12.
         Assert.Equal([0, 5, 6, 10, 12, 13, 14, 15], draw.Storage.Where(x => !x.Texture).Select(x => x.Slot).Order());
         Assert.Equal([FroxelFog.SlotVolume], draw.Storage.Where(x => x.Texture).Select(x => x.Slot));

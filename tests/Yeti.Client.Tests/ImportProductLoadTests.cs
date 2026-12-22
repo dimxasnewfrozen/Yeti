@@ -9,7 +9,7 @@ using TextureFormat = Yeti.Backend.TextureFormat;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M21 CT2 against CT3: KTX2 files written by <c>Yeti.Import</c>'s <see cref="TextureProcessor"/> (BC7, BC5, BC4 and BC1,
+/// KTX2 files written by <c>Yeti.Import</c>'s <see cref="TextureProcessor"/> (BC7, BC5, BC4 and BC1,
 /// UNORM and sRGB, an odd size with edge blocks and a full mip chain) parse, decode with the bcdec port close to the
 /// source image, and load and stream through the texture loader on the recording device.
 /// </summary>

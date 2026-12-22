@@ -1,4 +1,4 @@
-// Ray-traced reflections, the denoiser (M23b B2; native full tier). Spatial: each texel averages the trace's texels
+// Ray-traced reflections, the denoiser (native full tier). Spatial: each texel averages the trace's texels
 // around it (up to 2 texels away, as far as its roughness allows: a mirror keeps its own) that lie on the same surface
 // (plane distance, normal and roughness alike). Temporal: last frame's reflections, where this surface was on screen
 // (reprojected with the camera's motion), clamped into the neighbourhood's range and blended in, more on rougher surfaces
@@ -25,7 +25,7 @@ vec3 positionAt(YetiRtResolveParams p, ivec2 pixel, float stored)
 {
     vec2 ndc = (vec2(pixel - p.source.xy) + 0.5) / vec2(p.source.zw) * 2.0 - 1.0;
     vec4 w = p.inverseViewProjection * vec4(ndc, (1.0 - stored) * 2.0 - 1.0, 1.0);
-    // w is 1 / distance, 0 on the sky with the infinite far plane (M23b B5c part 3): clamped, the sky is 10,000 km away.
+    // w is 1 / distance, 0 on the sky with the infinite far plane: clamped, the sky is 10,000 km away.
     return w.xyz / max(w.w, 1e-7);
 }
 

@@ -10,7 +10,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S2 (D-073): audio behind <see cref="IAudioBackend"/>. <see cref="SilentAudio"/> on its own, the null backend
+/// Audio behind <see cref="IAudioBackend"/>. <see cref="SilentAudio"/> on its own, the null backend
 /// running the audio systems headlessly (silent, without the no-device warning), and Yeti's mixer (buses, pausing,
 /// voice reuse and stealing, music fades, reverb, cleanup) against a simulated device.
 /// </summary>

@@ -6,7 +6,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// Window-free M16 logic: cascade splits and fits, atlas layout, spot and point shadow cameras, shadowed-light
+/// Window-free logic: cascade splits and fits, atlas layout, spot and point shadow cameras, shadowed-light
 /// selection, the light budget with shadow slots, instancing batch grouping and per-instance culling, and the shader
 /// include expansion.
 /// </summary>
@@ -282,7 +282,7 @@ public class ShadowsInstancingTests
 
     [Theory]
     [InlineData(4, 8, 4, 2, 1, 63)] // the defaults
-    [InlineData(4, 8, 4, 0, 0, 52)] // the pre-M16 cost
+    [InlineData(4, 8, 4, 0, 0, 52)] // the pre-cost
     [InlineData(1, 0, 0, 0, 0, 10)]
     [InlineData(1, 1, 1, 16, 8, 98)]
     public void Light_uniform_slots_count_the_shadowed_lights(int d, int p, int s, int ss, int sp, int slots) =>
@@ -592,7 +592,7 @@ public class ShadowsInstancingTests
         Assert.Contains($"layout(location = {InstancedDrawer.ColorLocation}) in vec4 instanceColor", vertex);
     }
 
-    // ---------------------------------------------------------------- atlas allocation (M16 review)
+    // ---------------------------------------------------------------- atlas allocation
 
     [Fact]
     public void A_failed_atlas_steps_down_and_retries_when_the_request_changes()

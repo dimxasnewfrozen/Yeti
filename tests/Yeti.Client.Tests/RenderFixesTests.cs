@@ -9,7 +9,7 @@ using Yeti.UI;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// The M18 review fixes in the renderer, window-free: shared terrain data, impostor staleness and bake budget, per-camera
+/// The review fixes in the renderer, window-free: shared terrain data, impostor staleness and bake budget, per-camera
 /// occluder fades (entities and scatter), the transparency rule with LOD, scatter LOD hysteresis, the dither, the
 /// typewriter reveal, the reverb hook's reference count and the new defaults.
 /// </summary>
@@ -359,7 +359,7 @@ public class RenderFixesTests
     [Fact]
     public void The_dither_is_exact_fixed_point_matching_the_shaders()
     {
-        // M20: integer arithmetic, so GL and SPIR-V compilers (and this mirror) agree bit for bit. Every value is a
+        // Integer arithmetic, so GL and SPIR-V compilers (and this mirror) agree bit for bit. Every value is a
         // multiple of 2^-24 in (0, 1), the same for any point inside a pixel, and spread evenly like the float IGN.
         var bins = new int[16];
         for (var y = 0; y < 64; y++)
@@ -389,7 +389,7 @@ public class RenderFixesTests
         var frag = LitShader.ReadResource("lit.frag");
         Assert.Contains("yetiDither", frag);
         Assert.DoesNotContain("yetiBayer", frag);
-        // The occluder fade's pattern is decorrelated from the crossfade's (transposed). Updated in M23 A6c: since A6b both read
+        // The occluder fade's pattern is decorrelated from the crossfade's (transposed). Both read
         // yetiFragCoord, which keeps the pattern on the native window.
         Assert.Contains("yetiFragCoord().yx", frag);
     }

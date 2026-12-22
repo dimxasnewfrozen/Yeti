@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S7d (D-073): world and effects on the device, recorded without a GPU. <see cref="Batch3D"/> (billboards, ribbons,
+/// World and effects on the device, recorded without a GPU. <see cref="Batch3D"/> (billboards, ribbons,
 /// raylib's 3D shapes) draws inside a 3D camera's open pass with raylib's vertices and flush points; terrain chunks bind
 /// their grid once and draw each chunk's index range; the decal depth copy is recorded between the camera's sections,
 /// never inside a pass. On a real GPU the goldens check the pixels.
@@ -211,7 +211,7 @@ public class WorldEffectsDeviceTests
 
         var pipelines = s.Of(RecordedKind.BindPipeline).Select(s.Pipeline).ToList();
         Assert.Equal(DepthState.Default, pipelines[0].Depth);
-        // The line draws as triangles (M20), with the section's state.
+        // The line draws as triangles, with the section's state.
         Assert.Contains(pipelines, p => p.Depth == DepthState.ReadOnly && p.Blend == Batch2D.Blend.Additive && p.Primitive == Primitive.Triangles);
         Assert.DoesNotContain(pipelines, p => p.Primitive == Primitive.Lines);
         Assert.Equal(CullMode.None, pipelines[^1].Cull);

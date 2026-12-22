@@ -4,7 +4,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M24 A3 (D-078): hierarchical wind. The world <see cref="Wind"/> resource and <see cref="WindResponse"/> defaults (off
+/// Hierarchical wind. The world <see cref="Wind"/> resource and <see cref="WindResponse"/> defaults (off
 /// for ordinary surfaces), what the draw record carries (<see cref="WindMath"/>), the C# twin of yeti_wind.glsl (trunk,
 /// branch, flutter, travelling gusts) and the batching and shader wiring.
 /// </summary>

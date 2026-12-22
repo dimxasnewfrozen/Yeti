@@ -3,7 +3,7 @@ using Yeti.Backend;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23b B4 (D-077): variable-rate shading in contract v2. The render graph declares a pass's shading-rate image as a read
+/// Variable-rate shading in contract v2. The render graph declares a pass's shading-rate image as a read
 /// in its own layout with a barrier into it (and back to rest), refuses it without VRS, in another pass kind or in another
 /// format; the frame recorder attaches a recorded pass's image on the full tier and records draws' rates there only; the
 /// rate encoding and the combiner fallbacks.

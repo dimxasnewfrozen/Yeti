@@ -1,14 +1,14 @@
 #version 330
 #include "yeti_brdf.glsl"
 
-// Yeti auto-exposure, fragment meter pass 1 (M22 S3; the GL path, and lower quality tiers): the camera's viewport
+// Yeti auto-exposure, fragment meter pass 1 (the GL path, and lower quality tiers): the camera's viewport
 // metered into a 64x64 image. Each texel reads four bilinear taps of its part of the scene, in linear light, and writes
 // the metering-weighted EV100 (log2(L * 100 / 12.5), clamped to the meter's range) in red and the weight in green, so
 // averaging the chain down to one pixel gives the weighted mean EV (red / green). ExposureMath mirrors the arithmetic.
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (BatchInterface2)
 #else
 uniform sampler2D texture0;   // the scene colour; fragTexCoord spans the camera's viewport
 uniform vec4 viewRect;        // the viewport in the scene: uv min, uv size

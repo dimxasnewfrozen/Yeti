@@ -1,7 +1,7 @@
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23 A6 (D-077 A5, answer 4; rule 10): the native backend's bindless heap sizes are public <see cref="WindowConfig"/>
+/// A6 (answer 4; rule 10): the native backend's bindless heap sizes are public <see cref="WindowConfig"/>
 /// settings with documented defaults, and the client runner hands them (and the other device settings) to the device.
 /// </summary>
 public class HeapSettingsTests

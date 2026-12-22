@@ -1,11 +1,11 @@
 #version 450
-// GPU foliage (M22 S7), Hi-Z level k from level k-1: the farthest depth of the 2×2 texels each covers (3 along an odd
-// edge, so the last row and column aren't lost); the nearest with nearest = 1 (M22 S4: screen-space reflections). Each level is its own texture and pass (SDL_gpu orders nothing
-// within a pass, and a texture written by a pass can't be read in it).
+// GPU foliage, Hi-Z level k from level k-1: the farthest depth of the 2×2 texels each covers (3 along an odd edge, so
+// the last row and column aren't lost); the nearest with nearest = 1 (screen-space reflections). Each level is its own
+// texture and pass (SDL_gpu orders nothing within a pass, and a texture written by a pass can't be read in it).
 layout(local_size_x = 8, local_size_y = 8) in;
 
 #ifdef YETI_V2
-// M23b B5a: the v2 kernel (KernelTwin): its values from the record, both levels through the heap at their v1 slots.
+// The v2 kernel (KernelTwin): its values from the record, both levels through the heap at their v1 slots.
 #include "yeti_v2_draw.glsl"
 layout(set = 0, binding = 2, r32f) uniform image2D yetiHiZLevels[];
 #define destination (yetiHiZLevels[yetiDraw.yetiImages[0]])

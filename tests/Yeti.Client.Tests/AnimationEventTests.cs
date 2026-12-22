@@ -6,7 +6,7 @@ using Yeti.Scripting;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M16 animation events: the crossing rules (<see cref="EventTiming"/>), skeletal events through
+/// Animation events: the crossing rules (<see cref="EventTiming"/>), skeletal events through
 /// <see cref="Animators"/>' clock step (loops, fast playback, crossfades, setting the time, code and file sources,
 /// scripts), the event-table and glTF-extras parsers, and sprite frame events. No GPU: clip sets are built by hand.
 /// </summary>

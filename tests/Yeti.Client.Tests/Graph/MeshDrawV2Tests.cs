@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23 A6c (D-077 A6 answer 2): per-draw storage and the mesh draws on v2 programs. The records' std430 layouts and their
+/// Per-draw storage and the mesh draws on v2 programs. The records' std430 layouts and their
 /// generated GLSL, the copy of a v1 block into a record, the per-frame arena carved from the frame ring, the frame
 /// recorder's v2 commands, and <see cref="MeshDraw"/>'s v2 path on a recording full-tier device: push constants naming
 /// the records, heap indices instead of texture units, no uniform pushes or texture bindings, and the camera's resources
@@ -63,12 +63,12 @@ public class MeshDrawV2Tests
         Assert.Equal(384, d.OffsetOf("yetiMotion"));
         Assert.Equal(400, d.OffsetOf("emissive"));
         Assert.Equal(428, d.OffsetOf("instancing"));
-        Assert.Equal(440, d.OffsetOf("yetiCoverage")); // M24 A1: after the fog image's int
-        Assert.Equal(448, d.OffsetOf("yetiTranslucency")); // M24 A1: a vec4, aligned to 16
-        Assert.Equal(464, d.OffsetOf("yetiWind")); // M24 A3: the world wind and the draw's response, four vec4s
+        Assert.Equal(440, d.OffsetOf("yetiCoverage")); // after the fog image's int
+        Assert.Equal(448, d.OffsetOf("yetiTranslucency")); // a vec4, aligned to 16
+        Assert.Equal(464, d.OffsetOf("yetiWind")); // the world wind and the draw's response, four vec4s
         Assert.Equal(512, d.OffsetOf("yetiWindResponse"));
         Assert.Equal(528, d.OffsetOf("yetiTextures")); // int[16]: stride 4 under std430 (16 under std140)
-        Assert.Equal(-1, d.IndexOf("yetiSamplers")); // M23b B0a: combined heap slots carry the sampler
+        Assert.Equal(-1, d.IndexOf("yetiSamplers")); // combined heap slots carry the sampler
         Assert.Equal(592, d.OffsetOf("yetiBuffers"));
         Assert.Equal(608, d.Size);
         Assert.Equal(4, d.Strides[d.IndexOf("yetiTextures")]);
@@ -102,7 +102,7 @@ public class MeshDrawV2Tests
     }
 
     /// <summary>
-    /// M23a review: a family of scalars and vec2s aligns to 8 (or 4) under std430, so GLSL's <c>records[]</c> stride could be 24
+    /// A family of scalars and vec2s aligns to 8 (or 4) under std430, so GLSL's <c>records[]</c> stride could be 24
     /// where the arena's is 32; the declaration pads to the arena's stride. A family with a 16-aligned member needs none.
     /// </summary>
     [Fact]
@@ -151,7 +151,7 @@ public class MeshDrawV2Tests
     [Fact]
     public void The_atlas_layout_stays_v1s_so_yetiNdcToUv_does_not_flip_for_v1_readers()
     {
-        // D-077 A6b decision 2 flips yetiNdcToUv under YETI_V2_TARGET when an atlas's writer changes the atlas's layout. The
+        // docs/design/native-vulkan.md flips yetiNdcToUv under YETI_V2_TARGET when an atlas's writer changes the atlas's layout. The
         // v2 shadow writer keeps it (the light's projection, an upright viewport onto the rows v1's flipped one gives), and
         // yetiNdcToUv also maps camera images (SSAO, SSR), so the helper stays as it is on every target.
         var native = ShaderPreprocessor.PlatformSource(GpuConventions.Native);
@@ -227,7 +227,7 @@ public class MeshDrawV2Tests
         var device = new RecordingDevice { Caps = Sdl3Like };
         var v2 = new RecordingDevice2(device);
         var arena = new RecordArena(64, recordsPerSlice: 3);
-        Assert.Equal(RecordArena.UniformAlignment, arena.Stride); // M23b B0a: every record at a uniform buffer offset
+        Assert.Equal(RecordArena.UniformAlignment, arena.Stride); // every record at a uniform buffer offset
         var cmd = device.BeginFrame(64, 64)!;
         var refs = new List<RecordRef>();
         for (var i = 0; i < 6; i++)
@@ -360,8 +360,8 @@ public class MeshDrawV2Tests
         Matrix4x4.CreatePerspectiveFieldOfView(1f, 4f / 3f, 0.1f, 500f), offscreen: true, device.Conventions, Target, null);
 
     /// <summary>
-    /// The frame's v2 draws in order: each draw's record, read back from the ring through its uniform record binding (M23b
-    /// B0a, before the frame ends), and the view constants the pass held at that draw (null: none set in the pass yet).
+    /// The frame's v2 draws in order: each draw's record, read back from the ring through its uniform record binding
+    /// (before the frame ends), and the view constants the pass held at that draw (null: none set in the pass yet).
     /// </summary>
     private static List<(byte[] Draw, byte[]? View)> Records(Scene s)
     {
@@ -376,7 +376,7 @@ public class MeshDrawV2Tests
         return records;
     }
 
-    /// <summary>The record a <c>record buffer offset size</c> line of the encoder's log names (M23b B0a), read from the ring.</summary>
+    /// <summary>The record a <c>record buffer offset size</c> line of the encoder's log names, read from the ring.</summary>
     private static byte[] Read(Scene s, string line, int size)
     {
         var parts = line.Split(' ');
@@ -429,7 +429,7 @@ public class MeshDrawV2Tests
 
         Assert.True(s.Recorder.LastFrameUsedGraph, string.Join("; ", s.Recorder.Graph.Errors));
         Assert.Equal(3, draws.V2Draws);
-        Assert.Equal(0, s.Recorder.LastPushConstants); // M23b B0a: the records are bound as uniforms, nothing pushed
+        Assert.Equal(0, s.Recorder.LastPushConstants); // the records are bound as uniforms, nothing pushed
         Assert.Equal(3, s.V2.Log.Count(l => l.StartsWith("record ", StringComparison.Ordinal)));
         // No per-draw texture units or uniform blocks: the draws' values are in their records.
         Assert.DoesNotContain(s.V2.Log, l => l.StartsWith("textures", StringComparison.Ordinal) || l == "uniforms");
@@ -503,7 +503,7 @@ public class MeshDrawV2Tests
         var instanced = records[0].Draw;
         Assert.Equal(1, At<int>(instanced, "instancing"));
         Assert.Equal(new[] { 8, -1, -1, 0 }, Enumerable.Range(0, 4).Select(i => At<int>(instanced, "yetiMotion", i))); // the camera's motion only
-        Assert.Equal(new Vector4(1, 0, 6949351, 0), At<Vector4>(instanced, "yetiFragCoordFlip")); // the frame's dither phase (M24 A6b)
+        Assert.Equal(new Vector4(1, 0, 6949351, 0), At<Vector4>(instanced, "yetiFragCoordFlip")); // the frame's dither phase
         var skinned = records[1].Draw;
         Assert.Equal(0, At<int>(skinned, "instancing"));
         Assert.Equal(42, At<int>(skinned, "yetiBoneOffset"));
@@ -534,7 +534,7 @@ public class MeshDrawV2Tests
         s.Device.EndFrame(frame);
     }
 
-    // ------------------------------------------------------------------ terrain (M23 A6d)
+    // ------------------------------------------------------------------ terrain
 
     private const string TerrainVertex = """
         #version 330
@@ -692,7 +692,7 @@ public class MeshDrawV2Tests
         Assert.Empty(s.Device.Validate());
     }
 
-    // ------------------------------------------------------------------ sky and IBL (M23 A6d)
+    // ------------------------------------------------------------------ sky and IBL
 
     private const string FilterFragment = """
         #version 330
@@ -714,7 +714,7 @@ public class MeshDrawV2Tests
         Assert.Equal(684, sky.OffsetOf("mode"));
         Assert.Equal(768, sky.OffsetOf("fog"));
         Assert.Equal(784, sky.Size);
-        Assert.Equal(608, LitInterface2.IblDrawLayout.OffsetOf("mode")); // right after the mesh record's last word (M24 A1: it ends on 16 now)
+        Assert.Equal(608, LitInterface2.IblDrawLayout.OffsetOf("mode")); // right after the mesh record's last word (it ends on 16 now)
         Assert.Contains("#define panorama yetiDrawTexture(5)", LitInterface2.Sky.Glsl, StringComparison.Ordinal);
         Assert.Contains("#define texture0 yetiDrawTexture(0)", LitInterface2.Ibl.Glsl, StringComparison.Ordinal);
         foreach (var file in new[] { "sky.vert", "sky.frag", "ibl_filter.frag" })
@@ -781,12 +781,12 @@ public class MeshDrawV2Tests
         Assert.Null(FullscreenPassV2.For(s.Recorder, filter));
     }
 
-    // ------------------------------------------------------------------ batch programs: the post stack (M23 A6d)
+    // ------------------------------------------------------------------ batch programs: the post stack
 
     [Fact]
     public void The_b5a_families_carry_the_features_values_and_heap_slots()
     {
-        // M23b B5a: the foliage record extends the mesh record with the wind; the particle draw's carries the clusters, the
+        // The foliage record extends the mesh record with the wind; the particle draw's carries the clusters, the
         // fog and its buffers by heap index; the feature kernels' records hold 16 storage slots and their own includes' uniforms.
         var foliage = LitInterface2.Foliage.Layout;
         Assert.Equal(LitInterface2.DrawLayout.Offsets[0], foliage.Offsets[0]);
@@ -799,7 +799,7 @@ public class MeshDrawV2Tests
         var scatter = BatchInterface2.KernelFamily("fog_scatter.comp", FroxelFog.KernelInclude);
         Assert.True(scatter.Layout.IndexOf("yetiClustered") >= 0 && scatter.Layout.IndexOf("prevViewProj") >= 0 && scatter.Layout.IndexOf("eye") >= 0);
         Assert.Equal(16, BatchInterface2.KernelSlots);
-        // M23b B5b: and the light clusters' build.
+        // And the light clusters' build.
         Assert.Equal(FroxelFog.KernelFiles.Length + GpuFoliage.KernelFiles.Length + GpuParticles.KernelFiles.Length + 1, BatchInterface2.FeatureKernels().Count());
         foreach (var (file, _) in BatchInterface2.FeatureKernels())
         {
@@ -811,7 +811,7 @@ public class MeshDrawV2Tests
     [Fact]
     public void The_b5b_families_extend_the_mesh_record_and_the_cluster_kernel_names_its_buffers()
     {
-        // M23b B5b: the decal, impostor and bake records start with the mesh record (MeshDraw writes them) and copy their own
+        // The decal, impostor and bake records start with the mesh record (MeshDraw writes them) and copy their own
         // values from the v1 block; the cluster build's kernel record carries its uniforms and the storage slots.
         foreach (var family in (V2DrawInterface[])[LitInterface2.Decal, LitInterface2.Impostor, LitInterface2.ImpostorBake])
         {
@@ -837,13 +837,13 @@ public class MeshDrawV2Tests
         foreach (var name in new[] { "mvp", "exposure", "toneMapper", "viewRect", "invProjection", "tint", "yetiTextures", "yetiFragCoordFlip" })
             Assert.True(layout.IndexOf(name) >= 0, name);
         Assert.Equal(-1, layout.IndexOf("flipFacing")); // the platform's uniforms aren't copied
-        Assert.Equal(-1, layout.IndexOf("yetiSamplers")); // M23b B0a: combined heap slots carry the sampler
+        Assert.Equal(-1, layout.IndexOf("yetiSamplers")); // combined heap slots carry the sampler
         Assert.Contains("#define yetiDrawTexture(slot) yetiHeapCombined[yetiDraw.yetiTextures[slot]]", family.Glsl, StringComparison.Ordinal);
         Assert.Equal(["texture0", "bloomTex", "aoTex", "exposureTex", "dofTex", "depthTex", "dirtTex"], family.Samplers!);
         Assert.Contains("#define bloomTex yetiDrawTexture(1)", family.Glsl, StringComparison.Ordinal);
         Assert.Contains("#define toneMapper (yetiDraw.toneMapper)", family.Glsl, StringComparison.Ordinal);
         Assert.Contains("#define YETI_V2_TARGET 1", family.Include(ShaderPreprocessor.PlatformInclude), StringComparison.Ordinal);
-        Assert.Equal(BatchInterface2.PostFragments.Length + 2, BatchInterface2.Programs().Count()); // and the default 2D shader, the GPU particles' draw (M23b B5a)
+        Assert.Equal(BatchInterface2.PostFragments.Length + 2, BatchInterface2.Programs().Count()); // and the default 2D shader, the GPU particles' draw
         foreach (var file in BatchInterface2.PostFragments.Append(BatchInterface2.PostVertex))
         {
             Assert.DoesNotContain("YETI_V2", LitShader.ReadResource(file), StringComparison.Ordinal);
@@ -965,7 +965,7 @@ public class MeshDrawV2Tests
             Assert.Contains("YETI_V2", LitShader.ReadResourceRaw(file), StringComparison.Ordinal);
         }
 
-        // The recorder takes push constants and heap uses in compute passes (M23 A6d) and declares the heap reads.
+        // The recorder takes push constants and heap uses in compute passes and declares the heap reads.
         var s = Make();
         var bins = s.Device.CreateBuffer(new BufferDesc(1024, BufferUsage.Storage, Name: "bins"));
         var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
