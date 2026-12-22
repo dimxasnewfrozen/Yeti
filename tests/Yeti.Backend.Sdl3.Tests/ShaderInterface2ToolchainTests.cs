@@ -288,6 +288,7 @@ public class ShaderInterface2ToolchainTests
             Assert.Contains(native, p => p.Name == name && p.Include != null);
             var result = NativeShaderCompiler.CompileUncached(Sdl3ShaderSeed.PrepareNative(new NativeSeedProgram(name, vertex, fragment, defines, include)));
             Assert.True(result.Program != null, name + ": " + result.Log);
+            if (name.StartsWith(Yeti.Graphics.GpuParticles.DrawProgramName, StringComparison.Ordinal)) continue; // M23b B5a: quads from the particle buffers, no vertex stream
             Assert.Contains(result.Program!.Reflection.Inputs, i => i.Name == "vertexTexCoord" && i.Location == AttributeLocations.TexCoord);
         }
     }

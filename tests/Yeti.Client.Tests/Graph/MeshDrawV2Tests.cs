@@ -765,6 +765,30 @@ public class MeshDrawV2Tests
     // ------------------------------------------------------------------ batch programs: the post stack (M23 A6d)
 
     [Fact]
+    public void The_b5a_families_carry_the_features_values_and_heap_slots()
+    {
+        // M23b B5a: the foliage record extends the mesh record with the wind; the particle draw's carries the clusters, the
+        // fog and its buffers by heap index; the feature kernels' records hold 16 storage slots and their own includes' uniforms.
+        var foliage = LitInterface2.Foliage.Layout;
+        Assert.Equal(LitInterface2.DrawLayout.Offsets[0], foliage.Offsets[0]);
+        Assert.Equal(32 * 16, foliage.Strides[foliage.IndexOf("foliageInteractors")] * 32);
+        Assert.Contains("#define foliageWind (yetiDraw.foliageWind)", LitInterface2.Foliage.Glsl, StringComparison.Ordinal);
+        var particles = BatchInterface2.ParticleFamily;
+        Assert.True(particles.Layout.IndexOf("yetiBuffers") >= 0 && particles.Layout.IndexOf("yetiFogImage") >= 0 && particles.Layout.IndexOf("yetiClustered") >= 0);
+        Assert.Equal(["texture0"], particles.Samplers!);
+        Assert.DoesNotContain("#define yetiBuffers", particles.Glsl, StringComparison.Ordinal);
+        var scatter = BatchInterface2.KernelFamily("fog_scatter.comp", FroxelFog.KernelInclude);
+        Assert.True(scatter.Layout.IndexOf("yetiClustered") >= 0 && scatter.Layout.IndexOf("prevViewProj") >= 0 && scatter.Layout.IndexOf("eye") >= 0);
+        Assert.Equal(16, BatchInterface2.KernelSlots);
+        Assert.Equal(FroxelFog.KernelFiles.Length + GpuFoliage.KernelFiles.Length + GpuParticles.KernelFiles.Length, BatchInterface2.FeatureKernels().Count());
+        foreach (var (file, _) in BatchInterface2.FeatureKernels())
+        {
+            Assert.DoesNotContain("YETI_V2", LitShader.ReadResource(file), StringComparison.Ordinal);
+            Assert.Contains("YETI_V2", LitShader.ReadResourceRaw(file), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void A_batch_family_is_generated_from_the_programs_v1_declarations()
     {
         var family = BatchInterface2.Family(BatchInterface2.PostVertex, "post_final.frag");
@@ -780,7 +804,7 @@ public class MeshDrawV2Tests
         Assert.Contains("#define bloomTex yetiDrawTexture(1)", family.Glsl, StringComparison.Ordinal);
         Assert.Contains("#define toneMapper (yetiDraw.toneMapper)", family.Glsl, StringComparison.Ordinal);
         Assert.Contains("#define YETI_V2_TARGET 1", family.Include(ShaderPreprocessor.PlatformInclude), StringComparison.Ordinal);
-        Assert.Equal(BatchInterface2.PostFragments.Length + 1, BatchInterface2.Programs().Count()); // and the default 2D shader
+        Assert.Equal(BatchInterface2.PostFragments.Length + 2, BatchInterface2.Programs().Count()); // and the default 2D shader, the GPU particles' draw (M23b B5a)
         foreach (var file in BatchInterface2.PostFragments.Append(BatchInterface2.PostVertex))
         {
             Assert.DoesNotContain("YETI_V2", LitShader.ReadResource(file), StringComparison.Ordinal);
