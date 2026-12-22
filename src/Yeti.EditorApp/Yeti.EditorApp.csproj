@@ -10,6 +10,8 @@
     <RootNamespace>Yeti.EditorApp</RootNamespace>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The executable's icon; on Windows the window takes it too. -->
+    <ApplicationIcon>yeti.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <!-- Every engine package, so a game's engine plugins (physics, net, maps) bind to the editor's own copies. -->
@@ -44,6 +46,8 @@
     <EmbeddedResource Include="../Yeti.Dialogue/yeti.package.json" LogicalName="yeti.package/dialogue" />
     <EmbeddedResource Include="../Yeti.Net/yeti.package.json" LogicalName="yeti.package/networking" />
     <EmbeddedResource Include="../Yeti.Tiled/yeti.package.json" LogicalName="yeti.package/tiled" />
+    <!-- The mascot in the hub's header: 96x96 RGBA, gzipped. -->
+    <EmbeddedResource Include="yeti-96.rgba.gz" LogicalName="Yeti.EditorApp.yeti-96.rgba.gz" />
   </ItemGroup>
   <ItemGroup>
     <!-- The dotnet new templates, shipped next to the app; the hub installs them from here (dotnet new install <folder>). -->

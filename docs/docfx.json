@@ -55,6 +55,8 @@
     "globalMetadata": {
       "_appName": "Yeti",
       "_appTitle": "Yeti",
+      "_appLogoPath": "images/logo.svg",
+      "_appFaviconPath": "images/favicon.ico",
       "_appFooter": "Yeti game engine",
       "_enableSearch": true,
       "_disableContribution": true,
