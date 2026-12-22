@@ -96,13 +96,15 @@ public class NativeSpirvValidationTests
     }
 
     /// <summary>
-    /// The v1 programs and kernels the native device's v1 shim creates (the SDL3 toolchain's SPIR-V 1.0, in the native
-    /// conventions): after the device's repair (<see cref="SpirvLayout.Fix(uint[])"/> at module creation) none breaks the
-    /// rule; before it, shared arrays such as <c>particles_prefix.comp</c>'s <c>sums[256]</c> carried a storage block's
-    /// ArrayStride (the Showcase's rain, under the validation layers).
+    /// <see cref="SpirvLayout.Fix(uint[])"/> on real glslang output that needs it: the engine's programs and kernels through
+    /// the SDL3 toolchain (SPIR-V 1.0) in the native conventions. The native device's v1 shim that created these modules is
+    /// gone (M23b B5c part 2), but the native compiler still applies the repair to its own output
+    /// (<c>NativeShaderCompiler</c>), and this toolchain is the one that still produces the case: shared arrays such as
+    /// <c>particles_prefix.comp</c>'s <c>sums[256]</c> carry a storage block's ArrayStride until repaired. After the repair
+    /// none breaks the rule.
     /// </summary>
     [Fact]
-    public void The_v1_shims_programs_and_kernels_pass_the_layout_rule_after_the_devices_repair()
+    public void Sdl3_toolchain_programs_and_kernels_in_native_conventions_pass_the_layout_rule_after_the_repair()
     {
         var failures = new List<string>();
         var repaired = 0;
@@ -120,7 +122,7 @@ public class NativeSpirvValidationTests
             Check(result.Shader!.Code, name);
         }
         Assert.True(failures.Count == 0, string.Join("\n", failures));
-        Assert.True(repaired > 0, "no v1 kernel needed the repair: the case this covers is gone (update the comment)");
+        Assert.True(repaired > 0, "no program or kernel needed the repair: the case this covers is gone (update the comment)");
 
         void Check(byte[] code, string name)
         {
