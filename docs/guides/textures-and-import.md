@@ -2,7 +2,7 @@
 
 Source assets (PNG textures, FBX models) are what you edit; **import products** are what a game ships: textures
 block-compressed into KTX2 files, FBX models converted to glTF binary. `Yeti.Import` makes products at build time and
-caches them, so the work is done once per change, never on the player's machine (D-075).
+caches them, so the work is done once per change, never on the player's machine.
 
 A publish does all of it for you: `Yeti.Build` runs the `yeti-import` tool over the published assets and packs the
 products ([The publish step](#the-publish-step)). At run time the texture loader reads KTX2, decodes on the CPU where a
@@ -162,8 +162,8 @@ Writes are atomic, so parallel imports and interrupted builds never leave half a
 
 ## CPU fallback
 
-Every format is checked against the GPU (`SupportsFormat`) when the texture loads. On SDL3 the device answers for
-itself; on OpenGL, BC4 and BC5 are core, BC7 needs `GL_ARB_texture_compression_bptc` or GL 4.2, and BC1 needs S3TC.
+Every format is checked against the GPU (`SupportsFormat`) when the texture loads. On native Vulkan and SDL3 the device answers for
+itself; on raylib, BC4 and BC5 are core, BC7 needs `GL_ARB_texture_compression_bptc` or GL 4.2, and BC1 needs S3TC.
 When a format is missing (old Mesa drivers, macOS's GL 4.1 has no BC7), the loader decodes the blocks to RGBA8 on the
 asset worker with a C# port of bcdec, byte for byte the same as the reference decoder. The texture looks the same and
 takes 4× (BC7, BC5) or 8× (BC4, BC1) the memory. The log says so once per format:
@@ -182,7 +182,7 @@ streaming.BudgetBytes = 256L << 20;   // optional: null follows the quality tier
 
 ### What streams
 
-| | Native Vulkan | SDL3, OpenGL |
+| | Native Vulkan | SDL3, raylib |
 |---|---|---|
 | KTX2 textures with mips | yes | yes |
 | PNG and other images loaded with `TextureFilter.Trilinear` | yes | load whole |
@@ -257,11 +257,11 @@ mips and `TextureFilter.Bilinear` (KTX2 import products), and imported models' m
 and SDL3 backends. Point-filtered textures, textures without mips, clamped lookups (UI,
 fonts, atlases, LUTs, post-processing) and shadow maps are left alone. The same textures take temporal
 anti-aliasing's mip bias (`TemporalAntiAliasing.MipBias`) while a camera resolves with it. The native Vulkan and SDL3 backends honour it;
-the frozen raylib backend ignores it. Its cost is small on desktop GPUs; lower it on a tier for very weak ones.
+raylib ignores it. Its cost is small on desktop GPUs; lower it on a tier for very weak ones.
 
 ### Mipmaps for loaded images and models
 
-A PNG or JPEG loaded at run time has one level unless you ask for more. **`TextureFilter.Trilinear`** (M24) generates
+A PNG loaded at run time has one level unless you ask for more. **`TextureFilter.Trilinear`** generates
 a full mip chain on the GPU as the image loads, and samples it trilinear, so a tiling photo texture stays calm in the
 distance and anisotropic filtering and the TAA mip bias reach it. It costs a third more memory. Set it per texture or
 for every texture that loads:
@@ -276,7 +276,7 @@ textures.SetFilter(textures.Load("ui/icons.png"), TextureFilter.Point); // keep 
 product brings its own levels, and `Trilinear` blends between them instead of picking the nearest.
 
 **Imported models** (glTF, GLB and OBJ on the native Vulkan and SDL3 backends) get a mip chain and trilinear sampling
-for their colour, normal and metal/roughness/occlusion textures since M24, generated at load, with the anisotropy and
+for their colour, normal and metal/roughness/occlusion textures, generated at load, with the anisotropy and
 the TAA mip bias. A glTF texture whose sampler asks for `NEAREST` magnification keeps one level and point sampling
 (pixel-art models). The raylib backend keeps raylib's single level.
 
@@ -304,4 +304,7 @@ inspect them, with these choices fixed for the loader:
 
 Storing small mips first lets the texture streamer read just the start of a file to show a low-resolution version.
 
+## See also
+
+- [Publishing](../PUBLISHING.md), [FBX](fbx.md) and [Large scenes](large-scenes.md).
 - API: [TextureStreaming](xref:Yeti.Graphics.TextureStreaming), [QualityTier](xref:Yeti.Graphics.QualityTier), [ImportPipeline](xref:Yeti.Import.ImportPipeline), [ImportCache](xref:Yeti.Import.ImportCache), [ImportSettings](xref:Yeti.Import.ImportSettings), [IAssetProcessor](xref:Yeti.Import.IAssetProcessor), [TextureProcessor](xref:Yeti.Import.TextureProcessor), [TextureProcessorOptions](xref:Yeti.Import.TextureProcessorOptions), [TextureCompression](xref:Yeti.Import.TextureCompression), [ITextureDecoder](xref:Yeti.Import.ITextureDecoder).

@@ -51,7 +51,7 @@ Screen size is the better metric: it follows the field of view and the window, s
 default 60° camera, an object of radius `r` has screen size `0.3` at about `5.8 × r` meters, `0.1` at `17 × r` and
 `0.02` at `87 × r`.
 
-**Batching.** LOD objects are always drawn instanced (D-054), batched by the level each camera chose, in the lit pass
+**Batching.** LOD objects are always drawn instanced, batched by the level each camera chose, in the lit pass
 and in every shadow pass. Each camera chooses separately: a minimap camera far above the world draws the coarse levels
 while the main camera draws the fine ones, and each keeps its own hysteresis.
 
@@ -136,8 +136,9 @@ materials with `"alphaMode": "MASK"` cut out at their `alphaCutoff` (0.5 if unse
 those cutout materials.
 
 A custom surface shader receives the threshold as `uniform float alphaCutoff` and does its own `discard`; its shadow
-variant (its own `.vert`) casts without the cutout. There is no alpha-to-coverage: rlgl can't switch it on without raw GL
-calls, so edges are hard (mipmapped textures and a cutoff near 0.5 keep them stable).
+variant (its own `.vert`) casts without the cutout. On native Vulkan the edges are
+anti-aliased ([Foliage and wind](foliage-and-wind.md#translucency-cut-out-edges-and-thin-blades)); on SDL3 and raylib they are hard, and mipmapped
+textures with a cutoff near 0.5 keep them stable.
 
 ## Scatter sets
 
@@ -305,7 +306,7 @@ nothing is added twice).
 
 ## Costs
 
-Measured in Sandbox3D on the dev machine (Release, 1920×1080, `--forest --smoke 6 --bench`, the camera 160 m out over
+Measured in Sandbox3D on an RTX 4060 Laptop (Release, 1920×1080, `--forest --smoke 6 --bench`, the camera 160 m out over
 the forest, 4 cascades plus spot and point shadows; frame times averaged over seconds 2 to 6):
 
 | Setup | Frame |
@@ -321,15 +322,15 @@ and scatter culling allocate nothing.
 
 ## GPU-driven meshlets (native Vulkan)
 
-Meshlets are **opt-in** for now: without Hi-Z occlusion culling they can cost more GPU time than the classic path on
-dense scenes (the Showcase meadow measured slower), so measure your scene with `FrameTimeProbe` before turning them on.
+Meshlets split big meshes into small pieces that the GPU culls one by one. They are **off by default**, because on most scenes
+they are no faster than the classic path: they pay off with dense meshes that are mostly hidden. Measure your scene with
+[`FrameTimeProbe`](rendering-performance.md#measuring-what-a-feature-costs) before you keep them on.
 
-On the native Vulkan backend, when the GPU has mesh shaders (`VK_EXT_mesh_shader`: NVIDIA Turing and newer, AMD RDNA2
-and newer, Intel Arc, lavapipe), static meshes are cut into **meshlets** of up to 64 vertices and 124 triangles. A task
-shader culls each meshlet against the view frustum and, where the material culls back faces, by its normal cone; a mesh
-shader draws the rest with the same lit or shadow fragment shader the classic path uses, so the picture doesn't change,
-only how much of the mesh reaches the rasterizer. On SDL3, raylib and GPUs without mesh shaders every mesh draws through
-the classic path.
+On the native Vulkan backend static meshes are cut into **meshlets** of up to 64 vertices and 124 triangles. The GPU skips
+the ones outside the view, facing away, or hidden behind nearer geometry (tested against the camera's own depth, without
+popping), and draws the rest with the same shaders as before, so the picture doesn't change. GPUs with mesh shaders
+(NVIDIA Turing and newer, AMD RDNA2 and newer, Intel Arc) use them; others cull in a compute pass. On SDL3 and raylib
+every mesh draws through the classic path.
 
 ```csharp
 // Settings are read when meshes upload: insert your own before ClientPlugin to turn meshlets on.
@@ -344,9 +345,10 @@ Console.WriteLine($"{stats.MeshletDraws} meshlet draws, {stats.MeshletsSubmitted
 
 | Setting | Default | What it does |
 |---|---|---|
-| `Mode` | `Off` | `Auto`: meshlets where the device has mesh shaders; `Off`: always the classic path |
+| `Mode` | `Off` | `Auto`: meshlets on native Vulkan; `Off`: always the classic path |
 | `MinTriangles` | 256 | smaller meshes keep the classic path (read at upload) |
-| `FrustumCulling`, `ConeCulling` | `true` | the task shader's two tests |
+| `BuildWhileOff` | `false` | prepare the meshlets at upload even while `Mode` is `Off`, so you can switch them on later |
+| `FrustumCulling`, `ConeCulling`, `OcclusionCulling` | `true` | the three tests |
 | `CpuStatistics` | `false` | also counts frustum- and cone-culled meshlets on the CPU into `RenderStats` (costs CPU time) |
 
 What draws as meshlets: static meshes (no skinning, not rewritten at run time) with at least `MinTriangles` triangles,
@@ -360,15 +362,10 @@ extension (meshoptimizer v1.3 builds them, with tight bounds and cones; `--no-me
 unimported file in a Debug run, a generated mesh) gets simpler meshlets built when it loads, in index order: the same
 triangles, so the same pixels, but looser bounds that cull less.
 
-Not there yet: occlusion culling of meshlets against last frame's depth (Hi-Z), and the compute-culled
-`DrawIndexedIndirectCount` path for GPUs with the native baseline but no mesh shaders (AMD RDNA1). Both are planned for
-M23b, and the default will be reconsidered then.
-
 ## What's not there yet
 
 - No octahedral impostors, no impostor depth (they are flat cards), and no saving baked atlases to disk.
-- No alpha-to-coverage; cutout edges are hard.
-- Scatter sets cull and pick LOD levels on the CPU per camera and shadow tile, on every backend. For dense procedural grass and trees placed, culled (with Hi-Z occlusion) and drawn on the GPU, use a `FoliageLayer` on the SDL3 backend ([GPU particles and foliage](gpu-effects.md#gpu-foliage)); it reuses `ScatterPrototype` and the brush rules.
+- Scatter sets cull and pick LOD levels on the CPU per camera and shadow tile, on every backend. For dense procedural grass and trees placed, culled (with Hi-Z occlusion) and drawn on the GPU, use a `FoliageLayer` ([GPU particles and foliage](gpu-effects.md#gpu-foliage)); it reuses `ScatterPrototype` and the brush rules.
 - LOD doesn't apply to animated models; scatter instances can't be animated or tinted individually.
 
 ## See also

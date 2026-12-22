@@ -250,7 +250,7 @@ Yeti also has **scripts**: C# classes attached to a single entity, with `OnStart
 | It reads or writes many components at once. | You want designers to tune it per entity in the Inspector. |
 | It must run in a particular order relative to physics or other systems. | It reacts to physics events on its own entity. |
 
-The Platformer sample uses both: player movement is a system, and coins, the goal and a hinged plank are scripts in their prefabs.
+The Platformer sample uses both: player movement is a system, and the coins and the goal are scripts in their prefabs.
 
 ## Next
 

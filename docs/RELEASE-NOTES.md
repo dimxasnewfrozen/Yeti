@@ -21,14 +21,14 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   defaults changed: `FeedbackMin`/`FeedbackMax` 0.88/0.97 → 0.82/0.95, `MotionRejection` 24 → 16 px, `Sharpness`
   0.25 → 0.75 (now the full 3x3 contrast-adaptive sharpening, which adds no halos). Set the old values on
   `TemporalAntiAliasing` for the previous look. See
-  [Temporal anti-aliasing](guides/rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections).
+  [Temporal anti-aliasing](guides/post-processing.md#temporal-anti-aliasing-and-screen-space-reflections).
 - **Ambient occlusion is anti-aliased with the scene** (M24 A6b, native Vulkan and SDL3): on a camera with temporal
   anti-aliasing it now darkens the frame before the resolve instead of the resolved image, so it no longer draws
   stair-steps on near grass blades and other edges against dark, occluded backgrounds. Bloom, depth of field and
   screen-space reflections therefore see the occluded scene; auto-exposure still meters it without the occlusion.
   Cameras without temporal anti-aliasing are unchanged. Cut-out edges, widened blades and level crossfades also move
   their dither every frame on those cameras (native Vulkan), so it averages out instead of staying as a pattern. See
-  [Temporal anti-aliasing](guides/rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections).
+  [Temporal anti-aliasing](guides/post-processing.md#temporal-anti-aliasing-and-screen-space-reflections).
 - **Ray-traced ambient occlusion no longer leaves black patches** (M24, native Vulkan) on uneven terrain and on trunks
   and limbs that sway in the wind. The ray-tracing scene split terrain cells along the other diagonal than the drawn
   terrain and collision do, so the traced ground lay over the drawn one; it now has the drawn triangles, which corrects
@@ -57,7 +57,7 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   a `Material.AlphaCutoff` use alpha-to-coverage on cameras drawing into the multisampled window, and a dither that
   temporal anti-aliasing averages on cameras that run it; other cameras keep the plain alpha test. Set
   `Lighting.AntiAliasCutouts = false` for the old hard edges (it also turns blade widening off). See
-  [Foliage](guides/rendering-and-shadows.md#foliage-translucency-cut-out-edges-and-thin-blades).
+  [Foliage](guides/foliage-and-wind.md#translucency-cut-out-edges-and-thin-blades).
 
 - **The editor has a new look, "Graphite"**: Inter text, one theme for every panel (extension panels included), an icon per
   kind of entity, labels in one column in the inspector, asset tiles, and a shorter toolbar. Undo, Redo and Align moved to
@@ -84,7 +84,7 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   `BalancedScale` 0.67, `PerformanceScale` 0.5. Native Vulkan and SDL3; GL renders at the output size. Every default
   is 1, so nothing changes unless a game or player picks a scale. At 0.67 the Showcase's GPU frame drops from 10.7 to
   7.3 ms at 1600x900. `YETI_DEBUG_RENDER_SCALE` overrides the quality's scale for measurements. See
-  [Temporal upscaling](guides/rendering-and-shadows.md#temporal-upscaling).
+  [Temporal upscaling](guides/post-processing.md#temporal-upscaling).
 - **`TextureFilter.Trilinear`** (M24): a full mip chain generated on the GPU as an image loads, sampled trilinear, so
   tiling photo textures stay calm in the distance and anisotropic filtering and the TAA mip bias reach them.
 - **`TemporalAntiAliasing.MipBias`** and the `Default*` constants for the TAA settings; **`TerrainLayer.AntiTiling`**.
@@ -94,11 +94,11 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   native Vulkan, `FoliagePrototype.RootOcclusion` darkens the base of dense plants, and `FoliagePrototype.BladeWidth` with
   `FoliageSettings.MinBladePixels` (1) widens distant blades to at least that many pixels on cameras with temporal
   anti-aliasing. All off until a material or prototype sets them. See
-  [Foliage](guides/rendering-and-shadows.md#foliage-translucency-cut-out-edges-and-thin-blades).
+  [Foliage](guides/foliage-and-wind.md#translucency-cut-out-edges-and-thin-blades).
 - **Hierarchical wind** (M24 A3): the `Wind` resource (direction, strength, travelling gusts) and `WindResponse` on
   `Material.Wind`, `ModelRenderer.Wind` and `FoliagePrototype.Wind`: trunk sway, branch bend and leaf flutter from the
   height or from wind-painted vertex colours, in the motion vectors and the shadow maps. Off by default; native Vulkan
-  only. See [Wind](guides/rendering-and-shadows.md#wind).
+  only. See [Wind](guides/foliage-and-wind.md#wind).
 - **Contact shadows** (M24 A4): `Lighting.ContactShadows` (a `ContactShadows` struct: length, thickness, steps,
   intensity, distance) marches short screen-space rays towards the sun through last frame's depth and resolves the
   small contacts the cascades miss (grass on the ground, feet, stones). The darker of it and the cascaded or ray-traced
@@ -160,7 +160,7 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   render-graph pass times over the last frames and answers by pass name or `prefix *` pattern, with the frame's total.
   `FrameTimeProbe.Passes` names a feature's passes: on native Vulkan the probe then measures their **GPU time**
   (`FrameTimeProbeMode.GpuTime`, labelled "GPU time"); elsewhere the frame time delta as before
-  ([Measuring what a feature costs](guides/rendering-and-shadows.md#measuring-what-a-feature-costs)).
+  ([Measuring what a feature costs](guides/rendering-performance.md#measuring-what-a-feature-costs)).
 - **`MeshletRendering.BuildWhileOff`** (M23b B6): builds meshlets at load while `Mode` is off, so `Mode` can switch
   already loaded meshes at run time.
 - **Shader interface v2 for your own shaders** (M23b B5c): a shader file whose `#version` is 460 declares its

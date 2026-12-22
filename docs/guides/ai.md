@@ -311,7 +311,7 @@ Without a hook, sight passes through walls.
 
 It succeeds on arrival. It fails if the key is unset, the target entity is gone, there is no mover, or the mover reports failure. It stops the mover whenever it exits.
 
-**Why an interface:** Yeti.AI depends only on Core. `AINavigationPlugin` (package `Yeti.AI.Navigation`) sets `AIAgents.Mover` to a `NavAgentMover`, which sets the agent's `NavAgent` destination and speed and reports arrival from its status. This is the bridge pattern D-060 used for `Yeti.Navigation.Physics3D`: neither package knows the other, a game without navigation doesn't pull in DotRecast, and a game with its own movement (flying, grid steps, rails) implements the two-method `IMover`:
+**Why an interface:** Yeti.AI depends only on Core. `AINavigationPlugin` (package `Yeti.AI.Navigation`) sets `AIAgents.Mover` to a `NavAgentMover`, which sets the agent's `NavAgent` destination and speed and reports arrival from its status. Neither package knows the other, so a game without navigation doesn't pull in DotRecast, and a game with its own movement (flying, grid steps, rails) implements the two-method `IMover`:
 
 ```csharp
 /// <summary>Flies straight at the destination.</summary>
@@ -354,11 +354,11 @@ app.AddPlugin(new Yeti.AI.Editor.AIEditorPlugin());
 
 **Live debugging:** in Play, the selected agent's nodes are coloured by state: running (orange), succeeded (green), failed (red) or aborted (purple), faded when not ticked this tick. Its blackboard values are listed on the left. Pause and step to follow a decision tick by tick.
 
-**View > Perception** draws the selected agents' sight cones, hearing radii and lines to the targets they know (solid in sight, faint remembered). From code, `AIPerception.GetKnownTargets` and `AIAgents.GetTree(agent).GetState(nodeId)` give the same data for your own debug drawing.
+**View > Perception (selected)** draws the selected agents' sight cones, hearing radii and lines to the targets they know (solid in sight, faint remembered); **View > Perception of all agents** shows everyone's. From code, `AIPerception.GetKnownTargets` and `AIAgents.GetTree(agent).GetState(nodeId)` give the same data for your own debug drawing.
 
 ## Determinism and servers
 
-- Every agent's randomness comes from its own seeded `AIRandom`, so the same seed, inputs and tick order give the same decisions on client and server (rule 9). Give runners explicit `Seed`s when entity ids may differ between machines.
+- Every agent's randomness comes from its own seeded `AIRandom`, so the same seed, inputs and tick order give the same decisions on client and server. Give runners explicit `Seed`s when entity ids may differ between machines.
 - The AI clock is the sum of fixed steps, never the wall clock.
 - In multiplayer, run AI on the server and replicate its results (transforms, animation parameters), the same as navigation agents.
 - Steady-state ticking doesn't allocate: 200 agents with trees, perception and moves are tested at zero bytes per step. Building an agent's instance allocates once.

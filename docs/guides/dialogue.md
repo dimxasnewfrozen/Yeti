@@ -151,7 +151,7 @@ Throw `ArgumentException` for bad arguments; the call then becomes an evaluation
 - **Prefixes.** `speaker` is the current line's speaker. A role maps to its participant's actor id. Any other prefix is taken as an actor id.
 - **Setting `none`** removes a variable.
 
-Game code reads and writes the same store, and saves it through `SaveGames` (D-038). Quests are your code; their flags can live here:
+Game code reads and writes the same store, and saves it through `SaveGames`. Quests are your code; their flags can live here:
 
 ```csharp
 var vars = app.Resources.Get<DialogueVariables>();
@@ -218,7 +218,7 @@ switch (session.State)
 
 ## Events
 
-Every line shown, set of choices shown, event node and end is reported twice, at the moment it happens. It goes into the runner's event list, and it is raised to the scripts of the participants' entities through `ScriptRunner.Raise` (D-044).
+Every line shown, set of choices shown, event node and end is reported twice, at the moment it happens. It goes into the runner's event list, and it is raised to the scripts of the participants' entities through `ScriptRunner.Raise`.
 
 **The read rule.** Conversations advance whenever the game calls them, which is often late in a frame: a click on a choice in `RenderUI`, a timer in `PostUpdate`. So a system that reads events keeps a `DialogueEventCursor` and calls `runner.ReadEvents(ref cursor)` once per frame, in any phase. It gets every event it hasn't seen, exactly once: the runner keeps last frame's events until its update in the next frame's `First`, so an event raised after the reader ran shows up in its next read.
 
@@ -259,7 +259,7 @@ public sealed class RobotVoice : Script, IScriptHandler<DialogueEvent>
 
 `DialogueBox.Show(session)` shows a conversation at the bottom of the screen. It has the speaker's name, the line in rich text with a typewriter effect, and the choices as buttons above it.
 
-- **Input.** Mouse, keys and gamepads all work through the game UI (D-028). While a line shows, the box has focus. `ui.submit` (Enter, Space, gamepad A) or a click first finishes the typewriter, then advances. When choices appear, the first available one takes focus; `ui.navigate` moves between them and `ui.submit` picks one. Unavailable options show greyed out and can't be picked. The box never advances a session that is waiting on an event.
+- **Input.** Mouse, keys and gamepads all work through the game UI. While a line shows, the box has focus. `ui.submit` (Enter, Space, gamepad A) or a click first finishes the typewriter, then advances. When choices appear, the first available one takes focus; `ui.navigate` moves between them and `ui.submit` picks one. Unavailable options show greyed out and can't be picked. The box never advances a session that is waiting on an event.
 - **Speaker names** come from `DialogueBoxStyle.SpeakerName`. By default it uses the `Localizer` string `speaker.<speaker>` if there is one, else the speaker as written.
 - **Replace what input does** with `box.AdvanceHandler` and `box.ChooseHandler`, for example to send a choice to a server (below).
 - **Its entities** (`Canvas`, `Panel`, `SpeakerLabel`, `TextLabel`, `ChoiceList`, `ChoiceButtons`) are yours to restyle after the box first shows.
@@ -278,7 +278,7 @@ The typewriter keeps the whole line in its `UiText` and sets `UiText.MaxVisibleC
 
 ### Speech bubbles
 
-`SpeechBubbles` pins rich text above entities with a `UiWorldAnchor` (D-067). The bubbles scale and fade with distance, and each speaker has one bubble that new text replaces.
+`SpeechBubbles` pins rich text above entities with a `UiWorldAnchor`. The bubbles scale and fade with distance, and each speaker has one bubble that new text replaces.
 
 ```csharp
 var bubbles = app.Resources.Get<SpeechBubbles>();
@@ -369,3 +369,9 @@ Advancing through lines and choices allocates nothing in steady state, as long a
 - No localized plural forms in lines. Format those with `Localizer.GetPlural` from an event handler, or show a count with `{placeholders}`.
 - The text importer is one-way, and its format is small on purpose: no inline conditions inside lines, and no nested option blocks.
 - Renaming a variable in the panel doesn't rewrite the expressions that use it. Validation reports them as unknown.
+
+## See also
+
+- [Combat and interaction](combat-and-interaction.md#interaction): finding the character to talk to.
+- [Game UI](ui.md) and [Localization](localization.md).
+- API: [DialogueRunner](xref:Yeti.Dialogue.DialogueRunner), [DialogueAsset](xref:Yeti.Dialogue.DialogueAsset), [DialogueVariables](xref:Yeti.Dialogue.DialogueVariables).

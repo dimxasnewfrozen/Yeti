@@ -1,39 +1,44 @@
 # GPU particles and foliage
 
-M22 moved the heaviest effects onto the GPU: particles simulated in compute shaders, and grass and trees placed, culled and drawn without the CPU touching each instance. This guide covers both, and has the table of **what runs where**: which of the M22 features each backend runs, and what happens on the others.
+Some effects are too heavy for the CPU: rain with thousands of drops, a meadow of grass. Yeti simulates those particles and places, culls and draws that foliage on the GPU. This guide covers both, and has the table of **what runs where**: which rendering features each backend runs, and what happens on the others.
 
-Everything here is client-side (`Yeti.Client`, namespace `Yeti.Graphics`). The compute features need the **SDL3 backend** ([Choosing a backend](backends.md)); on raylib (OpenGL 3.3) the same components work, on the CPU.
+Everything here is client-side (`Yeti.Client`, namespace `Yeti.Graphics`). The GPU versions run on native Vulkan (the default on Windows and Linux) and SDL3 ([Choosing a backend](backends.md)); on raylib (OpenGL 3.3) the same components work, on the CPU.
 
 ## What runs where
 
-M22 was built on two client backends. raylib draws with OpenGL 3.3, which has no compute shaders, storage buffers or indirect draws, so the features that need them run only on SDL3 (Vulkan on Windows and Linux; Metal on macOS, [experimental](backends.md#macos-experimental)). Everything else runs on both, and looks the same within the cross-backend tolerance. The native Vulkan backend (M23; the default on Windows and Linux since M23b, [Choosing a backend](backends.md#the-native-vulkan-backend)) runs every feature as the SDL3 on Vulkan column does, with the same output; since M23b its GPU foliage, GPU particles, volumetric fog, light clusters, decals and impostors run as its own bindless programs, without SDL_gpu's workarounds (read-only images rewritten as sampled, per-slot instance ranges, the fog volume and the light clusters read through fixed storage slots, textures through numbered units).
+raylib draws with OpenGL 3.3, which has no compute shaders, so the features that need them run only on native Vulkan and SDL3. On macOS, SDL3 uses Metal ([experimental](backends.md#macos-experimental)).
 
-| Feature | raylib (OpenGL 3.3) | SDL3 on Vulkan | SDL3 on Metal (experimental) | Needs (`GpuCaps`) |
-|---|---|---|---|---|
-| [PBR materials](rendering-and-shadows.md#materials-and-the-lighting-model), normal, metallic-roughness, occlusion and emission maps | yes | yes | yes | |
-| [Image-based lighting](rendering-and-shadows.md#image-based-lighting) and [reflection probes](rendering-and-shadows.md#reflection-probes) | yes | yes | yes | |
-| [Ambient occlusion](sky-and-atmosphere.md#ambient-occlusion) (GTAO, SSAO) | yes | yes | yes | |
-| [Auto-exposure](rendering-and-shadows.md#auto-exposure) | fragment average | compute histogram (High and Ultra), else the average | as Vulkan | `Compute`, `StorageBuffers` for the histogram |
-| [AgX and fitted ACES tone mapping, bloom with lens dirt](rendering-and-shadows.md#tone-mapping-and-bloom) | yes | yes | yes | |
-| [Depth of field](rendering-and-shadows.md#depth-of-field) | yes | yes | yes | |
-| [Clustered lighting](rendering-and-shadows.md#clustered-lighting) | no: the per-camera light limits | yes | yes | `Compute`, `StorageBuffers` |
-| [Temporal anti-aliasing](rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections) | no: a warning, no AA on post-processed cameras | yes | yes | `Compute`, `StorageBuffers` |
-| [Temporal upscaling](rendering-and-shadows.md#temporal-upscaling) (M24) | no: renders at the output size | yes | yes | as TAA |
-| [Screen-space reflections](rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections) | no: a warning; probes and sky reflect | yes | yes | `Compute`, `StorageBuffers` |
-| [Volumetric fog](sky-and-atmosphere.md#volumetric-fog) and `FogVolume` | no: distance fog | yes | most GPUs; distance fog on GPUs without 3D storage writes | `Compute`, `StorageBuffers`, `Textures3D`, `StorageTextures3D` |
-| [GPU particles](#gpu-particles) | no: the CPU simulation | yes | yes | `Compute`, `StorageBuffers`, `IndirectDraws` |
-| [GPU foliage](#gpu-foliage) and Hi-Z culling | no: CPU placement and culling | yes | yes | `Compute`, `StorageBuffers`, `IndirectDraws` |
-| [Frame-time probe](rendering-and-shadows.md#measuring-what-a-feature-costs) | yes (and real GPU pass timings in the profiler) | yes (the profiler shows "GPU n/a") | yes | |
+| Feature | Native Vulkan | SDL3 | raylib (OpenGL 3.3) |
+|---|---|---|---|
+| [PBR materials](rendering-and-shadows.md#materials-and-the-lighting-model), normal, metallic-roughness, occlusion and emission maps | yes | yes | yes |
+| [Image-based lighting](rendering-and-shadows.md#image-based-lighting) and [reflection probes](rendering-and-shadows.md#reflection-probes) | yes | yes | yes |
+| [Ambient occlusion](sky-and-atmosphere.md#ambient-occlusion) (GTAO, SSAO) | yes | yes | yes |
+| [Auto-exposure](post-processing.md#auto-exposure) | compute histogram (High and Ultra), else the average | compute histogram (High and Ultra), else the average | fragment average |
+| [AgX and fitted ACES tone mapping, bloom with lens dirt](post-processing.md#tone-mapping-and-bloom) | yes | yes | yes |
+| [Depth of field](post-processing.md#depth-of-field) | yes | yes | yes |
+| [Clustered lighting](rendering-and-shadows.md#clustered-lighting) | yes | yes | no: the per-camera light limits |
+| [Temporal anti-aliasing](post-processing.md#temporal-anti-aliasing-and-screen-space-reflections) | yes | yes | no: a warning, no AA on post-processed cameras |
+| [Temporal upscaling](post-processing.md#temporal-upscaling) | yes | yes | no: renders at the output size |
+| [Screen-space reflections](post-processing.md#temporal-anti-aliasing-and-screen-space-reflections) | yes | yes | no: a warning; probes and sky reflect |
+| [Volumetric fog](sky-and-atmosphere.md#volumetric-fog) and `FogVolume` | yes | yes (on Metal: most GPUs, else distance fog) | no: distance fog |
+| [GPU particles](#gpu-particles) | yes | yes | no: the CPU simulation |
+| [GPU foliage](#gpu-foliage) and Hi-Z culling | yes | yes | no: CPU placement and culling |
+| [Frame-time probe](rendering-performance.md#measuring-what-a-feature-costs) | yes, with GPU times | yes (frame time only) | yes (frame time only) |
+| [Translucent foliage](foliage-and-wind.md#translucency-cut-out-edges-and-thin-blades) | yes | yes | no |
+| [Wind](foliage-and-wind.md#wind) on meshes and models | yes | no: at rest | no: at rest |
+| Cut-out anti-aliasing, blade widening, root occlusion | yes | no | no |
+| [Contact shadows](rendering-and-shadows.md#contact-shadows) | yes | no | no |
+| [Anisotropic filtering](textures-and-import.md#anisotropic-filtering) | yes | yes | no |
+| [Ray tracing](ray-tracing.md) | with a ray-tracing GPU | no: the raster versions | no |
+| [Variable-rate shading](rendering-performance.md#variable-rate-shading), [meshlets](large-scenes.md#gpu-driven-meshlets-native-vulkan) | with a GPU that has them | no | no |
 
-**The caps.** `GpuCaps` is what the GPU device reports: `Compute` (compute shaders and passes), `StorageBuffers`, `IndirectDraws`, `Textures3D` and `StorageTextures3D` (compute writes to 3D RGBA16F textures that shaders then read, which volumetric fog needs). SDL3 reports all five on Vulkan, and all but possibly `StorageTextures3D` on Metal (SDL asks the GPU); OpenGL 3.3 reports none. The device layer is internal, so your game doesn't read the caps; each feature checks them for you.
+**How a feature falls back.** Each compute feature is a setting with a mode, and the modes behave the same way:
 
-**How a feature falls back.** Every SDL3-only feature is a setting with a mode, and the modes behave the same way:
-
-- **`Auto`** (or the default) uses the GPU path where the caps and the quality tier allow, and **quietly** keeps the older path elsewhere. Use it for anything you ship.
+- **`Auto`** uses the GPU path where the device and the quality tier allow, and **quietly** keeps the older path elsewhere. Use it for anything you ship.
 - **`On`** / **`Gpu`** asks for the GPU path regardless of the tier; where the device can't, it logs **one warning** and keeps the older path. Use it while developing, so you notice.
 - **`Off`** / **`Cpu`** never uses it.
 
-Nothing throws, so one build of your game runs on both backends.
+Nothing throws, so one build of your game runs on every backend.
 
 **What actually ran.** To show it in a stats overlay or check it in a test: `RenderStats.ClusteredViews` and `RenderStats.FogViews` (cameras lit by clusters, or drawn with volumetric fog, last frame), `Particles.GpuStats.Active` and `FoliageSettings.LastFrame.GpuAvailable`, and `GraphicsSettingsState.LaunchedBackend` for the backend itself.
 
@@ -51,7 +56,7 @@ static class Weather
 {
     public static Entity Rain(World world, Texture streak) => world.CreateEntity(new Transform3D(new Vector3(0, 20, 0)), new ParticleEmitter
     {
-        Simulation = ParticleSimulation.Auto,     // GPU on SDL3, CPU elsewhere
+        Simulation = ParticleSimulation.Auto,     // GPU on Vulkan and SDL3, CPU on raylib
         Rate = 6000f,
         MaxParticles = 16_000,
         Shape = ParticleShape.Box,
@@ -83,11 +88,11 @@ static class Weather
 
 | Value | What |
 |---|---|
-| `Cpu` (default) | The CPU simulation, as before M22, on every backend and for every emitter kind. Existing scenes don't change. |
-| `Auto` | The GPU when it can: the device has compute (SDL3), the emitter is a 3D billboard emitter (no `Mesh`), the GPU budget isn't 0, and one of the 256 emitter slots is free. Otherwise the CPU, quietly. |
+| `Cpu` (default) | The CPU simulation, on every backend and for every emitter kind. |
+| `Auto` | The GPU when it can: the device has compute (native Vulkan, SDL3), the emitter is a 3D billboard emitter (no `Mesh`), the GPU budget isn't 0, and one of the 256 emitter slots is free. Otherwise the CPU, quietly. |
 | `Gpu` | Like `Auto`, but falling back logs one warning (on raylib, for a 2D or mesh emitter, or with no slot free). |
 
-**What carries over.** A GPU emitter keeps every setting: rate and bursts, shapes, ranges, gravity and drag, curves and gradients, sprite sheets, blend modes, local or world space, and lighting and fog. These are new and **GPU only** (the CPU simulation ignores them):
+**What carries over.** A GPU emitter keeps every setting: rate and bursts, shapes, ranges, gravity and drag, curves and gradients, sprite sheets, blend modes, local or world space, and lighting and fog. These are **GPU only** (the CPU simulation ignores them):
 
 | Field | Default | What |
 |---|---|---|
@@ -143,7 +148,7 @@ static class Meadow
             Seed = 11,
             TileSize = 6f,
             TerrainLayer = 0,                         // only where the terrain's layer 0 (grass) is painted
-            Placement = FoliagePlacement.Auto,        // GPU on SDL3, CPU elsewhere
+            Placement = FoliagePlacement.Auto,        // GPU on Vulkan and SDL3, CPU on raylib
         });
         terrain.AddChild(layer);
 
@@ -157,7 +162,7 @@ static class Meadow
 
 | Field | Default | What |
 |---|---|---|
-| `Prototypes` | | Up to 8 `FoliagePrototype`s, picked by `Weight`. Each wraps a `ScatterPrototype` (mesh or model levels, LOD and impostor, material, draw and fade distance, shadow flags) with `Weight` (1), `Stiffness` (1 for grass, 8..20 for trees: wind and interaction are divided by it), `BendHeight` (0: the mesh's top), and since M24 `BladeWidth` and `RootOcclusion` (both 0: off; see [Foliage shading](rendering-and-shadows.md#foliage-translucency-cut-out-edges-and-thin-blades)) and `Wind` (off; see [Wind](rendering-and-shadows.md#wind)). |
+| `Prototypes` | | Up to 8 `FoliagePrototype`s, picked by `Weight`. Each wraps a `ScatterPrototype` (mesh or model levels, LOD and impostor, material, draw and fade distance, shadow flags) with `Weight` (1), `Stiffness` (1 for grass, 8..20 for trees: wind and interaction are divided by it), `BendHeight` (0: the mesh's top), `BladeWidth` and `RootOcclusion` (both 0: off; see [Foliage shading](foliage-and-wind.md#translucency-cut-out-edges-and-thin-blades)) and `Wind` (off; see [Wind](foliage-and-wind.md#wind)). |
 | `Rules` | | A `ScatterBrushSettings`: `Density` is instances per square meter (grass 10..60, trees 0.01..0.1). Its `Radius` and `Spacing` don't apply: a stratified grid spaces instances evenly. |
 | `Seed` | 1 | Another seed places the same density elsewhere. A tree made of two layers (trunk and crown) with the same seed and rules puts each crown on its trunk. |
 | `Placement` | `Cpu` | `Cpu`, `Auto` or `Gpu` (below). |
@@ -173,14 +178,14 @@ static class Meadow
 | Value | What |
 |---|---|
 | `Cpu` (default) | Tiles are placed once when they come into range and kept; each camera culls and picks levels per instance, and they're drawn instanced. Every backend. `FoliageSettings.CpuTilesPerFrame` (64) keeps a fast camera from stalling a frame. |
-| `Auto` | On the GPU where the device has compute and indirect draws (SDL3) and the quality tier gives a GPU budget: each frame a compute pass places every candidate of the ring, culls it against the frustum and last frame's depth, picks its level and writes the instance lists the draws read indirectly. Otherwise the CPU, quietly. |
+| `Auto` | On the GPU where the device has compute and indirect draws (native Vulkan, SDL3) and the quality tier gives a GPU budget: each frame a compute pass places every candidate of the ring, culls it against the frustum and last frame's depth, picks its level and writes the instance lists the draws read indirectly. Otherwise the CPU, quietly. |
 | `Gpu` | Like `Auto`, but falling back to the CPU logs one warning. |
 
 Both paths place exactly the same plants, so switching between them (or between backends) changes the cost, not the meadow. The GPU path pays nothing per instance on the CPU, so it carries far denser grass.
 
 **Hi-Z occlusion culling.** GPU layers also skip plants hidden behind hills and houses: a depth pyramid of the camera's last frame is built in compute and each instance tests against it. Instances smaller than `FoliageSettings.HiZMinRadius` (1 m) skip the test (testing grass costs more than drawing what it would hide), and the test is conservative at the screen edges. It needs the camera's depth as a texture: a camera with post-processing, a render target, or a window camera rendered through the post buffer (`WindowCamerasUsePostBuffer`, on by default). `HiZCulling` (on) turns it off.
 
-**Wind and interaction** run in the vertex shader, on both paths. `FoliageSettings` has `WindDirection` ((1, 0.35) on XZ), `WindStrength` (0.12 m at a stiffness-1 plant's top), `WindFrequency` (0.6 Hz), `WindWaveLength` (9 m), gusts (`GustStrength` 0.18, `GustFrequency` 0.12 Hz, `GustWaveLength` 40 m) and `MaxBend` (0.9 m). A `FoliageInteractor` (a player, an animal, a vehicle) pushes plants within its `Radius` (1 m) away by up to `Strength` (0.6 m), and they spring back over `InteractionRecovery` (1.5 s) after it passes. At most 32 interactors count per frame, the live ones first, then the freshest trails. Since M24 a prototype's `Wind` (a `WindResponse`) adds branch bend and leaf flutter in the world `Wind` on top, on the native Vulkan backend: see [Wind](rendering-and-shadows.md#wind).
+**Wind and interaction** run in the vertex shader, on both paths. `FoliageSettings` has `WindDirection` ((1, 0.35) on XZ), `WindStrength` (0.12 m at a stiffness-1 plant's top), `WindFrequency` (0.6 Hz), `WindWaveLength` (9 m), gusts (`GustStrength` 0.18, `GustFrequency` 0.12 Hz, `GustWaveLength` 40 m) and `MaxBend` (0.9 m). A `FoliageInteractor` (a player, an animal, a vehicle) pushes plants within its `Radius` (1 m) away by up to `Strength` (0.6 m), and they spring back over `InteractionRecovery` (1.5 s) after it passes. At most 32 interactors count per frame, the live ones first, then the freshest trails. A prototype's `Wind` (a `WindResponse`) adds branch bend and leaf flutter in the world `Wind` on top, on the native Vulkan backend: see [Wind](foliage-and-wind.md#wind).
 
 **Clearings and density.** A `FoliageExclusion` keeps a circle of `Radius` (2 m) on XZ clear, for the layers whose `ExclusionGroup` bit is in its `Mask` (all by default); it may move, and at most 64 count per layer. A `FoliageDensityMap` stretches a grid of 0..1 values over a world rectangle:
 
@@ -198,7 +203,7 @@ Changes reach the placement in the next frame (the CPU path re-places its tiles,
 
 ## Quality tiers
 
-The default tiers turn the GPU features on from **High** up, which is also the default tier: Low and Medium run GPU emitters and foliage layers on the CPU, with fewer and nearer plants. The full table of every M22 tier flag is in [Settings and rebinding](settings-and-rebinding.md#quality-tiers). A game can ignore the tiers and set each feature itself.
+The default tiers turn the GPU features on from **High** up, which is also the default tier: Low and Medium run GPU emitters and foliage layers on the CPU, with fewer and nearer plants. The full table of tier flags is in [Settings and rebinding](settings-and-rebinding.md#quality-tiers). A game can ignore the tiers and set each feature itself.
 
 ## The Wildwood sample
 
@@ -211,21 +216,19 @@ dotnet run --project samples/Wildwood/Wildwood.Client -- --golden night       # 
 dotnet run --project samples/Wildwood/Wildwood.Client -- --measure gpu-foliage # logs one feature's cost and exits
 ```
 
-The panel has a switch for each feature, with its GPU time beside its fallback's, and a Measure row that runs the [frame-time probe](rendering-and-shadows.md#measuring-what-a-feature-costs). Its [README](https://github.com/dimxasnewfrozen/Yeti/blob/main/samples/Wildwood/README.md) lists every flag and the controls.
-
-Measurements on these pages that name the Showcase come from an earlier sample, which Wildwood replaced in M24.
+The panel has a switch for each feature, with its GPU time beside its fallback's, and a Measure row that runs the [frame-time probe](rendering-performance.md#measuring-what-a-feature-costs). Its [README](https://github.com/dimxasnewfrozen/Yeti/blob/main/samples/Wildwood/README.md) lists every flag and the controls.
 
 ## What's not there yet
 
 - No GPU simulation for 2D or mesh particles, and no readback of the GPU's live particle count.
 - GPU particles collide with the screen's depth only: what no camera sees isn't solid, and there are no collision planes or signed distance fields.
 - Foliage layers need a Yeti terrain to stand on, and their instances can't be picked, removed one by one or given colliders (use a scatter set for that).
-- Particles and foliage aren't in the ray-tracing scene: they keep their raster shadows and don't block traced rays ([Ray tracing](ray-tracing.md)).
+- Particles and dense foliage (grass) aren't in the ray-tracing scene: they keep their raster shadows and don't block traced rays ([Ray tracing](ray-tracing.md)).
 
 ## See also
 
-- [Rendering and shadows](rendering-and-shadows.md): PBR, clustered lighting, the post stack, TAA and SSR, and the frame-time probe.
+- [Rendering and shadows](rendering-and-shadows.md), [Post-processing](post-processing.md) and [Foliage and wind](foliage-and-wind.md).
 - [Sky and atmosphere](sky-and-atmosphere.md): volumetric fog and ambient occlusion.
 - [Large scenes](large-scenes.md): LOD, impostors and painted scatter sets. [Terrain](terrain.md): the ground foliage stands on.
-- [Choosing a backend](backends.md): switching to SDL3.
+- [Choosing a backend](backends.md): what each backend needs, and how to pick one.
 - API: [ParticleEmitter](xref:Yeti.Graphics.ParticleEmitter), [GpuParticleSettings](xref:Yeti.Graphics.GpuParticleSettings), [GpuParticleStats](xref:Yeti.Graphics.GpuParticleStats), [FoliageLayer](xref:Yeti.Graphics.FoliageLayer), [FoliagePrototype](xref:Yeti.Graphics.FoliagePrototype), [FoliageSettings](xref:Yeti.Graphics.FoliageSettings), [FoliageInteractor](xref:Yeti.Graphics.FoliageInteractor), [FoliageExclusion](xref:Yeti.Graphics.FoliageExclusion), [FoliageDensityMap](xref:Yeti.Graphics.FoliageDensityMap), [RenderQuality](xref:Yeti.Graphics.RenderQuality).

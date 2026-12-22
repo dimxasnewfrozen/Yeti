@@ -1,7 +1,7 @@
 # FBX
 
-Yeti loads glTF natively. FBX files are **converted to glTF binary at import time** (D-075): `hero.fbx` becomes
-`hero.fbx.glb`, which the same glTF importer loads on both backends. A published game ships glTF only, with no FBX code
+Yeti loads glTF natively. FBX files are **converted to glTF binary at import time**: `hero.fbx` becomes
+`hero.fbx.glb`, which the same glTF importer loads on every backend. A published game ships glTF only, with no FBX code
 and no native library, unless it opts into runtime FBX.
 
 The converter is [ufbx](https://github.com/ufbx/ufbx) v0.23.2 (MIT or Unlicense), vendored in `native/ufbx`, behind
@@ -34,7 +34,7 @@ Reference `Yeti.Import.Fbx` with `PrivateAssets="all"`, like `Yeti.Import`. Or c
 | Skinning | the 4 strongest weights per vertex, renormalized (Yeti's GPU skinning limit); inverse bind matrices from the skin clusters |
 | Animation stacks | one glTF animation each, sampled at the frame rate, linear; channels that never leave the rest pose are dropped |
 | Lambert, Phong and PBR materials | metallic-roughness: base colour, metallic, roughness, emissive, normal map, alpha mode |
-| Textures | external files by relative path (absolute paths and `..` are reduced to the file name, with a warning); embedded PNG or JPEG are copied into the GLB |
+| Textures | external files by relative path (absolute paths and `..` are reduced to the file name, with a warning); embedded PNG or JPEG are copied into the GLB (Yeti can't decode JPEG: use PNG) |
 | Blend shapes | dropped with a warning (Yeti has no morph targets yet) |
 | Cameras, lights | ignored |
 
@@ -82,4 +82,7 @@ locally or by CI (`build-natives.yml`). macOS builds with `build.sh` but isn't b
 committed yet (`src/Yeti.Import.Fbx/NATIVE-VERSIONS.md`): on a machine without them, `FbxConverter.IsAvailable` is false
 and building them takes one command if a C compiler is installed.
 
+## See also
+
+- [Import a model with animations](how-to/animated-model.md), [Animation](animation.md) and [Textures and import](textures-and-import.md).
 - API: [FbxProcessor](xref:Yeti.Import.Fbx.FbxProcessor), [FbxConverter](xref:Yeti.Import.Fbx.FbxConverter), [FbxImportOptions](xref:Yeti.Import.Fbx.FbxImportOptions), [FbxRuntimeFiles](xref:Yeti.Import.Fbx.FbxRuntimeFiles).

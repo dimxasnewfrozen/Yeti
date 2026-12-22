@@ -12,7 +12,7 @@ The quickest way in is the **Networked** template (`yeti-net`): a server and cli
 | `<Game>.Server` | Shared only | `Program.cs`: `NetServerPlugin` and your plugins. Headless. |
 | `<Game>.Client` | Shared, Yeti.Client | `Program.cs`: `NetClientPlugin`, input, drawing, UI, sound |
 
-The rule that keeps this working: **Shared never references graphics.** The server build has no raylib at all, and a check in the build (`tools/check-headless.ps1`) enforces it.
+The rule that keeps this working: **Shared never references graphics.** The server build has no graphics library at all, and publishing a server fails if one reaches the output.
 
 ## The network contract
 
@@ -44,7 +44,7 @@ public static class GameNet
 }
 ```
 
-`NetServer` and `NetClient` both derive from `NetEndpoint`. The handshake checks the engine's wire version (currently 5), the game id, the protocol version, the fixed tick rate and a hash of everything registered, and rejects a mismatch with a readable reason. A client and server built against Yeti versions with different wire versions can't connect, so update both together.
+`NetServer` and `NetClient` both derive from `NetEndpoint`. The handshake checks the engine's wire version, the game id, the protocol version, the fixed tick rate and a hash of everything registered, and rejects a mismatch with a readable reason. A client and server built against Yeti versions with different wire versions can't connect, so update both together.
 
 ## The server
 
@@ -239,5 +239,6 @@ Inside the editor itself, Play runs the scene offline with your game plugin, wit
 
 ## See also
 
+- [Add a second player over the network](how-to/second-player.md): the short version, from the template.
 - API: [NetServer](xref:Yeti.Net.NetServer), [NetClient](xref:Yeti.Net.NetClient), [NetEndpoint](xref:Yeti.Net.NetEndpoint), [NetSecurity](xref:Yeti.Net.NetSecurity).
-- `docs/DESIGN.md`, "Networking", for the wire-level details.
+- [Design](../DESIGN.md), "Networking", for the wire-level details.

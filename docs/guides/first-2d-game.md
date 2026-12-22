@@ -162,7 +162,7 @@ A prefab is just a scene file you place inside other scenes. There are two ways 
    - `Collider2D`: Shape `Box`, Size 10 × 16, Friction 0, so the player doesn't stick to walls.
    - `PreviousTransform2D`: turns on interpolation, so movement looks smooth at any frame rate.
    - `Player`: the defaults are fine.
-4. With the player selected, click **Child**. On the child, **Add Component** `Camera2D` and set its `Zoom` to 3. A camera under the player follows it around.
+4. With the player selected, click the Hierarchy's boxed **+** (Create a child of the selected entity). On the child, **Add Component** `Camera2D` and set its `Zoom` to 3. A camera under the player follows it around.
 5. **Save**.
 
 ## 4. Build the level
@@ -175,7 +175,7 @@ Open `main.scene.json` again (double-click it in Assets).
 
 Now make the coin in place, in the level:
 
-1. **Create** an entity named `Coin`, with:
+1. Create an entity (**+** in the Hierarchy) named `Coin`, with:
    - `Transform2D`: put it over one of your platforms.
    - `CircleShape`: Radius 5, a gold colour.
    - `RigidBody2D`: Type `Static`.
@@ -198,7 +198,7 @@ First make level 2. The simplest way is to save a copy of level 1:
 
 Now add the door to level 1. Open `main.scene.json` and:
 
-1. **Create** an entity named `Door` with `Transform2D`, a `RectShape` (16 × 24, any colour), `RigidBody2D` (Type `Static`) and `Collider2D` (Box, 16 × 24, `IsTrigger` on).
+1. Create an entity named `Door` with `Transform2D`, a `RectShape` (16 × 24, any colour), `RigidBody2D` (Type `Static`) and `Collider2D` (Box, 16 × 24, `IsTrigger` on).
 2. **Add Script > Door**, and set its `NextScene` to `level2.scene.json`.
 3. Move it to the end of the level and **Save**.
 
