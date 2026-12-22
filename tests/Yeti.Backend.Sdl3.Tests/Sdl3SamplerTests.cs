@@ -22,4 +22,14 @@ public class Sdl3SamplerTests
         Assert.False(shadow.EnableAnisotropy);
         Assert.True(shadow.EnableCompare);
     }
+
+    [Fact]
+    public void The_mip_bias_reaches_mipmapped_samplers_clamped_to_four_levels()
+    {
+        Assert.Equal(-1f, Sdl3Formats.Sampler(SamplerDesc.TiledTrilinear with { MipLodBias = -1f }).MipLodBias);
+        Assert.Equal(-4f, Sdl3Formats.Sampler(SamplerDesc.TiledTrilinear with { MipLodBias = -9f }).MipLodBias);
+        Assert.Equal(0f, Sdl3Formats.Sampler(new SamplerDesc(MipLodBias: -1f)).MipLodBias); // no mipmaps
+        Assert.Equal(0f, Sdl3Formats.Sampler(SamplerDesc.TiledTrilinear with { MipLodBias = -1f, Compare = CompareOp.LessEqual }).MipLodBias); // shadows
+        Assert.Equal(0f, Sdl3Formats.Sampler(SamplerDesc.TiledTrilinear with { MipLodBias = float.NaN }).MipLodBias);
+    }
 }

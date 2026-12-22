@@ -80,6 +80,15 @@ public enum TextureFilter
 
     /// <summary>Bilinear: smooth when scaled or rotated.</summary>
     Bilinear,
+
+    /// <summary>
+    /// Trilinear (M24): bilinear within and between mip levels, with a full mip chain, generated on the GPU when an image
+    /// file loads (a KTX2 file brings its own levels; <see cref="Textures.SetFilter"/> on a loaded texture adds them).
+    /// For tiling photo textures in 3D: no shimmer in the distance, and the levels let
+    /// <see cref="RenderQuality.Anisotropy"/> and <see cref="TemporalAntiAliasing.MipBias"/> reach the texture. Costs a third
+    /// more memory. Render targets and fonts sample it as <see cref="Bilinear"/>.
+    /// </summary>
+    Trilinear,
 }
 
 /// <summary>A texture asset: decoded pixels on a worker, then the GPU texture once finished on the main thread.</summary>
@@ -220,10 +229,12 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
             if (header.Levels.Count > 1 && streaming?.Invoke() is { Enabled: true } s) s.Loaded(asset, context.Path);
             return true;
         }
-        var sampler = GpuInterop.WithFilter(new SamplerDesc(), filterFor(AssetServer.ToKey(context.Path)), 1);
+        var imageFilter = filterFor(AssetServer.ToKey(context.Path));
         var image = asset.Cpu ?? throw new InvalidOperationException($"'{context.Path}' has no decoded image.");
         asset.Cpu = null;
-        asset.Handle = GpuInterop.CreateTexture(image, sampler, context.Path);
+        asset.Handle = imageFilter == TextureFilter.Trilinear && image.Format == TextureFormat.Rgba8
+            ? CreateMipmapped(image, context.Path)
+            : GpuInterop.CreateTexture(image, GpuInterop.WithFilter(new SamplerDesc(), imageFilter, 1), context.Path);
         asset.Gpu = new TextureView(asset.Handle, image.Width, image.Height);
         return true;
     }
@@ -239,7 +250,23 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
         return Path.HasExtension(source) ? source : path;
     }
 
-    /// <summary>Creates a sampled texture holding every level of <paramref name="levels"/>, sampled with <paramref name="filter"/> (nearest mip, as raylib with mipmaps).</summary>
+    /// <summary>
+    /// Creates a texture from <paramref name="image"/> with a full mip chain generated on the GPU, sampled trilinear with
+    /// the current anisotropy and mip bias (<see cref="TextureFilter.Trilinear"/>).
+    /// </summary>
+    internal static GpuTexture CreateMipmapped(ImageData image, string? name)
+    {
+        var device = GpuInterop.Device;
+        var levels = GpuInterop.FullMipLevels(image.Width, image.Height);
+        var usage = levels > 1 ? TextureUsage.Sampled | TextureUsage.RenderTarget : TextureUsage.Sampled; // the GPU writes the levels
+        var texture = device.CreateTexture(new TextureDesc(image.Width, image.Height, image.Format, usage, levels, Name: name));
+        device.SetTextureSampler(texture, GpuInterop.Anisotropic(GpuInterop.WithFilter(new SamplerDesc(), TextureFilter.Trilinear, levels)));
+        GpuInterop.Upload(texture, new TextureRegion(0, 0, image.Width, image.Height), image.Pixels);
+        if (levels > 1) GpuInterop.GenerateMipmaps(texture);
+        return texture;
+    }
+
+    /// <summary>Creates a sampled texture holding every level of <paramref name="levels"/>, sampled with <paramref name="filter"/> (nearest mip, as raylib with mipmaps; linear with <see cref="TextureFilter.Trilinear"/>).</summary>
     internal static GpuTexture CreateFromLevels(TextureLevels levels, TextureFilter filter, string? name) =>
         CreateFromLevels(levels, GpuInterop.WithFilter(new SamplerDesc(), filter, levels.Data.Length), name);
 
@@ -423,14 +450,15 @@ public sealed class Textures
         {
             _filters[key] = filter;
         }
-        var native = Native(texture.Id);
+        var native = filter == TextureFilter.Trilinear ? EnsureMipmaps(texture.Id) : Native(texture.Id);
         if (native.IsValid) GpuInterop.SetFilter(native.Handle, filter);
     }
 
     /// <summary>
-    /// Gives every loaded texture file's sampler the current <see cref="GpuInterop.Anisotropy"/> where it is eligible
-    /// (mipmapped, linear, tiling: <see cref="GpuInterop.AnisotropyEligible"/>); the <see cref="AnisotropySystem"/> calls
-    /// it when <see cref="RenderQuality.Anisotropy"/> changes. Returns how many samplers changed.
+    /// Gives every loaded texture file's sampler, and every <see cref="GpuInterop.DetailTextures"/> one, the current
+    /// <see cref="GpuInterop.Anisotropy"/> and <see cref="GpuInterop.MipBias"/> where it is eligible (mipmapped, linear,
+    /// tiling: <see cref="GpuInterop.AnisotropyEligible"/>); the <see cref="AnisotropySystem"/> calls it when
+    /// <see cref="RenderQuality.Anisotropy"/> or the bias changes. Returns how many samplers changed.
     /// </summary>
     internal int ApplyAnisotropy()
     {
@@ -444,6 +472,14 @@ public sealed class Textures
             var wanted = GpuInterop.Anisotropic(current);
             if (wanted == current) continue;
             device.SetTextureSampler(asset.Handle, wanted);
+            changed++;
+        }
+        foreach (var texture in GpuInterop.DetailTextures)
+        {
+            var current = device.TextureSampler(texture);
+            var wanted = GpuInterop.Anisotropic(current);
+            if (wanted == current) continue;
+            device.SetTextureSampler(texture, wanted);
             changed++;
         }
         return changed;

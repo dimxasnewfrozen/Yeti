@@ -82,6 +82,8 @@ internal static class GpuInterop
     {
         _device = device;
         Anisotropy = 1;
+        MipBias = 0f;
+        DetailTextures.Clear();
         var formats = 0;
         foreach (var format in Enum.GetValues<TextureFormat>())
             if (device.SupportsFormat(format)) formats |= 1 << (int)format;
@@ -211,8 +213,9 @@ internal static class GpuInterop
     /// <summary>The sampling raylib's <c>SetTextureFilter</c> sets for <paramref name="filter"/>, keeping <paramref name="current"/>'s wrapping.</summary>
     public static SamplerDesc WithFilter(in SamplerDesc current, TextureFilter filter, int mipLevels)
     {
-        var f = filter == TextureFilter.Bilinear ? Filter.Linear : Filter.Nearest;
-        return current with { MinFilter = f, MagFilter = f, MipFilter = mipLevels > 1 ? MipFilter.Nearest : MipFilter.None };
+        var f = filter == TextureFilter.Point ? Filter.Nearest : Filter.Linear;
+        var mip = mipLevels <= 1 ? MipFilter.None : filter == TextureFilter.Trilinear ? MipFilter.Linear : MipFilter.Nearest;
+        return current with { MinFilter = f, MagFilter = f, MipFilter = mip };
     }
 
     /// <summary>raylib's trilinear filter (<c>TEXTURE_FILTER_TRILINEAR</c>), keeping <paramref name="current"/>'s wrapping.</summary>
@@ -238,9 +241,41 @@ internal static class GpuInterop
         desc.MinFilter == Filter.Linear && desc.MipFilter != MipFilter.None && desc.Compare == CompareOp.Always
         && desc.WrapU != WrapMode.Clamp && desc.WrapV != WrapMode.Clamp;
 
-    /// <summary><paramref name="desc"/> with <see cref="Anisotropy"/> when it is eligible (<see cref="AnisotropyEligible"/>), else with none.</summary>
-    public static SamplerDesc Anisotropic(in SamplerDesc desc) =>
-        desc with { MaxAnisotropy = AnisotropyEligible(desc) ? Math.Clamp(Anisotropy, 1, SamplerDesc.MaxAnisotropyLimit) : 1 };
+    /// <summary>
+    /// The mip bias (M24, D-078 crisp addendum) <see cref="Anisotropic"/> gives eligible samplers: negative while a camera
+    /// resolves with temporal anti-aliasing (<see cref="TemporalAntiAliasing.MipBias"/>), whose jitter averages the finer
+    /// levels into detail instead of shimmer; 0 without it. The <see cref="AnisotropySystem"/> applies the
+    /// <see cref="TemporalMipBias"/> the post-processor asked for last frame. 0 when a device is attached.
+    /// </summary>
+    public static float MipBias { get; set; }
+
+    /// <summary>
+    /// The mip bias the post-processor asks for this frame: <see cref="TemporalAntiAliasing.MipBias"/> plus
+    /// log2(render / output size) of a camera that resolves with temporal anti-aliasing, the most negative of them; 0
+    /// when none does. Reset to 0 as each frame's post-processing starts.
+    /// </summary>
+    public static float TemporalMipBias { get; set; }
+
+    /// <summary>
+    /// Device textures outside <see cref="Textures"/> whose samplers follow <see cref="Anisotropy"/> and
+    /// <see cref="MipBias"/> too (imported models' material textures, M24): registered when they are made, removed when
+    /// they are destroyed. Main thread only.
+    /// </summary>
+    internal static HashSet<GpuTexture> DetailTextures { get; } = [];
+
+    /// <summary>
+    /// <paramref name="desc"/> with <see cref="Anisotropy"/> and <see cref="MipBias"/> when it is eligible
+    /// (<see cref="AnisotropyEligible"/>), else with neither.
+    /// </summary>
+    public static SamplerDesc Anisotropic(in SamplerDesc desc)
+    {
+        var eligible = AnisotropyEligible(desc);
+        return desc with
+        {
+            MaxAnisotropy = eligible ? Math.Clamp(Anisotropy, 1, SamplerDesc.MaxAnisotropyLimit) : 1,
+            MipLodBias = eligible && float.IsFinite(MipBias) ? Math.Clamp(MipBias, -SamplerDesc.MaxMipLodBias, SamplerDesc.MaxMipLodBias) : 0f,
+        };
+    }
 
     /// <summary>The repeat, trilinear sampler for tiling textures (terrain layers) at the current <see cref="Anisotropy"/>.</summary>
     public static SamplerDesc TiledTrilinear => Anisotropic(SamplerDesc.TiledTrilinear);

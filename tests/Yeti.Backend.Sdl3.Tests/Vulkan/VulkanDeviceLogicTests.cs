@@ -163,6 +163,17 @@ public class VulkanDeviceLogicTests
     }
 
     [Fact]
+    public void The_mip_bias_reaches_mipmapped_samplers_within_the_device_limit()
+    {
+        var biased = SamplerDesc.TiledTrilinear with { MipLodBias = -1f };
+        Assert.Equal(-1f, NativeFormats.Sampler(biased, deviceMaxLodBias: 15).mipLodBias);
+        Assert.Equal(-0.5f, NativeFormats.Sampler(biased, deviceMaxLodBias: 0.5f).mipLodBias); // clamped to maxSamplerLodBias
+        Assert.Equal(-4f, NativeFormats.Sampler(biased with { MipLodBias = -10f }, deviceMaxLodBias: 15).mipLodBias); // and to 4
+        Assert.Equal(0f, NativeFormats.Sampler(biased with { MipFilter = MipFilter.None }).mipLodBias); // no mipmaps
+        Assert.Equal(0f, NativeFormats.Sampler(SamplerDesc.TiledTrilinear).mipLodBias);
+    }
+
+    [Fact]
     public void Samplers_filter_anisotropically_when_asked_with_mipmaps_and_within_the_device_limit()
     {
         var tiled = SamplerDesc.TiledTrilinear with { MaxAnisotropy = 8 };

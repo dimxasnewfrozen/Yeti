@@ -227,8 +227,8 @@ public class TemporalTests
     {
         var t = new TemporalAntiAliasing();
         Assert.False(t.Enabled);
-        Assert.Equal((1f, 8, 0.88f, 0.97f, 1f, 24f, 0.25f, 10f, 45f),
-            (t.JitterScale, t.JitterSamples, t.FeedbackMin, t.FeedbackMax, t.VarianceClip, t.MotionRejection, t.Sharpness, t.CutDistance, t.CutAngle));
+        Assert.Equal((1f, 8, 0.82f, 0.95f, 1f, 16f, 0.7f, -1f, 10f, 45f),
+            (t.JitterScale, t.JitterSamples, t.FeedbackMin, t.FeedbackMax, t.VarianceClip, t.MotionRejection, t.Sharpness, t.MipBias, t.CutDistance, t.CutAngle));
         var r = new ScreenSpaceReflections();
         Assert.False(r.Enabled);
         Assert.Equal((SsrResolution.Auto, 60f, 64, 0.5f, 0.6f, 0.1f, 1f, 7, 0.35f, 4f),
@@ -238,6 +238,16 @@ public class TemporalTests
         Assert.Equal(r, p.ScreenSpaceReflections);
         Assert.Equal(4f, new MotionVectors().TeleportDistance);
     }
+
+    [Theory]
+    [InlineData(-1f, 1280, 1280, -1f)] // native resolution: the setting as it is
+    [InlineData(0f, 1280, 1280, 0f)] // off
+    [InlineData(-1f, 640, 1280, -2f)] // half the width (temporal upscaling): one level finer still
+    [InlineData(-3f, 320, 1280, -4f)] // clamped to 4 levels
+    [InlineData(0.5f, 1280, 1280, 0f)] // never positive (no blurrier than without TAA)
+    [InlineData(float.NaN, 1280, 1280, TemporalAntiAliasing.DefaultMipBias)] // not finite: the default
+    public void The_mip_bias_adds_the_render_scale_and_is_clamped(float bias, int render, int output, float expected) =>
+        Assert.Equal(expected, TemporalMath.MipBias(bias, render, output), 4);
 
     [Fact]
     public void The_tiers_allow_taa_from_medium_and_ssr_from_high_at_full_resolution_on_ultra()

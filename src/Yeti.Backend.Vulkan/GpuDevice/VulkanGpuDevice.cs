@@ -337,7 +337,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     public GpuSampler GetSampler(in SamplerDesc desc)
     {
         if (_samplerByDesc.TryGetValue(desc, out var sampler)) return sampler;
-        var info = NativeFormats.Sampler(desc, _device.MaxSamplerAnisotropy);
+        var info = NativeFormats.Sampler(desc, _device.MaxSamplerAnisotropy, _device.Limits.maxSamplerLodBias);
         VkSampler native;
         VulkanDevice.Check(_api.vkCreateSampler(&info, &native), "vkCreateSampler");
         sampler = new GpuSampler((uint)_samplerNatives.Count);

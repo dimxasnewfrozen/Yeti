@@ -366,6 +366,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     public void BeginFrame()
     {
         _frame++;
+        GpuInterop.TemporalMipBias = 0f; // the TAA cameras of this frame ask for theirs (PrepareTemporal)
         ComputePasses = 0;
         for (var i = _pool.Count - 1; i >= 0; i--)
         {

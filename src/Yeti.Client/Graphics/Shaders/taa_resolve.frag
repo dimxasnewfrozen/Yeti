@@ -15,6 +15,8 @@
 //      agree) to feedbackMin (they differ, or the surface moves fast), each side weighted by 1 / (1 + luma) (Karis 2014)
 //      so a lone bright sample doesn't flicker. History from outside the viewport (disocclusion at the edges) or a
 //      reset history takes the frame as it is.
+// The history is read with a Catmull-Rom filter (M24: five bilinear taps, Jimenez 2016), not one bilinear tap, which
+// would soften the image a little more every frame the camera moves; its overshoot is removed by the clipping.
 // All in linear light: the scene is decoded first when decode is on (PBR cameras), as the rest of the post stack does.
 in vec2 fragTexCoord;
 
@@ -57,6 +59,31 @@ vec3 current(vec2 uv)
 float luma(vec3 c)
 {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// The history at uv through a Catmull-Rom filter: the 4x4 texels around it, weighted by the spline, as five bilinear taps
+// (the corners' weights are dropped, which costs no visible sharpness). Taps stay inside the viewport [lo, hi].
+vec3 historyCatmullRom(vec2 uv, vec2 lo, vec2 hi)
+{
+    vec2 size = 1.0 / texel;
+    vec2 position = uv * size;
+    vec2 centre = floor(position - 0.5) + 0.5;
+    vec2 f = position - centre;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+    vec2 t0 = clamp((centre - 1.0) * texel, lo, hi);
+    vec2 t3 = clamp((centre + 2.0) * texel, lo, hi);
+    vec2 t12 = clamp((centre + w2 / w12) * texel, lo, hi);
+    vec3 c = textureLod(historyTex, vec2(t12.x, t0.y), 0.0).rgb * (w12.x * w0.y)
+           + textureLod(historyTex, vec2(t0.x, t12.y), 0.0).rgb * (w0.x * w12.y)
+           + textureLod(historyTex, t12, 0.0).rgb * (w12.x * w12.y)
+           + textureLod(historyTex, vec2(t3.x, t12.y), 0.0).rgb * (w3.x * w12.y)
+           + textureLod(historyTex, vec2(t12.x, t3.y), 0.0).rgb * (w12.x * w3.y);
+    float weight = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return max(c / weight, vec3(0.0));
 }
 
 // Clips the history (YCoCg) towards the box's centre along the line between them.
@@ -113,7 +140,7 @@ void main()
         finalColor = vec4(centre, 1.0);
         return;
     }
-    vec3 history = max(textureLod(historyTex, clamp(historyUv, lo, hi), 0.0).rgb, vec3(0.0));
+    vec3 history = historyCatmullRom(clamp(historyUv, lo, hi), lo, hi);
     vec3 clipped = fromYCoCg(clipToBox(toYCoCg(history), mean - gamma * sigma, mean + gamma * sigma));
 
     // The feedback: less history where it had to be clipped far or the surface moves fast.

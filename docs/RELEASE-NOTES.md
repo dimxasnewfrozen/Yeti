@@ -11,7 +11,25 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   `GraphicsSettings.Anisotropy`, `QualityTier.Anisotropy` or `RenderQuality.Anisotropy` (1 turns it off). See
   [Anisotropic filtering](guides/textures-and-import.md#anisotropic-filtering).
 
+- **A crisper image with temporal anti-aliasing** (M24, the human: "blurry"). The resolve reads its history with a
+  Catmull-Rom filter, textures take a mip bias of -1 level while TAA runs (`TemporalAntiAliasing.MipBias`), and the
+  defaults changed: `FeedbackMin`/`FeedbackMax` 0.88/0.97 → 0.82/0.95, `MotionRejection` 24 → 16 px, `Sharpness`
+  0.25 → 0.7 (now the full 3x3 contrast-adaptive sharpening, which adds no halos). Set the old values on
+  `TemporalAntiAliasing` for the previous look. See
+  [Temporal anti-aliasing](guides/rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections).
+- **Imported models' textures are mipmapped** on the native Vulkan and SDL3 backends: colour, normal and
+  metal/roughness/occlusion textures get a mip chain generated at load, trilinear sampling and the anisotropy, instead
+  of one point-sampled level, so models stop shimmering in the distance. glTF textures whose sampler asks for `NEAREST`
+  keep their exact texels. See [Textures](guides/textures-and-import.md#mipmaps-for-loaded-images-and-models).
+- **Terrain layers break up their repeat** (`TerrainLayer.AntiTiling`, on by default; GL excepted): two offset reads
+  and a distant, larger scale, so far slopes lose their honeycomb. Set it to 0 on a layer to keep the old look. The
+  `.terrain` format is version 3 (older files load). See [Anti-tiling](guides/terrain.md#anti-tiling).
+
 ### Added
+
+- **`TextureFilter.Trilinear`** (M24): a full mip chain generated on the GPU as an image loads, sampled trilinear, so
+  tiling photo textures stay calm in the distance and anisotropic filtering and the TAA mip bias reach them.
+- **`TemporalAntiAliasing.MipBias`** and the `Default*` constants for the TAA settings; **`TerrainLayer.AntiTiling`**.
 
 - **Hierarchical wind** (M24 A3): the `Wind` resource (direction, strength, travelling gusts) and `WindResponse` on
   `Material.Wind`, `ModelRenderer.Wind` and `FoliagePrototype.Wind`: trunk sway, branch bend and leaf flutter from the

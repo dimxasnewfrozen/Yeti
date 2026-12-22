@@ -400,7 +400,9 @@ public class ShaderPipelineTests
     /// modes (behind <c>#ifdef YETI_V2</c>) and translucency (a zero constant on GL, which has no <c>YETI_CLUSTERS</c>), and
     /// foliage.vert the blade width; GL's text changes, its output doesn't. Updated for M24 A3: lit.vert and shadow.vert
     /// gained the wind (yeti_wind.glsl and its use, all behind <c>#ifdef YETI_V2</c>, which GL never defines); GL's text
-    /// changes, its output doesn't.
+    /// changes, its output doesn't. Updated for M24 crisp: terrain.frag gained the layers' anti-tiling, which GL draws with
+    /// an amount of 0 (<c>TerrainKind.AntiTiling</c>), so each layer still reads its texture once; GL's text changes, its
+    /// output doesn't.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -425,7 +427,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "1D09CC192611E1329E84CEA56D4C04048B878D04AC96A731A28FFB1404E8CC71";
+    private const string GlEngineShadersHash = "0388DFFAE16E88AE344C3EA5C7EBE25C133FAF13F2B6AA3D2CA730441C7A4CB6";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()

@@ -322,10 +322,30 @@ internal enum CompareOp
 /// (<see cref="UsesAnisotropy"/>), clamped to what the device supports; a backend without anisotropic filtering
 /// ignores it.
 /// </param>
+/// <param name="MipLodBias">
+/// Added to the mip level the hardware picks (negative: sharper, finer levels; M24, for temporal anti-aliasing, whose
+/// jitter averages the extra detail). Honoured with mipmaps (<see cref="UsesMipLodBias"/>), clamped to
+/// ±<see cref="MaxMipLodBias"/> and to the device's limit; GL ignores it.
+/// </param>
 internal readonly record struct SamplerDesc(
     Filter MinFilter = Filter.Linear, Filter MagFilter = Filter.Linear, MipFilter MipFilter = MipFilter.None,
-    WrapMode WrapU = WrapMode.Repeat, WrapMode WrapV = WrapMode.Repeat, CompareOp Compare = CompareOp.Always, int MaxAnisotropy = 1)
+    WrapMode WrapU = WrapMode.Repeat, WrapMode WrapV = WrapMode.Repeat, CompareOp Compare = CompareOp.Always, int MaxAnisotropy = 1,
+    float MipLodBias = 0f)
 {
+    /// <summary>The largest mip bias a sampler asks for, either way: 4 levels.</summary>
+    public const float MaxMipLodBias = 4f;
+
+    /// <summary>Whether a backend applies <see cref="MipLodBias"/>: a finite, non-zero bias on a mipmapped lookup with no depth comparison.</summary>
+    public bool UsesMipLodBias => MipLodBias != 0f && float.IsFinite(MipLodBias) && MipFilter != MipFilter.None && Compare == CompareOp.Always;
+
+    /// <summary>The mip bias a backend uses: <see cref="MipLodBias"/> clamped to ±<paramref name="deviceMax"/> (and <see cref="MaxMipLodBias"/>), or 0 when <see cref="UsesMipLodBias"/> is false.</summary>
+    public float MipLodBiasFor(float deviceMax)
+    {
+        if (!UsesMipLodBias) return 0f;
+        var limit = Math.Min(MaxMipLodBias, Math.Max(0f, deviceMax));
+        return Math.Clamp(MipLodBias, -limit, limit);
+    }
+
     /// <summary>The most anisotropic filtering a sampler asks for: 16.</summary>
     public const int MaxAnisotropyLimit = 16;
 

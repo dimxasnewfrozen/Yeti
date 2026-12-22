@@ -216,10 +216,33 @@ app.Resources.Get<RenderQuality>().Anisotropy = 16; // or 1 to turn it off; clam
 ```
 
 It applies only where it helps: colour textures that have mipmaps, linear filtering and repeating (or mirrored)
-wrapping. That covers terrain layers (always) and loaded textures with mips and `TextureFilter.Bilinear` (KTX2 import
-products). Point-filtered textures, textures without mips, clamped lookups (UI,
-fonts, atlases, LUTs, post-processing) and shadow maps are left alone. The native Vulkan and SDL3 backends honour it;
+wrapping. That covers terrain layers (always), loaded textures with `TextureFilter.Trilinear`, loaded textures with
+mips and `TextureFilter.Bilinear` (KTX2 import products), and imported models' material textures on the native Vulkan
+and SDL3 backends. Point-filtered textures, textures without mips, clamped lookups (UI,
+fonts, atlases, LUTs, post-processing) and shadow maps are left alone. The same textures take temporal
+anti-aliasing's mip bias (`TemporalAntiAliasing.MipBias`) while a camera resolves with it. The native Vulkan and SDL3 backends honour it;
 the frozen raylib backend ignores it. Its cost is small on desktop GPUs; lower it on a tier for very weak ones.
+
+### Mipmaps for loaded images and models
+
+A PNG or JPEG loaded at run time has one level unless you ask for more. **`TextureFilter.Trilinear`** (M24) generates
+a full mip chain on the GPU as the image loads, and samples it trilinear, so a tiling photo texture stays calm in the
+distance and anisotropic filtering and the TAA mip bias reach it. It costs a third more memory. Set it per texture or
+for every texture that loads:
+
+```csharp
+var textures = app.Resources.Get<Textures>();
+textures.DefaultFilter = TextureFilter.Trilinear;           // photo textures for 3D
+textures.SetFilter(textures.Load("ui/icons.png"), TextureFilter.Point); // keep exact pixels where you need them
+```
+
+`SetFilter(texture, TextureFilter.Trilinear)` on a texture that is already loaded adds the levels to it. A KTX2 import
+product brings its own levels, and `Trilinear` blends between them instead of picking the nearest.
+
+**Imported models** (glTF, GLB and OBJ on the native Vulkan and SDL3 backends) get a mip chain and trilinear sampling
+for their colour, normal and metal/roughness/occlusion textures since M24, generated at load, with the anisotropy and
+the TAA mip bias. A glTF texture whose sampler asks for `NEAREST` magnification keeps one level and point sampling
+(pixel-art models). The raylib backend keeps raylib's single level.
 
 ## Writing your own processor
 

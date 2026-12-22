@@ -582,7 +582,16 @@ On SDL3 from the High tier up (`QualityTier.ExposureHistogram`), a compute pass 
 
 Both are **SDL3 only** and per camera. On OpenGL a camera that enables one logs one warning and keeps going without it.
 
-**`TemporalAntiAliasing`** shifts the projection by a sub-pixel offset each frame (a Halton sequence) and blends the frame with the history of the frames before it, reprojected with the camera's motion and the motion vectors the surfaces write. Edges, thin grass and specular sparkle settle into a stable image, and a sharpening pass restores the detail the blend softens. It runs first in the post stack, in linear light. The defaults are tuned (`JitterSamples` 8, `FeedbackMin`/`FeedbackMax` 0.88/0.97, `VarianceClip` 1, `MotionRejection` 24 px, `Sharpness` 0.25); the quality tier allows it from Medium up.
+**`TemporalAntiAliasing`** shifts the projection by a sub-pixel offset each frame (a Halton sequence) and blends the frame with the history of the frames before it, reprojected with the camera's motion and the motion vectors the surfaces write. Edges, thin grass and specular sparkle settle into a stable image, and a sharpening pass restores the detail the blend softens. It runs first in the post stack, in linear light. The defaults are tuned (`JitterSamples` 8, `FeedbackMin`/`FeedbackMax` 0.82/0.95, `VarianceClip` 1, `MotionRejection` 16 px, `Sharpness` 0.7, `MipBias` -1); the quality tier allows it from Medium up.
+
+**Keeping it crisp (M24).** Four things stop the blend of frames from softening the image:
+
+- The history is read with a **Catmull-Rom** filter (five bilinear taps), not one bilinear tap, which would blur it a little more every frame the camera moves. The clipping removes its overshoot.
+- **`MipBias`** (-1 level by default, 0 turns it off) makes textures sample finer mip levels while TAA runs; the jitter averages their extra detail instead of letting it shimmer. It applies to mipmapped, tiling textures (materials with mips, terrain layers, imported models: the samplers anisotropic filtering reaches), from the frame after TAA turns on until the frame after it turns off, and with several TAA cameras the most negative wins. A camera rendering below its output size (temporal upscaling) adds log2(render / output) to it. Textures without mips can't take it: load tiling photo textures with `TextureFilter.Trilinear` ([Textures](textures-and-import.md#anisotropic-filtering)).
+- A **shorter history** (`FeedbackMax` 0.95) keeps detail under motion; the variance clipping keeps still grass as calm as before.
+- **`Sharpness`** is AMD's contrast-adaptive sharpening on the 3x3 neighbourhood: strongest on low-contrast detail, none on edges at full contrast, so it adds no halos. 0 turns it off, 1 is the most.
+
+Measured in the Showcase at dawn (1280x720, mean gradient magnitude of the frame, with the sample's lighter bloom): still 2.29 → 2.89, panning at 0.5 rad/s 2.28 → 3.15 (without TAA: 3.09), while the still-camera flicker (pixels in the lower half changing by more than 20 luma between frames) went from 0.097 % to 0.118 %. The TAA passes cost about 0.06 ms more (0.23 ms at 1600x900 on an RTX 4060 Laptop).
 
 **MSAA doesn't apply to post-processed cameras.** A camera with a `PostProcess` draws into a single-sampled HDR buffer, so the window's MSAA never reached it, before or after M22. With TAA on, the camera's anti-aliasing is TAA alone; without it, none.
 

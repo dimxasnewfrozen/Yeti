@@ -95,10 +95,20 @@ A terrain has up to 8 `TerrainLayer`s. Each one has:
 | `Tiling` | 4 | How many meters one repeat of the texture covers. |
 | `Tint` | white | Multiplies the texture. |
 | `Triplanar` | off | Maps the texture from three axes, so it doesn't stretch on cliffs. It costs three texture reads for that layer. |
+| `AntiTiling` | 1 | Breaks up the texture's visible repeat, 0 (off) to 1 ([below](#anti-tiling)). |
 
 Each layer has a **splat weight** per texel, from 0 to 255. The splat map has its own resolution (`SplatWidth` × `SplatDepth`, by default the sample grid) and is stretched over the same rectangle. A new terrain is all layer 0.
 
 **Height blend.** With `BlendSharpness` above 0 (the default is 0.2), each texture's brightness acts as a height where layers meet. Stones then poke through grass instead of fading into it. 0 blends linearly.
+
+### Anti-tiling
+
+A tiling texture seen over hundreds of metres shows its repeat as a grid, a honeycomb of the same few features on every distant slope. `AntiTiling` (M24, on by default) breaks it up in two ways:
+
+- The texture is read twice, each read shifted by a random offset of up to `AntiTiling` of a repeat. The offsets change smoothly across the ground (a noise over eight repeats), and the two reads are blended, the brighter one winning sooner so the crossfade doesn't look like a double image.
+- From 16 repeats away (fully at 64), a third read of the texture at a rotated, about 6x larger scale is blended in, up to half, so far slopes don't show the repeat's own fine pattern.
+
+It costs two more texture reads per layer (six on a triplanar one); normal maps aren't shifted. Set `AntiTiling = 0` on a layer whose texture must line up (paths, markings, a texture with a deliberate grid). The GL backend draws without it. Terrain files from before M24 (format version 2) load with the default, 1.
 
 ## Brushes in code
 

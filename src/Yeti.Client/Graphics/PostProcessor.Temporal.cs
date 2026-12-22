@@ -93,6 +93,19 @@ internal static class TemporalMath
         var cos = Vector3.Dot(Vector3.Normalize(lastForward), Vector3.Normalize(forward));
         return cos < MathF.Cos(angleDegrees * (MathF.PI / 180f));
     }
+
+    /// <summary>
+    /// The texture mip bias for a camera resolving with temporal anti-aliasing (M24): <paramref name="bias"/>
+    /// (<see cref="TemporalAntiAliasing.MipBias"/>; not finite: its default) plus log2(<paramref name="renderWidth"/> /
+    /// <paramref name="outputWidth"/>), so a camera that renders below its output size (temporal upscaling) samples
+    /// the mips of the output size; clamped to -4..0.
+    /// </summary>
+    public static float MipBias(float bias, int renderWidth, int outputWidth)
+    {
+        if (!float.IsFinite(bias)) bias = TemporalAntiAliasing.DefaultMipBias;
+        var scale = renderWidth > 0 && outputWidth > 0 ? MathF.Log2(renderWidth / (float)outputWidth) : 0f;
+        return Math.Clamp(bias + scale, -SamplerDesc.MaxMipLodBias, 0f);
+    }
 }
 
 internal sealed partial class PostProcessor
@@ -291,6 +304,9 @@ internal sealed partial class PostProcessor
         var intensity = float.IsFinite(p.ScreenSpaceReflections.Intensity) ? Math.Max(0f, p.ScreenSpaceReflections.Intensity) : 1f;
         state.MotionView = motion.AddView(previous, state.Reflections ? new Vector2(1f, intensity) : Vector2.Zero, state.SsrRect);
         state.Prepared = _frame;
+        // M24: textures sample finer mips while TAA's jitter averages them (the AnisotropySystem applies it next frame).
+        // The camera renders at its output size until temporal upscaling lands, so the size ratio is 1 for now.
+        if (taa) GpuInterop.TemporalMipBias = MathF.Min(GpuInterop.TemporalMipBias, TemporalMath.MipBias(t.MipBias, 1, 1));
     }
 
     /// <summary>
@@ -350,6 +366,8 @@ internal sealed partial class PostProcessor
     /// <summary>TAA: the resolve into the next history, then the sharpening into the anti-aliased scene the rest of the stack reads.</summary>
     private void RunTaa(ICommandList cmd, in TemporalAntiAliasing t, Buffers b, TemporalState state, Rect src, Vector4 viewRect, bool linear)
     {
+        {
+        }
         var texel = new Vector2(1f / b.Width, 1f / b.Height);
         var previous = state.Reset ? state.ViewProjection : state.PreviousViewProjection;
         var r = _taaResolve;
@@ -358,10 +376,10 @@ internal sealed partial class PostProcessor
         w.Set(r.Find("viewRect"), viewRect);
         w.Set(r.Find("texel"), texel);
         w.Set(r.Find("jitter"), state.JitterUv);
-        float lo = Unit(t.FeedbackMin, 0.88f), hi = Unit(t.FeedbackMax, 0.97f);
+        float lo = Unit(t.FeedbackMin, TemporalAntiAliasing.DefaultFeedbackMin), hi = Unit(t.FeedbackMax, TemporalAntiAliasing.DefaultFeedbackMax);
         w.Set(r.Find("feedback"), new Vector2(MathF.Min(lo, hi), hi));
         w.Set(r.Find("gamma"), float.IsFinite(t.VarianceClip) ? Math.Clamp(t.VarianceClip, 0.25f, 8f) : 1f);
-        w.Set(r.Find("motionReject"), float.IsFinite(t.MotionRejection) && t.MotionRejection > 0f ? t.MotionRejection : 24f);
+        w.Set(r.Find("motionReject"), float.IsFinite(t.MotionRejection) && t.MotionRejection > 0f ? t.MotionRejection : TemporalAntiAliasing.DefaultMotionRejection);
         w.Set(r.Find("decode"), linear ? 1 : 0);
         w.Set(r.Find("historyValid"), state.HistoryValid ? 1 : 0);
         r.Stage(w);
@@ -374,7 +392,7 @@ internal sealed partial class PostProcessor
         var sw = sh.Begin();
         sw.Set(sh.Find("viewRect"), viewRect);
         sw.Set(sh.Find("texel"), texel);
-        sw.Set(sh.Find("sharpness"), Unit(t.Sharpness, 0.25f));
+        sw.Set(sh.Find("sharpness"), Unit(t.Sharpness, TemporalAntiAliasing.DefaultSharpness));
         sw.Set(sh.Find("encode"), linear ? 1 : 0);
         sh.Stage(sw);
         Draw(cmd, sh, history.View, src, b.TaaOut.Surface, src, Batch2D.Blend.None, clear: false, default, [], TaaPass);

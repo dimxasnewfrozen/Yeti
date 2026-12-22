@@ -122,8 +122,9 @@ public class ImporterTests
         var albedo = model.Materials[1].Maps[0].Texture;
         Assert.False(albedo.IsNull);
         Assert.NotEqual(device.White, albedo);
-        Assert.Equal(new TextureDesc(4, 4, TextureFormat.Rgba8, TextureUsage.Sampled, Name: "model"), device.Describe(albedo));
-        Assert.Equal(new SamplerDesc(Filter.Nearest, Filter.Nearest), device.TextureSampler(albedo));
+        // M24: a full mip chain (the GPU writes the levels) and trilinear sampling, not raylib's one point-sampled level.
+        Assert.Equal(new TextureDesc(4, 4, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, 3, Name: "model"), device.Describe(albedo));
+        Assert.Equal(SamplerDesc.TiledTrilinear, device.TextureSampler(albedo));
         Assert.NotEqual(albedo, model.Materials[1].Maps[4].Texture); // occlusion: the same image, its own texture (as raylib)
         Assert.True(model.Materials[1].Maps[6].Texture.IsNull);
     }

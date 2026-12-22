@@ -589,7 +589,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 _tints[i] = new Vector4(l.Tint.R, l.Tint.G, l.Tint.B, l.Tint.A) / 255f;
                 var normal = useNormals == 1 && i < 4 && !l.Triplanar ? Ready(gpu.Normal[i]) : default;
                 hasNormal = !normal.IsNull;
-                _params[i] = new Vector4(1f / MathF.Max(l.Tiling, 1e-3f), l.Triplanar ? 1f : 0f, hasNormal ? 1f : 0f, 0f);
+                _params[i] = new Vector4(1f / MathF.Max(l.Tiling, 1e-3f), l.Triplanar ? 1f : 0f, hasNormal ? 1f : 0f, AntiTiling(l.AntiTiling));
                 if (useNormals == 1 && i < 4) BindTiled(program.Normal[i], NormalUnit + i, hasNormal ? normal : white);
             }
             else
@@ -615,6 +615,13 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         w.Set(program.BaseColor, new Vector3(b.R, b.G, b.B) / 255f);
         Push(shader, w, v2);
     }
+
+    /// <summary>
+    /// A layer's anti-tiling for the shader (<see cref="TerrainLayer.AntiTiling"/>), 0..1; 0 on the GL backend (no compute:
+    /// the frozen M19 backend keeps its look).
+    /// </summary>
+    internal static float AntiTiling(float amount) =>
+        GpuInterop.HasDevice && GpuInterop.Device.Caps.Compute && float.IsFinite(amount) ? Math.Clamp(amount, 0f, 1f) : 0f;
 
     /// <summary>
     /// Adds <paramref name="texture"/> on <paramref name="unit"/> to the run's bindings when the program reads it (its

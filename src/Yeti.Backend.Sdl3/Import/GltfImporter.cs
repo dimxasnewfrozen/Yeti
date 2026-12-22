@@ -702,7 +702,7 @@ internal static class GltfImporter
         cpu.Model.Materials[j].Pbr = GltfMaterials.Factors(json); // M22 S2: every factor, with or without a texture
         if (!json.TryGetProperty("pbrMetallicRoughness", out var pbr)) return; // raylib reads no maps without it
 
-        if (doc.TextureImage(pbr, "baseColorTexture", decode) is { } albedo) cpu.SetTexture(j, MapAlbedo, albedo);
+        if (doc.TextureImage(pbr, "baseColorTexture", decode) is { } albedo) cpu.SetTexture(j, MapAlbedo, albedo, doc.Nearest(pbr, "baseColorTexture"));
         var baseColor = Document.Floats(pbr, "baseColorFactor", 4, 1.0f);
         maps[MapAlbedo].Color = new Color(ToByte(baseColor[0] * 255), ToByte(baseColor[1] * 255), ToByte(baseColor[2] * 255), ToByte(baseColor[3] * 255));
 
@@ -719,17 +719,18 @@ internal static class GltfImporter
                     metallic[p * 4] = metallic[p * 4 + 1] = metallic[p * 4 + 2] = mr.Pixels[p * 4 + 2];
                     roughness[p * 4 + 3] = metallic[p * 4 + 3] = 255;
                 }
-                cpu.SetTexture(j, MapRoughness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, roughness));
-                cpu.SetTexture(j, MapMetalness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, metallic));
+                var nearest = doc.Nearest(pbr, "metallicRoughnessTexture");
+                cpu.SetTexture(j, MapRoughness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, roughness), nearest);
+                cpu.SetTexture(j, MapMetalness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, metallic), nearest);
             }
             maps[MapRoughness].Value = Document.Float(pbr, "roughnessFactor", 1.0f);
             maps[MapMetalness].Value = Document.Float(pbr, "metallicFactor", 1.0f);
         }
-        if (doc.TextureImage(json, "normalTexture", decode) is { } normal) cpu.SetTexture(j, MapNormal, normal);
-        if (doc.TextureImage(json, "occlusionTexture", decode) is { } occlusion) cpu.SetTexture(j, MapOcclusion, occlusion);
+        if (doc.TextureImage(json, "normalTexture", decode) is { } normal) cpu.SetTexture(j, MapNormal, normal, doc.Nearest(json, "normalTexture"));
+        if (doc.TextureImage(json, "occlusionTexture", decode) is { } occlusion) cpu.SetTexture(j, MapOcclusion, occlusion, doc.Nearest(json, "occlusionTexture"));
         if (json.TryGetProperty("emissiveTexture", out var emissiveTexture) && Document.HasTexture(emissiveTexture))
         {
-            if (doc.TextureImage(json, "emissiveTexture", decode) is { } emissive) cpu.SetTexture(j, MapEmission, emissive);
+            if (doc.TextureImage(json, "emissiveTexture", decode) is { } emissive) cpu.SetTexture(j, MapEmission, emissive, doc.Nearest(json, "emissiveTexture"));
             var factor = Document.Floats(json, "emissiveFactor", 3, 0.0f);
             maps[MapEmission].Color = new Color(ToByte(factor[0] * 255), ToByte(factor[1] * 255), ToByte(factor[2] * 255), 255);
         }
@@ -1085,6 +1086,25 @@ internal static class GltfImporter
         }
 
         public static bool HasTexture(JsonElement textureInfo) => textureInfo.TryGetProperty("index", out _);
+
+        /// <summary>glTF's <c>NEAREST</c> filter (9728).</summary>
+        private const int GlNearest = 9728;
+
+        /// <summary>
+        /// Whether <paramref name="owner"/>.<paramref name="property"/> (a texture info) asks for exact texels: its texture's
+        /// sampler magnifies with <c>NEAREST</c> (pixel art, data). Those textures keep one level and point sampling.
+        /// </summary>
+        public bool Nearest(JsonElement owner, string property)
+        {
+            if (!owner.TryGetProperty(property, out var info) || !info.TryGetProperty("index", out var ti)) return false;
+            var textures = Array("textures");
+            if (ti.ValueKind != JsonValueKind.Number || !ti.TryGetInt32(out var texture) || (uint)texture >= (uint)textures.Count) return false;
+            if (!textures[texture].TryGetProperty("sampler", out var si) || si.ValueKind != JsonValueKind.Number || !si.TryGetInt32(out var sampler)) return false;
+            var samplers = Array("samplers");
+            if ((uint)sampler >= (uint)samplers.Count) return false;
+            return samplers[sampler].TryGetProperty("magFilter", out var mag) && mag.ValueKind == JsonValueKind.Number
+                && mag.TryGetInt32(out var filter) && filter == GlNearest;
+        }
 
         /// <summary>
         /// The decoded image of <paramref name="owner"/>.<paramref name="property"/> (a texture info), as raylib's

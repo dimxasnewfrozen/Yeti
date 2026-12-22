@@ -105,8 +105,12 @@ internal sealed class Sdl3Importers : IAssetImporters
         data.IsEmpty || !RaylibImporters.Instance.TryDecodeImage(data, extension, out var image, out _) ? null : image;
 
     /// <summary>
-    /// Creates the material textures on <paramref name="device"/>: each map gets its own texture, sampled as raylib's
-    /// <c>LoadTextureFromImage</c> leaves it (nearest, repeat); a default map gets the device's white texture.
+    /// Creates the material textures on <paramref name="device"/>: each map gets its own texture with a full mip chain
+    /// (generated on the GPU at load) and a repeat, trilinear sampler (M24: imported models used to be point sampled with
+    /// one level, as raylib's <c>LoadTextureFromImage</c> leaves them, and shimmered). A map whose glTF sampler asks for
+    /// <c>NEAREST</c> (<see cref="CpuModel.Nearest"/>), or an image that can't be mipmapped on the GPU, keeps one level
+    /// and point sampling. A default map gets the device's white texture. The client gives the mipmapped ones its
+    /// anisotropy and mip bias.
     /// </summary>
     internal static ModelData Upload(CpuModel cpu, IGpuDevice device)
     {
@@ -121,10 +125,17 @@ internal sealed class Sdl3Importers : IAssetImporters
                     model.Materials[material].Maps[map].Texture = device.White;
                     continue;
                 }
-                var texture = device.CreateTexture(new TextureDesc(image.Width, image.Height, image.Format, TextureUsage.Sampled, Name: "model"));
+                var levels = Mipmapped(cpu, material, map, image) ? MipLevels(image.Width, image.Height) : 1;
+                var usage = levels > 1 ? TextureUsage.Sampled | TextureUsage.RenderTarget : TextureUsage.Sampled; // the GPU writes the levels
+                var texture = device.CreateTexture(new TextureDesc(image.Width, image.Height, image.Format, usage, levels, Name: "model"));
                 created.Add(texture);
                 device.UploadTexture(texture, new TextureRegion(0, 0, image.Width, image.Height), image.Pixels);
-                device.SetTextureSampler(texture, new SamplerDesc(Filter.Nearest, Filter.Nearest));
+                if (levels > 1)
+                {
+                    device.UploadMipmaps(texture);
+                    device.SetTextureSampler(texture, SamplerDesc.TiledTrilinear);
+                }
+                else device.SetTextureSampler(texture, new SamplerDesc(Filter.Nearest, Filter.Nearest));
                 model.Materials[material].Maps[map].Texture = texture;
             }
         }
@@ -135,6 +146,18 @@ internal sealed class Sdl3Importers : IAssetImporters
         }
         MeshTangents.Ensure(model, device.White); // M22 S2: normal-mapped meshes without tangents get generated ones
         return model;
+    }
+
+    /// <summary>Whether a material map's image gets a mip chain: not asked for exact texels, uncompressed RGBA8, larger than 1x1.</summary>
+    internal static bool Mipmapped(CpuModel cpu, int material, int map, ImageData image) =>
+        !cpu.Nearest.Contains((material, map)) && image.Format == TextureFormat.Rgba8 && Math.Max(image.Width, image.Height) > 1;
+
+    /// <summary>A full mip chain's level count: 1 + floor(log2(max(width, height))).</summary>
+    internal static int MipLevels(int width, int height)
+    {
+        var levels = 1;
+        for (var size = Math.Max(width, height); size > 1; size >>= 1) levels++;
+        return levels;
     }
 }
 
@@ -150,11 +173,19 @@ internal sealed class CpuModel
     /// <summary>Material maps with a texture: the image to create, or null for the device's white texture.</summary>
     public List<(int Material, int Map, ImageData? Image)> Textures { get; } = [];
 
-    /// <summary>Sets a map's texture: an image, or none (null, which also drops a default white texture).</summary>
-    public void SetTexture(int material, int map, ImageData? image)
+    /// <summary>Material maps whose texture must keep exact texels (a glTF sampler asking for <c>NEAREST</c>): one level, point sampled.</summary>
+    public HashSet<(int Material, int Map)> Nearest { get; } = [];
+
+    /// <summary>
+    /// Sets a map's texture: an image, or none (null, which also drops a default white texture); <paramref name="nearest"/>
+    /// keeps its exact texels (<see cref="Nearest"/>).
+    /// </summary>
+    public void SetTexture(int material, int map, ImageData? image, bool nearest = false)
     {
         Textures.RemoveAll(t => t.Material == material && t.Map == map);
         if (image != null) Textures.Add((material, map, image));
+        if (nearest) Nearest.Add((material, map));
+        else Nearest.Remove((material, map));
     }
 }
 

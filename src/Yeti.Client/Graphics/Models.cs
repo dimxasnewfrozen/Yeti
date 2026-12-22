@@ -355,6 +355,7 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
         foreach (var mesh in native.Meshes)
             if (mesh.VertexCount > 0 && mesh.Vertices != null) GpuInterop.UploadMesh(mesh, dynamic: false);
         asset.Native = native;
+        DetailSampling(native);
         // The importer keeps raylib's (column-vector) order; System.Numerics is row-vector.
         asset.Transform = Matrix4x4.Transpose(native.Transform);
         asset.Bounds = BoundingSphere.FromBox(native.BoundsMin, native.BoundsMax); // includes the model transform
@@ -401,6 +402,29 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
     }
 
     /// <summary>
+    /// Gives a model's mipmapped material textures (SDL3 and native Vulkan import them with a mip chain, M24) the
+    /// current anisotropy and mip bias, and registers them in <see cref="GpuInterop.DetailTextures"/> so they follow
+    /// later changes. Textures kept at one level (raylib's, or a glTF <c>NEAREST</c> sampler) aren't eligible and stay as
+    /// they are.
+    /// </summary>
+    internal static void DetailSampling(ModelData model)
+    {
+        if (!GpuInterop.HasDevice) return;
+        var device = GpuInterop.Device;
+        var white = device.White;
+        for (var m = 0; m < model.MaterialCount; m++)
+            for (var i = 0; i < MaterialMaps.Count; i++)
+            {
+                var texture = model.Materials[m].Maps[i].Texture;
+                if (texture.IsNull || texture == white) continue;
+                var current = device.TextureSampler(texture);
+                if (!GpuInterop.AnisotropyEligible(current) || !GpuInterop.DetailTextures.Add(texture)) continue;
+                var wanted = GpuInterop.Anisotropic(current);
+                if (wanted != current) device.SetTextureSampler(texture, wanted);
+            }
+    }
+
+    /// <summary>
     /// Destroys a model's device side (after the frame): every mesh's buffers and every material texture the importer
     /// made, each once (the device's white texture is shared and stays).
     /// </summary>
@@ -416,7 +440,9 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
                 var texture = model.Materials[m].Maps[i].Texture;
                 if (texture.IsNull || texture == white) continue;
                 freed ??= [];
-                if (freed.Add(texture)) GpuInterop.Destroy(texture);
+                if (!freed.Add(texture)) continue;
+                GpuInterop.DetailTextures.Remove(texture);
+                GpuInterop.Destroy(texture);
             }
     }
 
