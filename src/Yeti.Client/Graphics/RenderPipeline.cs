@@ -58,6 +58,13 @@ internal sealed class RenderQueue
         Count++;
     }
 
+    /// <summary>Draw order: key, then gather order. A cached delegate, so sorting with it allocates nothing.</summary>
+    public static readonly Comparison<RenderItem> Order = static (x, y) =>
+    {
+        var c = x.SortKey.CompareTo(y.SortKey);
+        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
+    };
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static ulong MakeSortKey(int layer, float order, uint batch)
     {
@@ -65,16 +72,6 @@ internal sealed class RenderQueue
         var bits = BitConverter.SingleToUInt32Bits(float.IsNaN(order) ? 0f : order + 0f);
         bits = (bits & 0x80000000u) != 0 ? ~bits : bits | 0x80000000u;
         return ((ulong)(uint)layer << 59) | ((ulong)bits << 27) | (batch & 0x7FFFFFFu);
-    }
-}
-
-/// <summary>Sorts by key, then by gather order. A struct comparer, so sorting neither boxes nor allocates.</summary>
-internal readonly struct RenderItemComparer : IComparer<RenderItem>
-{
-    public int Compare(RenderItem x, RenderItem y)
-    {
-        var c = x.SortKey.CompareTo(y.SortKey);
-        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
     }
 }
 
@@ -392,7 +389,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         // Sort and draw runs of the same kind.
         var context = new RenderContext(min, max, App.Time.Elapsed);
         var visible = _visible.AsSpan(0, count);
-        visible.Sort(new RenderItemComparer());
+        visible.Sort(RenderQueue.Order);
         var start = 0;
         for (var i = 1; i <= count; i++)
         {

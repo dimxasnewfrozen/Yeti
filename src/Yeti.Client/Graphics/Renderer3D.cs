@@ -67,6 +67,23 @@ internal sealed class RenderQueue3D
     }
 
     /// <summary>
+    /// Opaque order: batch key, then gather order. A cached delegate, because <c>Span.Sort</c> allocates one per call for
+    /// any <see cref="IComparer{T}"/>, and boxes a struct comparer as well.
+    /// </summary>
+    public static readonly Comparison<RenderItem3D> OpaqueOrder = static (x, y) =>
+    {
+        var c = x.SortKey.CompareTo(y.SortKey);
+        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
+    };
+
+    /// <summary>Transparent order: far to near, then gather order (cached as <see cref="OpaqueOrder"/> is).</summary>
+    public static readonly Comparison<RenderItem3D> TransparentOrder = static (x, y) =>
+    {
+        var c = y.Depth.CompareTo(x.Depth);
+        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
+    };
+
+    /// <summary>
     /// How much a row-vector matrix stretches any direction at most (its 3x3 spectral norm), for scaling bounding
     /// radii. Exact for any rotation and scale combination, including a rotated child of a non-uniformly scaled
     /// parent, where the largest row length would underestimate. Closed-form largest eigenvalue of M·Mᵀ; no allocation.
@@ -100,26 +117,6 @@ internal sealed class RenderQueue3D
         }
         // A hair of margin so float rounding never shrinks a culling sphere.
         return (float)(Math.Sqrt(Math.Max(lambda, 0)) * 1.000001);
-    }
-}
-
-/// <summary>Opaque order: batch key, then gather order. A struct comparer, so sorting allocates nothing.</summary>
-internal readonly struct OpaqueComparer : IComparer<RenderItem3D>
-{
-    public int Compare(RenderItem3D x, RenderItem3D y)
-    {
-        var c = x.SortKey.CompareTo(y.SortKey);
-        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
-    }
-}
-
-/// <summary>Transparent order: far to near, then gather order.</summary>
-internal readonly struct TransparentComparer : IComparer<RenderItem3D>
-{
-    public int Compare(RenderItem3D x, RenderItem3D y)
-    {
-        var c = y.Depth.CompareTo(x.Depth);
-        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
     }
 }
 
@@ -709,7 +706,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             if (item.CastShadows && (item.LayerBit & view.LayerMask) != 0
                 && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius, CullScale)) // M18
                 _casters[_casterCount++] = item;
-        _casters.AsSpan(0, _casterCount).Sort(new OpaqueComparer());
+        _casters.AsSpan(0, _casterCount).Sort(RenderQueue3D.OpaqueOrder);
 
         if (_shadowLight >= 0 && _shadows.Fit(view, _dirDirection[_shadowLight], settings, items))
             RenderCascades(view);
@@ -1418,8 +1415,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         {
             // M18: receivers, then the decals over them, then the opaque geometry that doesn't receive them.
             var split = PartitionByLayer(opaqueSpan, DecalReceivers());
-            opaqueSpan[..split].Sort(new OpaqueComparer());
-            opaqueSpan[split..].Sort(new OpaqueComparer());
+            opaqueSpan[..split].Sort(RenderQueue3D.OpaqueOrder);
+            opaqueSpan[split..].Sort(RenderQueue3D.OpaqueOrder);
             DrawRuns(opaqueSpan[..split]);
             shader.MeshDraw.FinishOcclusion(); // M23b B0: the receivers' late meshlets, before the decals read the depth
             Decals.Draw(view, surface, viewProjection); // M19 S7d: on the device, the depth copied between sections
@@ -1427,12 +1424,12 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
         else
         {
-            opaqueSpan.Sort(new OpaqueComparer());
+            opaqueSpan.Sort(RenderQueue3D.OpaqueOrder);
             DrawRuns(opaqueSpan);
         }
         shader.MeshDraw.FinishOcclusion(); // M23b B0: the late meshlet pass, before the transparent geometry
         var transparentSpan = _transparent.AsSpan(0, transparent);
-        transparentSpan.Sort(new TransparentComparer());
+        transparentSpan.Sort(RenderQueue3D.TransparentOrder);
         DrawRuns(transparentSpan);
     }
 

@@ -95,7 +95,7 @@ public class GraphicsLogicTests
         queue.Add(kind: 3, payload: 0, new DrawOrder(-5, 1e9f), batch: 0, default, default); // layer clamps to 0
 
         var items = queue.Items.ToArray();
-        items.AsSpan().Sort(new RenderItemComparer());
+        items.AsSpan().Sort(RenderQueue.Order);
         Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7], items.Select(i => i.Payload));
         Assert.Equal(1u, items[0].LayerBit);
     }
@@ -107,7 +107,7 @@ public class GraphicsLogicTests
         for (var i = 0; i < 300; i++) // grows past the initial capacity
             queue.Add(kind: 1, payload: i, new DrawOrder(0, i % 2 == 0 ? 0f : -0f), batch: 4, default, default);
         var items = queue.Items.ToArray();
-        items.AsSpan().Sort(new RenderItemComparer());
+        items.AsSpan().Sort(RenderQueue.Order);
         Assert.Equal(Enumerable.Range(0, 300), items.Select(i => i.Payload));
 
         Assert.Equal(RenderQueue.MakeSortKey(0, 0f, 0), RenderQueue.MakeSortKey(0, -0f, 0));

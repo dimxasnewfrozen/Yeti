@@ -295,12 +295,24 @@ public class Graphics3DLogicTests
         var items = queue.Items.ToArray();
         Assert.Equal(1u << 31, items[3].LayerBit); // clamped
 
-        items.AsSpan().Sort(new OpaqueComparer());
+        items.AsSpan().Sort(RenderQueue3D.OpaqueOrder);
         Assert.Equal(new[] { 2, 3, 1, 0 }, items.Select(i => i.Payload));
 
         var t = new[] { 2f, 10f, 5f, 10f }.Select((d, i) => new RenderItem3D { Depth = d, Sequence = i, Payload = i }).ToArray();
-        t.AsSpan().Sort(new TransparentComparer());
+        t.AsSpan().Sort(RenderQueue3D.TransparentOrder);
         Assert.Equal(new[] { 1, 3, 2, 0 }, t.Select(i => i.Payload));
+    }
+
+    [Fact]
+    public void Sorting_a_queue_allocates_nothing()
+    {
+        var items = Enumerable.Range(0, 64).Select(i => new RenderItem3D { Depth = i * 7 % 64, Sequence = i }).ToArray();
+        items.AsSpan().Sort(RenderQueue3D.OpaqueOrder); // the first calls may allocate (statics, the sort's own generics)
+        items.AsSpan().Sort(RenderQueue3D.TransparentOrder);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        items.AsSpan().Sort(RenderQueue3D.OpaqueOrder);
+        items.AsSpan().Sort(RenderQueue3D.TransparentOrder);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
     // ---------- meshes ----------
