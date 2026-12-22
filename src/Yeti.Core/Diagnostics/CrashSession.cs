@@ -138,7 +138,7 @@ internal sealed class PersistedLogRing : IDisposable
 }
 
 /// <summary>
-/// The session marker (CR3): <c>session-&lt;pid&gt;-&lt;n&gt;.lock</c> in the crash folder, held open (locked) while the
+/// The session marker: <c>session-&lt;pid&gt;-&lt;n&gt;.lock</c> in the crash folder, held open (locked) while the
 /// app runs and deleted at a clean exit, next to its <c>.ring</c> (<see cref="PersistedLogRing"/>). A marker nobody holds
 /// at the next launch means that session ended without a clean exit and without a report.
 /// </summary>

@@ -6,7 +6,7 @@ using System.Text;
 namespace Yeti.Backend;
 
 /// <summary>
-/// Shader interface v2 and the bindless heap on a real device (D-077, step A5), run after <see cref="GraphSelfTest"/> by
+/// Shader interface v2 and the bindless heap on a real device, run after <see cref="GraphSelfTest"/> by
 /// the same switch (<c>YETI_DEBUG_DEVICE_SELFTEST=1</c>, Sandbox3D's <c>--device-selftest</c>): natively at the full
 /// tier, through the portable adapter on SDL3 and GL. Every case is a v2 program (<see cref="ShaderInterface2"/>) in a
 /// render graph pass, read back:
@@ -92,6 +92,7 @@ internal static class BindlessSelfTest
     /// <param name="Report">One line per check.</param>
     public readonly record struct Result(bool Passed, string Report);
 
+    /// <summary>One run's device, target size and report.</summary>
     private sealed class Run(IGpuDevice2 device, int width, int height)
     {
         public readonly IGpuDevice2 Device = device;

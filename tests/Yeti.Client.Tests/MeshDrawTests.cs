@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S7a (D-073): the 3D core on the device, recorded without a GPU. A camera draws in render passes that load its
+/// The 3D core on the device, recorded without a GPU. A camera draws in render passes that load its
 /// target (sections, between which other passes may come), the first clearing its viewport with a scissored
 /// <c>ClearRect</c>; mesh draws push the uniforms raylib's <c>DrawMesh</c> set (computed with raylib's own matrix
 /// math), bind 16- or 32-bit indices, cull by the pipeline (front faces off-screen, where the projection is flipped),

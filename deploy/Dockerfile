@@ -8,7 +8,7 @@
 #
 # PROJECT is the folder of the server project, relative to the repo root; its .csproj must have the folder's name.
 #
-# The server is published exactly like `bash samples/publish.sh <Sample> --no-client --rid linux-x64` (Yeti.Build, M13):
+# The server is published exactly like `bash samples/publish.sh <Sample> --no-client --rid linux-x64` (Yeti.Build):
 # self-contained and ReadyToRun, with the headless check. That command also writes a Dockerfile next to its dist/
 # output, which builds the same image from an already published folder without the SDK image (see deploy/README.md).
 
@@ -44,7 +44,7 @@ EXPOSE 7777/udp
 ENV DOTNET_gcServer=0 \
     DOTNET_TieredPGO=1
 
-# Crash reports (D-075): Yeti's report folders and the runtime's native-crash dumps go to /data/crashes. Keep them with
+# Crash reports: Yeti's report folders and the runtime's native-crash dumps go to /data/crashes. Keep them with
 # a volume (-v /srv/crashes:/data/crashes). The same lines as Yeti.Build's generated Dockerfile (YetiServerCrashDumps).
 RUN mkdir -p /data/crashes && chown $APP_UID /data/crashes
 ENV YETI_CRASH_DIR=/data/crashes \

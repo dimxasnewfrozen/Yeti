@@ -296,7 +296,7 @@ internal struct LocalShadowFit
 }
 
 /// <summary>
-/// A shadow atlas drawn on the GPU device (M19 S7b): one depth-only render pass per atlas that clears it, every tile
+/// A shadow atlas drawn on the GPU device: one depth-only render pass per atlas that clears it, every tile
 /// (cascade, spot light, point light face) a viewport in it, with the tile's light camera (<see cref="ViewState.Shadow"/>).
 /// </summary>
 internal static class ShadowAtlasPass

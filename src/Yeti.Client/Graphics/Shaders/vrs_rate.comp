@@ -1,4 +1,4 @@
-// Variable-rate shading's rate image (M23b B4, VariableRateShading; native full tier). One workgroup per tile of the
+// Variable-rate shading's rate image (VariableRateShading; native full tier). One workgroup per tile of the
 // image (one texel per TileSize×TileSize pixels of the camera's target); each of its 8×8 threads reads (TileSize/8)²
 // pixels of last frame's picture, the group sums them, and thread 0 picks the tile's rate from:
 //   contrast  the luminance step to the next pixel on each axis (the mean, or a quarter of the largest where that is more:

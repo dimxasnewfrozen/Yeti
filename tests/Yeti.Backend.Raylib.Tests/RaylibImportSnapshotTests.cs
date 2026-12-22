@@ -5,7 +5,7 @@ using Rl = Raylib_cs.Raylib;
 namespace Yeti.Backend.Raylib.Tests;
 
 /// <summary>
-/// M20 I1 (D-074): raylib's own default font, <c>GenMesh*</c> output and <c>LoadModel</c> results, which need its GL
+/// Raylib's own default font, <c>GenMesh*</c> output and <c>LoadModel</c> results, which need its GL
 /// context, against the C# ports in <c>Yeti.Backend</c> (live, byte for byte) and the snapshot the SDL3 importer tests
 /// compare against on CI. Opens a hidden raylib window, so it runs only with <c>YETI_GUI_TESTS=1</c>;
 /// <c>YETI_UPDATE_SNAPSHOTS=1</c> rewrites the snapshot instead of checking it.

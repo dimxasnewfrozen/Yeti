@@ -84,8 +84,8 @@ public enum ParticleLook
 }
 
 /// <summary>
-/// Where an emitter's particles are simulated: on the CPU (every backend, every emitter kind) or in
-/// compute on the GPU (SDL3; 3D billboard emitters). Configure the GPU side with <see cref="Particles.Gpu"/>.
+/// Where an emitter's particles are simulated: on the CPU (every backend, every emitter kind) or in compute on the GPU
+/// (native Vulkan and SDL3; 3D billboard emitters). Configure the GPU side with <see cref="Particles.Gpu"/>.
 /// </summary>
 public enum ParticleSimulation
 {
@@ -93,8 +93,8 @@ public enum ParticleSimulation
     Cpu,
 
     /// <summary>
-    /// On the GPU when it can run there: the device has compute (<c>GpuCaps.Compute</c>, SDL3), the emitter is a 3D
-    /// billboard emitter (no <see cref="ParticleEmitter.Mesh"/>), the GPU budget isn't 0
+    /// On the GPU when it can run there: the device has compute (<c>GpuCaps.Compute</c>: native Vulkan and SDL3), the
+    /// emitter is a 3D billboard emitter (no <see cref="ParticleEmitter.Mesh"/>), the GPU budget isn't 0
     /// (<see cref="GpuParticleSettings.Capacity"/>, <see cref="RenderQuality.MaxGpuParticles"/>) and an emitter slot is
     /// free. Otherwise on the CPU, quietly.
     /// </summary>
@@ -489,14 +489,14 @@ public struct ParticleEmitter : IComponent
     /// <summary>Whether 3D billboard particles are lit and/or fogged. Default <see cref="ParticleLighting.Unlit"/>. Mesh particles are always lit by the lit shader.</summary>
     public ParticleLighting Lighting;
 
-    // ------------------------------------------------------------ mesh particles (M18 phase B)
+    // ------------------------------------------------------------ mesh particles
 
     /// <summary>
     /// 3D only: draw each particle as this mesh instead of a billboard (rock debris, leaves, shell casings). Each particle
     /// is the mesh scaled by its size (so a unit mesh with <see cref="Size"/> 0.2 is 20 cm across), turned by
     /// <see cref="Rotation"/> and <see cref="AngularVelocity"/> around its own random axis, tinted by
     /// <see cref="ColorOverLifetime"/>, and lit by the scene's lit shader with shadows received. Drawn instanced, one draw
-    /// call per emitter (D-054). <c>default</c> (the default) draws billboards.
+    /// call per emitter. <c>default</c> (the default) draws billboards.
     /// </summary>
     /// <remarks>
     /// <see cref="Texture"/>, <see cref="Look"/>, <see cref="Blend"/>, <see cref="Lighting"/> and the sheet settings don't
@@ -512,7 +512,7 @@ public struct ParticleEmitter : IComponent
     /// <summary>Whether mesh particles cast shadows. Default false (many small casters are costly).</summary>
     public bool MeshCastShadows;
 
-    // ------------------------------------------------------------ GPU simulation (M22 S6)
+    // ------------------------------------------------------------ GPU simulation
 
     /// <summary>
     /// Where the particles are simulated. Default <see cref="ParticleSimulation.Cpu"/>. GPU emitters keep every setting

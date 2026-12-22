@@ -7,7 +7,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// Window-free M18 logic: per-layer cull distances, the decal receiver split, sky maths, the time-of-day system, the
+/// Window-free logic: per-layer cull distances, the decal receiver split, sky maths, the time-of-day system, the
 /// SSAO kernel, decal projection maths, and the decal pool's reuse without allocations.
 /// </summary>
 public class WorldSkyDecalTests
@@ -79,7 +79,7 @@ public class WorldSkyDecalTests
     [Fact]
     public void Below_the_horizon_the_sky_shows_the_fog_unless_turned_off()
     {
-        // M20: infinitely far ground under fog is the fog colour, so a finite terrain seen from above meets it seamlessly.
+        // Infinitely far ground under fog is the fog colour, so a finite terrain seen from above meets it seamlessly.
         var fog = new Fog(new Color(255, 102, 0), 10f, 100f);
         Assert.True(new Sky().FogBelowHorizon);
         var below = SkyRenderer.FogBelowHorizon(new Sky(), fog);

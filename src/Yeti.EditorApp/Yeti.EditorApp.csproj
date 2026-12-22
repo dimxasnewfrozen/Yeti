@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    YetiEditor: the standalone editor app (M12, D-036/D-045). Project hub, project model, build and reload, run.
+    YetiEditor: the standalone editor app. Project hub, project model, build and reload, run.
     A tool, not a library: it is not packed. It hosts Yeti.Editor's panels and extension API, so the in-game
     editor (F2) and the app share one codebase.
   -->
@@ -15,9 +15,9 @@
     <!-- Every engine package, so a game's engine plugins (physics, net, maps) bind to the editor's own copies. -->
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
     <ProjectReference Include="../Yeti.Client/Yeti.Client.csproj" />
-    <!-- M20 (D-074): the backend flag runs the editor's window on the SDL3 backend. -->
+    <!-- The backend flag runs the editor's window on the SDL3 backend. -->
     <ProjectReference Include="../Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
-    <!-- M23 (D-077): - -backend vulkan runs it on the native Vulkan backend. -->
+    <!-- - -backend vulkan runs it on the native Vulkan backend. -->
     <ProjectReference Include="../Yeti.Backend.Vulkan/Yeti.Backend.Vulkan.csproj" />
     <ProjectReference Include="../Yeti.Editor/Yeti.Editor.csproj" />
     <ProjectReference Include="../Yeti.Physics2D/Yeti.Physics2D.csproj" />

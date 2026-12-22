@@ -22,13 +22,13 @@ internal enum GraphRule
     UnusedResource,
 
     /// <summary>
-    /// Something the device's tier can't do: a compute pass without compute (GL 3.3; the pass is skipped, as M22's compute
+    /// Something the device's tier can't do: a compute pass without compute (GL 3.3; the pass is skipped, as the compute
     /// features are, and this is a warning), or a read-only depth attachment that is also sampled on the portable tier.
     /// </summary>
     UnsupportedOnTier,
 
     /// <summary>
-    /// The portable tier (SDL_gpu, D-076 S1): a buffer written in the frame is then consumed by two kinds of graphics read
+    /// The portable tier (SDL_gpu): a buffer written in the frame is then consumed by two kinds of graphics read
     /// (vertex, index, indirect, storage) before its next write; SDL orders the write before one of them only.
     /// </summary>
     SecondConsumer,
@@ -38,7 +38,7 @@ internal enum GraphRule
 
     /// <summary>
     /// A v2 pass on the full tier loads an attachment last written by a v1 island (or the other way round): v1 targets keep
-    /// GL's row order, so islands own whole targets (D-077 A4) and a later v2 pass must overwrite, not load, them.
+    /// GL's row order, so islands own whole targets and a later v2 pass must overwrite, not load, them.
     /// </summary>
     MixedRowOrder,
 }

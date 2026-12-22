@@ -287,9 +287,6 @@ internal sealed class RetargetPlan
         return plan;
     }
 
-    /// <summary>The source bone target bone <paramref name="bone"/> follows, or -1.</summary>
-    public int SourceOf(int bone) => (uint)bone < (uint)Map.Length ? Map[bone] : -1;
-
     /// <summary>One target bone from a source bone's pose (model space), given the target parent's result.</summary>
     public BonePose Bone(int b, in BonePose source, in BonePose parent, bool hasParent)
     {

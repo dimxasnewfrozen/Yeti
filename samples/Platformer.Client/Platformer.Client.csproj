@@ -5,13 +5,13 @@
   <ItemGroup>
     <ProjectReference Include="../Platformer.Shared/Platformer.Shared.csproj" />
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
-    <!-- M20 (D-074): the SDL3 backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
+    <!-- The SDL3 backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
     <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
-    <!-- M23 (D-077): the native Vulkan backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
+    <!-- The native Vulkan backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
     <ProjectReference Include="../../src/Yeti.Backend.Vulkan/Yeti.Backend.Vulkan.csproj" />
     <!-- Only for the level importer (TiledLevelImport.cs, the hidden import-tiled flag): reads the Tiled maps. -->
     <ProjectReference Include="../../src/Yeti.Tiled/Yeti.Tiled.csproj" />
-    <!-- M21 ST2: Steam behind the steam flag (SteamHooks.cs). -->
+    <!-- Steam behind the steam flag (SteamHooks.cs). -->
     <ProjectReference Include="../../src/Yeti.Steam/Yeti.Steam.csproj" />
     <!-- The editor/debug overlay is only referenced in Debug builds. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
@@ -23,7 +23,7 @@
     <None Include="assets/*.png;assets/*.wav;assets/menu.scene.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <PropertyGroup>
-    <!-- M21 ST2: a publish copies Valve's steam_api from your Steamworks SDK when YETI_STEAM_SDK names it (never committed). -->
+    <!-- A publish copies Valve's steam_api from your Steamworks SDK when YETI_STEAM_SDK names it (never committed). -->
     <YetiSteamSdk Condition="'$(YetiSteamSdk)' == ''">$(YETI_STEAM_SDK)</YetiSteamSdk>
   </PropertyGroup>
   <ItemGroup>

@@ -3,7 +3,7 @@ using SDL3;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M23 A5 (D-077; docs/design/native-vulkan.md D3, D4): the bindless heap and shader interface v2 on SDL_gpu through the
+/// docs/design/native-vulkan.md D3, D4: the bindless heap and shader interface v2 on SDL_gpu through the
 /// portable adapter: the bindless self-test (8 heap textures by non-uniform index in one draw on the adapter's units, push
 /// constants and frame constants as v1 block members, standard depth, a heap kernel with its buffer at the pass's write
 /// slot; device addresses and slot reuse are the full tier's) on a real SDL3 device. Skipped where SDL can't create one.

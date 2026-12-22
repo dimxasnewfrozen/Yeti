@@ -3,7 +3,7 @@ using Yeti.Backend.Vulkan;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23b (D-077): the real probes behind the default backend's chain run on any machine without throwing, and agree
+/// The real probes behind the default backend's chain run on any machine without throwing, and agree
 /// with each other where SDL could start its video: where a GPU meets the native baseline, SDL3's device can run too;
 /// without Vulkan, neither can. In the SDL3 device collection, since the SDL probe starts SDL's video subsystem and
 /// loads the GPU driver.
@@ -26,7 +26,7 @@ public class BackendProbeTests
     [Fact]
     public void The_default_backends_probe_keeps_its_instance_for_the_native_device_until_released()
     {
-        // The M23b review: destroying the probe's instance unloads the drivers just before the device loads them again.
+        // Destroying the probe's instance unloads the drivers just before the device loads them again.
         Assert.False(VulkanSupport.HoldsProbeInstance);
         var native = VulkanSupport.Probe(keepInstance: true);
         try

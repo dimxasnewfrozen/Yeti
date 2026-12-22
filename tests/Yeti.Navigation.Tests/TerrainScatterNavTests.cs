@@ -9,7 +9,7 @@ using Yeti.Transforms;
 namespace Yeti.Navigation.Tests;
 
 /// <summary>
-/// M18 integration: scatter placed onto a terrain (<see cref="ScatterPlacement.OnTerrain(TerrainQueries)"/>) stands on
+/// Integration: scatter placed onto a terrain (<see cref="ScatterPlacement.OnTerrain(TerrainQueries)"/>) stands on
 /// it, its streamed colliders sit there too, and a navmesh baked from the terrain and the scatter goes around the trees.
 /// </summary>
 public class TerrainScatterNavTests

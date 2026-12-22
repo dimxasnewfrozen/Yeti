@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace Yeti.Backend;
 
-/// <summary>Which compiler profile a contract v2 shader is prepared for (D-077; docs/design/native-vulkan.md D8).</summary>
+/// <summary>Which compiler profile a contract v2 shader is prepared for (docs/design/native-vulkan.md D8).</summary>
 internal enum ShaderTarget2
 {
     /// <summary>
@@ -24,7 +24,7 @@ internal enum ShaderTarget2
 }
 
 /// <summary>
-/// A contract v2 program's sources (step A5): GLSL written against <c>yeti.glsl</c> (<see cref="ShaderInterface2"/>), with
+/// A contract v2 program's sources: GLSL written against <c>yeti.glsl</c> (<see cref="ShaderInterface2"/>), with
 /// no <c>#version</c> line of its own, no samplers or uniforms of its own (textures come from the heap, parameters from push
 /// constants), drawn in Vulkan-native conventions (<see cref="GpuConventions2"/>).
 /// </summary>
@@ -34,11 +34,11 @@ internal enum ShaderTarget2
 /// <param name="Defines">Defines both stages get (<c>#define NAME VALUE</c> lines).</param>
 /// <param name="Include">Resolves <c>#include "name"</c> (null: only <c>yeti.glsl</c>).</param>
 /// <param name="MeshSource">
-/// M23 A7: a mesh-shader program's mesh stage (<c>GL_EXT_mesh_shader</c>, full tier only): with it the program has no
+/// A mesh-shader program's mesh stage (<c>GL_EXT_mesh_shader</c>, full tier only): with it the program has no
 /// vertex stage (<paramref name="VertexSource"/> is ignored), draws with <see cref="ICommandEncoder.DrawMeshTasks"/>, and its
 /// pipelines have no vertex input.
 /// </param>
-/// <param name="TaskSource">M23 A7: the optional task stage before <paramref name="MeshSource"/>.</param>
+/// <param name="TaskSource">The optional task stage before <paramref name="MeshSource"/>.</param>
 internal readonly record struct ShaderDesc2(string VertexSource, string FragmentSource, string? Name = null, string Defines = "", Func<string, string?>? Include = null,
     string? MeshSource = null, string? TaskSource = null)
 {
@@ -46,7 +46,7 @@ internal readonly record struct ShaderDesc2(string VertexSource, string Fragment
     public bool IsMesh => MeshSource != null;
 }
 
-/// <summary>A contract v2 compute shader's source (step A5), written against <c>yeti.glsl</c> like <see cref="ShaderDesc2"/>.</summary>
+/// <summary>A contract v2 compute shader's source, written against <c>yeti.glsl</c> like <see cref="ShaderDesc2"/>.</summary>
 /// <param name="Source">The compute stage, with its <c>layout(local_size_x = N, ...) in;</c>.</param>
 /// <param name="Name">A debug label.</param>
 /// <param name="Defines">Defines (<c>YETI_HEAP_BUFFERS</c>: how many heap buffers the kernel writes on the portable tier).</param>
@@ -91,7 +91,7 @@ internal struct FrameConstants
 }
 
 /// <summary>
-/// Shader interface v2 (D-077; docs/design/native-vulkan.md D4, D8; step A5): the <c>yeti.glsl</c> prelude every v2
+/// Shader interface v2 (docs/design/native-vulkan.md D4, D8): the <c>yeti.glsl</c> prelude every v2
 /// program gets, generated per <see cref="ShaderTarget2"/>, and the preparation of v2 sources for each tier. The same
 /// source compiles on both tiers:
 /// <list type="bullet">
@@ -121,9 +121,6 @@ internal static partial class ShaderInterface2
     /// <summary>The include name of the prelude (a source may include it; it is always there).</summary>
     public const string Include = "yeti.glsl";
 
-    /// <summary>Push constant words (<see cref="PushConstants.Bytes"/> / 4).</summary>
-    public const int PushWords = PushConstants.Bytes / 4;
-
     /// <summary>The texture units the portable tier binds a draw's heap textures to (0..7): at most this many per draw.</summary>
     public const int PortableTextures = 8;
 
@@ -150,12 +147,12 @@ internal static partial class ShaderInterface2
 
     /// <summary>
     /// The full tier's heap: set 0, binding 0 sampled images, 1 samplers, 2 storage images, 3 storage buffers, 4 combined
-    /// image samplers (M23b B0a: <c>yetiHeapCombined</c>, a 2D texture with a sampler, <see cref="IGpuDevice2.CombinedHeapIndexOf"/>).
+    /// image samplers (<c>yetiHeapCombined</c>, a 2D texture with a sampler, <see cref="IGpuDevice2.CombinedHeapIndexOf"/>).
     /// </summary>
     public const int HeapSet = 0, TexturesBinding = 0, SamplersBinding = 1, ImagesBinding = 2, BuffersBinding = 3, CombinedBinding = 4;
 
     /// <summary>
-    /// The combined image-sampler slots of the full tier's heap (M23b B0a): a fixed size, because the prelude declares the
+    /// The combined image-sampler slots of the full tier's heap: a fixed size, because the prelude declares the
     /// array sized (glslang's I/O mapping rejects an unsized array of combined samplers) and a layout binding must have at
     /// least the slots a shader declares. Every descriptor-indexing GPU allows 500,000; when they run out, new pairs read
     /// slot 0 (white).
@@ -166,7 +163,7 @@ internal static partial class ShaderInterface2
     public const int FrameSet = 1;
 
     /// <summary>
-    /// The full tier's draw record (M23b B0a): set 2, binding 0, a std430 uniform block at a dynamic offset into the frame
+    /// The full tier's draw record: set 2, binding 0, a std430 uniform block at a dynamic offset into the frame
     /// ring (<see cref="ICommandEncoder.SetDrawRecord"/>), declared by the engine's generated record includes.
     /// </summary>
     public const int RecordSet = 2;
@@ -203,7 +200,7 @@ internal static partial class ShaderInterface2
     }
 
     /// <summary>
-    /// Prepares a mesh-shader program's task or mesh stage (M23 A7) for the full tier: the GLSL 460 header with
+    /// Prepares a mesh-shader program's task or mesh stage for the full tier: the GLSL 460 header with
     /// <c>GL_EXT_mesh_shader</c>, <c>YETI_TASK</c> or <c>YETI_MESH</c>, <paramref name="defines"/>, the prelude (read-only
     /// storage, as graphics stages have) and the includes. The portable tier has no mesh shaders.
     /// </summary>
@@ -241,7 +238,7 @@ internal static partial class ShaderInterface2
     private static string Defines(string defines) => defines.Length == 0 || defines.EndsWith('\n') ? defines : defines + "\n";
 
     /// <summary>
-    /// Whether a full-tier program traces rays (M23b B1): its defines hold <c>#define YETI_RAY_QUERY 1</c>, which enables
+    /// Whether a full-tier program traces rays: its defines hold <c>#define YETI_RAY_QUERY 1</c>, which enables
     /// <c>GL_EXT_ray_query</c> and the <c>yetiPushTlas</c> helper. Needs <see cref="GpuFeatures2.RayQuery"/>; the
     /// portable tier has no ray queries.
     /// </summary>
@@ -249,7 +246,7 @@ internal static partial class ShaderInterface2
 
     /// <summary>
     /// The extension lines a ray-query program needs, right after the version and the interface's own extensions; a
-    /// fragment stage also gets <c>GL_EXT_demote_to_helper_invocation</c> (M23b B2: <c>demote</c> and
+    /// fragment stage also gets <c>GL_EXT_demote_to_helper_invocation</c> (<c>demote</c> and
     /// <c>helperInvocationEXT</c>, core in Vulkan 1.3), so a cut-out pixel stays in its quad for the derivatives that
     /// filter ray-traced shadows.
     /// </summary>
@@ -258,7 +255,7 @@ internal static partial class ShaderInterface2
         : "#extension GL_EXT_ray_query : require\n";
 
     /// <summary>
-    /// The ray-query helpers (M23b B1): <c>yetiPushTlas(word)</c> is the top level whose device address is in push words
+    /// The ray-query helpers: <c>yetiPushTlas(word)</c> is the top level whose device address is in push words
     /// <c>word</c> and <c>word + 1</c> (<see cref="IGpuDevice2.DeviceAddressOf(GpuAccelerationStructure)"/>; no descriptor:
     /// the address converts to the structure, <c>OpConvertUToAccelerationStructureKHR</c>).
     /// </summary>
@@ -332,7 +329,7 @@ internal static partial class ShaderInterface2
     public static string Prelude(ShaderTarget2 target, bool compute, int heapBuffers = 0)
     {
         var b = new StringBuilder(4096);
-        b.Append("// yeti.glsl: shader interface v2 (contract v2, D-077), generated by Yeti for the ")
+        b.Append("// yeti.glsl: shader interface v2 (contract v2), generated by Yeti for the ")
             .Append(target == ShaderTarget2.Full ? "full" : "portable").Append(" tier.\n");
         if (target == ShaderTarget2.Full) FullPrelude(b, compute);
         else PortablePrelude(b, compute, heapBuffers);
@@ -341,14 +338,14 @@ internal static partial class ShaderInterface2
     }
 
     /// <summary>
-    /// <c>yeti.glsl</c> for a task or mesh stage (M23 A7): the full tier's, without the frame block at set 1 (whose layout's
+    /// <c>yeti.glsl</c> for a task or mesh stage: the full tier's, without the frame block at set 1 (whose layout's
     /// stages are the vertex, fragment and compute ones; mesh programs read their per-draw data from records through the
     /// heap and push constants), so <c>yetiDepthParams</c> reads zeros there.
     /// </summary>
     private static string MeshPrelude()
     {
         var b = new StringBuilder(4096);
-        b.Append("// yeti.glsl: shader interface v2 (contract v2, D-077), generated by Yeti for the full tier's task and mesh stages.\n");
+        b.Append("// yeti.glsl: shader interface v2 (contract v2), generated by Yeti for the full tier's task and mesh stages.\n");
         FullPrelude(b, compute: false, frameBlock: false);
         b.Append("#define yetiDepthParams vec4(0.0)\n");
         b.Append(CommonPrelude);

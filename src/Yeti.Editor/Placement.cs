@@ -8,7 +8,7 @@ using Yeti.Transforms;
 namespace Yeti.Editor;
 
 /// <summary>
-/// Places prefabs by dragging a <c>.scene.json</c>/<c>.prefab.json</c> from the asset browser into the viewport (D-029),
+/// Places prefabs by dragging a <c>.scene.json</c>/<c>.prefab.json</c> from the asset browser into the viewport,
 /// and in 2D a texture as a <see cref="Sprite"/>. While the drag is over the viewport a ghost (the real instance, spawned
 /// with <see cref="Scenes.Scenes.Spawn(Scenes.SceneHandle, World, Entity)"/>) follows the cursor; leaving the viewport or cancelling deletes it, and
 /// dropping keeps it as one undo step and selects it.
@@ -20,12 +20,12 @@ namespace Yeti.Editor;
 /// when snapping is on (Ctrl inverts): in 3D on X and Z, keeping the surface height. Placement is off in a networked app.
 /// </para>
 /// <para>
-/// <b>Linked or flat (D-043):</b> a scene is placed as a <b>linked</b> instance (<see cref="SpawnOptions.Linked"/>: it
+/// <b>Linked or flat:</b> a scene is placed as a <b>linked</b> instance (<see cref="SpawnOptions.Linked"/>: it
 /// follows its source file, and its content is read-only here) when <see cref="EditorConfig.PlaceLinkedByDefault"/> is on
 /// (the default), and as a flat copy of its entities otherwise; holding Alt places the other kind. Either way the
 /// placed entities are <see cref="Authored"/>. A linked drop that would make the edited scene contain itself is refused
 /// and the chain is shown as an error. The editor keeps each placed scene loaded so its assets stay alive for the
-/// instances (D-022). A flat copy's <see cref="SceneSettings"/> is dropped, so placing a whole scene doesn't bring in a
+/// instances. A flat copy's <see cref="SceneSettings"/> is dropped, so placing a whole scene doesn't bring in a
 /// second set of settings; edit the scene's own in the Scene Settings panel.
 /// </para>
 /// </remarks>
@@ -52,9 +52,6 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
         Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".tga" or ".gif" or ".qoi";
 
     public static bool CanPlace(string path, bool is3D) => IsPrefab(path) || (!is3D && IsTexture(path));
-
-    /// <summary>The ghost while a drag is over the viewport, else the null entity.</summary>
-    public Entity Ghost => _ghost;
 
     /// <summary>Follows an asset drag from the browser. Call once per frame in edit view, before picking.</summary>
     public void Update(in CameraView view, bool is3D, bool overViewport)
@@ -206,25 +203,24 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
         e.TryGet<Transform3D>(out var t3) ? t3.Position.ToString() : e.TryGet<Transform2D>(out var t2) ? t2.Position.ToString() : "-";
 }
 
-/// <summary>Removes <see cref="SceneSettings"/> from placed and pasted entities (D-029: one set of settings per scene).</summary>
+/// <summary>Removes <see cref="SceneSettings"/> from placed and pasted entities (one set of settings per scene).</summary>
 internal static class SettingsStrip
 {
-    /// <summary>Removes it from <paramref name="entities"/>; logs one line if any had it. Returns how many.</summary>
-    public static int Strip(ReadOnlySpan<Entity> entities, string what, ILogger log)
+    /// <summary>Removes it from <paramref name="entities"/>; logs one line if any had it.</summary>
+    public static void Strip(ReadOnlySpan<Entity> entities, string what, ILogger log)
     {
-        var n = 0;
+        var any = false;
         foreach (var e in entities)
         {
             if (!e.IsAlive || !e.Has<SceneSettings>()) continue;
             e.Remove<SceneSettings>();
-            n++;
+            any = true;
         }
-        if (n > 0) Log(log, what);
-        return n;
+        if (any) Log(log, what);
     }
 
     /// <summary>Removes it from <paramref name="root"/> and its descendants; logs one line if any had it.</summary>
-    public static int StripTree(Entity root, string what, ILogger log)
+    public static void StripTree(Entity root, string what, ILogger log)
     {
         var found = new List<Entity>();
         var stack = new Stack<Entity>();
@@ -237,7 +233,7 @@ internal static class SettingsStrip
             var children = e.Children;
             for (var i = 0; i < children.Count; i++) stack.Push(children[i]);
         }
-        return Strip(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(found), what, log);
+        Strip(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(found), what, log);
     }
 
     private static void Log(ILogger log, string what) =>

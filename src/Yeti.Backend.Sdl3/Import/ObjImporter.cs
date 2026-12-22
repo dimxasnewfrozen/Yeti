@@ -3,7 +3,7 @@ using System.Text;
 namespace Yeti.Backend.Sdl3;
 
 /// <summary>
-/// OBJ/MTL import for the SDL3 backend (D-074): a port of the tinyobj_loader_c parser raylib 6.0 uses (with
+/// OBJ/MTL import for the SDL3 backend: a port of the tinyobj_loader_c parser raylib 6.0 uses (with
 /// <c>TINYOBJ_FLAG_TRIANGULATE</c>) and of raylib's <c>LoadOBJ</c>, so OBJ models split into the same meshes with the same
 /// vertices as on the raylib backend.
 /// </summary>
@@ -19,11 +19,13 @@ internal static class ObjImporter
 {
     private const int InvalidIndex = int.MinValue; // tinyobj's 0x80000000
 
+    /// <summary>One corner of a face: its position, texcoord and normal indices.</summary>
     private struct FaceIndex
     {
         public int V, Vt, Vn;
     }
 
+    /// <summary>A material of the MTL file.</summary>
     private sealed class ObjMaterial
     {
         public string? Name;

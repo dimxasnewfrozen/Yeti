@@ -1,6 +1,6 @@
 namespace Yeti.Net.Tests;
 
-/// <summary>An entity too large for one message is logged once and left out of snapshots, never thrown (M15).</summary>
+/// <summary>An entity too large for one message is logged once and left out of snapshots, never thrown.</summary>
 public class OversizedEntityTests
 {
     private static (SimNet Net, App Server, App Client, LogCapture Log) Setup(int maxReliable = 4096)

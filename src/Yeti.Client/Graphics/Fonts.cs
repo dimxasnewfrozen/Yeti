@@ -73,7 +73,7 @@ internal sealed class FontAsset
     public FontData? Data;
     public GpuTexture Texture;
 
-    /// <summary>The glyphs as text is laid out and drawn with (M19 S6), once the atlas is on the device.</summary>
+    /// <summary>The glyphs as text is laid out and drawn with, once the atlas is on the device.</summary>
     public FontGlyphs? Glyphs;
 }
 
@@ -83,22 +83,11 @@ internal sealed class FontAsset
 /// </summary>
 internal sealed class FontLoader(Window window, IAssetImporters importers) : IAssetLoader<FontAsset>
 {
-    public const int DefaultSize = FontOptions.DefaultSize;
     private const int Padding = 4; // raylib's FONT_TTF_DEFAULT_CHARS_PADDING
 
     private static readonly string[] FontExtensions = [".ttf", ".otf"];
 
     public IReadOnlyList<string> Extensions => []; // the query hides the extension; checked below
-
-    /// <summary>Splits <c>file?size=N</c> (and any other options) into the file and the size.</summary>
-    public static (string File, int Size) Split(string path)
-    {
-        var key = FontKey.Parse(path);
-        return (key.File, key.Size);
-    }
-
-    /// <summary>The canonical asset path for a file at a size, with the default glyphs and filter.</summary>
-    public static string Join(string file, int size) => FontKey.Join(file, new FontOptions { Size = size });
 
     public FontAsset LoadOnWorker(AssetLoadContext context)
     {
@@ -110,7 +99,7 @@ internal sealed class FontLoader(Window window, IAssetImporters importers) : IAs
         var bytes = context.ReadAllBytes(full);
         var codepoints = FontKey.Codepoints(key.Glyphs);
         // The importer's atlas is RGBA8 (255, 255, 255, coverage): the texels raylib's grey+alpha atlas sampled through
-        // its swizzle (the device has none, SDL3).
+        // its swizzle (the device contract has none).
         var data = importers.RasterizeFont(bytes, key.Size, codepoints, Padding)
             ?? throw new InvalidDataException($"Could not load font '{full}'.");
         return new FontAsset { BaseSize = key.Size, Filter = key.Filter, Data = data };

@@ -487,6 +487,7 @@ One renderer instead of three, for less code and simpler checks. Until then, M25
 - [ ] **1. Sound on SDL3:** raylib is the only thing that plays sound today (`RaylibAudio`). Replace it first: mixing, 3D sound, reverb and send buses, streaming, and the current file formats. A decoder library needs the human's approval (rule 8).
 - [ ] **2. Remove raylib:** the backend, its importers and tests, the OpenGL paths in the client, and GLSL 330 user shaders with their translator. `yeti-import` uses it too.
 - [ ] **3. Remove SDL3's drawing (to confirm with the human):** SDL3 stays for windows, input and sound. This ends experimental macOS support and PCs below native Vulkan's baseline, so a game needs a clear message when Vulkan 1.3 is missing. MoltenVK might bring macOS back later; untested.
+- [ ] **Leftovers the code pass found (2026-12-22), to remove here:** the old single-shadow-map uniforms, C# copies of shader maths that only their own tests use, and render-graph features nothing uses (transient `CreateBuffer`, `DepthReadOnly`, `IndependentDispatches`).
 - [ ] **4. Simplify what the fallbacks needed:** portable tiers, second shader seeds, per-backend goldens and CI jobs, and the backend guides.
 
 ## M27: Ready to ship (queued by the human, 2026-12-22)
@@ -503,8 +504,11 @@ One renderer instead of three, for less code and simpler checks. Until then, M25
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
 
 ## M24 follow-ups
-- [ ] **glTF interpolation is kept per bone, not per channel:** a bone with a LINEAR rotation and a STEP scale plays its rotation as STEP.
-- [ ] **`Renderer3D`'s draw sorts box their struct comparers** (`Span.Sort`), a small allocation per frame.
+- [ ] **Steam stats are lost when a send fails:** `SteamStats.Flush` clears its pending changes even when `StoreStats()` returns false. Fix before Steam moves out.
+- [ ] **JPG, TGA and HDR images:** the texture loader, asset browser and placement accept files Yeti can't decode. Add JPG support in M25 (most free textures use it) and refuse the rest clearly.
+- [ ] **A flaky allocation test:** `Raising_events_allocates_nothing_with_or_without_scripts` (Physics2D) failed once with 1,120 bytes.
+- [x] **glTF interpolation is kept per bone, not per channel:** a bone with a LINEAR rotation and a STEP scale plays its rotation as STEP.
+- [x] **`Renderer3D`'s draw sorts box their struct comparers** (`Span.Sort`), a small allocation per frame.
 
 ## M23b follow-ups
 - [ ] **Rare crash on exit (NVIDIA):** about 2 in 80 sample runs on 2026-12-22 ended with an access violation in `nvoglv64.dll_unloaded` (NVIDIA's GL/Vulkan driver), after the frame and screenshot were done. Both crashes were in Sandbox3D, at the same offset. A driver thread outlives the driver DLL.

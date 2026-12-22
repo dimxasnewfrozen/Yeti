@@ -3,15 +3,15 @@ using Yeti.Backend.Sdl3;
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// The native Vulkan backend (Windows and Linux): an SDL3 window and input with Yeti's own Vulkan 1.3 device. Opt in
-/// with <c>WindowConfig.Backend = VulkanBackend.Create()</c>.
+/// The native Vulkan backend (Windows and Linux): an SDL3 window and input with Yeti's own Vulkan 1.3 device. The
+/// default where the GPU meets its baseline; <c>WindowConfig.Backend = VulkanBackend.Create()</c> asks for it.
 /// </summary>
 /// <remarks>
 /// Needs a GPU and driver with Vulkan 1.3, descriptor indexing, buffer device addresses and <c>drawIndirectCount</c>
 /// (roughly NVIDIA Turing, AMD RDNA1, Intel Xe and newer). Below that, or without a Vulkan driver, the backend logs why
 /// and falls back to the SDL3 backend's device on the same window, so the game still runs. The Vulkan loader comes with
 /// the GPU driver and is not shipped. Audio, images, fonts, models and shaders work as on the SDL3 backend, and the
-/// engine renders the same images (it runs the SDL3 backend's compiled shaders), with GPU timings in the profiler. See
+/// engine renders the same images from the same shader sources, with GPU timings in the profiler. See
 /// the "Choosing a backend" guide.
 /// </remarks>
 public static class VulkanBackend

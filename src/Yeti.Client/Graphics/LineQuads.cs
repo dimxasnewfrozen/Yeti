@@ -4,10 +4,10 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// 1-pixel lines as thin triangles (M20): each segment becomes a parallelogram one pixel across its minor axis, so it
+/// 1-pixel lines as thin triangles: each segment becomes a parallelogram one pixel across its minor axis, so it
 /// covers one pixel per column of an x-major line (per row of a y-major one), as GL's diamond-exit line rule does.
 /// The batch draws lines this way on every backend, because GL and Vulkan rasterize line primitives by different rules
-/// (D-074) while triangles rasterize the same. The vertices come out in normalized device coordinates, to be drawn with
+/// while triangles rasterize the same. The vertices come out in normalized device coordinates, to be drawn with
 /// an identity matrix.
 /// </summary>
 internal static class LineQuads

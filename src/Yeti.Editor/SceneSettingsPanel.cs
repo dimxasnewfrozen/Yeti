@@ -71,7 +71,7 @@ internal sealed class SceneSettingsPanel : IEditorPanel
         gui.Separator();
         if (gui.FieldError is { } error) gui.LabelWrapped(error);
 
-        // Networked (D-025 net guard): settings are shared simulation state (gravity), so they are read-only here.
+        // Networked: settings are shared simulation state (gravity), so they are read-only here.
         var readOnly = context.IsNetworked || context.IsReadOnly(source);
         if (context.IsNetworked) gui.LabelDim("Networked: read-only.");
         gui.BeginDisabled(readOnly);

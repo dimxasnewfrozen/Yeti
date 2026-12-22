@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The world's wind (M24, D-078), a resource added by <see cref="Client.ClientPlugin"/>: the direction, strength and gusts
+/// The world's wind, a resource added by <see cref="Client.ClientPlugin"/>: the direction, strength and gusts
 /// that move every surface with a <see cref="WindResponse"/> (<see cref="Material.Wind"/>, <see cref="ModelRenderer.Wind"/>,
 /// <see cref="FoliagePrototype.Wind"/>). Hierarchical: a trunk sways from its base, branches bend and leaves flutter, and
 /// gusts (a scrolling noise) travel across the world along the wind. Change it at any time from the main thread.
@@ -89,7 +89,7 @@ public sealed class Wind
 }
 
 /// <summary>
-/// How a surface moves in the <see cref="Wind"/> (M24, D-078): the meters its trunk, branches and leaves move at
+/// How a surface moves in the <see cref="Wind"/>: the meters its trunk, branches and leaves move at
 /// <see cref="Wind.Strength"/> 1. All zero (the default) is no wind, so existing surfaces stay still.
 /// </summary>
 /// <remarks>
@@ -138,7 +138,7 @@ public struct WindResponse
 }
 
 /// <summary>
-/// The wind's draw-record values and the C# twin of yeti_wind.glsl (M24, D-078), for the renderer, tests and tools. Pure,
+/// The wind's draw-record values and the C# twin of yeti_wind.glsl, for the renderer, tests and tools. Pure,
 /// no allocation.
 /// </summary>
 internal static class WindMath

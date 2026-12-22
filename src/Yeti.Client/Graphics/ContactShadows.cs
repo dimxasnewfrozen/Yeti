@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Screen-space contact shadows for the sun (M24, D-078): every lit pixel marches a short ray towards the shadow-casting
+/// Screen-space contact shadows for the sun: every lit pixel marches a short ray towards the shadow-casting
 /// <see cref="DirectionalLight"/> through the camera's depth and darkens where something stands in the way. They resolve
 /// the small contacts the cascades (and ray-traced shadows' bias) miss: grass on the ground, a character's feet, a rock
 /// on the terrain. The result is combined with the cascaded or ray-traced shadow (the darker of the two), only for that

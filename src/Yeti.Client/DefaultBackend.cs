@@ -35,7 +35,7 @@ internal readonly record struct BackendChoice(string Name, string Reason, bool D
 }
 
 /// <summary>
-/// The engine's default client backend, the one factory everything that needs it goes through (M23b B0a, D-077 Q4):
+/// The engine's default client backend, the one factory everything that needs it goes through:
 /// <see cref="ClientPlugin"/> when <c>WindowConfig.Backend</c> is null, the CPU importers loaders use without a plugin
 /// (<c>GpuInterop.Importers</c>), and the backends <see cref="ClientBackends"/> registers.
 /// </summary>
@@ -60,9 +60,6 @@ internal static class DefaultBackend
 
     /// <summary>The default backend's name on this machine: <c>"vulkan"</c>, <c>"sdl3"</c> or <c>"raylib"</c> (probes once per process).</summary>
     public static string Name => Probed.Value.Name;
-
-    /// <summary>This machine's choice (probes once per process).</summary>
-    public static BackendChoice Choice => Probed.Value;
 
     /// <summary>
     /// The decision, pure: native Vulkan when a GPU meets its baseline (never on macOS); else SDL3 when its device can

@@ -73,12 +73,14 @@ public sealed partial class PhysicsWorld3D : IDisposable
     private bool[] _candidateHits = new bool[64];
     private readonly List<Entity> _overlapScratch = new();
 
+    /// <summary>The entity behind a body serial, kept after the body is gone so end events can still name it.</summary>
     private struct SerialEntry
     {
         public Entity Entity;
         public bool Live;
     }
 
+    /// <summary>A body and the components it was built from.</summary>
     private struct BodyRecord
     {
         public Entity Entity;
@@ -116,6 +118,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
     /// <summary>A shape built from a mesh asset, shared by every collider with the same mesh, revision, scale and kind.</summary>
     internal record struct MeshShapeKey(int AssetId, int Revision, Vector3 Scale, bool Hull);
 
+    /// <summary>A mesh or hull shape shared by the bodies that use it.</summary>
     private sealed class MeshShapeEntry
     {
         public TypedIndex Shape;
@@ -498,7 +501,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
 
         // 1a: character controllers.
         SyncControllers();
-        SyncTerrains(); // M18: terrain chunk colliders (PhysicsWorld3D.Terrain.cs)
+        SyncTerrains(); // terrain chunk colliders (PhysicsWorld3D.Terrain.cs)
 
         // 1b: destroy bodies whose entity is gone or lost a component.
         for (var i = _recordCount - 1; i >= 0; i--)
@@ -1101,16 +1104,12 @@ public sealed partial class PhysicsWorld3D : IDisposable
             if (next.ContainsKey(key) || _separated.Contains(key)
                 || !TryGetCollidable(p.SerialA, out var a) || !TryGetCollidable(p.SerialB, out var b))
                 continue;
-            // A rebuilt body keeps its serial but gets new Bepu handles; refresh them.
-            var pair = p;
-            pair.A = a;
-            pair.B = b;
             ref var ia = ref _state.Info[a];
             ref var ib = ref _state.Info[b];
             if ((ia.Category & ib.Mask) == 0 || (ib.Category & ia.Mask) == 0)
                 continue; // filtered out since
             if ((!IsAwake(a) && !IsAwake(b)) || (!p.Trigger && BoundsWithin(a, b, _state.StaySlop)))
-                next.Add(key, pair);
+                next.Add(key, p);
         }
         _separated.Clear();
 

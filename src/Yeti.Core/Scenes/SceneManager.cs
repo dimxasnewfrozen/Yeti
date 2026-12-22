@@ -65,7 +65,7 @@ public struct SceneMember : IComponent
 /// </summary>
 /// <remarks>
 /// A persistent entity that a scene spawned outlives that scene's instance, whose asset references are released when
-/// it is unloaded (D-022). Keep the assets it shows loaded elsewhere.
+/// it is unloaded. Keep the assets it shows loaded elsewhere.
 /// </remarks>
 public struct Persistent : ITag
 {
@@ -135,8 +135,10 @@ public readonly record struct SceneEvent(SceneEventKind Kind, SceneInstance Inst
 /// </remarks>
 public sealed class SceneManager
 {
+    /// <summary>Where a scene change is.</summary>
     private enum Stage { FadingOut, Loading, FadingIn }
 
+    /// <summary>A scene change that was asked for.</summary>
     private sealed class Request
     {
         public int Id;
@@ -148,6 +150,7 @@ public sealed class SceneManager
         public bool Cancelled;
     }
 
+    /// <summary>A scene instance in the world.</summary>
     private sealed class Loaded
     {
         public int Id;

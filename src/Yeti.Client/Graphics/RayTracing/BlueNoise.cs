@@ -1,7 +1,7 @@
 namespace Yeti.Graphics;
 
 /// <summary>
-/// A tileable blue-noise rank map (M23b B2), built deterministically by Ulichney's void-and-cluster method: every value
+/// A tileable blue-noise rank map, built deterministically by Ulichney's void-and-cluster method: every value
 /// 0..size²-1 appears once, and pixels of nearby ranks lie far apart, so thresholding or offsetting it gives even,
 /// clump-free sample patterns. The ray-traced effects read it as a 64×64 RGBA8 texture whose four channels are the map at
 /// four toroidal offsets (decorrelated sequences), and step it each frame by the R2 sequence (spatiotemporal blue noise).

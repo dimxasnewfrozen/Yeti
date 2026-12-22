@@ -3,7 +3,7 @@ using System.Reflection;
 namespace Yeti.Testing;
 
 /// <summary>
-/// Finds public API surface that mentions third-party types (D-012/D-013: Yeti is an SDK). Linked into each test
+/// Finds public API surface that mentions third-party types (Yeti is an SDK). Linked into each test
 /// project that checks an engine assembly.
 /// </summary>
 /// <remarks>
@@ -19,13 +19,13 @@ internal static class SdkBoundary
          "SDL3", "Glslang", "Vortice", "SharpGLTF", "BCnEncoder", "CommunityToolkit"];
 
     /// <summary>
-    /// The only projects that may reference the Raylib-cs package (D-073, M19 S11): the raylib backend and its parity
+    /// The only projects that may reference the Raylib-cs package: the raylib backend and its parity
     /// tests. The SDL3 backend reaches raylib's audio and decoders only through its <c>Yeti.Backend.Raylib</c> project
-    /// reference (D-074). The same rule as <c>tools/check-sdk-boundary.ps1</c>.
+    /// reference. The same rule as <c>tools/check-sdk-boundary.ps1</c>.
     /// </summary>
     public static readonly string[] RaylibAllowed = ["Yeti.Backend.Raylib.csproj", "Yeti.Backend.Raylib.Tests.csproj"];
 
-    /// <summary>The SDL3 backend's libraries (D-074): SDL3, glslang, SPIRV-Cross and SharpGLTF, with their native packages.</summary>
+    /// <summary>The SDL3 backend's libraries: SDL3, glslang, SPIRV-Cross and SharpGLTF, with their native packages.</summary>
     public static readonly string[] Sdl3Packages =
         ["SDL3-CS", "SDL3-CS.Windows", "SDL3-CS.Linux", "SDL3-CS.MacOS", "Glslang.NET", "Vortice.SpirvCross", "Vortice.SPIRV", "SharpGLTF.Core"];
 
@@ -48,10 +48,10 @@ internal static class SdkBoundary
             .Where(f => !(f.EndsWith(": SharpGLTF.Core", StringComparison.Ordinal) && SharpGltfAlsoAllowed.Any(a => f.Contains(a, StringComparison.Ordinal))))
             .ToList();
 
-    /// <summary>Test projects that may reference SharpGLTF.Core besides the SDL3 backend: the FBX converter's tests (M21, D-075).</summary>
+    /// <summary>Test projects that may reference SharpGLTF.Core besides the SDL3 backend: the FBX converter's tests.</summary>
     public static readonly string[] SharpGltfAlsoAllowed = ["Yeti.Import.Tests.csproj"];
 
-    /// <summary>The native Vulkan backend's libraries (D-077): the Vulkan binding and the memory allocator.</summary>
+    /// <summary>The native Vulkan backend's libraries: the Vulkan binding and the memory allocator.</summary>
     public static readonly string[] VulkanPackages = ["Vortice.Vulkan", "Vortice.VulkanMemoryAllocator"];
 
     /// <summary>
@@ -63,7 +63,7 @@ internal static class SdkBoundary
     /// <summary>Every project that references one of <see cref="VulkanPackages"/> but isn't in <see cref="VulkanAllowed"/>, as "path: package".</summary>
     public static List<string> FindVulkanReferences(string root) => FindPackageReferences(root, VulkanPackages, VulkanAllowed);
 
-    /// <summary>The build-time texture encoder and its dependency (D-075 A1).</summary>
+    /// <summary>The build-time texture encoder and its dependency.</summary>
     public static readonly string[] ImportPackages = ["BCnEncoder.Net", "CommunityToolkit.HighPerformance"];
 
     /// <summary>The only projects that may reference <see cref="ImportPackages"/>: Yeti.Import and its tests.</summary>

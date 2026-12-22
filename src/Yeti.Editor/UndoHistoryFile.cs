@@ -5,7 +5,7 @@ using Yeti.Scenes;
 namespace Yeti.Editor;
 
 /// <summary>
-/// Carries the selection and the undo/redo history across Rebuild &amp; Reload (D-045), which restarts the editor
+/// Carries the selection and the undo/redo history across Rebuild &amp; Reload, which restarts the editor
 /// process. Entities are written as their stable <see cref="Authored.Id"/>s, which the session snapshot keeps; component
 /// values go into a small scene (one entity per value, <see cref="SceneSaveOptions.Session"/>), so they are written the
 /// way scenes write them.
@@ -120,6 +120,7 @@ internal static class UndoHistoryFile
 
     // ------------------------------------------------------------------ data
 
+    /// <summary>The file's contents. Component values are entities of an embedded scene (<c>Values</c>), named by index.</summary>
     internal sealed class HistoryData
     {
         public int Version { get; set; } = UndoHistoryFile.Version;
@@ -134,6 +135,7 @@ internal static class UndoHistoryFile
         public string? Values { get; set; }
     }
 
+    /// <summary>One command; which fields are used depends on <c>Kind</c>.</summary>
     internal sealed class CommandData
     {
         public string Kind { get; set; } = "";
@@ -149,6 +151,7 @@ internal static class UndoHistoryFile
         public List<CommandData>? Children { get; set; }
     }
 
+    /// <summary>One entity's values in a command that changed several.</summary>
     internal sealed class ItemData
     {
         public int Entity { get; set; }
@@ -158,6 +161,7 @@ internal static class UndoHistoryFile
 
     // ------------------------------------------------------------------ encode
 
+    /// <summary>Turns the undo stack into <see cref="HistoryData"/>.</summary>
     private sealed class Writer(UndoStack undo, Dictionary<int, Entity> byId)
     {
         private readonly Dictionary<Entity, int> _ids = Invert(byId);
@@ -259,6 +263,7 @@ internal static class UndoHistoryFile
 
     // ------------------------------------------------------------------ decode
 
+    /// <summary>Rebuilds commands from <see cref="HistoryData"/>; one whose entities are gone is dropped.</summary>
     private sealed class Reader(Dictionary<int, Entity> entities)
     {
         public readonly Dictionary<int, Entity> Entities = entities;

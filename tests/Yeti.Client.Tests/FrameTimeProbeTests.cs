@@ -2,7 +2,7 @@ using Yeti.Graphics;
 
 namespace Yeti.Client.Tests;
 
-/// <summary>M22 S9 (D-076 D4): the A/B frame-time probe, driven by an injected clock (frame times passed in), no GPU.</summary>
+/// <summary>The A/B frame-time probe, driven by an injected clock (frame times passed in), no GPU.</summary>
 public class FrameTimeProbeTests
 {
     private static FrameTimeProbeSettings Small(int settle = 3, int window = 5, int discard = 2, int pairs = 4) =>

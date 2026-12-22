@@ -61,6 +61,7 @@ internal static class TiledLoader
             ConvertProperties(map.Properties), tileLayers.ToArray(), objectLayers.ToArray(), tilesets);
     }
 
+    /// <summary>The map being converted: its tilesets, and which tileset each global tile id belongs to.</summary>
     private sealed record Context(DT.Map Map, Tileset[] Tilesets, int[] ByGid, string Path);
 
     /// <summary>Gives DotTiled the map and its tilesets from the asset server's file provider.</summary>

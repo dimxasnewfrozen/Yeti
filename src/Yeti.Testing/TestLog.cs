@@ -69,6 +69,7 @@ public sealed class TestLog
         lock (_lock) _entries.Add(entry);
     }
 
+    /// <summary>Sends an app's log messages to a <see cref="TestLog"/>.</summary>
     internal sealed class Provider(TestLog log, bool echo) : ILoggerProvider
     {
         public ILogger CreateLogger(string categoryName) => new Logger(log, categoryName, echo);
@@ -76,6 +77,7 @@ public sealed class TestLog
         public void Dispose() { }
     }
 
+    /// <summary>Records one category's messages, and echoes them to the console if asked.</summary>
     private sealed class Logger(TestLog log, string category, bool echo) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;

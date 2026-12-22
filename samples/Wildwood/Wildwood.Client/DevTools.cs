@@ -94,7 +94,7 @@ internal static class DevTools
 }
 
 /// <summary>
-/// The A/B cost probe (<see cref="FrameTimeProbe"/>, D-076 D4, D-077 D9) on one feature: v-sync off, 120 frames to settle,
+/// The A/B cost probe (<see cref="FrameTimeProbe"/>) on one feature: v-sync off, 120 frames to settle,
 /// then six off/on pairs of 60-frame windows. On native Vulkan it is the GPU time of the feature's passes, its fallback's
 /// and the camera pass where part of the cost sits there; elsewhere the whole frame's time. The panel's Measure row
 /// starts it; <c>--measure F</c> starts it here, logs the result and exits.

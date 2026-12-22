@@ -155,6 +155,7 @@ public readonly record struct DecalHandle
 /// </remarks>
 public sealed class Decals
 {
+    /// <summary>A spawned decal.</summary>
     internal struct Entry
     {
         public Matrix4x4 World;

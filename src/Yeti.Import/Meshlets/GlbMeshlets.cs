@@ -8,7 +8,7 @@ using System.Text.Json.Nodes;
 namespace Yeti.Import.Meshlets;
 
 /// <summary>
-/// The meshlet stream in Yeti's processed model format (D-077 A7): a GLB with the root extension <c>YETI_meshlets</c>,
+/// The meshlet stream in Yeti's processed model format: a GLB with the root extension <c>YETI_meshlets</c>,
 /// listed in <c>extensionsUsed</c> but not required, so every glTF reader still loads the model and readers that know it
 /// draw the meshlets. Version 1:
 /// <code>
@@ -55,6 +55,8 @@ internal static class GlbMeshlets
         }
     }
 
+    // Builds each triangle primitive's meshlets, appends them to a copy of the BIN chunk as new buffer views, and points at
+    // them from the root's extension. The file's own data isn't touched, so other glTF readers still load it.
     private static byte[]? Embed(JsonObject root, byte[] bin, MeshletOptions options, ICollection<string>? warnings, out string note)
     {
         if (root["extensions"] is JsonObject existing && existing.ContainsKey(Extension))

@@ -7,7 +7,7 @@ using Yeti.Input;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S1 (D-073): backend selection through <see cref="WindowConfig.Backend"/>, and the platform seam: the null
+/// Backend selection through <see cref="WindowConfig.Backend"/>, and the platform seam: the null
 /// backend runs a real <see cref="ClientPlugin"/> app headlessly through <see cref="ClientRunner"/>.
 /// </summary>
 public class BackendSeamTests
@@ -18,7 +18,7 @@ public class BackendSeamTests
         var app = new App();
         app.AddPlugin(new ClientPlugin()); // building opens no window and starts no SDL
 
-        // M23b B0a (D-077 Q4): native Vulkan, else SDL3, else raylib, as this machine allows (never native on macOS).
+        // Native Vulkan, else SDL3, else raylib, as this machine allows (never native on macOS).
         var platform = app.Resources.Get<IPlatform>();
         Assert.Contains(platform.Name, new[] { "vulkan", "sdl3", "raylib" });
         if (OperatingSystem.IsMacOS()) Assert.NotEqual("vulkan", platform.Name);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Docker end to end (M14, the M13 priorities), on Linux with a Docker daemon (CI's `docker` job):
+# Docker end to end, on Linux with a Docker daemon (CI's `docker` job):
 #   1. the Dockerfile that publish writes next to a Linux server (the Bounce sample), built from the published folder;
 #   2. deploy/Dockerfile, which builds the same server from source.
 # Each image is run, must run as a non-root user, and must exit cleanly (exit code 0, logged shutdown) on `docker stop`

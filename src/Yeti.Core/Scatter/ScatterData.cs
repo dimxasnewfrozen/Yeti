@@ -153,12 +153,6 @@ public sealed class ScatterChunk
         Changed();
     }
 
-    internal void Clear()
-    {
-        Count = 0;
-        Changed();
-    }
-
     private void Changed()
     {
         Version++;

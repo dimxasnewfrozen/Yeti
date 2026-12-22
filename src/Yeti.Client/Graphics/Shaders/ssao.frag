@@ -4,14 +4,14 @@
 // Yeti SSAO: screen-space ambient occlusion from the scene depth. Positions are rebuilt from depth, the normal from the
 // depth's slope (the smaller of the two one-sided differences, so edges don't smear), and a kernel of hemisphere
 // samples, turned by a 4x4 noise tile, is tested against the depth. Writes the visibility (1 = open) to red.
-// The occlusion fades out (M20) where fog covers the surface (occlusion darkens the surface's own light, not the fog
+// The occlusion fades out where fog covers the surface (occlusion darkens the surface's own light, not the fog
 // in front of it), where one step of the depth buffer is no longer small next to the radius, and where the radius
 // spans only a few pixels (far away the depth can't resolve the radius: the test turns into stripes, seams and noise
 // that follow the depth's rounding).
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (BatchInterface2)
 #else
 uniform sampler2D texture0;   // the scene depth
 uniform sampler2D noiseTex;   // 4x4 random rotations in xy
@@ -36,14 +36,14 @@ vec3 viewPosAt(vec2 uv, float d)
     vec2 ndc = (uv - viewRect.xy) / viewRect.zw * 2.0 - 1.0;
     vec4 p = invProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
 #ifdef YETI_V2
-    // w is 1 / distance, 0 on the sky with the infinite far plane (M23b B5c part 3): clamped, the sky is 10,000 km away.
+    // w is 1 / distance, 0 on the sky with the infinite far plane: clamped, the sky is 10,000 km away.
     return p.xyz / max(p.w, 1e-7);
 #else
     return p.xyz / p.w;
 #endif
 }
 
-// The depth texel under uv (M20). At half resolution every occlusion pixel's centre falls exactly on the edge between
+// The depth texel under uv. At half resolution every occlusion pixel's centre falls exactly on the edge between
 // two depth texels, where nearest sampling picks either one depending on the last bit of rounding: banding, and a
 // different picture per GPU API. The quarter-texel shift moves the choice away from the edge. Clamped to the texture:
 // texelFetch outside it is undefined (the image's first and last columns and rows reach one texel past it).

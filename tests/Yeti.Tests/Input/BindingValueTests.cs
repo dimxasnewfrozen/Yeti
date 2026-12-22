@@ -5,7 +5,7 @@ using Yeti.Testing;
 
 namespace Yeti.Tests.Input;
 
-/// <summary>M21 SR1: bindings as public values, defaults, conflicts, the saved diff and keyed settings.</summary>
+/// <summary>Bindings as public values, defaults, conflicts, the saved diff and keyed settings.</summary>
 public class BindingValueTests
 {
     private static InputActions Actions(out InputAction jump, out InputAction move)

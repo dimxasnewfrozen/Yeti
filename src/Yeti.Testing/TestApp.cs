@@ -53,7 +53,7 @@ public sealed record TestAppOptions
 }
 
 /// <summary>
-/// A headless <see cref="App"/> for tests (D-043: gameplay tests without the editor): deterministic fixed steps and no
+/// A headless <see cref="App"/> for tests (gameplay tests without the editor): deterministic fixed steps and no
 /// wall clock, a seeded <see cref="Random"/>, in-memory asset files and saves, simulated input, and helpers to load
 /// scenes, find entities and assert. Works with any test framework; failed assertions throw
 /// <see cref="TestAssertionException"/>.

@@ -7,7 +7,7 @@ using Yeti.Terrains;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M22 S7 (D-076): foliage layers without a GPU. The placement rules (seeded stratified jitter, density map, terrain
+/// Foliage layers without a GPU. The placement rules (seeded stratified jitter, density map, terrain
 /// layer, height and slope), the ring of tiles, the wind and interaction math, the settings and quality tiers, the
 /// GL fallback, and the GPU path's compute passes, Hi-Z build and indirect draws on the <see cref="RecordingDevice"/>,
 /// validated against the SDL3 rules.

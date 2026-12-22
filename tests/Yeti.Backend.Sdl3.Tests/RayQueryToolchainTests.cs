@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M23b B1 (D-077): ray-query programs through the native toolchain with no GPU. The self-test's kernel and the debug
+/// Ray-query programs through the native toolchain with no GPU. The self-test's kernel and the debug
 /// view's kernel compile as GL_EXT_ray_query to SPIR-V 1.6, pass SPIRV-Tools' validator for Vulkan 1.3 (as
 /// <see cref="NativeSpirvValidationTests"/> runs it), declare the RayQueryKHR capability, and reach the top level through
 /// its device address (OpConvertUToAccelerationStructureKHR: no descriptor); a program without the define has none of it.

@@ -19,7 +19,7 @@ public class InputActionTests
     [Fact]
     public void Key_drives_button_pressed_held_released()
     {
-        // Migrated to Yeti.Testing (M14): TestInput writes the devices after BeginFrame, like a backend.
+        // Migrated to Yeti.Testing: TestInput writes the devices after BeginFrame, like a backend.
         using var test = TestApp.Create();
         var jump = test.Get<InputActions>().Button("jump").Bind(Key.Space);
 

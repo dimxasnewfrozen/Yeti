@@ -7,7 +7,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The frame's ray-traced effects (M23b B2, D-077; <see cref="RayTracedShadows"/>, <see cref="RayTracedAmbientOcclusion"/>,
+/// The frame's ray-traced effects (<see cref="RayTracedShadows"/>, <see cref="RayTracedAmbientOcclusion"/>,
 /// <see cref="RayTracedReflections"/>): decides once per frame which run (<see cref="RayTracedEffectPolicy"/>), owns the
 /// blue-noise texture and the compute kernels, and keeps each camera's occlusion history. The renderer asks it for a
 /// camera's shadow constants (<see cref="ShadowView"/>), the post-processor for the occlusion (<see cref="TraceOcclusion"/>)
@@ -71,9 +71,6 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
     /// <summary>The settings.</summary>
     public RayTracing Settings => settings;
 
-    /// <summary>The scene the effects trace.</summary>
-    public RayTracingScene Scene => scene;
-
     /// <summary>Whether ray-traced shadows run this frame.</summary>
     public bool Shadows { get; private set; }
 
@@ -83,14 +80,8 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
     /// <summary>Whether ray-traced reflections run this frame (for cameras with screen-space reflections).</summary>
     public bool Reflections { get; private set; }
 
-    /// <summary>Whether ray-traced global illumination runs this frame (M23b B3a: the probe volume updates and lit surfaces sample it).</summary>
+    /// <summary>Whether ray-traced global illumination runs this frame (the probe volume updates and lit surfaces sample it).</summary>
     public bool GlobalIllumination { get; private set; }
-
-    /// <summary>The blue-noise texture (tests), made when an effect first runs.</summary>
-    internal GpuTexture Noise => _noise;
-
-    /// <summary>Kernel dispatches recorded this frame (tests).</summary>
-    internal int Dispatches { get; private set; }
 
     /// <summary>
     /// Decides the frame's effects (after the scene's <see cref="RayTracingScene.Update"/>): each wanted one runs where the
@@ -98,7 +89,6 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
     /// </summary>
     public void BeginFrame()
     {
-        Dispatches = 0;
         var device = GpuInterop.HasDevice ? GpuInterop.Device as IGpuDevice2 : null;
         var supported = DeviceSupports(GpuInterop.HasDevice ? GpuInterop.Device : null);
         settings.Supported = supported;
@@ -180,6 +170,7 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
 
     // ------------------------------------------------------------------ ambient occlusion
 
+    /// <summary>The occlusion kernel's parameter block, byte for byte as the shader declares it.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct OcclusionParams
     {
@@ -270,6 +261,7 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
 
     // ------------------------------------------------------------------ reflections
 
+    /// <summary>The reflection kernel's parameter block, byte for byte as the shader declares it.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct ReflectParams
     {
@@ -280,6 +272,7 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
         public Vector4 Frame, ToSun, SunColor, AmbientUp, AmbientDown;
     }
 
+    /// <summary>The reflection resolve's parameter block, byte for byte as the shader declares it.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct ResolveParams
     {
@@ -378,7 +371,6 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
         list.PushConstants(MemoryMarshal.AsBytes(_push.AsSpan()));
         cmd.BindComputePipeline(kernel.Pipeline);
         cmd.Dispatch(groupsX, groupsY);
-        Dispatches++;
         _ = device;
     }
 
@@ -442,13 +434,4 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
         _noise = default;
         _device = null;
     }
-
-    /// <summary>A camera's occlusion history state for tests: valid, the frame it last traced.</summary>
-    internal (bool Valid, long LastFrame)? OcclusionStateOf(int camera) => _states.TryGetValue(camera, out var s) ? (s.Valid, s.LastFrame) : null;
-
-    /// <summary>An <c>ivec4</c>.</summary>
-    private readonly record struct Int4(int X, int Y, int Z, int W);
-
-    /// <summary>A <c>uvec4</c>.</summary>
-    private readonly record struct UInt4(uint X, uint Y, uint Z, uint W);
 }

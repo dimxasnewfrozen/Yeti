@@ -1,7 +1,7 @@
 namespace Yeti.Net.Tests;
 
 /// <summary>
-/// <see cref="NetClientConfig.ConnectTimeout"/> (M15): over a transport that accepts at once (loopback), a session
+/// <see cref="NetClientConfig.ConnectTimeout"/>: over a transport that accepts at once (loopback), a session
 /// that never completes doesn't leave the client in Connecting forever.
 /// </summary>
 public class ConnectTimeoutTests

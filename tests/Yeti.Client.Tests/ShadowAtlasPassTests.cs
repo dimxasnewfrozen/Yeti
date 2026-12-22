@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S7b (D-073): shadow atlases on the device, recorded without a GPU. An atlas is one depth-only render pass that
+/// Shadow atlases on the device, recorded without a GPU. An atlas is one depth-only render pass that
 /// clears it (load op, no <c>ClearRect</c>); every tile (cascade, spot light, point light face) is a viewport in that
 /// pass, drawn with depth pipelines (no colour writes, no blending, back faces culled: an atlas is never flipped) and
 /// the light camera's unflipped matrices; casters raylib still draws end the section, and the next device draw reopens

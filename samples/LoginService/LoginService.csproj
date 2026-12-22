@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <!--
-    Demo login service (D-024): checks a username/password and returns a connect token for the game servers.
+    Demo login service: checks a username/password and returns a connect token for the game servers.
     ASP.NET Core is part of the .NET shared framework (Microsoft.AspNetCore.App, MIT): no NuGet packages.
   -->
   <PropertyGroup>

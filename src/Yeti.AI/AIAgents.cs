@@ -131,6 +131,7 @@ public sealed class AIAgents
     private static readonly Action<ILogger, string, string, Exception?> LogInvalid =
         LoggerMessage.Define<string, string>(LogLevel.Error, new EventId(10, "AIAssetInvalid"), "AI asset {Path} can't run: {Errors}");
 
+    /// <summary>One agent's running state: its context, and the tree and brain instances built from the assets it named last.</summary>
     internal sealed class AgentState(Entity entity, AIContext context)
     {
         public Entity Entity = entity;

@@ -14,7 +14,7 @@ namespace Yeti.Graphics;
 /// </summary>
 /// <remarks>
 /// raylib 6.0's raymath sums each product left to right (its optional SSE path, off by default, does too), and C# float
-/// arithmetic doesn't contract into FMA, so these give the same bits (the goldens of M19 S7a proved it against raylib's
+/// arithmetic doesn't contract into FMA, so these give the same bits (golden images proved it against raylib's
 /// own <c>DrawMesh</c>).
 /// </remarks>
 internal static class RaylibMath
@@ -118,7 +118,7 @@ internal static class RaylibMath
 }
 
 /// <summary>
-/// One camera's view for drawing (M19 S7a): replaces rlgl's matrix stack. The matrices are in raylib's order, as the
+/// One camera's view for drawing: replaces rlgl's matrix stack. The matrices are in raylib's order, as the
 /// stack held them (<see cref="RaylibMath.Load"/>), and the projection is already flipped for an off-screen target on
 /// a backend that flips (<see cref="GpuConventions.OffscreenFlipY"/>), which reverses the winding: 3D then culls front
 /// faces (<see cref="Cull"/>).
@@ -131,9 +131,6 @@ internal readonly struct ViewState
     /// <summary>The projection (raylib order, flipped off-screen where the backend flips): <c>matProjection</c>.</summary>
     public readonly Matrix4x4 Projection;
 
-    /// <summary>Whether the target is drawn like an off-screen one (a render target, a post-processing buffer, or the native backend's window).</summary>
-    public readonly bool Offscreen;
-
     /// <summary>Whether the projection is Y-flipped (off-screen on a backend that flips), so the winding is reversed.</summary>
     public readonly bool FlipY;
 
@@ -143,11 +140,10 @@ internal readonly struct ViewState
     /// <summary>The scissor (the viewport) for a camera that doesn't cover its whole target; null otherwise.</summary>
     public readonly RectI? Scissor;
 
-    private ViewState(in Matrix4x4 view, in Matrix4x4 projection, bool offscreen, bool flipY, RectI viewport, RectI? scissor)
+    private ViewState(in Matrix4x4 view, in Matrix4x4 projection, bool flipY, RectI viewport, RectI? scissor)
     {
         View = view;
         Projection = projection;
-        Offscreen = offscreen;
         FlipY = flipY;
         Viewport = viewport;
         Scissor = scissor;
@@ -163,17 +159,17 @@ internal readonly struct ViewState
     public static ViewState Create(in Matrix4x4 view, in Matrix4x4 projection, bool offscreen, in GpuConventions conventions, RectI viewport, RectI? scissor)
     {
         var flip = offscreen && conventions.OffscreenFlipY;
-        return new ViewState(RaylibMath.Load(view), RaylibMath.Load(flip ? Flipped(projection) : projection), offscreen, flip, viewport, scissor);
+        return new ViewState(RaylibMath.Load(view), RaylibMath.Load(flip ? Flipped(projection) : projection), flip, viewport, scissor);
     }
 
     /// <summary>
-    /// A shadow tile's view (M19 S7b): the light camera's System.Numerics <paramref name="view"/> and GL-clip-space
+    /// A shadow tile's view: the light camera's System.Numerics <paramref name="view"/> and GL-clip-space
     /// <paramref name="projection"/> drawing into <paramref name="tile"/> of a shadow atlas. An atlas is never flipped on
     /// any backend: the lit shaders read it through <c>yetiNdcToUv</c>, which each backend defines for the images it
     /// renders. So it culls back faces, and the depth range (and with it the bias values) stays GL's.
     /// </summary>
     public static ViewState Shadow(in Matrix4x4 view, in Matrix4x4 projection, RectI tile) =>
-        new(RaylibMath.Load(view), RaylibMath.Load(projection), offscreen: true, flipY: false, tile, null);
+        new(RaylibMath.Load(view), RaylibMath.Load(projection), flipY: false, tile, null);
 
     /// <summary>A projection with Y flipped (row 0 at the top), as <see cref="RenderSurface.Projection"/> flips it.</summary>
     public static Matrix4x4 Flipped(in Matrix4x4 projection)
@@ -188,7 +184,7 @@ internal readonly struct ViewState
 }
 
 /// <summary>
-/// Mesh drawing on the GPU device (M19 S7a, D-073): replaces raylib's <c>DrawMesh</c> and the instanced draw. A 3D
+/// Mesh drawing on the GPU device: replaces raylib's <c>DrawMesh</c> and the instanced draw. A 3D
 /// camera draws into its target in render passes (<see cref="BeginCamera"/>: load, then a scissored <c>ClearRect</c>
 /// of its viewport), and mesh draws inside them bind a pipeline keyed by shader, vertex layout and culling, the mesh's streams,
 /// its 16- or 32-bit indices, the material's textures, and push the uniforms raylib's <c>DrawMesh</c> set through
@@ -202,7 +198,7 @@ internal readonly struct ViewState
 /// the camera's world-space stages draw inside the open section (<see cref="EnsureSection"/>, <see cref="Batch2D"/>
 /// with an external pass). A section ends when another pass needs the target (<see cref="EndSection"/>: a copy of the
 /// depth for decals, a game hook's own 2D section). The view, culling and shadow maps stay for the whole camera.</para>
-/// <para><b>Shadow atlases (S7b).</b> <see cref="BeginDepthTarget"/> opens a depth-only "camera" on an atlas: its
+/// <para><b>Shadow atlases.</b> <see cref="BeginDepthTarget"/> opens a depth-only "camera" on an atlas: its
 /// first section clears the depth, and each tile is a viewport (<see cref="SetView"/>) in the same pass, with depth
 /// pipelines (no colour, no blending). Every caster kind draws there (terrain, scatter, LOD, impostors, mesh
 /// particles, skinned models).</para>
@@ -225,14 +221,14 @@ internal sealed partial class MeshDraw
 
     /// <summary>
     /// The maps the instanced draw binds: the albedo (0), the <see cref="MaterialUniforms"/> textures (1..4) and the
-    /// PBR maps (1..5, M22 S2: emission on 5).
+    /// PBR maps (1..5: emission on 5).
     /// </summary>
     public const int InstancedMaps = 6;
 
     private IGpuDevice? _device;
     private ICommandList? _cmd;
     private bool _inCamera, _inSection, _depthOnly;
-    // M22 S4: the camera's G-buffer-lite targets (motion vectors and surface), the pending motion of the next draws,
+    // The camera's G-buffer-lite targets (motion vectors and surface), the pending motion of the next draws,
     // last frame's bones and last frame's reflections.
     private bool _gbuffer, _motion;
     private int _motionView = -1, _previousSlot = -1, _previousBoneOffset = -1;
@@ -249,24 +245,24 @@ internal sealed partial class MeshDraw
     private readonly TextureBinding[] _bindings = new TextureBinding[16];
     private readonly BufferSlice[] _slices = new BufferSlice[VertexLayout.MaxStreams];
 
-    /// <summary>The coverage modes of cut-out surfaces (M24 A1, lit.frag's <c>yetiCoverage</c>; <see cref="CoverageMode"/>).</summary>
+    /// <summary>The coverage modes of cut-out surfaces (lit.frag's <c>yetiCoverage</c>; <see cref="CoverageMode"/>).</summary>
     public const int CoverageAlphaTest = 0, CoverageAlphaToCoverage = 1, CoverageDither = 2;
 
     /// <summary>
-    /// Whether cameras smooth cut-out edges and thin foliage (M24 A1, <see cref="Lighting.AntiAliasCutouts"/>), read at
+    /// Whether cameras smooth cut-out edges and thin foliage (<see cref="Lighting.AntiAliasCutouts"/>), read at
     /// <see cref="BeginCamera"/>. On by default.
     /// </summary>
     public bool AntiAliasCutouts { get; set; } = true;
 
     /// <summary>
-    /// How the open camera's v2 draws treat cut-out surfaces (M24 A1): <see cref="CoverageAlphaToCoverage"/> into the
+    /// How the open camera's v2 draws treat cut-out surfaces: <see cref="CoverageAlphaToCoverage"/> into the
     /// multisampled window, <see cref="CoverageDither"/> on a camera whose temporal anti-aliasing runs this frame and
     /// averages the dither (<see cref="GBufferTargets.Temporal"/>), else <see cref="CoverageAlphaTest"/>; always the alpha test with <see cref="AntiAliasCutouts"/> off.
     /// </summary>
     public int CoverageMode { get; private set; }
 
     /// <summary>
-    /// The open camera's pixels per meter at 1 m along the view (M24 A1, distance-aware blade width): half the viewport's
+    /// The open camera's pixels per meter at 1 m along the view (distance-aware blade width): half the viewport's
     /// height times the projection's vertical scale; negated for an orthographic projection (no division by depth).
     /// </summary>
     public float PixelScale { get; private set; }
@@ -295,7 +291,7 @@ internal sealed partial class MeshDraw
     /// open frame.
     /// </summary>
     /// <remarks>
-    /// M22 S4: with <paramref name="gbuffer"/> active (an off-screen camera whose post stack runs temporal
+    /// With <paramref name="gbuffer"/> active (an off-screen camera whose post stack runs temporal
     /// anti-aliasing or screen-space reflections), every section also attaches the motion-vector and surface targets
     /// (colour attachments 1 and 2, cleared to zero by the first section) and lit draws push their previous transform.
     /// </remarks>
@@ -335,13 +331,13 @@ internal sealed partial class MeshDraw
             : _gbuffer && gbuffer.Temporal ? CoverageDither : CoverageAlphaTest;
         var p = view.Projection;
         PixelScale = view.Viewport.Height * 0.5f * MathF.Abs(p.M22) * (p.M34 != 0f ? 1f : -1f);
-        TakeCameraShadingRate(color.IsNull); // M23b B4: the camera's rate image on every section
-        BeginV2(cmd, color.IsNull, target.Height, gbuffer.DitherPhase); // M23 A6c
-        BeginOcclusion(device, cmd, color.IsNull ? default : depth); // M23b B0 (not the window's own depth)
+        TakeCameraShadingRate(color.IsNull); // the camera's rate image on every section
+        BeginV2(cmd, color.IsNull, target.Height, gbuffer.DitherPhase);
+        BeginOcclusion(device, cmd, color.IsNull ? default : depth); // not the window's own depth
         if (targetClear is { } whole)
         {
             // The first drawing on the target (a post-processing scene buffer, a render target's first camera this
-            // frame, M19 S8) clears all of it, colour and depth, as the first section's load operation.
+            // frame) clears all of it, colour and depth, as the first section's load operation.
             var load = _pass;
             _pass = load with
             {
@@ -360,7 +356,7 @@ internal sealed partial class MeshDraw
     }
 
     /// <summary>
-    /// Starts drawing into the depth-only target <paramref name="depth"/> (a shadow atlas, M19 S7b) with
+    /// Starts drawing into the depth-only target <paramref name="depth"/> (a shadow atlas) with
     /// <paramref name="view"/>: opens its first section, a render pass that clears the depth to 1 (later sections load
     /// it). Draws use depth pipelines (<see cref="Pipeline"/>) and bind no shadow maps. Change tiles with
     /// <see cref="SetView"/>; end with <see cref="EndCamera"/>. False (nothing recorded) when the device has no open frame.
@@ -378,8 +374,8 @@ internal sealed partial class MeshDraw
         _view = view;
         _inCamera = true;
         _shadowMap = _localShadowMap = default;
-        BeginV2(cmd, onWindow: false, device.Describe(depth).Height); // M23 A6c
-        _occlusionView = null; // M23b B0: atlases draw meshlets in one pass
+        BeginV2(cmd, onWindow: false, device.Describe(depth).Height);
+        _occlusionView = null; // atlases draw meshlets in one pass
         _late.Clear();
         _culled.Clear();
         OcclusionKey = -1;
@@ -392,7 +388,7 @@ internal sealed partial class MeshDraw
 
     /// <summary>
     /// Changes the open camera's view: the matrices for the draws that follow, and the viewport and scissor, set now if
-    /// a section is open (else when the next one opens). For the tiles of a shadow atlas or an impostor bake (S7d), all in
+    /// a section is open (else when the next one opens). For the tiles of a shadow atlas or an impostor bake, all in
     /// one pass.
     /// </summary>
     public void SetView(in ViewState view)
@@ -430,12 +426,12 @@ internal sealed partial class MeshDraw
         cmd.SetViewport(_view.Viewport);
         cmd.SetScissor(_view.Scissor);
         _inSection = true;
-        _v2Declared = false; // M23 A6c: each section declares the heap resources its v2 draws read
-        _occlusionDeclared = false; // M23b B0: and the meshlet visibility
+        _v2Declared = false; // each section declares the heap resources its v2 draws read
+        _occlusionDeclared = false; // and the meshlet visibility
         _passView = null; // and starts with no view constants
         if (!_depthOnly && !_clusterCells.IsNull)
         {
-            // M22 S5: every yeti_lighting program on a storage device reads the light clusters (placeholders when the
+            // Every yeti_lighting program on a storage device reads the light clusters (placeholders when the
             // view isn't clustered); storage bindings last for the pass.
             _clusterBindings[0] = StorageBinding.Of(ClusteredLights.SlotLights, _clusterLights);
             _clusterBindings[1] = StorageBinding.Of(ClusteredLights.SlotCells, _clusterCells);
@@ -443,12 +439,12 @@ internal sealed partial class MeshDraw
             cmd.BindStorage(_clusterBindings);
         }
         if (!_depthOnly && !_fogHeader.IsNull) BindFog(cmd);
-        ReapplyDrawShadingRate(); // M23b B4
+        ReapplyDrawShadingRate();
     }
 
     private void BindFog(ICommandList cmd)
     {
-        // M22 S8: every yeti_fog.glsl program on a device with 3D storage reads the fog's header and volume
+        // Every yeti_fog.glsl program on a device with 3D storage reads the fog's header and volume
         // (placeholders when the view has none).
         _fogBindings[0] = StorageBinding.Of(FroxelFog.SlotHeader, _fogHeader);
         _fogBindings[1] = StorageBinding.Of(FroxelFog.SlotVolume, _fogVolume);
@@ -470,7 +466,7 @@ internal sealed partial class MeshDraw
     public void EndCamera()
     {
         if (!_inCamera) return;
-        FinishOcclusion(); // M23b B0: meshlet draws still waiting for their late pass
+        FinishOcclusion(); // meshlet draws still waiting for their late pass
         _occlusionView = null;
         EndSection();
         _inCamera = false;
@@ -479,20 +475,20 @@ internal sealed partial class MeshDraw
         _motionView = -1;
         _ssr = _motionData = default;
         _shadowMap = _localShadowMap = default;
-        _rtShadows = _rtGi = false; // M23b B2, B3a: each camera sets its own
+        _rtShadows = _rtGi = false; // each camera sets its own
         _rt = default;
         _gi = default;
-        _contact = false; // M24 A4
+        _contact = false;
         _contactView = default;
         _rtStamp = 0;
-        EndCameraShadingRate(); // M23b B4
+        EndCameraShadingRate();
     }
 
-    /// <summary>Whether the open camera writes motion vectors and the reflections' surface (M22 S4).</summary>
+    /// <summary>Whether the open camera writes motion vectors and the reflections' surface.</summary>
     public bool GBuffer => _inCamera && _gbuffer;
 
     /// <summary>
-    /// The pending motion (M22 S4): the lit draws until <see cref="EndMotion"/> read last frame's transform from
+    /// The pending motion: the lit draws until <see cref="EndMotion"/> read last frame's transform from
     /// <paramref name="previousSlot"/> in the motion data (<see cref="MotionVectors.Track"/>; -1: it didn't move), and
     /// skinned ones last frame's bones from <paramref name="previousBoneOffset"/> in <see cref="PreviousBones"/> (-1:
     /// this frame's). Without it a draw moves with the camera only. Ignored unless the camera writes motion vectors.
@@ -511,7 +507,7 @@ internal sealed partial class MeshDraw
         _previousSlot = _previousBoneOffset = -1;
     }
 
-    /// <summary>The motion uniform (<c>yetiMotion</c>, yeti_vertex.glsl) of the next draw (M22 S4): the camera's view, the pending motion.</summary>
+    /// <summary>The motion uniform (<c>yetiMotion</c>, yeti_vertex.glsl) of the next draw: the camera's view, the pending motion.</summary>
     private void SetMotion(ref UniformWriter w, in MeshUniformMembers u, bool skinned)
     {
         if (u.Motion < 0) return;
@@ -523,7 +519,7 @@ internal sealed partial class MeshDraw
         w.Set(u.Motion, _motionView, _motion ? _previousSlot : -1, _motion && skinned && !_previousBones.IsNull ? _previousBoneOffset : -1, 0);
     }
 
-    /// <summary>Last frame's bone texture (unit <see cref="TextureUnits.PreviousBones"/>, M22 S4), bound while the camera writes motion vectors.</summary>
+    /// <summary>Last frame's bone texture (unit <see cref="TextureUnits.PreviousBones"/>), bound while the camera writes motion vectors.</summary>
     public GpuTexture PreviousBones
     {
         get => _previousBones;
@@ -534,7 +530,7 @@ internal sealed partial class MeshDraw
         }
     }
 
-    /// <summary>Last frame's screen-space reflections (unit <see cref="TextureUnits.Ssr"/>, M22 S4) for the open camera, or default for none.</summary>
+    /// <summary>Last frame's screen-space reflections (unit <see cref="TextureUnits.Ssr"/>) for the open camera, or default for none.</summary>
     public void SetReflections(GpuTexture reflections)
     {
         if (reflections != _ssr) CameraChangedV2();
@@ -549,7 +545,7 @@ internal sealed partial class MeshDraw
         _localShadowMap = local;
     }
 
-    /// <summary>The image-based lighting atlas the lit shaders sample (unit 12, M22 S2), or default for none. Kept until changed.</summary>
+    /// <summary>The image-based lighting atlas the lit shaders sample (unit 12), or default for none. Kept until changed.</summary>
     public void SetIbl(GpuTexture atlas)
     {
         if (atlas != _ibl) CameraChangedV2();
@@ -560,7 +556,7 @@ internal sealed partial class MeshDraw
     public GpuTexture Ibl => _ibl;
 
     /// <summary>
-    /// The light cluster buffers (M22 S5, <see cref="ClusteredLights"/>) every camera section binds read-only at storage
+    /// The light cluster buffers (<see cref="ClusteredLights"/>) every camera section binds read-only at storage
     /// slots 13, 14 and 15, or default for none (devices without storage buffers). Kept until changed; a section already
     /// open binds them now.
     /// </summary>
@@ -577,7 +573,7 @@ internal sealed partial class MeshDraw
     }
 
     /// <summary>
-    /// The volumetric fog's view header and integrated volume (M22 S8, <see cref="FroxelFog"/>) every camera section binds
+    /// The volumetric fog's view header and integrated volume (<see cref="FroxelFog"/>) every camera section binds
     /// read-only at storage buffer and texture slot 12, or default for none (devices without 3D storage textures). Kept
     /// until changed; a section already open binds them now.
     /// </summary>
@@ -630,7 +626,7 @@ internal sealed partial class MeshDraw
     /// Draws <paramref name="mesh"/> once with <paramref name="program"/> at <paramref name="transform"/> (raylib
     /// order), tinted <paramref name="albedo"/> (<c>colDiffuse</c>), with <paramref name="textures"/> bound. With
     /// <paramref name="skinned"/> the mesh's bone stream (<see cref="MeshGpu.Bones"/>) is bound too, for a skinned
-    /// program (S7c; the caller binds the bone texture and sets its offset). Needs <see cref="Active"/>.
+    /// program (the caller binds the bone texture and sets its offset). Needs <see cref="Active"/>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void Draw(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
@@ -638,7 +634,7 @@ internal sealed partial class MeshDraw
         DrawWith(mesh, program, transform, albedo, textures, Pipeline(program.Handle, mesh.LayoutFor(false, skinned), twoSided), skinned);
 
     /// <summary>
-    /// <see cref="Draw"/> with the depth state and culling given (M19 S7d, decals: no depth test, inner faces).
+    /// <see cref="Draw"/> with the depth state and culling given (decals: no depth test, inner faces).
     /// </summary>
     public void DrawWithState(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, DepthState depth,
         CullMode cull) =>
@@ -650,21 +646,21 @@ internal sealed partial class MeshDraw
     {
         if (UsesV2(program, out var twin))
         {
-            // M23b B0: a static mesh with meshlets on a GPU without mesh shaders: queued for the compute fallback.
+            // A static mesh with meshlets on a GPU without mesh shaders: queued for the compute fallback.
             if (!skinned && UsesCulled(twin, mesh, pipeline, albedo, out var culled))
             {
                 QueueCulledV2(twin, program, mesh, culled, pipeline, transform, albedo, textures, default, 0);
                 DeviceDraws++;
                 return;
             }
-            // M23 A7: a static mesh with meshlets, through the twin's mesh-shader variant (culled per meshlet on the GPU).
+            // A static mesh with meshlets, through the twin's mesh-shader variant (culled per meshlet on the GPU).
             if (!skinned && UsesMeshlets(twin, mesh, pipeline, albedo, out var meshlets))
             {
                 DrawMeshletsV2(twin, program, meshlets, pipeline, transform, albedo, textures, default, 0);
                 DeviceDraws++;
                 return;
             }
-            // M23 A6c: the program's v2 twin, its values in a draw record (no uniform push, no texture bindings).
+            // The program's v2 twin, its values in a draw record (no uniform push, no texture bindings).
             var v2 = BeginV2Draw(twin, program, mesh, pipeline, transform, albedo, textures, skinned, instanced: false, out _);
             if (mesh.IndexCount > 0) v2.DrawIndexed(mesh.IndexCount);
             else v2.Draw(mesh.VertexCount);
@@ -682,7 +678,7 @@ internal sealed partial class MeshDraw
         w.Set(u.Normal, normal);
         w.Set(u.Mvp, mvp);
         w.Set(u.Instancing, 0);
-        SetMotion(ref w, u, skinned); // M22 S4
+        SetMotion(ref w, u, skinned);
         cmd.PushUniforms(w.Done());
         if (mesh.IndexCount > 0) cmd.DrawIndexed(mesh.IndexCount);
         else cmd.Draw(mesh.VertexCount);
@@ -695,7 +691,7 @@ internal sealed partial class MeshDraw
     /// The instances go into one slice of the transient ring; at most <paramref name="maxPerDraw"/> are drawn per call,
     /// the later calls starting at <c>firstInstance</c>. <paramref name="albedo"/> is <c>colDiffuse</c> (the tints
     /// multiply it in the shader). With <paramref name="skinned"/> the mesh's bone stream is bound before the instance
-    /// stream, and each instance reads its bones from <see cref="InstanceData.BoneOffset"/> (S7c). Returns the draw
+    /// stream, and each instance reads its bones from <see cref="InstanceData.BoneOffset"/>. Returns the draw
     /// calls made. Needs <see cref="Active"/>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
@@ -719,7 +715,7 @@ internal sealed partial class MeshDraw
         w.Set(u.Model, Matrix4x4.Identity);
         w.Set(u.Normal, Matrix4x4.Identity);
         w.Set(u.Instancing, 1);
-        SetMotion(ref w, u, false); // M22 S4: the camera's motion (instances carry no last transform)
+        SetMotion(ref w, u, false); // the camera's motion (instances carry no last transform)
         cmd.PushUniforms(w.Done());
 
         var max = Math.Max(1, maxPerDraw);
@@ -740,8 +736,8 @@ internal sealed partial class MeshDraw
     }
 
     /// <summary>
-    /// Draws <paramref name="mesh"/> instanced with the instance count, and the instances, written on the GPU (M22 S7,
-    /// GPU foliage): <paramref name="instances"/> is the per-instance stream (<see cref="InstanceData"/>, a buffer with
+    /// Draws <paramref name="mesh"/> instanced with the instance count, and the instances, written on the GPU
+    /// (GPU foliage): <paramref name="instances"/> is the per-instance stream (<see cref="InstanceData"/>, a buffer with
     /// <see cref="BufferUsage.Vertex"/>), <paramref name="args"/> one draw's indirect arguments (indexed when the mesh
     /// has indices; <see cref="IndirectArgs"/>, firstInstance 0). Otherwise as <see cref="DrawInstanced"/>. Returns the
     /// draw calls made (1). Needs <see cref="Active"/>.
@@ -749,7 +745,7 @@ internal sealed partial class MeshDraw
     public int DrawInstancedIndirect(MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
         BufferSlice instances, BufferSlice args)
     {
-        if (UsesV2(program, out var twin)) return DrawInstancedIndirectV2(twin, mesh, program, albedo, textures, twoSided, instances, args); // M23b B5a
+        if (UsesV2(program, out var twin)) return DrawInstancedIndirectV2(twin, mesh, program, albedo, textures, twoSided, instances, args);
         var cmd = Begin(Pipeline(program.Handle, mesh.LayoutFor(true, false), twoSided), mesh, textures, false, out var streams);
         _slices[0] = instances;
         cmd.BindVertexBuffers(streams, _slices.AsSpan(0, 1));
@@ -763,7 +759,7 @@ internal sealed partial class MeshDraw
         w.Set(u.Model, Matrix4x4.Identity);
         w.Set(u.Normal, Matrix4x4.Identity);
         w.Set(u.Instancing, 1);
-        SetMotion(ref w, u, false); // M22 S4: GPU foliage, its wind's motion on top of the camera's
+        SetMotion(ref w, u, false); // GPU foliage, its wind's motion on top of the camera's
         cmd.PushUniforms(w.Done());
         if (mesh.IndexCount > 0) cmd.DrawIndexedIndirect(args);
         else cmd.DrawIndirect(args);
@@ -776,7 +772,7 @@ internal sealed partial class MeshDraw
     }
 
     /// <summary>
-    /// For geometry that isn't a <see cref="MeshGpu"/> (terrain chunks, M19 S7d): opens a section if needed, binds
+    /// For geometry that isn't a <see cref="MeshGpu"/> (terrain chunks): opens a section if needed, binds
     /// <paramref name="pipeline"/> (see <see cref="Pipeline"/>), <paramref name="streams"/> from slot 0, the indices and
     /// the textures (with the camera's shadow atlases), and returns the command list for the caller's uniform pushes and
     /// draws. Count the draws with <see cref="CountDraws"/>. Needs <see cref="Active"/>.
@@ -801,7 +797,7 @@ internal sealed partial class MeshDraw
     private void BindTextures(ICommandList cmd, ReadOnlySpan<TextureBinding> textures)
     {
         var n = 0;
-        var own = 0; // the units the draw binds itself (M22 S4: the optional ones below never replace them)
+        var own = 0; // the units the draw binds itself (the optional ones below never replace them)
         foreach (var t in textures)
         {
             _bindings[n++] = t;
@@ -837,7 +833,7 @@ internal sealed partial class MeshDraw
 
 /// <summary>
 /// A program's member indices for the uniforms a mesh draw sets (as raylib's <c>shader.locs</c> named them, plus the
-/// previous model matrix and first bone of M22 S4's motion vectors); -1 where it has none.
+/// previous model matrix and first bone for motion vectors); -1 where it has none.
 /// </summary>
 internal readonly record struct MeshUniformMembers(int Mvp, int Model, int Normal, int View, int Projection, int ColDiffuse, int Instancing,
     int Motion = -1)
@@ -850,12 +846,13 @@ internal readonly record struct MeshUniformMembers(int Mvp, int Model, int Norma
 }
 
 /// <summary>
-/// A camera's G-buffer-lite targets (M22 S4, D-076; SDL3): the motion vectors (<see cref="TextureFormat.Rg16F"/>) and the
-/// surface the screen-space reflections read (<see cref="TextureFormat.Rgba16F"/>: octahedral normal, roughness, a
-/// reflective flag), attached next to the scene colour while the camera draws (<see cref="MeshDraw.BeginCamera"/>);
-/// and the camera's motion data: its first texel in <paramref name="MotionData"/> (<see cref="MotionVectors.AddView"/>).
-/// <paramref name="DitherPhase"/> moves the v2 draws' screen-door dithers (<see cref="TemporalMath.DitherPhase"/>, M24 A6b); 0 keeps them still.
-/// <paramref name="Temporal"/>: temporal anti-aliasing resolves the camera this frame, not only reflections.
+/// A camera's G-buffer-lite targets (on devices with compute): the motion vectors (<see cref="TextureFormat.Rg16F"/>)
+/// and the surface the screen-space reflections read (<see cref="TextureFormat.Rgba16F"/>: octahedral normal,
+/// roughness, a reflective flag), attached next to the scene colour while the camera draws
+/// (<see cref="MeshDraw.BeginCamera"/>); and the camera's motion data: its first texel in <paramref name="MotionData"/>
+/// (<see cref="MotionVectors.AddView"/>). <paramref name="DitherPhase"/> moves the v2 draws' screen-door dithers
+/// (<see cref="TemporalMath.DitherPhase"/>); 0 keeps them still. <paramref name="Temporal"/>: temporal anti-aliasing
+/// resolves the camera this frame, not only reflections.
 /// </summary>
 internal readonly record struct GBufferTargets(GpuTexture Velocity, GpuTexture Surface, int MotionView = -1, GpuTexture MotionData = default, int DitherPhase = 0,
     bool Temporal = false)

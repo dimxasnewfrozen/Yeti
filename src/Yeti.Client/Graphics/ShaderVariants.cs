@@ -2,7 +2,8 @@ namespace Yeti.Graphics;
 
 /// <summary>
 /// The compile flags of a shader variant (docs/design/backend-abstraction.md 3.1 item 4): together with the source
-/// asset and the frozen light-limit defines they are the compile key. M20 stores one SPIR-V blob per key.
+/// asset and the frozen light-limit defines they are the compile key. The SDL3 and Vulkan caches store one SPIR-V blob
+/// per key.
 /// </summary>
 [Flags]
 internal enum ShaderVariant

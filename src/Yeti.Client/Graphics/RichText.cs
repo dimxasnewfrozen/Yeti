@@ -188,7 +188,7 @@ public sealed class RichText
     {
         ArgumentNullException.ThrowIfNull(markup);
         var sb = new StringBuilder(markup.Length);
-        var r = new RichReader(this, markup, default, 20f, 1f, true);
+        var r = new RichReader(this, markup, default, 20f, 1f);
         while (r.Next(out var t))
         {
             if (t.Kind == RichTokenKind.Newline) sb.Append('\n');
@@ -238,7 +238,7 @@ public sealed class RichText
         var metrics = Metrics();
         var b = _batch ?? throw new InvalidOperationException("This RichText can't draw: it has no 2D batch.");
         var left = visible; // glyphs, icons and line breaks still to draw (UiText.MaxVisibleCharacters); the layout is the whole text's
-        var r = new RichReader(this, text, color, size, unitScale, true);
+        var r = new RichReader(this, text, color, size, unitScale);
         var y = origin.Y;
         while (RichLayout.NextLine(metrics, ref r, maxWidth, font, out var line))
         {
@@ -389,9 +389,6 @@ internal sealed class FontGlyphMetrics(Fonts fonts, RichText rich) : IRichMetric
         return _glyphs.Advance(codePoint, size);
     }
 
-    /// <summary>Forgets the cached native font (a font was reloaded or unloaded).</summary>
-    public void Invalidate() => _fontId = -1;
-
     public float Spacing(Font font, float size) => Fonts.Spacing(font, size);
 
     public float IconAspect(in RichTextIcon icon)
@@ -404,8 +401,10 @@ internal sealed class FontGlyphMetrics(Fonts fonts, RichText rich) : IRichMetric
     }
 }
 
+/// <summary>What a token of rich text is.</summary>
 internal enum RichTokenKind : byte { Glyph, Icon, Newline }
 
+/// <summary>The markup tags.</summary>
 internal enum RichTagKind : byte { None, Bold, Italic, Color, Size, Link }
 
 /// <summary>The style in effect at a point of rich text.</summary>
@@ -423,11 +422,11 @@ internal struct RichToken
     public RichTokenKind Kind;
     public int CodePoint;
     public int Index;      // source index of the item's first char
-    public int Length;     // source chars of the item
     public RichStyle Style;
     public RichTextIcon Icon;
 }
 
+/// <summary>The open tags with the style each one replaced, innermost last.</summary>
 [InlineArray(RichReader.MaxDepth)]
 internal struct RichStack
 {
@@ -445,7 +444,6 @@ internal struct RichReader
 
     private readonly RichText _rich;
     private readonly string _s;
-    private readonly bool _markup;
     private readonly float _unitScale;
     private readonly byte _baseAlpha;
     private int _pos;
@@ -454,21 +452,16 @@ internal struct RichReader
 
     public RichStyle Style;
 
-    public RichReader(RichText rich, string text, Color color, float size, float unitScale, bool markup)
+    public RichReader(RichText rich, string text, Color color, float size, float unitScale)
     {
         _rich = rich;
         _s = text;
-        _markup = markup;
         _unitScale = unitScale > 0 ? unitScale : 1f;
         _baseAlpha = color.A;
         Style = new RichStyle { Color = color, Size = size };
     }
 
-    public readonly int Position => _pos;
-
     public readonly RichText Rich => _rich;
-
-    public readonly string Source => _s;
 
     /// <summary>Whether, after skipping tags, the next item is part of the same link as the current style (for continuous underlines).</summary>
     public readonly bool PeekLinkContinues(int lineEnd)
@@ -484,11 +477,11 @@ internal struct RichReader
         while (_pos < s.Length)
         {
             var c = s[_pos];
-            if (c == '<' && _markup)
+            if (c == '<')
             {
                 if (_pos + 1 < s.Length && s[_pos + 1] == '<')
                 {
-                    token = new RichToken { Kind = RichTokenKind.Glyph, CodePoint = '<', Index = _pos, Length = 2, Style = Style };
+                    token = new RichToken { Kind = RichTokenKind.Glyph, CodePoint = '<', Index = _pos, Style = Style };
                     _pos += 2;
                     return true;
                 }
@@ -500,7 +493,6 @@ internal struct RichReader
                     {
                         token = iconToken;
                         token.Index = at;
-                        token.Length = end + 1 - at;
                         return true;
                     }
                     continue;
@@ -508,7 +500,7 @@ internal struct RichReader
             }
             if (c == '\n')
             {
-                token = new RichToken { Kind = RichTokenKind.Newline, CodePoint = '\n', Index = _pos, Length = 1, Style = Style };
+                token = new RichToken { Kind = RichTokenKind.Newline, CodePoint = '\n', Index = _pos, Style = Style };
                 _pos++;
                 return true;
             }
@@ -520,7 +512,7 @@ internal struct RichReader
                 _pos += 2;
             }
             else _pos++;
-            token = new RichToken { Kind = RichTokenKind.Glyph, CodePoint = cp, Index = start, Length = _pos - start, Style = Style };
+            token = new RichToken { Kind = RichTokenKind.Glyph, CodePoint = cp, Index = start, Style = Style };
             return true;
         }
         token = default;
@@ -715,7 +707,7 @@ internal static class RichLayout
     public static Vector2 Measure(RichText rich, IRichMetrics m, string text, Font font, float size, float unitScale, float maxWidth)
     {
         if (text.Length == 0 || !(size > 0)) return Vector2.Zero;
-        var r = new RichReader(rich, text, Color.White, size, unitScale, true);
+        var r = new RichReader(rich, text, Color.White, size, unitScale);
         float w = 0, h = 0;
         while (NextLine(m, ref r, maxWidth, font, out var line))
         {

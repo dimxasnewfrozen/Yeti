@@ -83,9 +83,6 @@ internal sealed class BehaviourTreePanel : IEditorPanel
 
     public string Title => WindowTitle;
 
-    /// <summary>The open document (tests and tools).</summary>
-    internal BehaviourTreeDocument? Document => _doc;
-
     private float S => _gui.UiScale;
     private float Z => _zoom * S;
 

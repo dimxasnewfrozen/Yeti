@@ -2,10 +2,10 @@
 
 // Yeti built-in lit shader (vertex). Attribute and matrix names are raylib's defaults, so DrawMesh binds them; the
 // instancing attributes, model/normal matrices and the skinning hook come from yeti_vertex.glsl.
-#define YETI_MOTION_OUTPUTS 1 // M22 S4 (with YETI_GBUFFER): the motion vector and reflection inputs of lit.frag
+#define YETI_MOTION_OUTPUTS 1 // with YETI_GBUFFER: the motion vector and reflection inputs of lit.frag
 #include "yeti_vertex.glsl"
 #ifdef YETI_V2
-#include "yeti_wind.glsl" // M24 A3: hierarchical wind (the draw's yetiWindResponse; zero for ordinary meshes)
+#include "yeti_wind.glsl" // hierarchical wind (the draw's yetiWindResponse; zero for ordinary meshes)
 #endif
 
 in vec3 vertexPosition;
@@ -34,7 +34,7 @@ void main()
     mat4 model = yetiModelMatrix();
     vec4 world = model * vec4(position, 1.0);
 #ifdef YETI_V2
-    // M24 A3 (D-078): the wind moves the vertex in the world, from the object's origin; last frame's wind goes into the
+    // The wind moves the vertex in the world, from the object's origin; last frame's wind goes into the
     // motion vector below. The clip position then comes from the world position.
     vec3 ywNow = vec3(0.0), ywBefore = vec3(0.0);
     bool ywOn = yetiWindOn();
@@ -75,6 +75,6 @@ void main()
 #ifdef YETI_V2
     ywPrevious += ywBefore;
 #endif
-    yetiWriteMotion(world.xyz, ywPrevious); // M22 S4: last frame's position
+    yetiWriteMotion(world.xyz, ywPrevious); // last frame's position
 #endif
 }

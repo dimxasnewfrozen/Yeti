@@ -1,5 +1,5 @@
 #version 450
-// Volumetric fog (M22 S8, D-076), pass 1 "inject", once per camera: one thread per froxel evaluates the fog at its sample
+// Volumetric fog, pass 1 "inject", once per camera: one thread per froxel evaluates the fog at its sample
 // point: the global height fog (exponential above the base height, thinned and thickened by drifting 3D noise) plus
 // every FogVolume (a box or sphere with a soft edge), and writes the scattering coefficient and extinction (material) and
 // the emitted light (emissive). FroxelFog.cs records it; FroxelMath.cs is the CPU reference of the height fog.
@@ -19,7 +19,7 @@ struct FogVolumeRecord
 };
 
 #ifdef YETI_V2
-// M23b B5a: the v2 kernel (KernelTwin): the volumes through the heap at their v1 slot, the images likewise.
+// The v2 kernel (KernelTwin): the volumes through the heap at their v1 slot, the images likewise.
 layout(set = 0, binding = 3, std430) readonly buffer YetiFogVolumesHeap { FogVolumeRecord volumes[]; } yetiFogVolumesHeap[];
 #define volumes (yetiFogVolumesHeap[yetiDraw.yetiBuffers[0]].volumes)
 #define material yetiFogImage3D(0)

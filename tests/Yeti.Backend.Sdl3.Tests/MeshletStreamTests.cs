@@ -9,9 +9,9 @@ using Yeti.Tests.Shared;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// D-077 A7: the model format's meshlet stream round-trips. <c>Yeti.Import</c>'s meshlet processor writes
+/// The model format's meshlet stream round-trips. <c>Yeti.Import</c>'s meshlet processor writes
 /// <c>YETI_meshlets</c> into a GLB; the glTF importer (the SDL3 and native backends') attaches it to the loaded meshes,
-/// moved by the node's baked world matrix. Models without the stream (every file before A7) load as before, and a stream
+/// moved by the node's baked world matrix. Models without the stream load without meshlets, and a stream
 /// that doesn't match its primitive is ignored with a warning.
 /// </summary>
 public sealed class MeshletStreamTests : IDisposable

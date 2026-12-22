@@ -7,7 +7,7 @@ using static Yeti.Physics3D.Tests.Kit3D;
 
 namespace Yeti.Physics3D.Tests;
 
-/// <summary>M18 phase B: surface materials on colliders and terrain layers (<see cref="PhysicsWorld3D.SurfaceAt"/>), and the sphere cast.</summary>
+/// <summary>Surface materials on colliders and terrain layers (<see cref="PhysicsWorld3D.SurfaceAt"/>), and the sphere cast.</summary>
 public class SurfaceQueryTests
 {
     private static readonly SurfaceMaterial Grass = new(1), Rock = new(2), Wood = new(3);

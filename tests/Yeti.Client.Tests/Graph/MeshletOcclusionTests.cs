@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23b B0 (D-077): two-pass Hi-Z occlusion of meshlet draws as recorded, with no GPU. A camera with an occlusion key
+/// Two-pass Hi-Z occlusion of meshlet draws as recorded, with no GPU. A camera with an occlusion key
 /// draws its meshlet draws as early passes; <see cref="MeshDraw.FinishOcclusion"/> ends the section, builds the Hi-Z
 /// pyramid (one compute pass per level, from the camera's depth) and replays them as late passes in a new section, with
 /// the pyramid's levels and the visibility buffer in their push words. The graph orders it: the pyramid's levels written
@@ -219,7 +219,7 @@ public class MeshletOcclusionTests
                 Assert.EndsWith($"max {count * 2}", indirect[1], StringComparison.Ordinal); // two instances
                 // Each draw's push words for the kernel: early then late, with the commands' words after the counts.
                 var pushes = Pushes(s);
-                var cull = pushes; // the atlas draws on the classic path, which pushes nothing (M23b B0a)
+                var cull = pushes; // the atlas draws on the classic path, which pushes nothing
                 Assert.Equal(4, cull.Count);
                 Assert.Equal(MeshDraw.MeshletEarly, cull[0][4] & (MeshDraw.MeshletEarly | MeshDraw.MeshletLate));
                 Assert.Equal(MeshDraw.MeshletLate, cull[2][4] & (MeshDraw.MeshletEarly | MeshDraw.MeshletLate));

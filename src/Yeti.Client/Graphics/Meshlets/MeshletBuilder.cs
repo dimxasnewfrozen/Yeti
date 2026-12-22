@@ -4,7 +4,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The load-time meshlet builder (M23 A7, D-077 A7 addendum): for a mesh without the model's <c>YETI_meshlets</c> stream
+/// The load-time meshlet builder: for a mesh without the model's <c>YETI_meshlets</c> stream
 /// (an older or unimported file, a generated mesh), the renderer cuts the index buffer into meshlets in index order
 /// (meshoptimizer's "scan" builder: a meshlet ends when the next triangle would exceed the vertex or triangle limit) and
 /// computes meshoptimizer's bounds: a bounding sphere and the normal cone in the sphere form of the test. Simpler than the

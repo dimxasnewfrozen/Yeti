@@ -1,6 +1,6 @@
 // The shape functions are ported line for line from raylib 6.0's rmodels.c (DrawLine3D, DrawCube, DrawCubeWires,
 // DrawSphereEx, DrawSphereWires, DrawGrid) and rlgl.h (rlColor3f), so that Yeti's 3D immediate drawing produces the same
-// vertices as raylib's (D-073, M19 S7d). Altered from the original: translated to C#, drawing into Yeti's batch.
+// vertices as raylib's. Altered from the original: translated to C#, drawing into Yeti's batch.
 //
 // Copyright (c) 2013-2026 Ramon Santamaria (@raysan5). zlib/libpng license:
 //   This software is provided "as-is", without any express or implied warranty. In no event will the authors be held
@@ -38,7 +38,7 @@ internal readonly record struct Batch3DTarget(RenderPassDesc Pass, RectI Viewpor
 }
 
 /// <summary>
-/// Yeti's 3D batcher on the GPU device (docs/design/backend-abstraction.md 2.6, D-073, M19 S7d): billboards, ribbons and
+/// Yeti's 3D batcher on the GPU device (docs/design/backend-abstraction.md 2.6): billboards, ribbons and
 /// raylib's 3D debug shapes, batched like raylib's immediate mode. It is <see cref="Batch2D"/>'s rlgl batch with 3D
 /// positions, so vertices, draw calls, flush points and uniforms are raylib's, drawn inside a 3D camera's render pass
 /// with the camera's view, depth-tested, and with a depth write, culling and blend chosen per section.
@@ -67,18 +67,6 @@ internal sealed class Batch3D
 
     /// <summary>The rlgl batch underneath (shared helpers that emit raylib's primitives, such as particle quads, write into it).</summary>
     public Batch2D Core => _core;
-
-    /// <summary>Whether a section is open.</summary>
-    public bool Active => _active;
-
-    /// <summary>The open section's target.</summary>
-    public ref readonly Batch3DTarget Target => ref _target;
-
-    /// <summary>The depth state in effect.</summary>
-    public DepthState Depth => _depth;
-
-    /// <summary>Whether culling is off (both faces drawn).</summary>
-    public bool TwoSided => _twoSided;
 
     /// <summary>Draw calls issued on the device so far (for tests and stats).</summary>
     public int DrawCalls => _core.DrawCalls;
@@ -115,22 +103,6 @@ internal sealed class Batch3D
         _active = false;
     }
 
-    /// <summary>Sets the depth state (rlEnable/DisableDepthTest, rlEnable/DisableDepthMask): flushes when it changes.</summary>
-    public void SetDepth(DepthState depth)
-    {
-        if (depth == _depth) return;
-        _depth = depth;
-        if (_active) Restart(_core.BlendMode, _core.Shader);
-    }
-
-    /// <summary>Turns culling off (true) or back to the camera's (false): flushes when it changes.</summary>
-    public void SetTwoSided(bool twoSided)
-    {
-        if (twoSided == _twoSided) return;
-        _twoSided = twoSided;
-        if (_active) Restart(_core.BlendMode, _core.Shader);
-    }
-
     /// <summary>Sets the blend state (rlSetBlendMode: flushes when it changes).</summary>
     public void SetBlend(in BlendState blend) => _core.SetBlend(blend);
 
@@ -153,17 +125,11 @@ internal sealed class Batch3D
     // ------------------------------------------------------------------ billboards and ribbons
 
     /// <summary>
-    /// A textured quad facing along <paramref name="axisX"/> × <paramref name="axisY"/> (the half extents of the texture's
-    /// +u and -v in the world): corners top-left, bottom-left, bottom-right, top-right as raylib's billboards wind, so the
-    /// quad faces the viewer when the axes are the camera's right and up. <paramref name="uv"/> is the texture rectangle
-    /// (u0, v0, du, dv). A null texture draws with the default white one.
-    /// </summary>
-    public void Billboard(GpuTexture texture, Vector3 center, Vector3 axisX, Vector3 axisY, Vector4 uv, Color color) =>
-        EmitBillboard(_core, texture, center, axisX, axisY, uv, color.R, color.G, color.B, color.A);
-
-    /// <summary>
-    /// <see cref="Billboard"/> into any rlgl batch (the 2D batch draws 2D particles the same way): rlCheckRenderBatchLimit,
-    /// rlSetTexture, rlBegin(RL_QUADS), the colour, then the four corners with their texcoords.
+    /// Batches a textured quad facing along <paramref name="axisX"/> × <paramref name="axisY"/> (the half extents of the
+    /// texture's +u and -v in the world) into any rlgl batch; the 2D batch draws 2D particles with it too. The corners wind
+    /// top-left, bottom-left, bottom-right, top-right as raylib's billboards do, so the quad faces the viewer when the axes
+    /// are the camera's right and up. <paramref name="uv"/> is the texture rectangle (u0, v0, du, dv). A null texture draws
+    /// with the default white one.
     /// </summary>
     internal static void EmitBillboard(Batch2D batch, GpuTexture texture, Vector3 center, Vector3 axisX, Vector3 axisY, Vector4 uv, byte r, byte g, byte b, byte a)
     {
@@ -203,17 +169,6 @@ internal sealed class Batch3D
         b.SetColor(bColor); b.TexCoord(bU, 1f); b.Vertex3(bRight.X, bRight.Y, bRight.Z);
         b.SetColor(aColor); b.TexCoord(aU, 1f); b.Vertex3(aRight.X, aRight.Y, aRight.Z);
         b.EndPrimitive();
-    }
-
-    /// <summary>A ribbon through <paramref name="points"/> (in order): one <see cref="RibbonSegment"/> per consecutive pair.</summary>
-    public void Ribbon(GpuTexture texture, ReadOnlySpan<RibbonPoint> points)
-    {
-        for (var i = 1; i < points.Length; i++)
-        {
-            ref readonly var a = ref points[i - 1];
-            ref readonly var p = ref points[i];
-            RibbonSegment(texture, a.Left, a.Right, a.Color, a.U, p.Left, p.Right, p.Color, p.U);
-        }
     }
 
     /// <summary>A full-viewport quad given in clip space (-1..1) at z 0, white: for shaders that place it themselves (the sky).</summary>
@@ -493,9 +448,3 @@ internal sealed class Batch3D
     private static void Color3(Batch2D b, float x, float y, float z) => b.SetColor((byte)(x * 255), (byte)(y * 255), (byte)(z * 255), 255);
 }
 
-/// <summary>One cross-section of a ribbon (<see cref="Batch3D.Ribbon"/>): its two edge points, colour and texture u.</summary>
-/// <param name="Left">The edge drawn at texture v 0.</param>
-/// <param name="Right">The edge drawn at texture v 1.</param>
-/// <param name="Color">The colour at this cross-section.</param>
-/// <param name="U">The texture u along the ribbon.</param>
-internal readonly record struct RibbonPoint(Vector3 Left, Vector3 Right, Color Color, float U);

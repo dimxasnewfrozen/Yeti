@@ -43,8 +43,10 @@ internal sealed unsafe class Sdl3Input : IPlatformInput
         _focused = focused;
     }
 
+    /// <summary>What a finger did last.</summary>
     private enum FingerState : byte { Down, Up, Canceled }
 
+    /// <summary>A finger on a touch screen: SDL's ids for it, and the small id games see.</summary>
     private struct Finger
     {
         public ulong Touch;
@@ -66,40 +68,38 @@ internal sealed unsafe class Sdl3Input : IPlatformInput
         _fingerCount = kept;
     }
 
-    /// <summary>Takes one SDL event; returns false when it isn't an input event.</summary>
-    internal bool Handle(in SDL.Event e)
+    /// <summary>Takes one SDL event; ignores those that aren't input.</summary>
+    internal void Handle(in SDL.Event e)
     {
         switch ((SDL.EventType)e.Type)
         {
             case SDL.EventType.MouseMotion:
                 _delta += new Vector2(e.Motion.XRel, e.Motion.YRel);
-                return true;
+                break;
             case SDL.EventType.MouseWheel:
                 _wheel += new Vector2(e.Wheel.X, e.Wheel.Y);
-                return true;
+                break;
             case SDL.EventType.TextInput:
                 AddText(e.Text.Text);
-                return true;
+                break;
             case SDL.EventType.GamepadAdded:
                 OpenGamepad(e.GDevice.Which);
-                return true;
+                break;
             case SDL.EventType.GamepadRemoved:
                 CloseGamepad(e.GDevice.Which);
-                return true;
+                break;
             case SDL.EventType.FingerDown:
                 FingerDown(e.TFinger);
-                return true;
+                break;
             case SDL.EventType.FingerMotion:
                 FingerMoved(e.TFinger, FingerState.Down);
-                return true;
+                break;
             case SDL.EventType.FingerUp:
                 FingerMoved(e.TFinger, FingerState.Up);
-                return true;
+                break;
             case SDL.EventType.FingerCanceled:
                 FingerMoved(e.TFinger, FingerState.Canceled);
-                return true;
-            default:
-                return false;
+                break;
         }
     }
 
@@ -201,7 +201,7 @@ internal sealed unsafe class Sdl3Input : IPlatformInput
         _padLayouts[slot] = LayoutOf(SDL.GetGamepadType(handle));
     }
 
-    /// <summary>The button layout of an SDL gamepad type (M21 SR4): Xbox, PlayStation, Nintendo (Switch, Joy-Con) or generic.</summary>
+    /// <summary>The button layout of an SDL gamepad type: Xbox, PlayStation, Nintendo (Switch, Joy-Con) or generic.</summary>
     internal static GamepadLayout LayoutOf(SDL.GamepadType type)
     {
         var name = type.ToString(); // once per connect; SDL's names: Xbox360, XboxOne, PS3..PS5, NintendoSwitch*, ...

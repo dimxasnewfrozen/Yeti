@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    A dev tool, not shipped or packed: compares golden screenshots per pixel (M19, docs/design/backend-abstraction.md 5.2).
+    A dev tool, not shipped or packed: compares golden screenshots per pixel (docs/design/backend-abstraction.md 5.2).
     No dependencies; PNGs are decoded with System.IO.Compression. Usage at the top of Program.cs.
   -->
   <PropertyGroup>

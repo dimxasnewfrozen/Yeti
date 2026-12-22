@@ -14,6 +14,7 @@ public readonly record struct TileFrame(int LocalId, int DurationMs);
 /// </remarks>
 public sealed class Tileset
 {
+    /// <summary>What a tileset says about one tile.</summary>
     internal sealed class TileData
     {
         public string Class = "";

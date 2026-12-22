@@ -5,7 +5,7 @@ using Yeti.Transforms;
 
 namespace Yeti.Navigation.Tests;
 
-/// <summary>M18: navmeshes bake from terrains through NavigationPlugin's terrain source, with no physics.</summary>
+/// <summary>Navmeshes bake from terrains through NavigationPlugin's terrain source, with no physics.</summary>
 public class TerrainNavTests
 {
     [Fact]

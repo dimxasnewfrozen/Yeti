@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Yeti.EditorApp;
 
+/// <summary>What an output line is, which picks its colour and filter.</summary>
 internal enum OutputKind { Info, Warning, Error, Process }
 
 /// <summary>One line of the Output panel. Build errors and warnings carry their source location.</summary>
@@ -106,6 +107,7 @@ internal sealed class OutputLoggerProvider(OutputLog output) : ILoggerProvider
 
     public void Dispose() { }
 
+    /// <summary>Sends the editor's own log messages to the output panel.</summary>
     private sealed class Logger(OutputLog output) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;

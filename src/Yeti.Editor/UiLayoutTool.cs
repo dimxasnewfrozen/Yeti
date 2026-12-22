@@ -71,9 +71,9 @@ internal sealed class UiLayoutTool
 
     /// <summary>
     /// Draws the selected UI elements' rects and the active one's handles and anchors, and runs handle and body drags.
-    /// Returns true when it took this frame's click (the caller skips picking).
+    /// The caller skips picking while <see cref="Busy"/>.
     /// </summary>
-    public bool Update(ImGuiIOPtr io, bool hovered)
+    public void Update(ImGuiIOPtr io, bool hovered)
     {
         var dl = ImGui.GetBackgroundDrawList();
         foreach (var e in _state.Selection)
@@ -85,7 +85,7 @@ internal sealed class UiLayoutTool
         if (!LaidOut(active, out var px, out var scale) || !active.Has<UiRect>() || _state.IsReadOnly(active, _labels))
         {
             _drag = -1;
-            return false;
+            return;
         }
 
         DrawAnchors(dl, active);
@@ -107,12 +107,10 @@ internal sealed class UiLayoutTool
             dl.AddRect(p - new Vector2(HandleSize * 0.5f), p + new Vector2(HandleSize * 0.5f), ImGui.GetColorU32(EditorTheme.Current.OverlayEdge));
         }
 
-        var took = false;
         if (_drag < 0 && hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !io.KeyCtrl && !io.KeyShift)
         {
             if (_hot >= 0) Begin(active, _hot, px, scale, mouse);
             else if (Pick(mouse) == active) Begin(active, 8, px, scale, mouse);
-            took = _drag >= 0;
         }
 
         if (_drag >= 0)
@@ -134,7 +132,6 @@ internal sealed class UiLayoutTool
                 _undo.CloseMerge();
             }
         }
-        return took;
     }
 
     /// <summary>

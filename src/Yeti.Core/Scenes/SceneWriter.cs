@@ -361,7 +361,7 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log, SceneSaveOpti
 internal static class SceneFormat
 {
     /// <summary>
-    /// The version this engine writes and the newest it reads. Still 1 in M12: linked scenes are ordinary components
+    /// The version this engine writes and the newest it reads. Still 1: linked scenes are ordinary components
     /// (<see cref="SceneLink"/>) and the one-component-per-line layout and stable ids change only whitespace and id
     /// values, so every version-1 file reads as before.
     /// </summary>

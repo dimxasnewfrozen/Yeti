@@ -215,8 +215,8 @@ internal abstract class InputType
     /// <summary>Client replay: remembers <c>Current</c> before a replay.</summary>
     public abstract void BeginReplay();
 
-    /// <summary>Client replay: makes the command recorded for <paramref name="tick"/> current; false if it isn't kept.</summary>
-    public abstract bool ReplayTick(uint tick);
+    /// <summary>Client replay: makes the command recorded for <paramref name="tick"/> current; keeps the previous command if it is no longer recorded.</summary>
+    public abstract void ReplayTick(uint tick);
 
     /// <summary>Client replay: puts back the <c>Current</c> remembered by <see cref="BeginReplay"/>.</summary>
     public abstract void EndReplay();
@@ -294,11 +294,9 @@ internal sealed class InputType<T>(int history) : InputType where T : unmanaged
 
     public override void BeginReplay() => _saved = Client!.Current;
 
-    public override bool ReplayTick(uint tick)
+    public override void ReplayTick(uint tick)
     {
-        if (_historyTicks[tick % _historyLength] != tick) return false;
-        Client!.Current = _history[tick % _historyLength];
-        return true;
+        if (_historyTicks[tick % _historyLength] == tick) Client!.Current = _history[tick % _historyLength];
     }
 
     public override void EndReplay() => Client!.Current = _saved;

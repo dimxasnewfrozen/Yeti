@@ -7,7 +7,7 @@ using Yeti.Testing;
 
 namespace Yeti.Client.Tests;
 
-/// <summary>M21 SR3: graphics and audio settings applied on the null backend, restart reporting and the backend guard.</summary>
+/// <summary>Graphics and audio settings applied on the null backend, restart reporting and the backend guard.</summary>
 public class SettingsApplyTests
 {
     private static App NewApp(MemorySaveStorage storage, GraphicsSettingsPlugin? graphics = null, WindowConfig? config = null, NullBackend? backend = null)
@@ -129,7 +129,7 @@ public class SettingsApplyTests
         var app = new App(new AppConfig { Name = "SettingsTest", SaveStorage = storage });
         app.AddPlugin(plugin).AddPlugin(new ClientPlugin()); // building opens no window
 
-        Assert.Equal(Yeti.Graphics.ClientBackends.Default, app.Resources.Get<IPlatform>().Name); // the game's default (M23b: native Vulkan)
+        Assert.Equal(Yeti.Graphics.ClientBackends.Default, app.Resources.Get<IPlatform>().Name); // the game's default (native Vulkan)
         var state = app.Resources.Get<GraphicsSettingsState>();
         Assert.Equal("null", state.BackendFallback);
         Assert.Null(state.Settings.Value.Backend);

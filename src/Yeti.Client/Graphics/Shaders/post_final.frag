@@ -1,25 +1,25 @@
 #version 330
-#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (reverse-Z on the native backend)
 #include "yeti_brdf.glsl"
 
 // Yeti post-processing composite: ambient occlusion, depth of field, bloom (with lens dirt), exposure (manual and
 // adapted), tone mapping, color grading and vignette in one pass.
-// M22 S3: with decode on (3D cameras with PBR lighting), the scene's display values are decoded to linear HDR light
+// With decode on (3D cameras with PBR lighting), the scene's display values are decoded to linear HDR light
 // first (yetiToLinear: exact for values above 1 too, so nothing the lit shader wrote is lost), exposure and the curve
 // work on linear light, and the result is encoded for the display (yetiToDisplay). With decode off (Classic lighting,
-// 2D cameras) the curve is applied to display values, as before M22.
+// 2D cameras) the curve is applied to display values.
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (BatchInterface2)
 #else
 uniform sampler2D texture0;
 uniform sampler2D bloomTex;
-uniform sampler2D aoTex;       // the occlusion's visibility in red (M18)
-uniform sampler2D exposureTex; // the adapted EV100 in red, 1x1 (M22)
-uniform sampler2D dofTex;      // the half-resolution bokeh: rgb colour, a the gathered blur size (M22)
-uniform sampler2D depthTex;    // the scene depth, for the depth of field's blend (M22)
-uniform sampler2D dirtTex;     // the lens dirt (M22)
+uniform sampler2D aoTex;       // the occlusion's visibility in red
+uniform sampler2D exposureTex; // the adapted EV100 in red, 1x1
+uniform sampler2D dofTex;      // the half-resolution bokeh: rgb colour, a the gathered blur size
+uniform sampler2D depthTex;    // the scene depth, for the depth of field's blend
+uniform sampler2D dirtTex;     // the lens dirt
 uniform int aoEnabled;
 uniform int bloomEnabled;
 uniform float bloomIntensity;
@@ -102,7 +102,7 @@ float viewDistance(vec2 uv)
     vec2 ndc = ((vec2(t) + 0.5) * depthTexel - viewRect.xy) / viewRect.zw * 2.0 - 1.0;
     vec4 p = invProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
 #ifdef YETI_V2
-    // w is 1 / distance, 0 on the sky with the infinite far plane (M23b B5c part 3): clamped, the sky is 10,000 km away.
+    // w is 1 / distance, 0 on the sky with the infinite far plane: clamped, the sky is 10,000 km away.
     return -p.z / max(p.w, 1e-7);
 #else
     return -p.z / p.w;

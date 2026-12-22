@@ -1,6 +1,6 @@
 #version 330
 
-// Yeti depth of field, pass 2 (M22 S3): a round bokeh gathered at half resolution along a golden-angle spiral out to
+// Yeti depth of field, pass 2: a round bokeh gathered at half resolution along a golden-angle spiral out to
 // the largest blur radius (Gustafsson's scatter-as-gather): a sample counts where its own blur reaches this pixel, and a
 // sample behind this pixel may spread over it by at most twice this pixel's blur, so sharp foreground stays sharp.
 // Writes the blurred colour, and in alpha the blur size the composite blends by: this pixel's, or a nearer sample's
@@ -8,7 +8,7 @@
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (BatchInterface2)
 #else
 uniform sampler2D texture0;   // dof_prepare's output: colour, signed radius (half-resolution pixels)
 uniform vec2 texel;           // 1 / half size

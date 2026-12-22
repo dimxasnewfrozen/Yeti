@@ -3,10 +3,10 @@ using Vortice.Vulkan;
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// Maps the device contract's enums onto Vulkan's for the native device (M23 A3; docs/design/native-vulkan.md D6). The
+/// Maps the device contract's enums onto Vulkan's for the native device (docs/design/native-vulkan.md D6). The
 /// formats, blends, samplers and topologies are the ones SDL_gpu's Vulkan driver makes for the same values
 /// (<c>Sdl3Formats</c>), so a texture or pipeline description means the same on both; viewports and the front face are
-/// contract v2's (Y-down, D-077 A4), the only programs the native device draws since M23b B5c part 2.
+/// contract v2's (Y-down), the only programs the native device draws.
 /// </summary>
 internal static class NativeFormats
 {
@@ -59,7 +59,7 @@ internal static class NativeFormats
         _ => 0,
     };
 
-    /// <summary>The vertex input format; <c>UByte4</c>/<c>UShort4</c> are integer inputs (the shader's <c>uvec4</c>, D-074).</summary>
+    /// <summary>The vertex input format; <c>UByte4</c>/<c>UShort4</c> are integer inputs (the shader's <c>uvec4</c>).</summary>
     public static VkFormat Vertex(VertexFormat format) => format switch
     {
         VertexFormat.Float => VkFormat.R32Sfloat,
@@ -190,7 +190,7 @@ internal static class NativeFormats
     /// <summary>
     /// The front face of a v2 program's pipeline. <c>FrontCcw</c> means counter-clockwise on screen (GL's meaning); in an
     /// unflipped viewport the framebuffer is Y-down, where Vulkan's counter-clockwise is clockwise on screen, but v2 clip
-    /// space is Y-down too (D-077 A4), which mirrors the winding back: the description's face is Vulkan's.
+    /// space is Y-down too, which mirrors the winding back: the description's face is Vulkan's.
     /// </summary>
     public static VkFrontFace FrontFace(bool frontCcw) => frontCcw ? VkFrontFace.CounterClockwise : VkFrontFace.Clockwise;
 
@@ -205,7 +205,7 @@ internal static class NativeFormats
     /// <summary>A colour clear value from a <see cref="Color"/> (0..255 to 0..1), as SDL gets it.</summary>
     public static VkClearValue ClearColor(Color color) => new(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
 
-    /// <summary>A viewport that isn't flipped: v2's Y-down convention (D-077 A4), where row 0 of the rectangle is the target's top row.</summary>
+    /// <summary>A viewport that isn't flipped: v2's Y-down convention, where row 0 of the rectangle is the target's top row.</summary>
     public static VkViewport UprightViewport(in RectI viewport, float minDepth, float maxDepth) => new()
     {
         x = viewport.X,
@@ -217,10 +217,10 @@ internal static class NativeFormats
     };
 
     /// <summary>
-    /// An upright viewport whose depth range is inverted (D-077 A5 answer 1, A6c): a v2 program drawn in a pass with v1's
+    /// An upright viewport whose depth range is inverted: a v2 program drawn in a pass with v1's
     /// conventions (the frame recorder's v1-convention passes, or a frame drawn straight) writes the standard depth v1 code
-    /// expects there (near 0, far 1), which this stores reverse-Z (near 1, far 0), the finite-far mapping
-    /// (D-077 A6b decision 1). Vulkan allows <c>minDepth &gt; maxDepth</c>.
+    /// expects there (near 0, far 1), which this stores reverse-Z (near 1, far 0), the finite-far mapping.
+    /// Vulkan allows <c>minDepth &gt; maxDepth</c>.
     /// </summary>
     public static VkViewport ReverseZViewport(in RectI viewport, float minDepth, float maxDepth) => new()
     {
@@ -252,7 +252,7 @@ internal static class NativeFormats
             usage |= desc.Format.IsDepth() ? VkImageUsageFlags.DepthStencilAttachment : VkImageUsageFlags.ColorAttachment;
         // Read-only storage textures are sampled images in the SDL3 toolchain's SPIR-V (ShaderAbi 5), so storage is sampled too.
         if ((desc.Usage & TextureUsage.Storage) != 0) usage |= VkImageUsageFlags.Storage | VkImageUsageFlags.Sampled;
-        if ((desc.Usage & TextureUsage.ShadingRate) != 0) usage |= VkImageUsageFlags.FragmentShadingRateAttachmentKHR; // M23b B4
+        if ((desc.Usage & TextureUsage.ShadingRate) != 0) usage |= VkImageUsageFlags.FragmentShadingRateAttachmentKHR;
         if ((usage & (VkImageUsageFlags.Sampled | VkImageUsageFlags.ColorAttachment | VkImageUsageFlags.DepthStencilAttachment | VkImageUsageFlags.Storage | VkImageUsageFlags.FragmentShadingRateAttachmentKHR)) == 0)
             usage |= VkImageUsageFlags.Sampled;
         return usage;

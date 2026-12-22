@@ -196,7 +196,7 @@ internal sealed class UiInteractionSystem(
         if (mouse.Delta != Vector2.Zero) focus.ShowOutline = false;
         Links();
         _grids.Pointer(frame, focus.Hovered, mouse.Position, devices.WasMousePressed(MouseButton.Left), devices.IsMouseDown(MouseButton.Left),
-            devices.WasMouseReleased(MouseButton.Left), devices.WasMousePressed(MouseButton.Right), focus);
+            devices.WasMouseReleased(MouseButton.Left), devices.WasMousePressed(MouseButton.Right));
 
         if (devices.WasMousePressed(MouseButton.Left) && keyboard.HitTest(mouse.Position, out var row, out var column))
         {

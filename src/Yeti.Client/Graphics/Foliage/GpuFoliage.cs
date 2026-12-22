@@ -5,7 +5,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// GPU foliage placement and culling (M22 S7, D-076; docs/design/advanced-visuals.md 3.6): every GPU layer's ring is
+/// GPU foliage placement and culling (docs/design/advanced-visuals.md 3.6): every GPU layer's ring is
 /// placed, culled and sorted into per-level instance lists in compute, once per camera, and drawn with indexed indirect
 /// draws through the lit and depth programs. Main thread only.
 /// </summary>
@@ -17,10 +17,10 @@ namespace Yeti.Graphics;
 /// between dispatches of one pass): the Hi-Z pyramid from the camera's last depth (one pass per level, a texture each),
 /// <c>reset</c> (zero the counters), <c>place</c> (one dispatch per layer: candidates × tiles of its ring), and
 /// <c>args</c> (each draw's arguments from its slot's count). Nothing is read back.</para>
-/// <para><b>SDL_gpu limits (D-076 S1 addendum).</b> The arguments live in their own Storage|Indirect buffer; the instance
+/// <para><b>SDL_gpu limits.</b> The arguments live in their own Storage|Indirect buffer; the instance
 /// lists (Storage|Vertex) have one graphics use, as instance streams; storage binds whole (a draw slot is a range of the
 /// vertex binding instead); firstInstance is 0.</para>
-/// <para><b>Native full tier (M23b B5a).</b> The kernels dispatch through their v2 twins (<see cref="KernelTwin"/>: one
+/// <para><b>Native full tier.</b> The kernels dispatch through their v2 twins (<see cref="KernelTwin"/>: one
 /// record each, buffers and Hi-Z levels through the heap); the graph's barriers order the passes. The arguments carry each
 /// slot's first instance, so every draw binds the whole instance buffer (<see cref="Source"/>).</para>
 /// </remarks>
@@ -47,7 +47,7 @@ internal sealed class GpuFoliage
     private readonly FoliageSettings _settings;
     private IGpuDevice? _device;
     private bool _failed;
-    private Program? _hizDepth, _hizReduce, _reset, _place, _args;
+    private GpuKernel? _hizDepth, _hizReduce, _reset, _place, _args;
     private GpuBuffer _instances, _counters, _slots, _draws, _argsBuffer, _dummy;
     private int _instanceCapacity, _counterCapacity, _drawCapacity;
     private static readonly string[] HiZNames = ["foliage hi-z 0", "foliage hi-z 1", "foliage hi-z 2", "foliage hi-z 3", "foliage hi-z 4", "foliage hi-z 5"];
@@ -85,7 +85,7 @@ internal sealed class GpuFoliage
     /// <summary>Where problems are reported (a kernel that doesn't compile); null drops them.</summary>
     public Action<string>? Warning { get; set; }
 
-    /// <summary>Whether the device has compute, storage buffers and indirect draws (SDL3; not GL 3.3).</summary>
+    /// <summary>Whether the device has compute, storage buffers and indirect draws (not GL 3.3).</summary>
     public bool HasCompute => DeviceSource() is { } d && d.Caps.Compute && d.Caps.StorageBuffers && d.Caps.IndirectDraws;
 
     /// <summary>The instance budget: <see cref="FoliageSettings.MaxGpuInstances"/> capped by the quality tier.</summary>
@@ -120,7 +120,7 @@ internal sealed class GpuFoliage
 
     /// <summary>
     /// The instances and arguments of slot <paramref name="slot"/>'s draws (its first; a model's meshes follow): the slot's
-    /// range of the instance buffer, or (M23b B5a) the whole buffer when the v2 kernels wrote each draw's first instance.
+    /// range of the instance buffer, or the whole buffer when the v2 kernels wrote each draw's first instance.
     /// </summary>
     public IndirectInstances Source(int slot)
     {
@@ -132,18 +132,18 @@ internal sealed class GpuFoliage
     }
 
     /// <summary>
-    /// Whether the last <see cref="Cull"/> ran the v2 kernels (M23b B5a, the native full tier): the arguments then hold each
+    /// Whether the last <see cref="Cull"/> ran the v2 kernels (the native full tier): the arguments then hold each
     /// slot's first instance and draws bind the whole instance buffer.
     /// </summary>
     public bool FirstInstanceInArgs { get; private set; }
 
-    /// <summary>The dispatches the kernels' v2 twins made (M23b B5a; tests and stats).</summary>
+    /// <summary>The dispatches the kernels' v2 twins made (tests and stats).</summary>
     internal int V2Dispatches
     {
         get
         {
             var n = 0;
-            foreach (var p in (ReadOnlySpan<Program?>)[_hizDepth, _hizReduce, _reset, _place, _args]) n += p?.V2?.Dispatches ?? 0;
+            foreach (var p in (ReadOnlySpan<GpuKernel?>)[_hizDepth, _hizReduce, _reset, _place, _args]) n += p?.V2?.Dispatches ?? 0;
             return n;
         }
     }
@@ -386,7 +386,7 @@ internal sealed class GpuFoliage
         if (_slotCount == 0 || _place == null || _device == null) return 0;
         var device = _device;
         var before = ComputePasses;
-        // M23b B5a: the v2 twins on the full tier (all five, or none), where indirect draws may start past instance 0.
+        // The v2 twins on the full tier (all five, or none), where indirect draws may start past instance 0.
         var v2 = cmd is ICommandListV2 { DrawsV2: true } list && list.Device2.Caps2.Has(GpuFeatures2.IndirectFirstInstance) && _hizDepth!.V2 != null && _hizReduce!.V2 != null && _reset!.V2 != null && _place.V2 != null
             && _args!.V2 != null ? list : null;
         FirstInstanceInArgs = v2 != null;
@@ -511,7 +511,7 @@ internal sealed class GpuFoliage
         return new Vector4(proto.Thresholds[4], proto.SlotCount, proto.MeshLevels, Finite(shadows, 1e30f));
     }
 
-    private void WritePrototypes(ref UniformWriter w, Program place, FoliageLayerState layer)
+    private void WritePrototypes(ref UniformWriter w, GpuKernel place, FoliageLayerState layer)
     {
         var count = layer.ProtoCount;
         Span<float> pick = stackalloc float[8];
@@ -584,6 +584,8 @@ internal sealed class GpuFoliage
         _depthHeight = desc.Height;
     }
 
+    // The occlusion pyramid from the depth the last camera pass left: level 0 keeps the farthest depth of each 4x4 block of
+    // the viewport, each further level the farthest of the texels it covers. False when the viewport doesn't fit the depth texture.
     private bool BuildHiZ(ICommandList cmd, ICommandListV2? v2)
     {
         var device = _device!;
@@ -615,7 +617,7 @@ internal sealed class GpuFoliage
         u.Set(_hizDepth.Find("source"), vp.X, vp.Y, vp.Width, vp.Height);
         u.Set(_hizDepth.Find("size"), w0, h0);
         u.Set(_hizDepth.Find("inverseProjection"), Matrix4x4.Transpose(inverse));
-        u.Set(_hizDepth.Find("block"), 4); // M22 S4: the kernels are shared with the reflections' nearest-depth pyramid
+        u.Set(_hizDepth.Find("block"), 4); // the kernels are shared with the reflections' nearest-depth pyramid
         u.Set(_hizDepth.Find("nearest"), 0);
         if (v2 != null)
             _hizDepth.V2!.Dispatch(cmd, v2, _hizDepth.Block, [new TextureBinding(unit, _depth)], level0, level0, (w0 + 7) / 8, (h0 + 7) / 8, 1, device.Frame);
@@ -656,7 +658,7 @@ internal sealed class GpuFoliage
     /// <summary>Level <paramref name="k"/>'s size: a quarter of the viewport at 0, then halved (rounded down, at least 1).</summary>
     public (int Width, int Height) HiZSize(int k) => (Math.Max(1, _hizWidth >> k), Math.Max(1, _hizHeight >> k));
 
-    private void WriteHiZ(ref UniformWriter w, Program place)
+    private void WriteHiZ(ref UniformWriter w, GpuKernel place)
     {
         var vp = _depthViewport;
         w.Set(place.Find("hizLevels"), FoliageSettings.HiZLevels);
@@ -684,7 +686,7 @@ internal sealed class GpuFoliage
     private bool Compile(IGpuDevice device)
     {
         var conventions = device.Conventions;
-        var programs = new Program[KernelFiles.Length];
+        var programs = new GpuKernel[KernelFiles.Length];
         for (var i = 0; i < KernelFiles.Length; i++)
         {
             var result = device.CreateComputeShader(new ComputeShaderDesc(PrepareKernel(KernelFiles[i], conventions), KernelFiles[i]));
@@ -695,17 +697,14 @@ internal sealed class GpuFoliage
                 Warning?.Invoke($"The GPU foliage kernel {KernelFiles[i]} failed to compile; foliage layers place on the CPU. {result.Log}");
                 return false;
             }
-            programs[i] = new Program(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
+            programs[i] = new GpuKernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
-        // M23b B5a: on the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
+        // On the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
         for (var i = 0; i < programs.Length; i++)
             programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null);
         (_hizDepth, _hizReduce, _reset, _place, _args) = (programs[0], programs[1], programs[2], programs[3], programs[4]);
         return true;
     }
-
-    /// <summary>Whether the kernels failed to compile (logged once).</summary>
-    public bool Failed => _failed;
 
     /// <summary>A kernel's source as the device compiles it.</summary>
     internal static string PrepareKernel(string file, in GpuConventions conventions) =>
@@ -720,7 +719,7 @@ internal sealed class GpuFoliage
                 if (!b.IsNull) _device.Destroy(b);
             if (!_hizDummy.IsNull) _device.Destroy(_hizDummy);
             FreeHiZ();
-            foreach (var p in (ReadOnlySpan<Program?>)[_hizDepth, _hizReduce, _reset, _place, _args]) p?.Release(_device);
+            foreach (var p in (ReadOnlySpan<GpuKernel?>)[_hizDepth, _hizReduce, _reset, _place, _args]) p?.Release(_device);
         }
         _instances = _counters = _slots = _draws = _argsBuffer = _dummy = default;
         _hizDummy = default;
@@ -740,28 +739,4 @@ internal sealed class GpuFoliage
     }
 
     private static StorageBinding Of(int slot, GpuBuffer buffer) => StorageBinding.Of(slot, buffer);
-
-    /// <summary>A compiled kernel with its uniform block.</summary>
-    private sealed class Program(GpuShader shader, ShaderReflection reflection, GpuComputePipeline pipeline)
-    {
-        public GpuShader Shader { get; } = shader;
-        public ShaderReflection Reflection { get; } = reflection;
-        public GpuComputePipeline Pipeline { get; } = pipeline;
-
-        /// <summary>The uniform block (what a v2 twin's record copies).</summary>
-        public byte[] Block { get; } = new byte[Math.Max(16, reflection.BlockSize)];
-
-        /// <summary>The kernel's v2 twin on the full tier (M23b B5a), or null.</summary>
-        public KernelTwin? V2 { get; set; }
-
-        public int Find(string name) => Reflection.Find(name);
-
-        public UniformWriter Begin() => new(Shader, Reflection, Block);
-
-        public void Release(IGpuDevice device)
-        {
-            if (!Shader.IsNull) device.Destroy(Shader);
-            V2?.Release(device);
-        }
-    }
 }

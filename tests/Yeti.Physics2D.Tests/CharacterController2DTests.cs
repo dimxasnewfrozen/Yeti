@@ -6,7 +6,7 @@ using static Yeti.Physics2D.Tests.Kit2D;
 
 namespace Yeti.Physics2D.Tests;
 
-/// <summary>Kinematic character controllers (M17) in 2D: pixels, +Y down, up = (0, -1).</summary>
+/// <summary>Kinematic character controllers in 2D: pixels, +Y down, up = (0, -1).</summary>
 public class CharacterController2DTests
 {
     private const float G = 980f;

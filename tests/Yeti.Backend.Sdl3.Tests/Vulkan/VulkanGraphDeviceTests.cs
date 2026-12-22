@@ -6,9 +6,9 @@ using Yeti.Testing;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23 A4 (D-077): contract v2 and the render graph on the native device (the full tier), on a real GPU without a
+/// Contract v2 and the render graph on the native device (the full tier), on a real GPU without a
 /// window: the whole graph self-test (transients, clear folding, aliasing, derived barriers, islands, depth conventions,
-/// dependent dispatches, timestamps, with v2 programs since M23b B5c part 2); a read-only depth attachment sampled in the
+/// dependent dispatches, timestamps, with v2 programs); a read-only depth attachment sampled in the
 /// same pass through the heap; and a steady graph frame that allocates nothing. (v2 passes' Y-down rows and winding are
 /// <see cref="VulkanBindlessDeviceTests"/>'; the v1 programs drawn in v2 passes these tests once covered are gone.) With the validation layers installed (Debug), synchronization validation
 /// is on and any validation error fails. Skipped where no GPU meets the native baseline. In the SDL3 device collection.

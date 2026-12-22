@@ -63,7 +63,7 @@ public sealed class DataAtStart : Script
     }
 }
 
-/// <summary>Scripts (D-037, D-044, D-047): lifecycle, structural changes from callbacks, faults, fields, cost.</summary>
+/// <summary>Scripts: lifecycle, structural changes from callbacks, faults, fields, cost.</summary>
 public class ScriptTests
 {
     private static TestApp Create(ScriptsConfig? config = null)
@@ -262,7 +262,7 @@ public class ScriptTests
     [Fact]
     public void A_session_snapshot_round_trips_links_local_copies_and_script_fields()
     {
-        // The editor's Ctrl+R reload (D-045): session save, a fresh process, restore.
+        // The editor's Ctrl+R reload: session save, a fresh process, restore.
         using var test = Create();
         test.Files.Write("d.data.json", """{ "type": "m14.data", "version": 1, "data": { "V": 2 } }""");
         var prefab = test.LoadScene("prefab.scene.json", """{ "version": 1, "entities": [ { "id": 1, "components": { "Yeti.Name": { "Value": "Inside" } } } ] }""");

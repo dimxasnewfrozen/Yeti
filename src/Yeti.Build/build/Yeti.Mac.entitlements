@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Yeti.Build's default entitlements for a Developer ID signed game (hardened runtime, M21 MO3, docs/PUBLISHING.md):
+  Yeti.Build's default entitlements for a Developer ID signed game (hardened runtime, docs/PUBLISHING.md):
     allow-jit                          CoreCLR's JIT maps executable memory with MAP_JIT.
     allow-unsigned-executable-memory   ReadyToRun fix-ups, stubs and the GC's write barrier patching write code pages.
   Not needed: disable-library-validation, because Yeti.Build signs every library in the bundle (Valve's steam_api

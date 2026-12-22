@@ -6,7 +6,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// A full-viewport fragment pass inside an open render pass (M22 S2: the image-based lighting bakes): one triangle that
+/// A full-viewport fragment pass inside an open render pass (the image-based lighting bakes): one triangle that
 /// covers the viewport in clip space, so <c>sky.vert</c>'s <c>fragNdc</c> spans it from -1 to 1 (-1 on its first memory
 /// row on every backend). No blending, depth or culling.
 /// </summary>
@@ -41,12 +41,12 @@ internal static class FullscreenPass
 }
 
 /// <summary>
-/// <see cref="FullscreenPass"/> for an engine program with a v2 twin on the full tier (M23 A6d: the sky capture and the
-/// image-based lighting filter): the same triangle through the twin's pipeline, each draw's values in a draw record of the
-/// twin's family (the v1 block's values as the caller wrote them, <see cref="GpuProgram.Stage"/>; its textures by their v1
-/// units as combined heap slots) bound as the draw's uniform record (M23b B0a). The pass is one of the frame recorder's v1-convention passes, which the
-/// twin's upright viewport fills on the rows the v1 program's flipped one does. Main thread only; a steady frame allocates
-/// nothing.
+/// <see cref="FullscreenPass"/> for an engine program with a v2 twin on the full tier (the sky capture and the
+/// image-based lighting filter): the same triangle through the twin's pipeline, each draw's values in a draw record of
+/// the twin's family (the v1 block's values as the caller wrote them, <see cref="GpuProgram.Stage"/>; its textures by
+/// their v1 units as combined heap slots) bound as the draw's uniform record. The pass is one of the frame recorder's
+/// v1-convention passes, which the twin's upright viewport fills on the rows the v1 program's flipped one does. Main
+/// thread only; a steady frame allocates nothing.
 /// </summary>
 internal sealed class FullscreenPassV2
 {
@@ -60,13 +60,9 @@ internal sealed class FullscreenPassV2
     /// <summary>A helper for the programs of <paramref name="family"/>.</summary>
     public FullscreenPassV2(V2DrawInterface family)
     {
-        Family = family;
         _arena = new RecordArena(family.Layout.Size, recordsPerSlice: 16);
         _record = new byte[family.Layout.Size];
     }
-
-    /// <summary>The record family its programs read.</summary>
-    public V2DrawInterface Family { get; }
 
     /// <summary>Draws made (tests, stats).</summary>
     public int Draws { get; private set; }
@@ -114,14 +110,14 @@ internal sealed class FullscreenPassV2
         MemoryMarshal.Write(record[OffFlip..], new Vector4(1f, 0f, 0f, 0f));
         _textures.CopyTo(MemoryMarshal.Cast<byte, int>(record.Slice(OffTextures, LitInterface2.Units * 4)));
         var r = _arena.Write(cmd, list.Device2, frame, record);
-        list.SetDrawRecord(r.Slice); // M23b B0a: read as a uniform
+        list.SetDrawRecord(r.Slice); // read as a uniform
         cmd.Draw(3);
         Draws++;
     }
 }
 
 /// <summary>
-/// Image-based lighting (M22 S2, D-076 D2): the atlas the lit shaders sample on unit 12 (<see cref="IblAtlas"/>), the
+/// Image-based lighting: the atlas the lit shaders sample on unit 12 (<see cref="IblAtlas"/>), the
 /// sky's bake and the reflection probes' filtering. Fragment passes only, so it runs on every backend. Each bake takes
 /// two frames: a capture into an octahedral environment (the sky, or a probe's six views resampled), then, the next
 /// frame, its mipmaps and the filtering of every level into the environment's atlas row. The BRDF lookup table is drawn
@@ -176,7 +172,7 @@ internal sealed class IblRenderer
         _locRoughness = _filter.Find("roughness");
         _locSourceSize = _filter.Find("sourceSize");
         _locSamples = _filter.Find("samples");
-        // M23 A6d: on the native device's full tier the filter draws through its v2 twin (LitInterface2.Ibl).
+        // On the native device's full tier the filter draws through its v2 twin (LitInterface2.Ibl).
         AttachTwin(_filter, log);
     }
 
@@ -186,7 +182,7 @@ internal sealed class IblRenderer
 
     private readonly FullscreenPassV2 _v2 = new(LitInterface2.Ibl);
 
-    /// <summary>The filter's v2 draws (M23 A6d; tests).</summary>
+    /// <summary>The filter's v2 draws (tests).</summary>
     internal FullscreenPassV2 FilterV2 => _v2;
 
     /// <summary>The filter's program (tests), or null before <see cref="Load"/>.</summary>
@@ -240,7 +236,7 @@ internal sealed class IblRenderer
     {
         var size = IblAtlas.EnvironmentSize;
         var texture = device.CreateTexture(new TextureDesc(size, size, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget,
-            GpuInterop.FullMipLevels(size, size), Name: name));
+            TextureChecks.FullMipLevels(size, size), Name: name));
         device.SetTextureSampler(texture, new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.Linear, WrapMode.Clamp, WrapMode.Clamp));
         return texture;
     }
@@ -322,7 +318,7 @@ internal sealed class IblRenderer
         var source = new TextureBinding(0, _faces, device.GetSampler(SamplerDesc.ClampedLinear));
         if (FullscreenPassV2.For(cmd, _filter!) is { } list)
         {
-            // M23 A6d: the filter's v2 twin, its values in a draw record.
+            // The filter's v2 twin, its values in a draw record.
             _v2.Begin(cmd, list, _filter!, new TargetFormats(TextureFormat.Rgba16F), new RectI(0, 0, size, size), [source]);
             Uniforms(mode: 3, roughness: 0f, sourceSize: _faceSize, samples: 1, v2: true);
             _v2.Draw(cmd, list, _filter!, device.Frame);
@@ -359,7 +355,7 @@ internal sealed class IblRenderer
         _atlasCleared = true;
         cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(_atlas, load, StoreOp.Store, new Color(0, 0, 0, 0)), Name: "ibl filter"));
         var binding = new TextureBinding(0, source, device.GetSampler(new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.Linear, WrapMode.Clamp, WrapMode.Clamp)));
-        // M23 A6d: the filter's v2 twin on the full tier, each tile's values in a draw record.
+        // The filter's v2 twin on the full tier, each tile's values in a draw record.
         var list = FullscreenPassV2.For(cmd, _filter!);
         if (list != null) _v2.Begin(cmd, list, _filter!, new TargetFormats(TextureFormat.Rgba16F), IblAtlas.Level(row, 0), [binding]);
         else

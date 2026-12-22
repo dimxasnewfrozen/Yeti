@@ -3,8 +3,8 @@ using Vortice.Vulkan;
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// Acceleration structures on the native device (M23b B1, D-077; docs/design/native-vulkan.md D4):
-/// <c>VK_KHR_acceleration_structure</c> with buffer device addresses, for ray queries (B2) and ray tracing pipelines.
+/// Acceleration structures on the native device (docs/design/native-vulkan.md D4):
+/// <c>VK_KHR_acceleration_structure</c> with buffer device addresses, for ray queries and ray tracing pipelines.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
@@ -56,9 +56,6 @@ internal sealed unsafe partial class VulkanGpuDevice
 
     /// <summary>Whether this device builds acceleration structures (<see cref="GpuFeatures2.RayQuery"/>).</summary>
     private bool HasStructures => Caps2.Has(GpuFeatures2.RayQuery);
-
-    /// <summary>Acceleration structures alive (tests and stats).</summary>
-    internal int StructureCount => _structures?.LiveCount ?? 0;
 
     /// <summary>Sets up the structures' state when the GPU has them: the scratch alignment and the compaction query pool.</summary>
     private void InitStructures()

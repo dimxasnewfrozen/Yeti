@@ -7,9 +7,9 @@ using Yeti.Tools.Sdl3ShaderSeed;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23 A6c (D-077 A6 answer 2): the built-in lit shader's v2 twin on the native device, through the frame recorder as the
-/// renderer draws it, lights a surface as the v1 program does and stores its depth; A6d: the terrain, sky, IBL, post,
-/// 2D and exposure twins. Since M23b B5c part 2 (no v1 path on the native device) the v1 programs draw on SDL3's device on
+/// The built-in lit shader's v2 twin on the native device, through the frame recorder as the
+/// renderer draws it, lights a surface as the v1 program does and stores its depth; so do the terrain, sky, IBL, post,
+/// 2D and exposure twins. The native device has no v1 path, so the v1 programs draw on SDL3's device on
 /// the same GPU (<see cref="NativeReference"/>): pixel for pixel, depth within one 24-bit step. On a real GPU, with the
 /// validation layers when installed; skipped where no GPU meets the native baseline. In the SDL3 device collection (serial).
 /// </summary>
@@ -18,7 +18,7 @@ public class VulkanMeshV2DeviceTests
 {
     private const int Size = 64;
 
-    // The tolerances against SDL3's v1 output (measured on the RTX 4060, M23b B5c part 2).
+    // The tolerances against SDL3's v1 output (measured on the RTX 4060).
     private const int ColorTolerance = 0, ColorPixels = 0, DepthSteps = 1;
 
     /// <summary>A 2×2 quad in the XY plane facing +Z (positions, texture coordinates, normals, 16-bit indices).</summary>
@@ -120,7 +120,7 @@ public class VulkanMeshV2DeviceTests
         var v1 = NativeReference.OnSdl3(Run);
         using var device = NativeReference.Native(syncValidation: true);
         var v2 = Run(device);
-        Assert.Equal(0, v2.PushConstants); // M23b B0a: the draw records are bound as uniforms, nothing pushed
+        Assert.Equal(0, v2.PushConstants); // the draw records are bound as uniforms, nothing pushed
         Assert.True(Covered(v1.Color) > Size * Size / 8, $"The quad covers only {Covered(v1.Color)} pixels.");
         NativeReference.AssertColors(v1.Color, v2.Color, ColorTolerance, ColorPixels, "the lit quad");
         NativeReference.AssertDepths(v1.Depth, v2.Depth, DepthSteps, "the lit quad");
@@ -128,7 +128,7 @@ public class VulkanMeshV2DeviceTests
     }
 
     /// <summary>
-    /// M23 A6d: the built-in terrain programs' v2 twins on the native device. The lit twin (one record per instance, the
+    /// The built-in terrain programs' v2 twins on the native device. The lit twin (one record per instance, the
     /// chunk corner in push constants, the layers through heap indices) draws the v1 program's pixels and depth, and the
     /// depth twin stores the v1 depth program's depth (SDL3's).
     /// </summary>
@@ -274,7 +274,7 @@ public class VulkanMeshV2DeviceTests
     }
 
     /// <summary>
-    /// M23 A6d: the sky, its image-based lighting capture and the IBL filter on their v2 twins, attached the way the engine
+    /// The sky, its image-based lighting capture and the IBL filter on their v2 twins, attached the way the engine
     /// attaches them (GpuInterop's device at the full tier). The camera's sky (procedural, the fog below the horizon) draws
     /// the v1 program's pixels; the whole sky bake (capture, mip chain, filter into the atlas's sky row and the BRDF table)
     /// gives the v1 bake's atlas.
@@ -377,7 +377,7 @@ public class VulkanMeshV2DeviceTests
     }
 
     /// <summary>
-    /// M23 A6d: the post stack's screen passes on their v2 twins, attached the way PostProcessor attaches them and drawn
+    /// The post stack's screen passes on their v2 twins, attached the way PostProcessor attaches them and drawn
     /// through <see cref="Batch2D"/> (one draw record per draw call, the textures through the heap by slot). The composite
     /// (tone mapping, grading, vignette, bloom and dirt on their units), the bloom prefilter, the bokeh gather and the TAA
     /// sharpen draw the v1 programs' pixels.
@@ -506,7 +506,7 @@ public class VulkanMeshV2DeviceTests
     }
 
     /// <summary>
-    /// M23 A6d: Batch2D's default shader on its v2 twin (sprites, text, UI and shapes), attached when the batch meets the
+    /// Batch2D's default shader on its v2 twin (sprites, text, UI and shapes), attached when the batch meets the
     /// full tier. Textured quads in two draw calls, a rotated rectangle, lines (drawn as quads) and a triangle fan draw the
     /// v1 shader's pixels, with the alpha blending of the 2D state.
     /// </summary>
@@ -547,7 +547,7 @@ public class VulkanMeshV2DeviceTests
     }
 
     /// <summary>
-    /// M23 A6d: the auto-exposure histogram meter's kernels on their v2 twins (one record each, the scene, the bins and the
+    /// The auto-exposure histogram meter's kernels on their v2 twins (one record each, the scene, the bins and the
     /// adapted state through the heap, in the recorder's graph compute passes): the adapted EV is the v1 kernels' (SDL3's)
     /// bit for bit.
     /// </summary>

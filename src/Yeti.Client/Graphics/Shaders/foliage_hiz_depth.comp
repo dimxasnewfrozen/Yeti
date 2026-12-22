@@ -1,12 +1,12 @@
 #version 450
-#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
-// GPU foliage (M22 S7), Hi-Z level 0: the farthest linear view depth (meters, +1e30 for the sky) of each 4×4 block of
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (reverse-Z on the native backend)
+// GPU foliage, Hi-Z level 0: the farthest linear view depth (meters, +1e30 for the sky) of each 4×4 block of
 // a camera's last depth buffer, in its viewport. The occlusion test compares a sphere's nearest depth with it.
-// M22 S4: shared with the screen-space reflections, which build the nearest depth of 1×1 blocks (block, nearest).
+// Shared with the screen-space reflections, which build the nearest depth of 1×1 blocks (block, nearest).
 layout(local_size_x = 8, local_size_y = 8) in;
 
 #ifdef YETI_V2
-// M23b B5a: the v2 kernel (KernelTwin): its values and the depth from the record, level 0 through the heap at its v1 slot.
+// The v2 kernel (KernelTwin): its values and the depth from the record, level 0 through the heap at its v1 slot.
 layout(set = 0, binding = 2, r32f) uniform writeonly image2D yetiHiZLevels[];
 #define level0 (yetiHiZLevels[yetiDraw.yetiImages[0]])
 #else

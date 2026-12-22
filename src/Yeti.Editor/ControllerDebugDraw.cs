@@ -10,7 +10,7 @@ internal struct ControllerView3D
     public int Shape; // 0 capsule, 1 box
     public float Radius, Height;
     public Vector3 Size, Offset, Up;
-    public float SlopeLimit, StepHeight, SnapToGround;
+    public float StepHeight, SnapToGround;
 }
 
 /// <summary>The editor's copy of a <c>Yeti.Physics3D.CharacterControllerState3D</c>.</summary>
@@ -32,7 +32,7 @@ internal struct ControllerView2D
 {
     public int Shape; // 0 capsule, 1 box
     public Vector2 Size, Offset, Up;
-    public float SlopeLimit, StepHeight, SnapToGround;
+    public float StepHeight, SnapToGround;
 }
 
 /// <summary>The editor's copy of a <c>Yeti.Physics2D.CharacterControllerState2D</c>.</summary>
@@ -301,6 +301,7 @@ internal sealed class ControllerDebugDraw
 
     // ---------------------------------------------------------------- bridges
 
+    /// <summary>Draws the controllers of one physics package, whose types the editor knows only by reflection.</summary>
     private interface IBridge
     {
         int Record(ControllerDebugDraw owner, Draw draw, IReadOnlyList<Entity> selection, bool all, double now, in ControllerColors colors);
@@ -321,6 +322,7 @@ internal sealed class ControllerDebugDraw
         }
     }
 
+    /// <summary>The bridge to Yeti.Physics3D's controllers.</summary>
     private sealed class Bridge3D<TCtrl, TState, THit> : IBridge
         where TCtrl : struct, IComponent where TState : struct, IComponent where THit : struct
     {
@@ -378,6 +380,7 @@ internal sealed class ControllerDebugDraw
         }
     }
 
+    /// <summary>The bridge to Yeti.Physics2D's controllers.</summary>
     private sealed class Bridge2D<TCtrl, TState, THit> : IBridge
         where TCtrl : struct, IComponent where TState : struct, IComponent where THit : struct
     {

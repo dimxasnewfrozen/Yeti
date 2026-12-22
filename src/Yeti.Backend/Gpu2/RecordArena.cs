@@ -1,7 +1,7 @@
 namespace Yeti.Backend;
 
 /// <summary>
-/// Where a v2 shader finds one record (M23 A6c; M23b B0a): its bytes in the frame ring, which the full tier binds as the
+/// Where a v2 shader finds one record: its bytes in the frame ring, which the full tier binds as the
 /// draw's uniform record (<see cref="ICommandListV2.SetDrawRecord"/>: set 2, a dynamic offset, read by the vertex and
 /// fragment stages through the uniform path), and their GPU address, which stages without that binding (task, mesh,
 /// compute) read through a buffer reference named by push-constant words 0–1 (<see cref="Push"/>).
@@ -25,7 +25,7 @@ internal readonly record struct RecordRef(BufferSlice Slice, ulong Address)
 }
 
 /// <summary>
-/// A per-frame arena of records carved from the frame ring (M23 A6c, D-077 A6 answer 2; M23b B0a): the per-draw records
+/// A per-frame arena of records carved from the frame ring: the per-draw records
 /// of v2 draws. Each slice is a <see cref="ICommandList.Transient"/> allocation with the <see cref="BufferUsage.Uniform"/>
 /// and <see cref="BufferUsage.Storage"/> usages, so the GPU reads the ring directly, as a uniform record at a dynamic offset
 /// (vertex and fragment stages) or through its address (<see cref="RecordRef"/>). Records start on a multiple of
@@ -95,19 +95,6 @@ internal sealed class RecordArena
         if (record.Length != Size) throw new ArgumentException($"A record is {Size} bytes; got {record.Length}.", nameof(record));
         var r = Next(cmd, device, frame, out var data);
         record.CopyTo(data);
-        return r;
-    }
-
-    /// <summary>
-    /// A new record for this frame on <paramref name="cmd"/>: its reference and its zeroed bytes to fill (the ring memory
-    /// the GPU reads once the frame is submitted; prefer <see cref="Write"/> on a hot path). <paramref name="frame"/> is the
-    /// device's frame number (<see cref="IGpuDevice.Frame"/>): the ring starts over each frame, and so does the arena.
-    /// </summary>
-    /// <exception cref="InvalidOperationException"><paramref name="cmd"/> can't give its transient memory back.</exception>
-    public RecordRef Allocate(ICommandList cmd, IGpuDevice2 device, long frame, out Span<byte> data)
-    {
-        var r = Next(cmd, device, frame, out data);
-        data.Clear();
         return r;
     }
 

@@ -15,7 +15,7 @@ namespace Yeti.Animation;
 /// <remarks>
 /// <para><b>Loading.</b> <see cref="LoadNow"/> (or <c>AssetServer.Load&lt;AnimationTiming&gt;</c>) reads a <c>.gltf</c>
 /// or <c>.glb</c> file; the sidecar is a dependency, so editing it hot-reloads the timing. Clip names and lengths
-/// follow the client's loader exactly: names are kept whole (since M24) and a clip lasts its last keyframe's time
+/// follow the client's loader exactly: names are kept whole and a clip lasts its last keyframe's time
 /// rounded down to the 60 keyframes per second the client samples at, so normalized event times resolve to the same
 /// seconds on both sides. Clips can also be declared in code (<see cref="AddClip"/>), e.g. for tests or clips the
 /// server only knows by length.</para>
@@ -31,7 +31,7 @@ public sealed class AnimationTiming
     public const float FramesPerSecond = 60f;
 
     /// <summary>
-    /// The length clip names were cut to before M24 (raylib's 32-byte name buffer, minus the terminator). Names are kept
+    /// The length clip names were once cut to (raylib's 32-byte name buffer, minus the terminator). Names are kept
     /// whole now; a name of exactly this length (characters or UTF-8 bytes) still finds the first longer clip it begins,
     /// so assets saved with cut names keep working.
     /// </summary>
@@ -54,7 +54,7 @@ public sealed class AnimationTiming
 
     /// <summary>
     /// The index of the clip named <paramref name="name"/> (exact match first, then ignoring case, then a name cut to
-    /// <see cref="MaxNameLength"/> as before M24 matching the clip it begins), or -1.
+    /// <see cref="MaxNameLength"/>, as older versions saved them, matching the clip it begins), or -1.
     /// </summary>
     public int FindClip(string? name) => AnimationNames.Find(_names, name);
 

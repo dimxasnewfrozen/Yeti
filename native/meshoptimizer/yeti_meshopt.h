@@ -1,5 +1,5 @@
 /*
- * yeti_meshopt: Yeti's flat C wrapper over meshoptimizer (docs/design/native-vulkan.md 2.3, D-077 M23a step A7).
+ * yeti_meshopt: Yeti's flat C wrapper over meshoptimizer (docs/design/native-vulkan.md 2.3).
  * MIT licence, Yeti contributors. meshoptimizer itself (the vendored *.cpp and meshoptimizer.h) is MIT, see
  * LICENSE-meshoptimizer.
  *

@@ -5,11 +5,11 @@ namespace Yeti.Graphics;
 /// shifted by a sub-pixel offset (a Halton(2,3) sequence), and a resolve pass blends the frame with the history of the
 /// frames before it, reprojected with the camera's motion and the motion vectors the surfaces write. Edges, thin grass
 /// and specular sparkle settle into a stable, anti-aliased image; a sharpening pass then restores the detail the blend
-/// softens. M24 made it crisper: the history is read with a Catmull-Rom filter, textures take a negative mip bias
-/// (<see cref="MipBias"/>), the history is shorter and the sharpening stronger.
+/// softens. To stay crisp, the history is read with a Catmull-Rom filter, textures take a negative mip bias
+/// (<see cref="MipBias"/>), the history is short and the sharpening strong.
 /// </summary>
 /// <remarks>
-/// <para><b>Backends.</b> SDL3 only (D-076 D1): its motion vectors and history are tuned there. On the GL backend a
+/// <para><b>Backends.</b> Native Vulkan and SDL3 (it needs compute). On the raylib backend a
 /// camera that enables it logs one warning and keeps its usual anti-aliasing. It runs in linear HDR light, first in the
 /// post stack (before exposure, depth of field and bloom), so everything after it sees the stable image. The camera's ambient
 /// occlusion darkens the frame as the resolve reads it, so the edges it draws are anti-aliased too (exposure still
@@ -25,7 +25,7 @@ namespace Yeti.Graphics;
 /// <para><b>History.</b> One history per camera, reset when the camera's buffer changes size, when it jumps further than
 /// <see cref="CutDistance"/> or turns more than <see cref="CutAngle"/> in a frame (a cut), and with
 /// <see cref="MotionVectors.ResetHistory"/>.</para>
-/// <para><b>Temporal upscaling (M24, D-078).</b> With a <see cref="RenderScale"/> below 1 (the camera's, or the quality's
+/// <para><b>Temporal upscaling.</b> With a <see cref="RenderScale"/> below 1 (the camera's, or the quality's
 /// <see cref="RenderQuality.RenderScale"/>) the camera renders its 3D scene at that fraction of its output size and the
 /// resolve reconstructs the output: each output pixel gathers the 3x3 jittered render samples around it, weighted by
 /// their distance to its centre (a Blackman-Harris-like Gaussian), and blends them with the output-size history read
@@ -60,11 +60,11 @@ public struct TemporalAntiAliasing
     /// <summary>The history's weight where they agree (steadier, slower to react), 0..1. Defaults to <see cref="DefaultFeedbackMax"/>.</summary>
     public float FeedbackMax;
 
-    /// <summary>The default <see cref="FeedbackMin"/>: 0.82 (M24; 0.88 before).</summary>
+    /// <summary>The default <see cref="FeedbackMin"/>: 0.82 (0.88 before).</summary>
     public const float DefaultFeedbackMin = 0.82f;
 
     /// <summary>
-    /// The default <see cref="FeedbackMax"/>: 0.95 (M24; 0.97 before). A shorter history keeps detail under motion;
+    /// The default <see cref="FeedbackMax"/>: 0.95 (0.97 before). A shorter history keeps detail under motion;
     /// the Catmull-Rom history fetch and the variance clipping keep still grass as calm as before.
     /// </summary>
     public const float DefaultFeedbackMax = 0.95f;
@@ -78,7 +78,7 @@ public struct TemporalAntiAliasing
     /// <summary>The motion, in pixels per frame, at which the history's weight is halved (moving surfaces keep less of it). Defaults to <see cref="DefaultMotionRejection"/>.</summary>
     public float MotionRejection;
 
-    /// <summary>The default <see cref="MotionRejection"/>: 16 pixels per frame (M24; 24 before).</summary>
+    /// <summary>The default <see cref="MotionRejection"/>: 16 pixels per frame (24 before).</summary>
     public const float DefaultMotionRejection = 16f;
 
     /// <summary>
@@ -87,11 +87,11 @@ public struct TemporalAntiAliasing
     /// </summary>
     public float Sharpness;
 
-    /// <summary>The default <see cref="Sharpness"/>: 0.75 (M24; 0.25 before, with a weaker, cross-only CAS).</summary>
+    /// <summary>The default <see cref="Sharpness"/>: 0.75 (0.25 before, with a weaker, cross-only CAS).</summary>
     public const float DefaultSharpness = 0.75f;
 
     /// <summary>
-    /// The texture mip bias while this camera resolves with TAA (M24): textures sample finer mip levels, whose extra
+    /// The texture mip bias while this camera resolves with TAA: textures sample finer mip levels, whose extra
     /// detail the jitter averages instead of letting it shimmer. Negative is sharper; 0 turns it off; at most 4 levels
     /// either way. It applies to mipmapped, tiling textures (materials, terrain layers, imported models: the samplers
     /// <see cref="RenderQuality.Anisotropy"/> reaches), from the frame after TAA turns on until the frame after it turns
@@ -104,7 +104,7 @@ public struct TemporalAntiAliasing
     public const float DefaultMipBias = -1f;
 
     /// <summary>
-    /// Temporal upscaling (TAAU, M24, D-078): the fraction of the output's width and height the camera renders its 3D
+    /// Temporal upscaling (TAAU): the fraction of the output's width and height the camera renders its 3D
     /// scene at, which the resolve reconstructs to the output from the jittered frames. 1 renders at the output size
     /// (plain TAA); 0 (the default) follows the quality's <see cref="RenderQuality.RenderScale"/> (the tier's, or the
     /// player's <see cref="GraphicsSettings.RenderScale"/>; 1 unless a game or player picks another). Clamped to
@@ -169,7 +169,7 @@ public enum SsrResolution
 /// reflection probes and the sky's image-based light, which the lit shader keeps.
 /// </summary>
 /// <remarks>
-/// <para><b>Backends.</b> SDL3 only (D-076 D1: a compute trace). On GL a camera that enables it logs one warning. The
+/// <para><b>Backends.</b> Native Vulkan and SDL3 (a compute trace). On raylib a camera that enables it logs one warning. The
 /// quality tier caps it (<see cref="RenderQuality.Ssr"/>: High and up among the default tiers) and picks the resolution
 /// in <see cref="SsrResolution.Auto"/>.</para>
 /// <para><b>How it joins the lighting.</b> The camera's PBR surfaces write their normal and roughness to a small G-buffer

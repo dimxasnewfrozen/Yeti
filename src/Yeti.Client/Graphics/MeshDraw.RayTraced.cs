@@ -6,7 +6,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// What the open camera's lit draws need for ray-traced shadows (M23b B2, <see cref="RayTracedShadows"/>): the frame's top
+/// What the open camera's lit draws need for ray-traced shadows (<see cref="RayTracedShadows"/>): the frame's top
 /// level and records, the blue-noise texture, and the values of the view constants' <c>yetiRt*</c> members.
 /// </summary>
 /// <param name="TopLevel">The frame's top level (declared as traced by the camera's sections).</param>
@@ -36,7 +36,7 @@ internal sealed partial class MeshDraw
     private int _rtStamps;
     private int _passRtStamp;
 
-    /// <summary>Where a ray-traced variant that fails to compile is logged (M23b B2).</summary>
+    /// <summary>Where a ray-traced variant that fails to compile is logged.</summary>
     public ILogger? Log { get; set; }
 
     /// <summary>Whether the open camera's lit draws trace their shadows (tests).</summary>
@@ -49,7 +49,7 @@ internal sealed partial class MeshDraw
     private int RayTracedVariant => (_rtShadows ? V2Twin.ShadowsVariant : 0) | (_rtGi ? V2Twin.GlobalIlluminationVariant : 0);
 
     /// <summary>
-    /// The open camera's ray-traced shadows (M23b B2), after <see cref="BeginCamera"/> and before its draws; null turns
+    /// The open camera's ray-traced shadows, after <see cref="BeginCamera"/> and before its draws; null turns
     /// them off (the default for every camera, and after <see cref="EndCamera"/>). Only lit twins with a ray-traced variant
     /// on a device that draws v2 programs trace; the rest keep the shadow maps.
     /// </summary>
@@ -63,7 +63,7 @@ internal sealed partial class MeshDraw
     }
 
     /// <summary>
-    /// The open camera's ray-traced global illumination (M23b B3a), after <see cref="BeginCamera"/> and before its draws;
+    /// The open camera's ray-traced global illumination, after <see cref="BeginCamera"/> and before its draws;
     /// null turns it off (the default for every camera, and after <see cref="EndCamera"/>). Only lit twins with a
     /// ray-traced variant on a device that draws v2 programs sample the probes; the rest keep the image-based ambient.
     /// </summary>
@@ -79,7 +79,7 @@ internal sealed partial class MeshDraw
     /// <summary>A new stamp for the camera's ray-traced values (0 while none are on), so the view constants are written again.</summary>
     private void RayTracedChanged()
     {
-        _rtStamp = _rtShadows || _rtGi || _contact ? ++_rtStamps : 0; // M24 A4: and the contact shadows
+        _rtStamp = _rtShadows || _rtGi || _contact ? ++_rtStamps : 0; // and the contact shadows
         if (_rtStamps == int.MaxValue) _rtStamps = 0;
         CameraChangedV2();
     }
@@ -116,7 +116,7 @@ internal sealed partial class MeshDraw
             MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiCounts)..], in counts);
             var cells = new Int4(gi.Cells.X, gi.Cells.Y, gi.Cells.Z, 1);
             MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiCells)..], in cells);
-            var atlas = new Int4(gi.IrradianceSlot, gi.VisibilitySlot, gi.ProbeDataSlot, BitConverter.SingleToInt32Bits(gi.SpecularOcclusion)); // w: M23b B7a
+            var atlas = new Int4(gi.IrradianceSlot, gi.VisibilitySlot, gi.ProbeDataSlot, BitConverter.SingleToInt32Bits(gi.SpecularOcclusion));
             MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiAtlas)..], in atlas);
             MemoryMarshal.Write(bytes[layout.OffsetOf(LitInterface2.GiBias)..], gi.Bias);
         }

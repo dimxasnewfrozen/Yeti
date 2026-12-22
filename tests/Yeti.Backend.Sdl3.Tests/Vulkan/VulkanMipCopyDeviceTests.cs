@@ -3,7 +3,7 @@ using Yeti.Backend.Vulkan;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M24 A7: <see cref="IGpuDevice2.UploadMips"/> on a real GPU: whole mips move between textures (RGBA8 read back, a
+/// <see cref="IGpuDevice2.UploadMips"/> on a real GPU: whole mips move between textures (RGBA8 read back, a
 /// block-compressed chain without a validation error), and a texture's <see cref="SamplerDesc.MinLod"/> makes a sampler.
 /// Skipped where there is no native Vulkan device.
 /// </summary>

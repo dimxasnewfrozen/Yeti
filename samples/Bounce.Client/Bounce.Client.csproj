@@ -5,9 +5,9 @@
   <ItemGroup>
     <ProjectReference Include="../Bounce.Shared/Bounce.Shared.csproj" />
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
-    <!-- M20 (D-074): the SDL3 backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
+    <!-- The SDL3 backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
     <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
-    <!-- M23 (D-077): the native Vulkan backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
+    <!-- The native Vulkan backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
     <ProjectReference Include="../../src/Yeti.Backend.Vulkan/Yeti.Backend.Vulkan.csproj" />
     <!-- The editor/debug overlay is only referenced in Debug builds. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />

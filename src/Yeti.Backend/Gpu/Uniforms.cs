@@ -58,7 +58,7 @@ internal readonly record struct UniformMember(string Name, UniformType Type, int
 /// <param name="Count">Elements: 1 for a plain sampler.</param>
 internal readonly record struct TextureSlot(string Name, int Unit, int Count = 1);
 
-/// <summary>A storage buffer or image a shader reads or writes (M22, D-076).</summary>
+/// <summary>A storage buffer or image a shader reads or writes.</summary>
 /// <param name="Name">The GLSL name (the block's name for a buffer, the variable's for an image).</param>
 /// <param name="Slot">The logical storage slot (<c>layout(binding = N)</c>), 0..<see cref="StorageSlots.Count"/>-1.</param>
 /// <param name="Texture">An image (storage texture); otherwise a buffer.</param>
@@ -131,7 +131,7 @@ internal sealed class ShaderReflection
     /// <summary>The vertex inputs.</summary>
     public IReadOnlyList<VertexInput> Inputs { get; }
 
-    /// <summary>The storage buffers and images it uses (M22), program-wide.</summary>
+    /// <summary>The storage buffers and images it uses, program-wide.</summary>
     public IReadOnlyList<StorageSlot> Storage { get; }
 
     /// <summary>A compute shader's workgroup size (<c>local_size_x/y/z</c>); (0, 0, 0) for graphics programs.</summary>
@@ -196,7 +196,7 @@ internal sealed class ShaderReflection
     }
 
     /// <summary>
-    /// A reflection whose block layout a compiler already decided (SDL3: SPIRV-Cross over the linked SPIR-V, D-074):
+    /// A reflection whose block layout a compiler already decided (SDL3: SPIRV-Cross over the linked SPIR-V):
     /// <paramref name="members"/> keep their offsets and strides as given, and <paramref name="blockSize"/> is rounded up
     /// to 16. Samplers get their units as in <see cref="Build"/>.
     /// </summary>
@@ -279,12 +279,13 @@ internal sealed class ShaderReflection
 
 /// <summary>
 /// The logical texture units with a fixed meaning (docs/design/backend-abstraction.md 3.1). The documented shader
-/// contract (Components3D, <c>Lighting</c>): 0 the albedo (<c>texture0</c>), 1–4 the material textures (the built-in lit
-/// shader's PBR maps on 1–5), 5–8 free for a custom renderable's own textures, 9–11 the motion data, last frame's bones and the reflections (TAA or SSR, M22 S4), 12 the image-based lighting atlas, 13 the
-/// bone texture, 14 the directional shadow atlas, 15 the spot/point atlas.
-/// The engine's own shaders bind their samplers at the units listed here. A sampler not in the table takes the lowest
-/// unit no other sampler of its program uses. GL sets every sampler to its unit once, after linking; SDL3 (M20) remaps
-/// the units to contiguous slots per stage. The numbers are the contract on every backend.
+/// contract (Components3D, <c>Lighting</c>): 0 the albedo (<c>texture0</c>), 1–4 the material textures (the built-in
+/// lit shader's PBR maps on 1–5), 5–8 free for a custom renderable's own textures, 9–11 the motion data, last frame's
+/// bones and the reflections (TAA or SSR), 12 the image-based lighting atlas, 13 the bone texture, 14 the directional
+/// shadow atlas, 15 the spot/point atlas. The engine's own shaders bind their samplers at the units listed here. A
+/// sampler not in the table takes the lowest unit no other sampler of its program uses. GL sets every sampler to its
+/// unit once, after linking; SDL3 remaps the units to contiguous slots per stage. The numbers are the contract on every
+/// backend.
 /// </summary>
 internal static class TextureUnits
 {
@@ -300,24 +301,24 @@ internal static class TextureUnits
     /// <summary>The first unit free for a custom renderable's own textures (the sky's images also use 5–10).</summary>
     public const int FirstFree = 5;
 
-    /// <summary>The image-based lighting atlas (<c>yetiIbl</c>, M22): the sky's and the reflection probes' prefiltered light.</summary>
+    /// <summary>The image-based lighting atlas (<c>yetiIbl</c>): the sky's and the reflection probes' prefiltered light.</summary>
     public const int Ibl = 12;
 
     /// <summary>
-    /// The motion vectors' data (<c>yetiMotionData</c>, vertex stage, M22 S4): last frame's view-projections and moved
-    /// draws' model matrices. Only bound while a camera draws its motion vectors (SDL3), and never over a draw's own unit 9.
+    /// The motion vectors' data (<c>yetiMotionData</c>, vertex stage): last frame's view-projections and moved
+    /// draws' model matrices. Only bound while a camera draws its motion vectors, and never over a draw's own unit 9.
     /// </summary>
     public const int MotionData = 9;
 
     /// <summary>
-    /// GPU skinning's previous bone texture (<c>yetiPrevBones</c>, vertex stage, M22 S4): last frame's bones, for motion
-    /// vectors. Only bound while a camera draws its motion vectors (SDL3), and never over a draw's own unit 10.
+    /// GPU skinning's previous bone texture (<c>yetiPrevBones</c>, vertex stage): last frame's bones, for motion
+    /// vectors. Only bound while a camera draws its motion vectors, and never over a draw's own unit 10.
     /// </summary>
     public const int PreviousBones = 10;
 
     /// <summary>
-    /// The lit shader's screen-space reflections (<c>yetiSsr</c>, M22 S4): last frame's reflections. Only bound while a
-    /// camera uses them (SDL3), and never over a draw's own unit 11.
+    /// The lit shader's screen-space reflections (<c>yetiSsr</c>): last frame's reflections. Only bound while a
+    /// camera uses them, and never over a draw's own unit 11.
     /// </summary>
     public const int Ssr = 11;
 
@@ -343,7 +344,7 @@ internal static class TextureUnits
         "texture0" => Albedo,
         "texture1" => 1,
         "texture2" => 2,
-        // The built-in lit shader's PBR maps (M22), on raylib's material map numbers.
+        // The built-in lit shader's PBR maps, on raylib's material map numbers.
         "yetiMetalnessMap" => 1,
         "yetiNormalMap" => 2,
         "yetiRoughnessMap" => 3,
@@ -651,7 +652,7 @@ internal ref struct UniformWriter
 
     private readonly void WriteMatrix(int o, UniformType type, in Matrix4x4 m)
     {
-        // Column c of the GLSL matrix is (M1c, M2c, M3c, M4c): raylib's MatrixToFloatV order.
+        // Column c of the GLSL matrix is: raylib's MatrixToFloatV order.
         if (type == UniformType.Mat4)
         {
             var t = Matrix4x4.Transpose(m);
@@ -684,7 +685,7 @@ internal static partial class GlslDeclarations
     [GeneratedRegex(@"^\s*#\s*define\s+(\w+)\s+(\d+)\s*$", RegexOptions.Multiline)]
     private static partial Regex DefineRegex();
 
-    // Storage (M22): layout(std430, binding = N) [qualifiers] buffer Name, and layout(rgba8, binding = N) [qualifiers]
+    // Storage: layout(std430, binding = N) [qualifiers] buffer Name, and layout(rgba8, binding = N) [qualifiers]
     // uniform [qualifiers] image2D name.
     [GeneratedRegex(@"layout\s*\(([^)]*)\)\s*((?:\w+\s+)*?)buffer\s+(\w+)")]
     private static partial Regex StorageBufferRegex();
@@ -704,6 +705,7 @@ internal static partial class GlslDeclarations
     /// <summary>The reflection of a vertex + fragment pair, as a GL driver would report it (names shared by both stages once).</summary>
     public static ShaderReflection Reflect(string vertex, string fragment)
     {
+        // Array lengths may be a #define (MAX_LIGHTS), so collect those first.
         var defines = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var source in (ReadOnlySpan<string>)[vertex, fragment])
             foreach (Match d in DefineRegex().Matches(source))
@@ -745,7 +747,7 @@ internal static partial class GlslDeclarations
     }
 
     /// <summary>
-    /// The reflection of a compute shader (M22): its loose uniforms and samplers as for a program, its storage buffers and
+    /// The reflection of a compute shader: its loose uniforms and samplers as for a program, its storage buffers and
     /// images (slot from <c>binding</c>, writable unless <c>readonly</c>) and its workgroup size (1 for an axis not given).
     /// </summary>
     public static ShaderReflection ReflectCompute(string source)

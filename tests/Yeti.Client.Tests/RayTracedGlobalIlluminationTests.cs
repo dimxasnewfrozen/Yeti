@@ -4,7 +4,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M23b B3a (D-077): ray-traced global illumination's pure parts. The settings' defaults and ranges and the A/B switch;
+/// Ray-traced global illumination's pure parts. The settings' defaults and ranges and the A/B switch;
 /// whether it runs (the scene, its mode, the Ultra tier, the device, one log line); the probe volume's math (centred on
 /// the anchor in whole cells, toroidal slots, which probes start again when it scrolls, the atlases' layout and their
 /// mirrored borders); the rays (spherical Fibonacci, evenly spread, rotated differently every frame).
@@ -29,7 +29,7 @@ public class RayTracedGlobalIlluminationTests
         Assert.Equal(0.3f, gi.ViewBias);
         Assert.Equal(100f, gi.MaxDistance);
         Assert.Null(gi.Anchor);
-        Assert.Equal(1f, gi.SpecularOcclusion); // M23b B7a
+        Assert.Equal(1f, gi.SpecularOcclusion);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => gi.ProbeSpacing = 0);
         Assert.Throws<ArgumentOutOfRangeException>(() => gi.ProbeSpacing = 1001);

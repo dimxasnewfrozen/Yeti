@@ -14,7 +14,7 @@ public enum ProjectionMode
 
 /// <summary>
 /// Makes an entity a 3D camera. Put it on an entity with a <c>Transform3D</c>: the camera sits at the entity's
-/// position and looks down its local <b>-Z</b> axis with local <b>+Y</b> up (right-handed, y-up, meters; D-018).
+/// position and looks down its local <b>-Z</b> axis with local <b>+Y</b> up (right-handed, y-up, meters, D-018).
 /// The view comes from the entity's <c>RenderMatrix</c>; its scale is ignored.
 /// </summary>
 /// <remarks>
@@ -234,7 +234,7 @@ public struct Material
 
     /// <summary>
     /// How much directional light (the sun) passes through the surface under <see cref="LightingModel.Pbr"/>, for thin
-    /// leaves, grass blades, paper and cloth (M24): 0 (the default) none, an opaque surface; 1 lets through as much as the
+    /// leaves, grass blades, paper and cloth: 0 (the default) none, an opaque surface; 1 lets through as much as the
     /// lit side reflects. The surface glows with the light behind it, softly through its back face and most when the
     /// viewer looks towards the light through it, tinted by its albedo and <see cref="TranslucencyColor"/>, dimmed by
     /// <see cref="Thickness"/>, and shadowed where its lit side is. Clamped to 0..<see cref="MaxTranslucency"/>. Point and
@@ -262,7 +262,7 @@ public struct Material
     public float Thickness;
 
     /// <summary>
-    /// How the surface moves in the world's <see cref="Graphics.Wind"/> (M24): trunk sway, branch bend and leaf flutter,
+    /// How the surface moves in the world's <see cref="Graphics.Wind"/>: trunk sway, branch bend and leaf flutter,
     /// weighted by height or by the mesh's vertex colours (<see cref="WindResponse"/>). Off (the default) for ordinary
     /// meshes. Native Vulkan backend only; shadows move with it, ray-traced effects see the surface at rest.
     /// </summary>
@@ -516,7 +516,7 @@ public struct ModelRenderer : IComponent
     public bool TwoSided;
 
     /// <summary>
-    /// How the model's meshes move in the world's <see cref="Graphics.Wind"/> (M24): trunk sway, branch bend and leaf
+    /// How the model's meshes move in the world's <see cref="Graphics.Wind"/>: trunk sway, branch bend and leaf
     /// flutter, weighted by height (up to the top of the model's bounds when <see cref="WindResponse.Height"/> is 0) or by
     /// its vertex colours. Off (the default). Native Vulkan backend only; animated models and LOD groups ignore it.
     /// </summary>
@@ -832,23 +832,24 @@ public sealed class Lighting
     public ImageBasedLighting Ibl { get; set; } = new();
 
     /// <summary>
-    /// Clustered forward lighting (see <see cref="ClusteredLighting"/>): on the SDL3 backend, from the High
-    /// quality tier up, every lit surface takes the point and spot lights of its own cluster of the view, up to about a
-    /// thousand lights in all, instead of the camera's strongest <see cref="MaxPointLights"/> and <see cref="MaxSpotLights"/>.
-    /// <see cref="ClusteredLightingMode.Auto"/> by default. Can change at any time.
+    /// Clustered forward lighting (see <see cref="ClusteredLighting"/>): on the native Vulkan and SDL3 backends, from
+    /// the High quality tier up, every lit surface takes the point and spot lights of its own cluster of the view, up
+    /// to about a thousand lights in all, instead of the camera's strongest <see cref="MaxPointLights"/> and
+    /// <see cref="MaxSpotLights"/>. <see cref="ClusteredLightingMode.Auto"/> by default. Can change at any time.
     /// </summary>
     public ClusteredLighting Clustered { get; set; } = new();
 
     /// <summary>
-    /// Volumetric fog and light shafts (see <see cref="Graphics.VolumetricFog"/>): on the SDL3 backend, a froxel
-    /// volume of height fog and <see cref="FogVolume"/>s lit by the sun through its shadows, the sky and the clustered
-    /// lights, which every lit surface and the sky see through. <see cref="VolumetricFogMode.Off"/> by default; while it
-    /// runs it replaces <see cref="Fog"/>, which stays the fallback elsewhere. Can change at any time.
+    /// Volumetric fog and light shafts (see <see cref="Graphics.VolumetricFog"/>): on the native Vulkan and SDL3
+    /// backends, a froxel volume of height fog and <see cref="FogVolume"/>s lit by the sun through its shadows, the sky
+    /// and the clustered lights, which every lit surface and the sky see through. <see cref="VolumetricFogMode.Off"/>
+    /// by default; while it runs it replaces <see cref="Fog"/>, which stays the fallback elsewhere. Can change at any
+    /// time.
     /// </summary>
     public VolumetricFog VolumetricFog { get; set; } = new();
 
     /// <summary>
-    /// Whether cut-out edges (<see cref="Material.AlphaCutoff"/>) and thin foliage are anti-aliased (M24) on the native
+    /// Whether cut-out edges (<see cref="Material.AlphaCutoff"/>) and thin foliage are anti-aliased on the native
     /// Vulkan backend. On (the default): a camera drawing into the multisampled window turns the cut-out's alpha into
     /// sample coverage (alpha-to-coverage); a camera with temporal anti-aliasing
     /// (<see cref="PostProcess.TemporalAntiAliasing"/>) dithers the edge, which it averages (the dither moves every frame), and widens
@@ -858,7 +859,7 @@ public sealed class Lighting
     public bool AntiAliasCutouts { get; set; } = true;
 
     /// <summary>
-    /// Screen-space contact shadows for the shadow-casting <see cref="DirectionalLight"/> (M24, see
+    /// Screen-space contact shadows for the shadow-casting <see cref="DirectionalLight"/> (see
     /// <see cref="Graphics.ContactShadows"/>): short rays through the depth buffer that resolve the small contacts its
     /// cascades miss, on the native Vulkan backend. Off by default (<c>new ContactShadows { Enabled = false }</c>); turn
     /// them on with <c>new ContactShadows()</c>. Can change at any time.

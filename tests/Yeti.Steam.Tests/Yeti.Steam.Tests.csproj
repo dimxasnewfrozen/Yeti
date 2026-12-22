@@ -3,7 +3,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <!-- No Valve files anywhere: the binding is tested against FakeSteamApi (D-075). -->
+    <!-- No Valve files anywhere: the binding is tested against FakeSteamApi. -->
     <ProjectReference Include="../../src/Yeti.Steam/Yeti.Steam.csproj" />
     <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
     <PackageReference Include="xunit.v3" />

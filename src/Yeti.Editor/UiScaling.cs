@@ -13,7 +13,7 @@ namespace Yeti.Editor;
 /// Dear ImGui has one global context, so this is static. <see cref="Apply"/> runs between frames (before
 /// <c>ImGui.NewFrame</c>), only when the scale changes; it allocates then, never per frame. Text is Inter (Regular, and
 /// SemiBold for names and titles) with Font Awesome 6 Free Solid merged into the Regular; code previews use ImGui's
-/// built-in fixed-width font. The font files are embedded in this assembly (SIL OFL 1.1, D-073), the sizes come from
+/// built-in fixed-width font. The font files are embedded in this assembly (SIL OFL 1.1), the sizes come from
 /// <see cref="EditorTheme"/>, and the atlas is uploaded by <see cref="ImGuiRenderer"/>. Glyphs are rasterized at whole
 /// pixel sizes and advance by whole pixels, so text is sharp at every scale. Inter's digits all get one width, so
 /// numbers line up in columns and don't jitter while they change.

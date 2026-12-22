@@ -6,7 +6,7 @@ using Yeti.Tools.Sdl3ShaderSeed;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23b B5c part 3: a perspective camera on the native full tier draws with an infinite far plane. The lit twin draws a
+/// A perspective camera on the native full tier draws with an infinite far plane. The lit twin draws a
 /// quad far beyond the camera's <see cref="Camera3D.Far"/> through <see cref="CameraView.From3D"/>'s projection, as the
 /// renderer does: it lands in the depth buffer at <c>near / distance</c> (reverse-Z), where the finite projection clips it.
 /// On a real GPU, with the validation layers when installed; skipped where no GPU meets the native baseline.
@@ -94,7 +94,7 @@ public class VulkanInfiniteFarDeviceTests
             return (images[0], images[1]);
         }
 
-        // The finite projection (SDL3's and raylib's, and native's before B5c part 3) clips the quad: nothing drawn.
+        // The finite projection (SDL3's and raylib's) clips the quad: nothing drawn.
         var finite = Draw(infinite: false);
         Assert.Equal(new Color(0, 0, 0, 255), finite.Color.GetRgba8(Size / 2, Size / 2));
         Assert.Equal(1f, MemoryMarshal.Cast<byte, float>(finite.Depth.Pixels)[Size / 2 * Size + Size / 2]);

@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M22 S8 (D-076; docs/design/advanced-visuals.md 3.7): volumetric fog. The froxel math (the logarithmic slicing, screen
+/// docs/design/advanced-visuals.md 3.7: volumetric fog. The froxel math (the logarithmic slicing, screen
 /// and slice coordinates to and from the world), the Henyey-Greenstein phase and the front-to-back integration against
 /// closed forms, the settings and quality tiers, the on/off decision, the volume records, and on the
 /// <see cref="RecordingDevice"/> the per-frame upload, the three passes per camera, the temporal history and the bindings
@@ -220,7 +220,7 @@ public sealed class VolumetricFogTests
         Assert.Empty(warnings);
         Assert.False(Renderer3D.DecideFog(VolumetricFogMode.On, true, false, false, ref warned, warnings.Add)); // GL: one warning
         Assert.False(Renderer3D.DecideFog(VolumetricFogMode.On, true, false, false, ref warned, warnings.Add));
-        Assert.Contains("SDL3 only", Assert.Single(warnings), StringComparison.Ordinal);
+        Assert.Contains("the raylib backend has none", Assert.Single(warnings), StringComparison.Ordinal);
         Assert.False(FroxelFog.Supported(Sdl3Like with { StorageTextures3D = false })); // Metal without 3D storage writes
         Assert.True(FroxelFog.Supported(Sdl3Like));
         Assert.False(FroxelFog.Supported(GlLike));

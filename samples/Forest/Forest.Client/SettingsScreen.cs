@@ -4,7 +4,7 @@ using Yeti.UI;
 using Yeti.UI.Settings;
 
 /// <summary>
-/// The settings screen behind the pause menu's Settings button (M21): Yeti's plain settings layout, restyled in the
+/// The settings screen behind the pause menu's Settings button: Yeti's plain settings layout, restyled in the
 /// menu's colours and given a Back button, bound by <see cref="SettingsMenus"/>. The binder only fills the named
 /// elements, so the look stays the game's: a game can just as well lay out its own entities with the same names.
 /// </summary>

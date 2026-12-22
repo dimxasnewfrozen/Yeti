@@ -4,7 +4,7 @@ in vec2 fragTexCoord;
 in vec4 fragColor;
 out vec4 finalColor;
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23b B5a: texture0 is the record's combined heap slot
+#include "yeti_v2_draw.glsl" // texture0 is the record's combined heap slot
 #else
 uniform sampler2D texture0;
 #endif

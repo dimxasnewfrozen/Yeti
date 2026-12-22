@@ -120,7 +120,7 @@ public sealed class NavigationPhysics3DPlugin : IPlugin
             var source = new PhysicsNavGeometrySource(a.Resources.TryGet<AssetServer>(out var assets) ? assets : null);
             _configure?.Invoke(source);
             mesh.Sources.Add(source);
-            if (assets != null) mesh.Sources.Add(new ScatterNavGeometrySource(source, assets)); // M18: every scatter instance with a collider, streamed in or not
+            if (assets != null) mesh.Sources.Add(new ScatterNavGeometrySource(source, assets)); // every scatter instance with a collider, streamed in or not
         });
     }
 }

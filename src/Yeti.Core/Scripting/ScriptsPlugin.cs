@@ -56,16 +56,19 @@ public sealed class ScriptsPlugin : IPlugin
             };
     }
 
+    /// <summary>Creates and destroys scripts to match the entities.</summary>
     private sealed class SyncSystem(ScriptRunner runner) : GameSystem
     {
         protected override void OnUpdate() => runner.Sync(Delta);
     }
 
+    /// <summary>Calls the scripts' fixed update.</summary>
     private sealed class FixedSystem(ScriptRunner runner) : GameSystem
     {
         protected override void OnUpdate() => runner.FixedUpdate(Delta);
     }
 
+    /// <summary>Calls the scripts' update.</summary>
     private sealed class UpdateSystem(ScriptRunner runner) : GameSystem
     {
         protected override void OnUpdate() => runner.Update(Delta);

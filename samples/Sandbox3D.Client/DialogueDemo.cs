@@ -13,7 +13,7 @@ using Yeti.Physics3D;
 using Yeti.Transforms;
 
 /// <summary>
-/// M18 phase C dialogue, with <c>--dialogue-demo</c>: R-7, a robot standing in front of the hero, gives a short quest.
+/// Dialogue, with <c>--dialogue-demo</c>: R-7, a robot standing in front of the hero, gives a short quest.
 /// Walk up to it (the camera follows the hero) and press E (gamepad Y): <see cref="InteractionFinder"/> picks it, and
 /// a conversation from <c>assets/robot.dialogue.data.json</c> runs in the default <see cref="DialogueBox"/>. Accepting
 /// sets the global flag <c>gear_quest</c> (shown top-left) and raises the <c>quest_started</c> event; talking again

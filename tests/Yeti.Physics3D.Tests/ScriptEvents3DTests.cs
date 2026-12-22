@@ -5,7 +5,7 @@ using static Yeti.Physics3D.Tests.Kit3D;
 
 namespace Yeti.Physics3D.Tests;
 
-/// <summary>Physics events reaching entity scripts inside the step (D-047).</summary>
+/// <summary>Physics events reaching entity scripts inside the step.</summary>
 public class ScriptEvents3DTests
 {
     public sealed class Listener : Script,
@@ -203,7 +203,7 @@ public class ScriptEvents3DTests
     [Fact]
     public void Steps_with_contact_events_allocate_nothing_once_warm_with_or_without_scripts()
     {
-        // Bepu keeps its own pools, so once they have grown a step allocates nothing (D-020), events or not.
+        // Bepu keeps its own pools, so once they have grown a step allocates nothing, events or not.
         foreach (var scripts in new[] { false, true })
         {
             var app = NewApp(out var rec);

@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23b B1 (D-077): acceleration structures and ray queries on the native device. The ray query self-test (a known scene
+/// Acceleration structures and ray queries on the native device. The ray query self-test (a known scene
 /// traced, refitted, compacted) passes; builds recorded through the frame recorder trace the same, through the graph and
 /// drawn straight; and the client's ray-tracing scene builds its bottom levels within the per-frame budget, then traces
 /// its meshes through its top level with records naming them. On a GPU with ray queries (lavapipe too), with the
@@ -221,7 +221,7 @@ public class VulkanRayQueryDeviceTests
             Frame();
             Assert.Equal(RayTracingTopLevelAction.Kept, settings.Stats.TopLevelAction);
 
-            // The M23b review: an unloaded mesh leaves the statistics at once, though the frame builds and refits nothing.
+            // An unloaded mesh leaves the statistics at once, though the frame builds and refits nothing.
             Assert.Equal(2, settings.Stats.BottomLevels);
             var bytes = settings.Stats.BottomLevelBytes;
             queue = [queue[0]];

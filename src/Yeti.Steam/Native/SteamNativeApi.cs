@@ -4,7 +4,7 @@ using System.Text;
 namespace Yeti.Steam;
 
 /// <summary>
-/// Yeti's own binding of Valve's flat C API (<c>steam_api_flat.h</c>, Steamworks SDK 1.65 tested; D-075). The library is
+/// Yeti's own binding of Valve's flat C API (<c>steam_api_flat.h</c>, Steamworks SDK 1.65 tested). The library is
 /// loaded lazily with <see cref="NativeLibrary.TryLoad(string, out nint)"/> from the app folder (or
 /// <see cref="SteamConfig.LibraryPath"/>), and each of the 43 functions is resolved by name into an unmanaged function
 /// pointer, so an app without the plugin never touches <c>steam_api</c>, and a missing function is a clear error
@@ -67,6 +67,7 @@ internal sealed unsafe class SteamNativeApi(string? libraryPath = null) : ISteam
     private delegate* unmanaged[Cdecl]<nint, int, int*, byte*> _getFileNameAndSize;
     private delegate* unmanaged[Cdecl]<nint, byte> _cloudForAccount, _cloudForApp;
 
+    /// <summary>Steamworks' <c>CallbackMsg_t</c>.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct CallbackMsg
     {

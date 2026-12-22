@@ -7,7 +7,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M16: lit and fogged particle math (<see cref="ParticleShading"/>), render-target assets
+/// Lit and fogged particle math (<see cref="ParticleShading"/>), render-target assets
 /// (<c>.rendertarget.data.json</c>: loading, sizes, hot reload, scene references from cameras, materials and post-effect
 /// uniforms) and <see cref="PostProcess.Effects"/> saved in scenes. The GPU side of render targets is replaced by fakes.
 /// </summary>

@@ -43,10 +43,10 @@ internal sealed partial class EditorUi
     internal static void EndBar() => ImGui.EndMainMenuBar();
 
     /// <summary>A menu in the bar; when it returns true, draw its items and call <c>ImGui.EndMenu</c>.</summary>
-    internal static bool BeginBarMenu(string label, bool enabled = true)
+    internal static bool BeginBarMenu(string label)
     {
         PushBarPadding();
-        var open = ImGui.BeginMenu(label, enabled);
+        var open = ImGui.BeginMenu(label);
         ImGui.PopStyleVar();
         return open;
     }

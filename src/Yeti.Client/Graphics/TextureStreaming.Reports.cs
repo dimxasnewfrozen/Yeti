@@ -3,7 +3,7 @@ using Yeti.Backend;
 
 namespace Yeti.Graphics;
 
-/// <content>What the renderers report (M24 A7): which textures they draw, and how finely they are seen.</content>
+/// <content>What the renderers report: which textures they draw, and how finely they are seen.</content>
 public sealed partial class TextureStreaming
 {
     /// <summary>
@@ -148,7 +148,7 @@ public sealed partial class TextureStreaming
     }
 }
 
-/// <summary>How finely a mesh's UVs map a texture onto its surface (M24 A7). Pure.</summary>
+/// <summary>How finely a mesh's UVs map a texture onto its surface. Pure.</summary>
 internal static class UvDensity
 {
     private const int Bins = 256, BinsPerOctave = 8;

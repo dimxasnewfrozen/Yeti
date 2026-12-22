@@ -186,9 +186,9 @@ public sealed class RelaunchTests
         Assert.Throws<ArgumentException>(() => EditorOptions.Parse([arg]));
 
     [Theory]
-    [InlineData("raylib", "raylib")] // M23b B0a: on request only (the default is the engine's)
+    [InlineData("raylib", "raylib")] // on request only (the default is the engine's)
     [InlineData("SDL3", "sdl3")]
-    [InlineData("Vulkan", "vulkan")] // M23: the native Vulkan backend
+    [InlineData("Vulkan", "vulkan")] // the native Vulkan backend
     public void The_backend_flag_names_the_editor_windows_backend(string value, string? backend)
     {
         var o = EditorOptions.Parse(["--backend", value]);

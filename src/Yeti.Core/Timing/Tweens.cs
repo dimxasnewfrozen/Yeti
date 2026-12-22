@@ -110,8 +110,10 @@ public readonly record struct TweenHandle
 /// </remarks>
 public sealed class Tweens
 {
+    /// <summary>What a tween changes.</summary>
     internal enum Kind : byte { Float, Move2, Move3, Rotate2, Rotate3, Scale2, Scale3 }
 
+    /// <summary>A running tween.</summary>
     internal struct Item
     {
         public Kind Kind;

@@ -4,10 +4,10 @@ using Yeti.Backend.Sdl3;
 namespace Yeti.Tools.Sdl3ShaderSeed;
 
 /// <summary>
-/// <c>--msl &lt;dir&gt;</c> (M21 MO2): every engine program (<see cref="EnginePrograms.All"/>) and the SDL3 device's
+/// <c>--msl &lt;dir&gt;</c>: every engine program (<see cref="EnginePrograms.All"/>) and the SDL3 device's
 /// clear programs, compiled and translated to MSL exactly as the Metal device does, with SDL's argument indices
 /// checked (<see cref="Sdl3MslTranslator.CheckIndices(Sdl3CompiledProgram)"/>), written as <c>&lt;name&gt;.vert.metal</c> and
-/// <c>&lt;name&gt;.frag.metal</c>; M22: the device self-test's compute shaders and the engine's kernels (S6) as <c>&lt;name&gt;.comp.metal</c>. On macOS
+/// <c>&lt;name&gt;.frag.metal</c>; the device self-test's compute shaders and the engine's kernels as <c>&lt;name&gt;.comp.metal</c>. On macOS
 /// CI, Xcode's <c>metal</c> compiles each file. Exit 0, or 1 on any failure.
 /// </summary>
 internal static class MslExport
@@ -16,8 +16,8 @@ internal static class MslExport
     {
         Directory.CreateDirectory(directory);
         var programs = Yeti.Backend.Sdl3.Sdl3ShaderSeed.ToMsl(EnginePrograms.All(), EnginePrograms.Include);
-        programs.Add(Yeti.Backend.Sdl3.Sdl3ShaderSeed.StorageToMsl()); // M22: storage read in a fragment stage
-        var v2 = Yeti.Backend.Sdl3.Sdl3ShaderSeed.V2ToMsl(); // M23 A5: contract v2's portable yeti.glsl
+        programs.Add(Yeti.Backend.Sdl3.Sdl3ShaderSeed.StorageToMsl()); // storage read in a fragment stage
+        var v2 = Yeti.Backend.Sdl3.Sdl3ShaderSeed.V2ToMsl(); // contract v2's portable yeti.glsl
         programs.AddRange(v2.Programs);
         var failed = 0;
         foreach (var (name, program, log) in programs)

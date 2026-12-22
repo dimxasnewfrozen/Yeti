@@ -27,6 +27,7 @@ public sealed class NavGeometry
     internal readonly List<NavOffMeshLink> Links = [];
     internal readonly List<AreaVolume> Volumes = [];
 
+    /// <summary>A convex prism whose ground gets an area type.</summary>
     internal struct AreaVolume
     {
         public float[] Verts; // x, y, z per corner (y unused)

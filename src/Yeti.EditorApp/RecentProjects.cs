@@ -77,6 +77,7 @@ internal sealed class RecentProjects
 {
     public const int Max = 12;
 
+    /// <summary>A project opened before.</summary>
     public sealed record Entry(string Name, string Path, DateTime Opened);
 
     public List<Entry> Entries { get; private set; } = [];

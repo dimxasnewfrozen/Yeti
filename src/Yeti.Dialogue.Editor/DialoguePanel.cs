@@ -95,9 +95,6 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
 
     public string Title => WindowTitle;
 
-    /// <summary>The open document (tests and tools).</summary>
-    internal DialogueDocument? Document => _doc;
-
     void IDialogueHistory.Execute(Action apply, Action revert, object? mergeKey) => _ctx.RecordAssetEdit(apply, revert, mergeKey);
 
     private float S => _gui.UiScale;

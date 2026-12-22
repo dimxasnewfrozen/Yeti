@@ -17,6 +17,7 @@ internal enum GizmoMode { Move, Rotate, Scale }
 /// </summary>
 internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig config)
 {
+    /// <summary>The gizmo's grab handles: an axis, a plane, the centre or a ring.</summary>
     private enum Handle { None, X, Y, Z, XY, YZ, XZ, Center, RotX, RotY, RotZ }
 
     private const float RingSegments = 48;

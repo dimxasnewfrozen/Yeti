@@ -57,7 +57,7 @@ public sealed class PackedMove(NetEndpoint net) : QuerySystem<Packed>
     }
 }
 
-/// <summary>Custom component codecs (D-035): whole values, canonical bytes, byte comparison for prediction.</summary>
+/// <summary>Custom component codecs: whole values, canonical bytes, byte comparison for prediction.</summary>
 public class CustomCodecTests
 {
     [Fact]

@@ -64,7 +64,7 @@ internal sealed record VulkanDeviceOptions
 /// <param name="Format">Its format.</param>
 /// <param name="Pre">
 /// The frame's "pre" command buffer (recording), submitted before <paramref name="Commands"/> in the same submit: in-frame
-/// uploads go there (design D4, Command encoding), legal under D-073's write-once rule.
+/// uploads go there (design D4, Command encoding), legal because a frame writes a region at most once, before it is read.
 /// </param>
 internal readonly record struct VulkanFrame(VkCommandBuffer Commands, int Slot, long Number, int ImageIndex, VkImage Image, VkImageView View,
     VkExtent2D Extent, VkFormat Format, VkCommandBuffer Pre = default)
@@ -104,14 +104,14 @@ internal readonly record struct VulkanBuffer(VkBuffer Handle, VmaAllocation Allo
 internal readonly record struct VulkanImage(VkImage Handle, VmaAllocation Allocation, VkImageView View, VkFormat Format, uint Width, uint Height);
 
 /// <summary>
-/// The native Vulkan device core (M23 step A2; docs/design/native-vulkan.md D4, D7): instance and physical-device pick,
+/// The native Vulkan device core (docs/design/native-vulkan.md D4, D7): instance and physical-device pick,
 /// caps probe, logical device and graphics queue, VMA, the timeline semaphore with <see cref="FramePacing.FramesInFlight"/>
 /// frames in flight, the swapchain on the SDL3 window, a command pool per frame, synchronization2 barriers and dynamic
 /// rendering, GPU timestamps read the frame after they complete with no wait, and destruction deferred until the
 /// timeline passes the objects' last use.
 /// </summary>
 /// <remarks>
-/// Main thread only. <see cref="VulkanGpuDevice"/> (A3) implements <c>IGpuDevice</c> on top of this: frames
+/// Main thread only. <see cref="VulkanGpuDevice"/> implements <c>IGpuDevice</c> on top of this: frames
 /// through <see cref="BeginFrame"/>/<see cref="EndFrame"/> (each with a "pre" command buffer for in-frame uploads, and
 /// <see cref="SwapchainPresented"/> once the present graph has handed the swapchain image over), resources through <see cref="CreateBuffer"/> and the deferred
 /// <c>Destroy</c> overloads, load-time batches through <see cref="SubmitBatch"/>, timestamps through
@@ -121,10 +121,13 @@ internal readonly record struct VulkanImage(VkImage Handle, VmaAllocation Alloca
 /// </remarks>
 internal sealed unsafe class VulkanDevice : IDisposable
 {
-    private enum ReleaseKind : byte { Buffer, Image, ImageView, QueryPool, Pipeline, PipelineLayout, ShaderModule, AccelerationStructure }
+    /// <summary>The kinds of object a deferred release destroys.</summary>
+    private enum ReleaseKind : byte { Buffer, Image, ImageView, QueryPool, Pipeline, ShaderModule, AccelerationStructure }
 
+    /// <summary>A Vulkan object to destroy once the GPU is done with it, with its memory if it has any.</summary>
     private readonly record struct Release(ReleaseKind Kind, ulong Handle, nint Allocation);
 
+    /// <summary>What one frame in flight owns; reused when the GPU has finished that frame.</summary>
     private struct FrameSlot
     {
         public VkCommandPool Pool;
@@ -220,9 +223,6 @@ internal sealed unsafe class VulkanDevice : IDisposable
     /// <summary>The persistent pipeline cache every pipeline is created through (design D4, Pipelines).</summary>
     public VkPipelineCache PipelineCache { get; private set; }
 
-    /// <summary>The timeline value of the last submit (a frame or a batch); 0 before any.</summary>
-    public ulong LastSubmitted => _pacing.LastSignalled;
-
     /// <summary>The GPU, its kind, the Vulkan version and the driver, for logs and crash reports.</summary>
     public string Description => $"{Features.Name} ({Features.Kind}, Vulkan {Features.VersionText}{(Features.Driver.Length > 0 ? ", " + Features.Driver : "")})";
 
@@ -231,12 +231,6 @@ internal sealed unsafe class VulkanDevice : IDisposable
 
     /// <summary>Frames submitted so far.</summary>
     public long Frame => _pacing.Frame;
-
-    /// <summary>The timeline bookkeeping, for tests.</summary>
-    internal FramePacing Pacing => _pacing;
-
-    /// <summary>Whether a frame is being recorded.</summary>
-    public bool InFrame => _inFrame;
 
     /// <summary>Timestamp queries one frame may record (<see cref="VulkanDeviceOptions.TimestampsPerFrame"/>).</summary>
     public int TimestampsPerFrame => _timestampCapacity;
@@ -358,7 +352,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
             descriptorBindingStorageImageUpdateAfterBind = true,
             descriptorBindingStorageBufferUpdateAfterBind = true,
             shaderSampledImageArrayNonUniformIndexing = true,
-            // M23 A5: the bindless heap's buffers and storage images, written while earlier frames are in flight.
+            // The bindless heap's buffers and storage images, written while earlier frames are in flight.
             shaderStorageBufferArrayNonUniformIndexing = true,
             shaderStorageImageArrayNonUniformIndexing = true,
             descriptorBindingUpdateUnusedWhilePending = true,
@@ -367,9 +361,9 @@ internal sealed unsafe class VulkanDevice : IDisposable
             drawIndirectCount = true,
             timelineSemaphore = true,
             scalarBlockLayout = f.ScalarBlockLayout,
-            uniformBufferStandardLayout = true, // M23b B0a: baseline (std430 draw records as uniforms)
+            uniformBufferStandardLayout = true, // baseline (std430 draw records as uniforms)
         };
-        // M23b B2: demote (core and required in 1.3) keeps ray-traced shadows' cut-out pixels in their quads.
+        // Demote (core and required in 1.3) keeps ray-traced shadows' cut-out pixels in their quads.
         var f13 = new VkPhysicalDeviceVulkan13Features { dynamicRendering = true, synchronization2 = true, maintenance4 = true, shaderDemoteToHelperInvocation = true };
         var mesh = new VkPhysicalDeviceMeshShaderFeaturesEXT { taskShader = true, meshShader = true };
         var accel = new VkPhysicalDeviceAccelerationStructureFeaturesKHR { accelerationStructure = true };
@@ -663,9 +657,9 @@ internal sealed unsafe class VulkanDevice : IDisposable
     }
 
     /// <summary>
-    /// The frame's swapchain image was handed to presentation by someone else's barrier (VulkanGpuDevice's present graph, D-077
-    /// A4): it is in <c>PRESENT_SRC</c> now, and the acquire semaphore is waited for at <paramref name="acquireStage"/>, the
-    /// stage of the image's first use, which that barrier's first scope includes.
+    /// The frame's swapchain image was handed to presentation by someone else's barrier (VulkanGpuDevice's present
+    /// graph): it is in <c>PRESENT_SRC</c> now, and the acquire semaphore is waited for at
+    /// <paramref name="acquireStage"/>, the stage of the image's first use, which that barrier's first scope includes.
     /// </summary>
     public void SwapchainPresented(VkPipelineStageFlags2 acquireStage)
     {
@@ -930,14 +924,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
         _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.Pipeline, pipeline.Handle, 0));
     }
 
-    /// <summary>Destroys a pipeline layout once the GPU is done with it.</summary>
-    public void Destroy(VkPipelineLayout layout)
-    {
-        if (layout.IsNull) return;
-        _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.PipelineLayout, layout.Handle, 0));
-    }
-
-    /// <summary>Destroys an acceleration structure (not its buffer) once the GPU is done with it (M23b B1).</summary>
+    /// <summary>Destroys an acceleration structure (not its buffer) once the GPU is done with it.</summary>
     public void Destroy(VkAccelerationStructureKHR structure)
     {
         if (structure.IsNull) return;
@@ -953,7 +940,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
 
     /// <summary>
     /// The timeline value an object destroyed now waits for: the frame being recorded (it may use the object), or else
-    /// the last submit. The bindless heap frees its slots against it too (M23 A5).
+    /// the last submit. The bindless heap frees its slots against it too.
     /// </summary>
     internal ulong ReleaseValue => _inFrame ? _pacing.NextValue : _pacing.LastSignalled;
 
@@ -987,7 +974,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
 
     /// <summary>
     /// Frees what was destroyed and the GPU has finished with, without waiting (the runner calls it while minimised, when
-    /// there are no frames; D-075 <c>IGpuDevice.CollectIdle</c>).
+    /// there are no frames; see <c>IGpuDevice.CollectIdle</c>).
     /// </summary>
     public void CollectIdle() => Collect(CompletedValue());
 
@@ -1022,9 +1009,6 @@ internal sealed unsafe class VulkanDevice : IDisposable
                 break;
             case ReleaseKind.Pipeline:
                 Api.vkDestroyPipeline(new VkPipeline(item.Handle));
-                break;
-            case ReleaseKind.PipelineLayout:
-                Api.vkDestroyPipelineLayout(new VkPipelineLayout(item.Handle));
                 break;
             case ReleaseKind.ShaderModule:
                 Api.vkDestroyShaderModule(new VkShaderModule(item.Handle));

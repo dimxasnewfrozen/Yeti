@@ -66,7 +66,7 @@ internal enum Sdl3Op : byte
     PopGroup,
 
     /// <summary>
-    /// M22: begin an SDL compute pass with <c>Length</c> read-write textures from <c>Data</c> in
+    /// Begin an SDL compute pass with <c>Length</c> read-write textures from <c>Data</c> in
     /// <see cref="Sdl3Recording.TextureWrites"/> and <c>I1</c> read-write buffers from <c>I0</c> in <see cref="Sdl3Recording.BufferWrites"/>.
     /// </summary>
     BeginCompute,
@@ -129,7 +129,7 @@ internal struct Sdl3Command
     /// <summary>Numbers whose meaning depends on <see cref="Op"/>.</summary>
     public int I0, I1, I2, I3, I4;
 
-    /// <summary>A 3D texture upload's first slice and slice count (0 = 1) (M22).</summary>
+    /// <summary>A 3D texture upload's first slice and slice count (0 = 1).</summary>
     public int Z, Depth;
 
     /// <summary>Floats (a viewport's depth range).</summary>
@@ -212,13 +212,13 @@ internal sealed class Sdl3Recording
     /// <summary>Sampler bindings referenced by the sampler commands.</summary>
     public readonly List<SDL.GPUTextureSamplerBinding> Samplers = [];
 
-    /// <summary>Storage textures and buffers referenced by the storage binding commands (M22).</summary>
+    /// <summary>Storage textures and buffers referenced by the storage binding commands.</summary>
     public readonly List<nint> Natives = [];
 
-    /// <summary>Read-write storage textures of the compute passes (M22).</summary>
+    /// <summary>Read-write storage textures of the compute passes.</summary>
     public readonly List<SDL.GPUStorageTextureReadWriteBinding> TextureWrites = [];
 
-    /// <summary>Read-write storage buffers of the compute passes (M22).</summary>
+    /// <summary>Read-write storage buffers of the compute passes.</summary>
     public readonly List<SDL.GPUStorageBufferReadWriteBinding> BufferWrites = [];
 
     private readonly List<Sdl3PassRecord> _spare = [];

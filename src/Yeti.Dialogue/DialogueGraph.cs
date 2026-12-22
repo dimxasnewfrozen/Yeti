@@ -15,6 +15,7 @@ internal sealed class DialogueGraph
     /// <summary>A target id that names no node.</summary>
     public const int Dangling = -2;
 
+    /// <summary>A choice's option with its expressions compiled and its target as an index.</summary>
     public struct Option
     {
         public DialogueExpression? Condition;
@@ -24,6 +25,7 @@ internal sealed class DialogueGraph
         public string? TargetName;
     }
 
+    /// <summary>A branch's case with its condition compiled and its target as an index.</summary>
     public struct Case
     {
         public DialogueExpression? Condition;
@@ -32,6 +34,7 @@ internal sealed class DialogueGraph
         public string? TargetName;
     }
 
+    /// <summary>A node with its links as indices and its expressions compiled.</summary>
     public struct Node
     {
         public DialogueNodeKind Kind;
@@ -41,7 +44,6 @@ internal sealed class DialogueGraph
         public Option[] Options;
         public Case[] Cases;
         public DialogueExpression? Set;
-        public bool SetBroken;
         public DialogueExpression?[] Parameters;
     }
 
@@ -132,7 +134,7 @@ internal sealed class DialogueGraph
                             TryCompile(id, $"Parameters[{p}]", parameters[p], DialogueExpressionKind.Value, ref maxStack, out n.Parameters[p]);
                     break;
                 case DialogueNodeKind.SetVariable when !string.IsNullOrWhiteSpace(s.Set):
-                    n.SetBroken = !TryCompile(id, "Set", s.Set, DialogueExpressionKind.Assignments, ref maxStack, out n.Set);
+                    TryCompile(id, "Set", s.Set, DialogueExpressionKind.Assignments, ref maxStack, out n.Set);
                     break;
             }
         }
@@ -180,6 +182,7 @@ internal sealed class DialogueGraph
         return Evaluator.Run(e, NoScope.Instance, new DialogueValue[e.MaxStack], out value, out problem);
     }
 
+    /// <summary>A scope for compile-time constants: it has no variables or functions.</summary>
     private sealed class NoScope : IDialogueScope
     {
         public static readonly NoScope Instance = new();

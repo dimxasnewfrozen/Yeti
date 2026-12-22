@@ -5,7 +5,7 @@ namespace Yeti.Graphics;
 
 /// <summary>
 /// A C# port of <c>bcdec.h</c> v0.985 by Sergii Kudlai (https://github.com/iOrange/bcdec, MIT or Unlicense; the
-/// licence ships as <c>licenses/LICENSE-bcdec.txt</c>, approved as D-075 A2): the CPU fallback that decodes BC1, BC4,
+/// licence ships as <c>licenses/LICENSE-bcdec.txt</c>): the CPU fallback that decodes BC1, BC4,
 /// BC5 and BC7 blocks to RGBA8 when the device lacks the format (<see cref="IGpuDevice.SupportsFormat"/>; GL drivers
 /// without BPTC). It decodes byte-for-byte as bcdec's default build does (BC4/BC5 without <c>BCDEC_BC4BC5_PRECISE</c>).
 /// </summary>

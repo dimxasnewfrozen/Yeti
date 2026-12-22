@@ -71,9 +71,6 @@ internal sealed class InspectorPanel
         _authored = app.World.Query<Authored>();
     }
 
-    /// <summary>The asset side of the inspector (data assets, previews).</summary>
-    internal AssetInspector Assets => _assetInspector;
-
     /// <summary>Opens the Add Component list on the next draw (test support: screenshots).</summary>
     internal void OpenAddComponent() => _openAddComponent = true;
 
@@ -100,7 +97,7 @@ internal sealed class InspectorPanel
             {
                 if (_state.Selection.Count > 1)
                     Ui.Dim($"{_state.Selection.Count} selected; editing the active one ({_labels.Label(entity)}).");
-                // Networked (D-025 net guard) and linked content: look, don't touch.
+                // Networked and linked content: look, don't touch.
                 var readOnly = _state.IsReadOnly(entity, _labels);
                 DrawNameRow(entity, readOnly);
                 DrawAuthoringHeader(entity, readOnly);
@@ -567,8 +564,6 @@ internal static class TypeCatalog
     private static readonly List<ComponentInfo> ComponentList = [], TagList = [];
     private static readonly List<TypePicker.Item> ComponentItemList = [], TagItemList = [];
 
-    public static List<ComponentInfo> Components { get { Refresh(); return ComponentList; } }
-    public static List<ComponentInfo> Tags { get { Refresh(); return TagList; } }
 
     /// <summary>Components and tags for the Add Component list (tags marked '#').</summary>
     public static IReadOnlyList<TypePicker.Item> ComponentItems { get { Refresh(); return ComponentItemList; } }

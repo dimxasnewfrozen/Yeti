@@ -216,8 +216,8 @@ internal static class PoseMath
     }
 
     /// <summary>
-    /// A bone index by name: exact first, then ignoring case, then a name cut to 31 characters as before M24 matching the
-    /// bone it begins; -1 if missing.
+    /// A bone index by name: exact first, then ignoring case, then a name cut to 31 characters, as older versions saved them,
+    /// matching the bone it begins; -1 if missing.
     /// </summary>
     public static int Find(ReadOnlySpan<string> names, string? name)
     {
@@ -244,8 +244,6 @@ internal sealed class PosePool(int bones)
 {
     private BonePose[][] _items = new BonePose[4][];
     private int _top;
-
-    public int Bones => bones;
 
     /// <summary>How many are rented right now (0 between evaluations).</summary>
     public int InUse => _top;

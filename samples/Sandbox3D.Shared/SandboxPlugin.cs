@@ -42,7 +42,7 @@ public sealed class Prefabs
 /// <summary>
 /// The 3D physics sandbox: a ground box, a 30-box pyramid, a few spheres and capsules, and a goal zone that counts
 /// what lands in it. Press R ("reset") to rebuild, F5 ("save") to save the props and F9 ("load") to load them back.
-/// M17: an obstacle course with a moving platform (<see cref="Course"/>), a hero on a character controller
+/// An obstacle course with a moving platform (<see cref="Course"/>), a hero on a character controller
 /// (<see cref="HeroSystem"/>), and walking robots on a navmesh baked at startup from the static colliders
 /// (<see cref="Walkers"/>). Identical on client and server.
 /// </summary>
@@ -66,10 +66,10 @@ public sealed class SandboxPlugin : IPlugin
     /// </summary>
     public bool PrebakedNavMesh { get; init; }
 
-    /// <summary>M18: spawn the terrain around the sandbox (<c>--terrain</c>; see <see cref="SandboxTerrain"/>). Off by default, so the scene stays as it was.</summary>
+    /// <summary>Spawn the terrain around the sandbox (<c>--terrain</c>; see <see cref="SandboxTerrain"/>). Off by default, so the scene stays as it was.</summary>
     public bool Terrain { get; init; }
     /// <summary>
-    /// M18 (<c>--stream</c>): a ring of streamed 16 m cells around the sandbox (<see cref="StreamingWorldAsset"/>), loaded
+    /// (<c>--stream</c>): a ring of streamed 16 m cells around the sandbox (<see cref="StreamingWorldAsset"/>), loaded
     /// and unloaded around the hero by the engine's <see cref="WorldStreamer"/>.
     /// </summary>
     public bool Stream { get; init; }
@@ -106,15 +106,15 @@ public sealed class SandboxPlugin : IPlugin
         var scenes = app.Resources.Get<Scenes>();
         app.Resources.Insert(new GoalCount()); // kept by the goal zone prefab's GoalZoneCounter script
         app.AddPlugin(new Physics3DPlugin());
-        app.AddPlugin(new ChainPlugin()); // M11: a ball-socket chain, C spawns more (Chain.cs)
-        // M17: navigation, baked from the static colliders through the physics bridge. The agent size matches the walkers.
+        app.AddPlugin(new ChainPlugin()); // a ball-socket chain, C spawns more (Chain.cs)
+        // Navigation, baked from the static colliders through the physics bridge. The agent size matches the walkers.
         app.AddPlugin(new NavigationPlugin(new NavigationConfig
         {
             NavMesh = new NavMeshSettings { AgentRadius = Walkers.Radius, AgentHeight = Walkers.Height, AgentMaxClimb = 0.3f },
         }));
         app.AddPlugin(new NavigationPhysics3DPlugin()); // its startup adds the collider source before ours bakes
-        if (Stream) app.AddPlugin(new WorldStreamingPlugin()); // M18
-        if (Stream && Terrain) app.AddSystem(Phase.Update, new CellsOnTerrainSystem()); // M18: streamed cells follow the hills
+        if (Stream) app.AddPlugin(new WorldStreamingPlugin());
+        if (Stream && Terrain) app.AddSystem(Phase.Update, new CellsOnTerrainSystem()); // streamed cells follow the hills
         var physics = app.Resources.Get<PhysicsWorld3D>();
         var navMesh = app.Resources.Get<NavMesh3D>();
         var rng = new Random(Seed);
@@ -122,7 +122,7 @@ public sealed class SandboxPlugin : IPlugin
         app.AddSystem(Phase.FixedUpdate, new ResetSystem(reset, rng), SystemOrder.BeforePhysics);
         app.AddSystem(Phase.FixedUpdate, new SaveLoadSystem(save, load, scenes), SystemOrder.BeforePhysics);
         app.AddSystem(Phase.FixedUpdate, new FallRespawnSystem(physics, rng));
-        // M17: platforms set their velocity before the step; the walkers' brains pick destinations before the navigation
+        // Platforms set their velocity before the step; the walkers' brains pick destinations before the navigation
         // system plans (NavigationConfig.AgentSystemOrder, BeforePhysics - 100); characters move after the step, so they
         // ride platforms where this step put them.
         app.AddSystem(Phase.FixedUpdate, new PlatformSystem(physics), SystemOrder.BeforePhysics);
@@ -142,7 +142,7 @@ public sealed class SandboxPlugin : IPlugin
             var hero = HeroSystem.Spawn(a.World);
             if (Stream)
             {
-                // M18: the hero keeps the cells around it loaded; the world's layout is a data asset.
+                // The hero keeps the cells around it loaded; the world's layout is a data asset.
                 hero.AddTag<StreamingSource>();
                 var data = a.Resources.Get<Yeti.Assets.DataAssets>();
                 var streamer = a.Resources.Get<WorldStreamer>();
@@ -167,7 +167,7 @@ public sealed class SandboxPlugin : IPlugin
                 navMesh.BakeAsync();
             }
             // Kept loaded for the whole run: the client spawns one per shot, and the loaded prefab is what holds the
-            // ball's assets (its mesh) while balls exist (D-022).
+            // ball's assets (its mesh) while balls exist.
             prefabs.Ball = scenes.Load(BallPrefab);
         });
     }
@@ -302,7 +302,7 @@ public sealed class SaveLoadSystem(InputAction save, InputAction load, Scenes sc
 /// </summary>
 public sealed class GoalZoneCounter : Script, IScriptHandler<TriggerEnter3D>, IScriptHandler<TriggerExit3D>
 {
-    // The props inside, by entity id: only props count (M17: the hero and walkers have kinematic bodies too).
+    // The props inside, by entity id: only props count (the hero and walkers have kinematic bodies too).
     private readonly HashSet<int> _inside = [];
 
     /// <inheritdoc/>
@@ -348,7 +348,7 @@ public sealed class FallRespawnSystem(PhysicsWorld3D physics, Random rng) : Quer
 }
 
 /// <summary>
-/// M18, with <c>--stream</c> and <c>--terrain</c> together: the streamed cells were made for flat ground, so as each one
+/// With <c>--stream</c> and <c>--terrain</c> together: the streamed cells were made for flat ground, so as each one
 /// loads, its flat tile is dropped (the terrain is the ground there) and everything else is lifted onto the terrain
 /// under it (<see cref="TerrainQueries"/>). Runs on clients and servers alike, so both agree.
 /// </summary>

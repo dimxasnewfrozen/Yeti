@@ -5,12 +5,12 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// Window-free client logic from M9 and M11: animator timing, light limits, font keys, material uniforms, the shadow
+/// Window-free client logic: animator timing, light limits, font keys, material uniforms, the shadow
 /// fit and 2D culling.
 /// </summary>
 public class ClientLogicTests
 {
-    // ---------------------------------------------------------------- animator timing (D-031)
+    // ---------------------------------------------------------------- animator timing
 
     private static Animator Playing(float speed = 1, bool loop = true) =>
         new() { Speed = speed, Loop = loop, Playing = true, CrossFade = 0.2f };
@@ -114,7 +114,7 @@ public class ClientLogicTests
         Assert.False(plain.Has<Animator>());
     }
 
-    // ---------------------------------------------------------------- light limits (D-041)
+    // ---------------------------------------------------------------- light limits
 
     [Theory]
     [InlineData(4, 8, 4, 52)] // the defaults
@@ -151,7 +151,7 @@ public class ClientLogicTests
         var e = Assert.Throws<ArgumentOutOfRangeException>(() => l.MaxPointLights = 64);
         Assert.Contains("160", e.Message);
         Assert.Equal((4, 8, 4), (l.MaxDirectionalLights, l.MaxPointLights, l.MaxSpotLights));
-        // Raising one past the budget needs the others lowered first (M16: shadowed spot and point lights count too).
+        // Raising one past the budget needs the others lowered first (shadowed spot and point lights count too).
         Assert.Throws<ArgumentOutOfRangeException>(() => l.MaxSpotLights = 28); // 8 + 24 + 140 + 10 + 1 = 183
         l.MaxPointLights = 0;
         Assert.Throws<ArgumentOutOfRangeException>(() => l.MaxSpotLights = 28); // 8 + 3 + 140 + 10 + 1 = 162
@@ -175,7 +175,7 @@ public class ClientLogicTests
         Assert.Equal(0, l.MaxPointLights);
     }
 
-    // ---------------------------------------------------------------- fonts (D-041)
+    // ---------------------------------------------------------------- fonts
 
     [Fact]
     public void Font_keys_parse_every_option()
@@ -242,7 +242,7 @@ public class ClientLogicTests
         Assert.Equal([0x41, 0x42, 0x43, 0x44, 0xD7FF, 0xE000], cps);
     }
 
-    // ---------------------------------------------------------------- material uniforms (D-041)
+    // ---------------------------------------------------------------- material uniforms
 
     [Fact]
     public void Material_uniforms_fill_four_slots_and_overwrite_by_name()
@@ -290,7 +290,7 @@ public class ClientLogicTests
         Assert.Equal(2f, b[0].Value.X);
     }
 
-    // ---------------------------------------------------------------- shadow fit (D-030)
+    // ---------------------------------------------------------------- shadow fit
 
     private static CameraView View3D(Vector3 position, Quaternion rotation, Camera3D? camera = null) =>
         CameraView.From3D(default, camera ?? new Camera3D(), new Transform3D(position, rotation).ToMatrix(), 800, 600);

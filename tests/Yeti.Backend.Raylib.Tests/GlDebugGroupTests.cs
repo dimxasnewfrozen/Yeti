@@ -3,7 +3,7 @@ using System.Text;
 namespace Yeti.Backend.Raylib.Tests;
 
 /// <summary>
-/// M23a review: GL's debug-group names are encoded on the stack (no allocation per pass, rule 7), cut to the buffer
+/// GL's debug-group names are encoded on the stack (no allocation per pass, rule 7), cut to the buffer
 /// between characters.
 /// </summary>
 public class GlDebugGroupTests

@@ -1,4 +1,4 @@
-// Ray-traced ambient occlusion (M23b B2, RayTracedAmbientOcclusion; native full tier, ray queries). For each texel of the
+// Ray-traced ambient occlusion (RayTracedAmbientOcclusion; native full tier, ray queries). For each texel of the
 // occlusion (full or half resolution), the surface under it from the scene depth, its normal from the depth's
 // neighbours, then RaysPerPixel cosine-weighted rays of the camera's occlusion radius through the scene (blue noise,
 // stepped each frame): a hit at distance t occludes by 1 - (t / radius)^2. The result is accumulated with the camera's
@@ -31,7 +31,7 @@ vec3 worldAt(YetiRtAoParams p, ivec2 pixel)
     float d = 1.0 - yetiTexelFetch(p.images.x, pixel, 0).r;
     vec2 ndc = (vec2(pixel - p.source.xy) + 0.5) / vec2(p.source.zw) * 2.0 - 1.0;
     vec4 w = p.inverseViewProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
-    // w is 1 / distance, 0 on the sky with the infinite far plane (M23b B5c part 3): clamped, the sky is 10,000 km away.
+    // w is 1 / distance, 0 on the sky with the infinite far plane: clamped, the sky is 10,000 km away.
     return w.xyz / max(w.w, 1e-7);
 }
 

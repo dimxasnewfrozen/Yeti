@@ -158,6 +158,7 @@ internal static class DialogueEdit
         return true;
     }
 
+    /// <summary>An edit made to a value in place.</summary>
     public delegate void RefAction<T>(ref T value);
 
     /// <summary>Adds an option to a choice node; returns its index (-1 if the node isn't a choice).</summary>

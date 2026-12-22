@@ -23,7 +23,7 @@ namespace Yeti.Steam;
 /// </para>
 /// <para>
 /// <b>What ships:</b> <c>Yeti.Steam.dll</c> and Valve's library, which the developer copies from their own Steamworks
-/// SDK (D-075's exception: never stored in Yeti's repo, packages or CI artifacts).
+/// SDK (never stored in Yeti's repo, packages or CI artifacts).
 /// </para>
 /// </remarks>
 public sealed class SteamPlugin : IPlugin

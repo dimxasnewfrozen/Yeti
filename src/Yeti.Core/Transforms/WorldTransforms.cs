@@ -23,6 +23,14 @@ public static class WorldTransforms
     /// <summary>The entity's own world matrix, computed now from its transform and its parents' (see the class remarks).</summary>
     public static Matrix4x4 ComputeWorldMatrix(this Entity entity) => LocalMatrix(entity) * ParentWorldMatrix(entity);
 
+    /// <summary>
+    /// <see cref="ComputeWorldMatrix"/> of an entity with a transform; else its <see cref="WorldMatrix"/> as last written (by
+    /// the game, or a system of its own), or identity.
+    /// </summary>
+    internal static Matrix4x4 WorldOf(Entity entity) =>
+        entity.Has<Transform3D>() || entity.Has<Transform2D>() ? entity.ComputeWorldMatrix()
+        : entity.TryGet<WorldMatrix>(out var world) ? world.Value : Matrix4x4.Identity;
+
     /// <summary>The entity's position in world space, computed now.</summary>
     public static Vector3 WorldPosition(this Entity entity) => ComputeWorldMatrix(entity).Translation;
 

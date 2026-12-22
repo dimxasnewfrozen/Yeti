@@ -42,7 +42,7 @@ public sealed record TokenResponse(string Token, DateTimeOffset ExpiresAt, IRead
 
 /// <summary>
 /// The login logic behind <c>POST /token</c>, without HTTP: checks a username and password and issues a connect token
-/// (D-024) for the configured game servers, with the username as the token's user data.
+/// for the configured game servers, with the username as the token's user data.
 /// </summary>
 public sealed class TokenService
 {

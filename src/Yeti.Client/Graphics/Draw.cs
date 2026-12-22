@@ -223,7 +223,7 @@ public sealed class Draw : DrawList
     internal bool Visible3D(int index, uint layerMask) => (_commands3D[index].LayerBit & layerMask) != 0;
 
     /// <summary>
-    /// Replays the 3D commands on the camera's layers into <paramref name="batch"/> (M19 S7d: raylib's shapes, ported,
+    /// Replays the 3D commands on the camera's layers into <paramref name="batch"/> (raylib's shapes, ported,
     /// in the camera's pass on the device, depth-tested and written, with the camera's culling).
     /// </summary>
     internal void Execute3D(uint layerMask, Batch3D batch, MeshDraw camera)
@@ -231,8 +231,8 @@ public sealed class Draw : DrawList
         var started = false;
         for (var i = 0; i < _count3D; i++)
         {
+            if (!Visible3D(i, layerMask)) continue;
             ref readonly var c = ref _commands3D[i];
-            if ((c.LayerBit & layerMask) == 0) continue;
             if (!started)
             {
                 batch.Begin(Batch3DTarget.ForCamera(camera), Backend.DepthState.Default);
@@ -316,8 +316,10 @@ public sealed class ScreenDraw : DrawList
     internal ScreenDraw(Fonts fonts, Textures textures, RichText rich, Batch2D batch) : base(fonts, textures, rich, batch) { }
 }
 
+/// <summary>The 2D commands.</summary>
 internal enum DrawOp : byte { Line, Circle, CircleOutline, Rect, RectOutline, Text, Texture, RichText }
 
+/// <summary>One recorded 2D draw. What the fields mean depends on <see cref="Op"/>.</summary>
 internal struct DrawCommand
 {
     public DrawOp Op;
@@ -329,8 +331,10 @@ internal struct DrawCommand
     public int TextureId;
 }
 
+/// <summary>The 3D commands.</summary>
 internal enum DrawOp3D : byte { Line, Box, BoxWire, Sphere, SphereWire, Grid }
 
+/// <summary>One recorded 3D draw. What the fields mean depends on <see cref="Op"/>.</summary>
 internal struct DrawCommand3D
 {
     public DrawOp3D Op;

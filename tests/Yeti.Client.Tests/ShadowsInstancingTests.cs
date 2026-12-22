@@ -6,7 +6,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// Window-free M16 logic: cascade splits and fits, atlas layout, spot and point shadow cameras, shadowed-light
+/// Window-free logic: cascade splits and fits, atlas layout, spot and point shadow cameras, shadowed-light
 /// selection, the light budget with shadow slots, instancing batch grouping and per-instance culling, and the shader
 /// include expansion.
 /// </summary>
@@ -282,7 +282,7 @@ public class ShadowsInstancingTests
 
     [Theory]
     [InlineData(4, 8, 4, 2, 1, 63)] // the defaults
-    [InlineData(4, 8, 4, 0, 0, 52)] // the pre-M16 cost
+    [InlineData(4, 8, 4, 0, 0, 52)] // the pre-cost
     [InlineData(1, 0, 0, 0, 0, 10)]
     [InlineData(1, 1, 1, 16, 8, 98)]
     public void Light_uniform_slots_count_the_shadowed_lights(int d, int p, int s, int ss, int sp, int slots) =>
@@ -522,13 +522,17 @@ public class ShadowsInstancingTests
 
     // ---------------------------------------------------------------- shader includes
 
+    /// <summary>Expands the engine's vertex and lighting includes with <paramref name="read"/>; others resolve to null.</summary>
+    private static string Expand(string source, Func<string, string> read) =>
+        Yeti.Backend.ShaderPreprocessor.ExpandIncludes(source, name => name is "yeti_vertex.glsl" or "yeti_lighting.glsl" ? read(name) : null);
+
     [Fact]
     public void Engine_includes_expand_once_and_others_are_left_alone()
     {
         var source = "#version 330\n#include \"yeti_vertex.glsl\"\n#include \"yeti_vertex.glsl\"\n#include \"mine.glsl\"\nvoid main() {}\n";
-        var expanded = LitShader.ExpandIncludes(source, name => $"// <{name}>");
+        var expanded = Expand(source, name => $"// <{name}>");
         Assert.Equal("#version 330\n// <yeti_vertex.glsl>\n\n\n#include \"mine.glsl\"\nvoid main() {}\n", expanded);
-        Assert.Equal("void main() {}", LitShader.ExpandIncludes("void main() {}", _ => throw new InvalidOperationException()));
+        Assert.Equal("void main() {}", Expand("void main() {}", _ => throw new InvalidOperationException()));
     }
 
     [Fact]
@@ -546,7 +550,7 @@ public class ShadowsInstancingTests
             "x /* opens", "#include \"yeti_lighting.glsl\" */",
             "\t#include  \"yeti_lighting.glsl\"\r",
             "void main() {}");
-        var expanded = LitShader.ExpandIncludes(source, name => $"<{name}>");
+        var expanded = Expand(source, name => $"<{name}>");
         Assert.Equal(string.Join("\n",
             "#version 330",
             "// #include \"yeti_vertex.glsl\"",
@@ -588,7 +592,7 @@ public class ShadowsInstancingTests
         Assert.Contains($"layout(location = {InstancedDrawer.ColorLocation}) in vec4 instanceColor", vertex);
     }
 
-    // ---------------------------------------------------------------- atlas allocation (M16 review)
+    // ---------------------------------------------------------------- atlas allocation
 
     [Fact]
     public void A_failed_atlas_steps_down_and_retries_when_the_request_changes()

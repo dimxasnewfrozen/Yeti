@@ -204,7 +204,7 @@ internal enum GpuRule
     LoadUploadInsideFrame,
 
     /// <summary>
-    /// A block-compressed texture misused (M21 CT1): created as a render target or multisampled; mipmaps generated,
+    /// A block-compressed texture misused: created as a render target or multisampled; mipmaps generated,
     /// copied or read back; or written with a region that isn't whole 4×4 blocks
     /// (<see cref="TextureFormats.CompressedRegionError"/>) or with fewer bytes than its blocks hold. Checked as it is
     /// recorded.
@@ -215,13 +215,13 @@ internal enum GpuRule
     UnsupportedFormat,
 
     /// <summary>
-    /// M22: a dispatch, or a compute pipeline bound, outside a compute pass; or a compute pass begun inside a render pass
+    /// A dispatch, or a compute pipeline bound, outside a compute pass; or a compute pass begun inside a render pass
     /// (or the other way round: those are <see cref="UnbalancedPass"/> too).
     /// </summary>
     OutsideComputePass,
 
     /// <summary>
-    /// M22: a resource used in a way its usage doesn't allow: a compute pass writing, or <see cref="ICommandList.BindStorage"/>
+    /// A resource used in a way its usage doesn't allow: a compute pass writing, or <see cref="ICommandList.BindStorage"/>
     /// binding, a buffer without <see cref="BufferUsage.Storage"/> or a texture without <see cref="TextureUsage.Storage"/>;
     /// indirect arguments in a buffer without <see cref="BufferUsage.Indirect"/>; a storage texture that is also
     /// <see cref="TextureUsage.Sampled"/> bound as storage in a render pass (SDL_gpu forbids both uses in graphics).
@@ -229,21 +229,21 @@ internal enum GpuRule
     MissingUsage,
 
     /// <summary>
-    /// M22: a compute shader writes a storage slot the compute pass didn't declare; or a resource the pass writes is also
+    /// A compute shader writes a storage slot the compute pass didn't declare; or a resource the pass writes is also
     /// bound read-only or sampled in it; or two writes of one kind share a slot.
     /// </summary>
     StorageConflict,
 
     /// <summary>
-    /// M22: compute, storage, indirect draws or 3D textures used on a device whose <see cref="GpuCaps"/> says it has none
-    /// (checked as it is recorded): features ask the caps first and fall back. M23 A5: also contract v2's heap used past
+    /// Compute, storage, indirect draws or 3D textures used on a device whose <see cref="GpuCaps"/> says it has none
+    /// (checked as it is recorded): features ask the caps first and fall back. Also contract v2's heap used past
     /// what the portable tier can do (more heap textures in one draw than it has units, heap buffers without storage, a
     /// compute pass reading a heap buffer it doesn't write).
     /// </summary>
     UnsupportedFeature,
 
     /// <summary>
-    /// M23 A5 (D-077): a v2 draw or dispatch names a destroyed texture or buffer in <see cref="ICommandEncoder.UseHeap"/>,
+    /// A v2 draw or dispatch names a destroyed texture or buffer in <see cref="ICommandEncoder.UseHeap"/>,
     /// so the heap index its push constants carry is stale (reported by the portable adapter as it records).
     /// </summary>
     StaleHeapIndex,
@@ -346,7 +346,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList, ITransientMemo
     public TransientRing Ring => _ring;
 
     /// <summary>
-    /// Records a broken rule found above the v1 contract (M23 A5: the portable adapter's v2 checks), at the current
+    /// Records a broken rule found above the v1 contract (the portable adapter's v2 checks), at the current
     /// position, so <see cref="Validate"/> lists it with the rest.
     /// </summary>
     public void Report(GpuRule rule, string message) => _recordErrors.Add(new(rule, Frame, _commands.Count, message));
@@ -362,7 +362,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList, ITransientMemo
     public GpuBuffer CreateBuffer(in BufferDesc desc, ReadOnlySpan<byte> initial = default)
     {
         if (initial.Length > desc.Size) throw new ArgumentException("More initial data than the buffer holds.", nameof(initial));
-        // Initial data is an upload: SDL3 can't copy inside a render pass (M20 E1: create such buffers before the pass).
+        // Initial data is an upload: SDL3 can't copy inside a render pass (create such buffers before the pass).
         if (!initial.IsEmpty && _openPass != null)
             _recordErrors.Add(new(GpuRule.UploadInsidePass, Frame, _commands.Count,
                 $"CreateBuffer '{desc.Name}' with initial data inside {(_inCompute ? "compute" : "render")} pass '{_openPass}'."));
@@ -516,9 +516,6 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList, ITransientMemo
     /// <summary>Whether a texture handle is live.</summary>
     public bool IsValid(GpuTexture texture) => _textures.IsValid(texture.Value);
 
-    /// <summary>Whether a shader handle is live.</summary>
-    public bool IsValid(GpuShader shader) => _shaders.IsValid(shader.Value);
-
     /// <summary>Whether a pipeline handle is live.</summary>
     public bool IsValid(GpuPipeline pipeline) => _pipelines.IsValid(pipeline);
 
@@ -668,7 +665,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList, ITransientMemo
     public IReadOnlyList<GpuBuffer> RingBuffers => _ringChunks;
 
     /// <inheritdoc />
-    /// <remarks>The ring chunk's CPU memory (M23 A6c: record arenas fill a slice over the frame).</remarks>
+    /// <remarks>The ring chunk's CPU memory (record arenas fill a slice over the frame).</remarks>
     public Span<byte> TransientData(BufferSlice slice)
     {
         var chunk = _ringChunks.IndexOf(slice.Buffer);
@@ -875,7 +872,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList, ITransientMemo
     ///   <item>block-compressed textures are sampled only and written in whole 4×4 blocks
     ///   (<see cref="GpuRule.CompressedTexture"/>), in a format the device supports (<see cref="GpuRule.UnsupportedFormat"/>;
     ///   both checked as calls are recorded);</item>
-    ///   <item>M22: dispatches only inside compute passes, which never nest with render passes
+    ///   <item>Dispatches only inside compute passes, which never nest with render passes
     ///   (<see cref="GpuRule.OutsideComputePass"/>, <see cref="GpuRule.UnbalancedPass"/>); written and storage-bound
     ///   resources have the Storage usage and indirect arguments the Indirect usage (<see cref="GpuRule.MissingUsage"/>);
     ///   every slot a compute shader writes is declared by its pass, and nothing the pass writes is also read in it
@@ -887,8 +884,10 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList, ITransientMemo
     /// </summary>
     public IReadOnlyList<GpuValidationError> Validate() => new Validator(this).Run();
 
+    /// <summary>Walks the recorded commands and checks them against <see cref="GpuRule"/>'s rules.</summary>
     private sealed class Validator(RecordingDevice device)
     {
+        /// <summary>How a pass touched a resource.</summary>
         private enum Access { Write, Read, Attachment, Computed }
 
         private readonly List<GpuValidationError> _errors = [.. device._recordErrors];

@@ -1,7 +1,7 @@
 #version 330
-#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (reverse-Z on the native backend)
 
-// Yeti GTAO (M22 S3): ground-truth ambient occlusion (Jimenez et al. 2016, after XeGTAO's formulation). For a few
+// Yeti GTAO: ground-truth ambient occlusion (Jimenez et al. 2016, after XeGTAO's formulation). For a few
 // slice directions around the pixel (turned by the 4x4 noise tile), it searches the depth buffer both ways for the
 // highest horizon, clamps the horizons to the hemisphere around the normal projected into the slice, and integrates the
 // cosine-weighted visible arc analytically. Positions and the normal are rebuilt from the depth as in ssao.frag, and the
@@ -10,7 +10,7 @@
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (BatchInterface2)
 #else
 uniform sampler2D texture0;   // the scene depth
 uniform sampler2D noiseTex;   // 4x4 random rotations in xy
@@ -39,7 +39,7 @@ vec3 viewPosAt(vec2 uv, float d)
     vec2 ndc = (uv - viewRect.xy) / viewRect.zw * 2.0 - 1.0;
     vec4 p = invProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
 #ifdef YETI_V2
-    // w is 1 / distance, 0 on the sky with the infinite far plane (M23b B5c part 3): clamped, the sky is 10,000 km away.
+    // w is 1 / distance, 0 on the sky with the infinite far plane: clamped, the sky is 10,000 km away.
     return p.xyz / max(p.w, 1e-7);
 #else
     return p.xyz / p.w;

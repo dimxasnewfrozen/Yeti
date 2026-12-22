@@ -8,7 +8,7 @@ using Yeti.Testing;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M21: the backend crash-loop guard (SR3) asks the crash reports (CR3) whether the launch that tried a backend really
+/// The backend crash-loop guard asks the crash reports whether the launch that tried a backend really
 /// ended badly, and a crash during the trial is caught both ways: the next launch falls back, and the report names the
 /// backend being tried.
 /// </summary>
@@ -63,7 +63,7 @@ public sealed class LaunchGuardTests : IDisposable
         Directory.CreateDirectory(_folder);
         File.WriteAllText(Path.Combine(_folder, $"session-{DeadPid}-1.lock"), $"pid={DeadPid}\nstarted=2026-12-19T12:00:00.000Z\napp=GuardTest\nversion=1\n");
         var app = NewApp(Storage(LaunchGuard.Marker("null", DeadPid, Started, crashReportsArmed: true)));
-        Assert.Equal(Yeti.Graphics.ClientBackends.Default, app.Resources.Get<IPlatform>().Name); // the game's default (M23b: native Vulkan)
+        Assert.Equal(Yeti.Graphics.ClientBackends.Default, app.Resources.Get<IPlatform>().Name); // the game's default (native Vulkan)
         Assert.Equal("null", app.Resources.Get<GraphicsSettingsState>().BackendFallback);
     }
 
@@ -106,7 +106,7 @@ public sealed class LaunchGuardTests : IDisposable
         Assert.Contains("\"client.backendTrial\": \"null\"", File.ReadAllText(report));
 
         var next = NewApp(storage);
-        Assert.Equal(Yeti.Graphics.ClientBackends.Default, next.Resources.Get<IPlatform>().Name); // the game's default (M23b: native Vulkan)
+        Assert.Equal(Yeti.Graphics.ClientBackends.Default, next.Resources.Get<IPlatform>().Name); // the game's default (native Vulkan)
         Assert.Equal("null", next.Resources.Get<GraphicsSettingsState>().BackendFallback);
     }
 

@@ -27,7 +27,7 @@ internal sealed class UiRenderSystem(
         // Hand the capture flags back before the editor overlay assigns its own (see UiCapture).
         capture.Restore(devices);
 
-        // One 2D section on the window (M19 S6: Batch2D on the device).
+        // One 2D section on the window (Batch2D on the device).
         var surface = RenderSurface.Window(window);
         _fboHeight = surface.PixelHeight;
         _flipY = surface.FlipY;
@@ -127,7 +127,7 @@ internal sealed class UiRenderSystem(
                 : button.Normal;
 
         if (e.TryGet<UiPanel>(out var panel))
-            DrawPanel(in panel, r, n.Scale, hasButton ? Multiply(panel.Color, stateColor) : panel.Color);
+            DrawPanel(in panel, r, n.Scale, hasButton ? ModelRendererKind.Multiply(panel.Color, stateColor) : panel.Color);
         else if (hasButton)
             Shapes2D.RectangleRec(_b, r, A(stateColor));
 
@@ -138,7 +138,7 @@ internal sealed class UiRenderSystem(
         if (e.TryGet<UiToggle>(out var toggle))
             textRect = DrawToggle(toggle.Value, r, n.Scale, n.Disabled);
         if (e.TryGet<UiSlider>(out var slider))
-            DrawSlider(in slider, r, n.Scale, n.Disabled);
+            DrawSlider(in slider, r, n.Disabled);
         if (grids != null && e.TryGet<UiSlotGrid>(out var grid)) DrawGrid(e, in grid, in n);
         if (e.TryGet<UiTextField>(out var field))
         {
@@ -225,7 +225,7 @@ internal sealed class UiRenderSystem(
         return new Rect(r.X + side + gap, r.Y, MathF.Max(0, r.Width - side - gap), r.Height);
     }
 
-    private void DrawSlider(in UiSlider s, Rect r, float scale, bool disabled)
+    private void DrawSlider(in UiSlider s, Rect r, bool disabled)
     {
         var range = s.Max - s.Min;
         var t = range != 0 ? Math.Clamp((s.Value - s.Min) / range, 0f, 1f) : 0f;
@@ -490,9 +490,6 @@ internal sealed class UiRenderSystem(
 
     /// <summary>The color with the current node's fade (world-space anchors) applied.</summary>
     private Color A(Color c) => _alpha >= 1f ? c : new Color(c.R, c.G, c.B, (byte)(c.A * _alpha));
-
-    private static Color Multiply(Color a, Color b) =>
-        new((byte)(a.R * b.R / 255), (byte)(a.G * b.G / 255), (byte)(a.B * b.B / 255), (byte)(a.A * b.A / 255));
 }
 
 /// <summary>

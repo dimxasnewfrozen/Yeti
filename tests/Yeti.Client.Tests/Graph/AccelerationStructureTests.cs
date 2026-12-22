@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23b B1 (D-077): acceleration structures in contract v2. The instance layout is Vulkan's; descriptions are validated;
+/// Acceleration structures in contract v2. The instance layout is Vulkan's; descriptions are validated;
 /// the render graph checks the new usages for the tier and the pass kind and derives their barriers; the frame recorder
 /// declares recorded builds (the structure written, its geometry when the frame writes it, the traced top level) and
 /// refuses misuse on the recording device; the portable tier has none.

@@ -6,7 +6,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The ray-tracing scene's debug view (M23b B1, <see cref="RayTracing.DebugViewVariable"/>): after a 3D camera has drawn,
+/// The ray-tracing scene's debug view (<see cref="RayTracing.DebugViewVariable"/>): after a 3D camera has drawn,
 /// a compute kernel (rt_debug_view.comp) traces one primary ray per pixel of its viewport through the frame's top level,
 /// colours each hit by its instance and shades it by its face normal (read through the instance's record), and the
 /// result is drawn over the camera's output. For checking by eye that the scene matches what the rasterizer drew.

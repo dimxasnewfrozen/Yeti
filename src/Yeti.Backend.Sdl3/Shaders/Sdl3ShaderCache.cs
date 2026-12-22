@@ -53,7 +53,7 @@ internal sealed class Sdl3ShaderCache
     public static string Key(in ShaderDesc desc, Sdl3ShaderTarget target = Sdl3ShaderTarget.Spirv) =>
         Convert.ToHexString(SHA256.HashData(Sdl3ShaderCompiler.KeyBytes(desc, target)));
 
-    /// <summary>The cache key of a compute shader (M22): SHA-256 (hex) over its own prefix, the target, the source and the compiler.</summary>
+    /// <summary>The cache key of a compute shader: SHA-256 (hex) over its own prefix, the target, the source and the compiler.</summary>
     public static string ComputeKey(in ComputeShaderDesc desc, Sdl3ShaderTarget target = Sdl3ShaderTarget.Spirv) =>
         Convert.ToHexString(SHA256.HashData(Sdl3ShaderCompiler.ComputeKeyBytes(desc, target)));
 
@@ -79,7 +79,7 @@ internal sealed class Sdl3ShaderCache
         }
     }
 
-    /// <summary>The compute shader stored under <paramref name="key"/> on disk (M22; the seed has none).</summary>
+    /// <summary>The compute shader stored under <paramref name="key"/> on disk (the seed has none).</summary>
     public bool TryGetCompute(string key, out Sdl3CompiledCompute shader)
     {
         shader = null!;
@@ -95,8 +95,8 @@ internal sealed class Sdl3ShaderCache
         }
     }
 
-    /// <summary>Stores a compute shader under <paramref name="key"/> on disk (atomically). False if it couldn't.</summary>
-    public bool PutCompute(string key, Sdl3CompiledCompute shader) => Write(key, shader.Serialize());
+    /// <summary>Stores a compute shader under <paramref name="key"/> on disk (atomically); a failed write is a cache miss next time.</summary>
+    public void PutCompute(string key, Sdl3CompiledCompute shader) => Write(key, shader.Serialize());
 
     /// <summary>An entry's value bytes, checked against its key and hash; false on any read error or damage.</summary>
     private bool TryRead(string key, out byte[] value)
@@ -123,12 +123,12 @@ internal sealed class Sdl3ShaderCache
         }
     }
 
-    /// <summary>Stores <paramref name="program"/> under <paramref name="key"/> on disk (atomically). False if it couldn't.</summary>
-    public bool Put(string key, Sdl3CompiledProgram program) => Write(key, program.Serialize());
+    /// <summary>Stores <paramref name="program"/> under <paramref name="key"/> on disk (atomically); a failed write is a cache miss next time.</summary>
+    public void Put(string key, Sdl3CompiledProgram program) => Write(key, program.Serialize());
 
-    private bool Write(string key, byte[] value)
+    private void Write(string key, byte[] value)
     {
-        if (Directory == null) return false;
+        if (Directory == null) return;
         var path = PathOf(key);
         var temp = path + "." + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".tmp";
         try
@@ -142,7 +142,6 @@ internal sealed class Sdl3ShaderCache
                 file.Write(value);
             }
             File.Move(temp, path, overwrite: true);
-            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -154,22 +153,20 @@ internal sealed class Sdl3ShaderCache
             {
                 // Best effort.
             }
-            return false;
         }
     }
 
-    /// <summary>Deletes the disk entry under <paramref name="key"/> (one SDL rejected); the seed is left alone. False if it couldn't.</summary>
-    public bool Remove(string key)
+    /// <summary>Deletes the disk entry under <paramref name="key"/> (one SDL rejected); the seed is left alone.</summary>
+    public void Remove(string key)
     {
-        if (Directory == null) return false;
+        if (Directory == null) return;
         try
         {
             File.Delete(PathOf(key));
-            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            return false;
+            // Best effort: the entry is rejected and removed again next time.
         }
     }
 

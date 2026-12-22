@@ -70,6 +70,7 @@ internal sealed class MeshAsset
     public BoundingSphere Bounds;
 }
 
+/// <summary>The built-in primitives.</summary>
 internal enum MeshShape : byte { Cube, Sphere, Plane, Cylinder, Capsule }
 
 /// <summary>
@@ -89,9 +90,6 @@ internal readonly record struct MeshKey(MeshShape Shape, float A, float B, int I
         MeshShape.Cylinder => $"{Prefix}cylinder?radius={F(A)}&height={F(B)}&slices={I}",
         _ => $"{Prefix}capsule?radius={F(A)}&height={F(B)}&rings={I}&slices={J}",
     };
-
-    /// <summary>The canonical form of a mesh path (see <see cref="Path"/>); throws like <see cref="Parse"/>.</summary>
-    public static string Canonicalize(string path) => Parse(path).Path;
 
     private static string F(float value) => value.ToString("R", CultureInfo.InvariantCulture);
 
@@ -516,7 +514,7 @@ public sealed class Meshes
 
     /// <summary>
     /// Copies the data into the mesh's CPU arrays (picking and bounds read them) and uploads it into device buffers. A
-    /// mesh of more than 65,535 vertices uploads with 32-bit indices (S7a, <see cref="GpuInterop.UploadMesh32"/>); its CPU
+    /// mesh of more than 65,535 vertices uploads with 32-bit indices (<see cref="GpuInterop.UploadMesh32"/>); its CPU
     /// arrays are unindexed triangles, which is what picking (<see cref="MeshRaycast"/>) reads without 16-bit indices.
     /// </summary>
     private static MeshData Upload(ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector3> normals, ReadOnlySpan<Vector2> uvs, ReadOnlySpan<int> indices)

@@ -15,7 +15,7 @@ internal enum ShaderStage
 }
 
 /// <summary>
-/// Prepares GLSL 330 source for <see cref="IGpuDevice.CreateShader"/> (docs/design/backend-abstraction.md 3.1, D-073),
+/// Prepares GLSL 330 source for <see cref="IGpuDevice.CreateShader"/> (docs/design/backend-abstraction.md 3.1),
 /// the same way for every backend and for engine and user shaders alike:
 /// <list type="number">
 ///   <item>the stage's define (<c>YETI_VERTEX</c> or <c>YETI_FRAGMENT</c>) and the caller's defines go right after the
@@ -29,9 +29,9 @@ internal enum ShaderStage
 ///   fix-ups (SDL3: clip Y negated and clip depth mapped to 0..1), empty on GL;</item>
 ///   <item>on every backend but GL, a <c>#line</c> directive follows each piece of injected text (the defines, each
 ///   include), so compiler errors name the user's own line (see <see cref="LineDirectives"/>).</item>
-///   <item>M22 S4 (D-076): on every backend but GL, <see cref="GBufferDefine"/> is defined in both stages, and a fragment
+///   <item>On every backend but GL, <see cref="GBufferDefine"/> is defined in both stages, and a fragment
 ///   shader with one colour output and no output locations of its own writes zero to the G-buffer-lite targets at
-///   locations 1 and 2 (<see cref="GBufferLocations"/>) after its own <c>main</c>, so it draws correctly into a camera
+///   locations 1 and 2 after its own <c>main</c>, so it draws correctly into a camera
 ///   pass with motion-vector and surface targets (zero velocity is "camera motion only", zero surface is "no screen-space
 ///   reflection"). Blended pipelines leave those targets as they are: a zero output has zero alpha.</item>
 /// </list>
@@ -46,13 +46,10 @@ internal static partial class ShaderPreprocessor
     public const string UserMain = "yeti_user_main";
 
     /// <summary>
-    /// The define every backend but GL sets in both stages (M22 S4): shaders may write the G-buffer-lite outputs, the
+    /// The define every backend but GL sets in both stages: shaders may write the G-buffer-lite outputs, the
     /// motion vector at location 1 and the surface (normal and roughness) at location 2.
     /// </summary>
     public const string GBufferDefine = "YETI_GBUFFER";
-
-    /// <summary>The colour outputs a G-buffer pass has: the scene colour (0), the motion vector (1) and the surface (2).</summary>
-    public const int GBufferLocations = 3;
 
     [GeneratedRegex(@"layout\s*\(\s*location\s*=\s*\d+\s*\)\s*out\b")]
     private static partial Regex LocatedOutputRegex();
@@ -86,7 +83,7 @@ internal static partial class ShaderPreprocessor
     }
 
     /// <summary>
-    /// Prepares a compute shader (M22, D-076; GLSL <c>#version 450</c>): <c>YETI_COMPUTE</c> and the caller's defines
+    /// Prepares a compute shader (GLSL <c>#version 450</c>): <c>YETI_COMPUTE</c> and the caller's defines
     /// after the <c>#version</c> line, then the includes, as <see cref="Prepare"/> does. No input locations and no
     /// <c>main</c> wrapper: compute has no clip space to fix up.
     /// </summary>
@@ -101,7 +98,7 @@ internal static partial class ShaderPreprocessor
 
     /// <summary>
     /// Whether <see cref="Prepare"/> writes <c>#line</c> directives for <paramref name="conventions"/>: on every backend
-    /// but GL. GL's text stays exactly what M19 produced (its driver logs already counted the injected lines).
+    /// but GL. GL's text is pinned byte for byte by a test (its driver logs count the injected lines).
     /// </summary>
     /// <remarks>
     /// The directives use GLSL 330's rule, which glslang follows from <c>#version 330</c>: the line after
@@ -132,10 +129,10 @@ internal static partial class ShaderPreprocessor
         + sourceString.ToString(CultureInfo.InvariantCulture) + "\n";
 
     /// <summary>
-    /// The v1 text of an engine shader that also compiles against shader interface v2 (M23 A6c): every
+    /// The v1 text of an engine shader that also compiles against shader interface v2: every
     /// <c>#ifdef YETI_V2</c> / <c>#ifndef YETI_V2</c> conditional resolved for a v1 compile, keeping its v1 branch and
     /// dropping the directive lines and the v2 branch. A v1 program then gets exactly the text it got before the v2 guards
-    /// were added (GL's driver input is pinned to M19's bytes, and the recording device reflects declarations without a
+    /// were added (GL's driver input is pinned byte for byte, and the recording device reflects declarations without a
     /// preprocessor). Other conditionals are kept as written. Pure.
     /// </summary>
     /// <exception cref="InvalidDataException">An <c>#elif</c> in a <c>YETI_V2</c> conditional, or one left open.</exception>
@@ -354,7 +351,7 @@ internal static partial class ShaderPreprocessor
     }
 
     /// <summary>
-    /// M22 S4: whether a fragment shader gets the G-buffer defaults (see the class remarks): it declares no output
+    /// Whether a fragment shader gets the G-buffer defaults (see the class remarks): it declares no output
     /// location itself and has exactly one <c>out vec4</c>, which this gives location 0 (so the defaults at 1 and 2
     /// can't take it).
     /// </summary>
@@ -372,12 +369,12 @@ internal static partial class ShaderPreprocessor
     /// <summary>
     /// <c>yeti_platform.glsl</c> for a device's conventions (docs/design/backend-abstraction.md 2.5). Every stage gets
     /// <c>yetiNdcToUv</c> and <c>yetiDepth</c>; the fragment stage also <c>flipFacing</c> (1 while drawing off-screen on a
-    /// backend that flips Y there), <c>yetiFragCoord()</c> and <c>yetiFrontFacing()</c>. The GL definitions are exactly the
-    /// expressions the engine's shaders used before M19. SDL3 keeps GL's framebuffer layout (D-074), so it gets the same
+    /// backend that flips Y there), <c>yetiFragCoord()</c> and <c>yetiFrontFacing()</c>. The GL definitions are the plain
+    /// GL expressions. SDL3 keeps GL's framebuffer layout, so it gets the same
     /// text: any conventions that flip off-screen Y and keep <c>gl_FragCoord</c>'s origin at the lower left.
     /// </summary>
     /// <remarks>
-    /// M23 A6b (D-077 A6 answer 3): with <see cref="GpuConventions.ReverseZ"/> (the native backend's full tier) the text
+    /// With <see cref="GpuConventions.ReverseZ"/> (the native backend's full tier) the text
     /// also defines <c>YETI_V2_TARGET</c>, and <c>yetiDepth</c> decodes the reverse-Z its depth targets hold back into the
     /// standard depth (near 0, far 1) every v1 shader's math expects. The window is drawn like an off-screen target there
     /// (<see cref="GpuConventions.WindowFlipY"/>), which <c>flipFacing</c> already covers; <c>yetiFragCoord</c> keeps its
@@ -391,7 +388,7 @@ internal static partial class ShaderPreprocessor
             throw new NotSupportedException($"No {PlatformInclude} for the conventions {conventions}: only GL's framebuffer layout is supported.");
         var target = conventions.ReverseZ
             ? """
-                // YETI_V2_TARGET: the native backend's full tier (M23): reverse-Z depth targets, every camera image top row first.
+                // YETI_V2_TARGET: the native backend's full tier: reverse-Z depth targets, every camera image top row first.
                 #define YETI_V2_TARGET 1
 
                 """

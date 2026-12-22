@@ -1,4 +1,4 @@
-// Ray-traced global illumination, the probes' update (M23b B3a, B3b; RayTracedGlobalIllumination; native full tier).
+// Ray-traced global illumination, the probes' update (RayTracedGlobalIllumination; native full tier).
 // One workgroup per probe that updates this frame (256 invocations), after rt_gi_probes.comp. A probe whose state says
 // not to blend (off, or waking up) stops at once and keeps its light. Otherwise its rays from rt_gi_trace.comp go to
 // shared memory, then:

@@ -3,7 +3,7 @@ using Yeti.Backend;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23 A5 (D-077; docs/design/native-vulkan.md D4): the bindless heap's slot allocator, with no GPU: placeholders never
+/// docs/design/native-vulkan.md D4: the bindless heap's slot allocator, with no GPU: placeholders never
 /// handed out, fresh slots in order, the free list last-in first-out, a freed slot held until the timeline passes the
 /// value it was freed at, exhaustion without an exception.
 /// </summary>

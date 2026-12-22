@@ -30,6 +30,7 @@ internal static partial class DockBuilder
 
     public static void SetNodeSize(uint nodeId, Vector2 size) => SetNodeSize(nodeId, new Vec2 { X = size.X, Y = size.Y });
 
+    /// <summary>ImGui's <c>ImVec2</c>, passed by value.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct Vec2 { public float X, Y; }
 

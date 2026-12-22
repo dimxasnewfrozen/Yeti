@@ -90,6 +90,7 @@ internal static unsafe partial class DisplayScale
         return true;
     }
 
+    /// <summary>Win32's <c>MONITORINFO</c>.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct MonitorInfoW
     {

@@ -5,13 +5,13 @@
 // the alpha-cutout depth shader (shadow_cutout.frag); shadow.frag ignores it.
 #include "yeti_vertex.glsl"
 #ifdef YETI_V2
-#include "yeti_wind.glsl" // M24 A3: the same wind as lit.vert, so shadows stay attached
+#include "yeti_wind.glsl" // the same wind as lit.vert, so shadows stay attached
 #endif
 
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;
 #ifdef YETI_V2
-in vec4 vertexColor;      // M24 A3: the wind's vertex-colour weights
+in vec4 vertexColor;      // the wind's vertex-colour weights
 #endif
 
 out vec2 fragTexCoord;

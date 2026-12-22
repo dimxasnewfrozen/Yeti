@@ -6,7 +6,7 @@ using Yeti.Scatter;
 namespace Yeti.Editor.Tests;
 
 /// <summary>
-/// The M18 scatter brush behind the UI: paint and erase dabs on a .scatter asset, one undo step per stroke, redo, and
+/// The scatter brush behind the UI: paint and erase dabs on a .scatter asset, one undo step per stroke, redo, and
 /// the asset round trip through the asset server.
 /// </summary>
 public sealed class ScatterBrushTests : IDisposable

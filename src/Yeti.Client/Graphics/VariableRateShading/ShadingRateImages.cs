@@ -7,7 +7,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Variable-rate shading's frame (M23b B4, D-077; <see cref="VariableRateShading"/>): decides once per frame whether it runs,
+/// Variable-rate shading's frame (<see cref="VariableRateShading"/>): decides once per frame whether it runs,
 /// keeps each 3D camera's rate image (and the debug view's), and records the compute pass that builds it before the
 /// camera's scene pass (vrs_rate.comp), from what the camera's targets still hold of last frame: its colour, motion
 /// vectors and depth, plus this frame's volumetric fog. Main thread only.
@@ -33,6 +33,7 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
         public sbyte[] Bias = [];
     }
 
+    /// <summary>The rate kernel's parameter block, byte for byte as the shader declares it.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct Params
     {
@@ -72,9 +73,6 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
     /// <summary>Whether it runs this frame.</summary>
     public bool Active { get; private set; }
 
-    /// <summary>Rate images built this frame (tests).</summary>
-    internal int Builds { get; private set; }
-
     /// <summary>Whether <paramref name="device"/> can: the native full tier with VRS and compute.</summary>
     internal static bool DeviceSupports(IGpuDevice? device) => device is IGpuDevice2 d && Supports(d.Caps2);
 
@@ -107,7 +105,6 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
     /// <summary>Decides the frame (before any camera).</summary>
     public void BeginFrame()
     {
-        Builds = 0;
         var device = GpuInterop.HasDevice ? GpuInterop.Device : null;
         var supported = DeviceSupports(device);
         settings.Supported = supported;
@@ -225,7 +222,6 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
         {
             cmd.EndComputePass();
         }
-        Builds++;
         s.PreviousViewProjection = viewProjection;
         s.Pixels = pixels;
         (s.TargetWidth, s.TargetHeight) = (width, height);
@@ -336,15 +332,5 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
         _frame = frame;
         Active = settings.Active = true;
         settings.Supported = Supports(device.Caps2);
-        Builds = 0;
     }
-
-    /// <summary>A camera's rate image for tests (default when it has none).</summary>
-    internal GpuTexture RatesOf(int camera) => _states.TryGetValue(camera, out var s) ? s.Rates : default;
-
-    /// <summary>An <c>ivec4</c>.</summary>
-    private readonly record struct Int4(int X, int Y, int Z, int W);
-
-    /// <summary>A <c>uvec4</c>.</summary>
-    private readonly record struct UInt4(uint X, uint Y, uint Z, uint W);
 }

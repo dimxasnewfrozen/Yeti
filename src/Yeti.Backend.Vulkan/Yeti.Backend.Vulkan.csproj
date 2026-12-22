@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- M23 (D-077; docs/design/native-vulkan.md): the native Vulkan backend. It reuses the SDL3 backend's window, input,
+  <!-- The native Vulkan backend. It reuses the SDL3 backend's window, input,
        importers and shader toolchain through a project reference (D10, Q8: reference, don't split), and brings its own
        device: a Vulkan 1.3 instance and device through Vortice.Vulkan, memory through VMA. -->
   <PropertyGroup>
@@ -15,7 +15,7 @@
     <PackageReference Include="Vortice.Vulkan" PrivateAssets="compile" />
     <PackageReference Include="Vortice.VulkanMemoryAllocator" PrivateAssets="compile" />
     <!-- No SDL3-CS here: the window's Vulkan surface and instance extensions come through the SDL3 backend
-         (Sdl3VulkanSurface), so SDL stays inside Yeti.Backend.Sdl3 (D-074). -->
+         (Sdl3VulkanSurface), so SDL stays inside Yeti.Backend.Sdl3. -->
   </ItemGroup>
   <ItemGroup>
     <!-- Keeps only the win-x64 and linux-x64 VMA natives (design D10), here and in every project that references this
@@ -27,7 +27,7 @@
   <ItemGroup>
     <!-- The native device's tests share the SDL3 tests' serial device collection (no two Vulkan devices at once). -->
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
-    <!-- M23b: the default backend's probe (VulkanSupport) runs before the window exists. -->
+    <!-- The default backend's probe (VulkanSupport) runs before the window exists. -->
     <InternalsVisibleTo Include="Yeti.Client" />
   </ItemGroup>
 </Project>

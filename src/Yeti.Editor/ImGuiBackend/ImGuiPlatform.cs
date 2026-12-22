@@ -32,11 +32,11 @@ internal interface IImGuiInputEvents
 }
 
 /// <summary>
-/// Dear ImGui's platform side on Yeti's platform layer (docs/design/backend-abstraction.md 4.4, D-073; replaces
+/// Dear ImGui's platform side on Yeti's platform layer (docs/design/backend-abstraction.md 4.4; replaces
 /// rlImGui-cs's input code): keys, modifiers, mouse buttons, position and wheel from <see cref="InputDevices"/>; typed
 /// text (IME results included, as the platform delivers them) from <see cref="InputDevices.Text"/>; the display size,
 /// framebuffer scale and focus from <see cref="Window"/>; the clipboard, the cursor shape and visibility, and the IME
-/// candidate window's position (<see cref="IPlatform.SetTextInputArea"/>, M20) through <see cref="IPlatform"/>.
+/// candidate window's position (<see cref="IPlatform.SetTextInputArea"/>) through <see cref="IPlatform"/>.
 /// Allocation-free per frame.
 /// </summary>
 /// <remarks>

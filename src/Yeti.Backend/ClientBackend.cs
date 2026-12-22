@@ -6,7 +6,7 @@ namespace Yeti.Backend;
 /// </summary>
 /// <remarks>
 /// An opaque handle: games get instances from a backend package (such as <c>RaylibBackend.Create()</c>) and pass them on.
-/// The interfaces behind it are internal to Yeti until a second backend has shaped them (D-073), so games and third
+/// The interfaces behind it are internal to Yeti until a second backend has shaped them, so games and third
 /// parties can't derive from this class.
 /// </remarks>
 public abstract class ClientBackend

@@ -1,11 +1,11 @@
 // =====================================================================================================================
-// README: the SDL3 shader toolchain (M20 S1, D-074; docs/design/sdl3-backend.md 3, 2.6, 2.7)
+// README: the SDL3 shader toolchain (docs/design/sdl3-backend.md 3, 2.6, 2.7)
 // =====================================================================================================================
 //
 // Input:  a ShaderDesc whose two sources are ShaderPreprocessor.Prepare's output for GpuConventions.Sdl3 (what
 //         GpuProgram.Compile hands IGpuDevice.CreateShader). Output: an Sdl3CompiledProgram, or a log.
 //
-// Use from the device (G1):
+// Use from the device:
 //
 //     var compiler = new Sdl3ShaderCompiler(new Sdl3ShaderCache(Sdl3ShaderCache.DefaultDirectory(appName)));
 //     var result = compiler.Compile(desc);                  // seed, then disk cache, then glslang (and stored)
@@ -37,11 +37,11 @@
 //      distinct units its samplers read, ascending, are its slots; samplers sharing a unit alias one binding
 //      (terrain: 17 samplers, 13 fragment slots).
 //   6. SPIR-V patched in place to SDL's layout: vertex samplers set 0, block set 1; fragment samplers set 2,
-//      block set 3; bindings = slots, block binding 0. M22: read-only storage textures, then storage buffers, follow the
+//      block set 3; bindings = slots, block binding 0. Read-only storage textures, then storage buffers, follow the
 //      samplers in the sampler set (binding = sampler count + index), each kind's distinct logical slots
 //      (layout(binding = N)) ascending, as SDL binds them from index 0.
 //
-// Compute (M22, D-076): CompileCompute takes one GLSL 450 compute source (ShaderPreprocessor.PrepareCompute), links
+// Compute: CompileCompute takes one GLSL 450 compute source (ShaderPreprocessor.PrepareCompute), links
 // it alone, reflects it the same way (plus the storage resources and the LocalSize workgroup size), and patches it to
 // SDL's compute layout: set 0 samplers, then read-only storage textures, then read-only storage buffers; set 1
 // read-write storage textures, then read-write storage buffers; set 2 the uniform block. "Read-only" is GLSL's
@@ -49,10 +49,10 @@
 // which SpirvReflector counts as a read-only storage texture. Its cache key has its own prefix, and it never comes from
 // the seed.
 //
-// Targets (M21 MO1): the compiler makes SPIR-V for SDL's Vulkan driver, or, with Sdl3ShaderTarget.Msl, translates that
+// Targets: the compiler makes SPIR-V for SDL's Vulkan driver, or, with Sdl3ShaderTarget.Msl, translates that
 // SPIR-V to MSL for SDL's Metal driver (Sdl3MslTranslator: same slots, SDL's Metal argument indices, entry main0).
 //
-// Contract v2 (M23 A5, D-077): v2 programs are written against yeti.glsl (ShaderInterface2). On the portable tier they
+// Contract v2: v2 programs are written against yeti.glsl (ShaderInterface2). On the portable tier they
 // are prepared into ordinary GLSL 330/450 (push and frame constants as loose uniforms, heap textures on samplers
 // yetiHeapTexture0..7, heap buffers at storage slots 0..N-1) and come through this compiler unchanged. On the native
 // full tier NativeShaderCompiler compiles them as GLSL 460 for Vulkan 1.3 / SPIR-V 1.6 into contract v2's one layout,
@@ -88,7 +88,7 @@ internal enum Sdl3ShaderOrigin
     Disk,
 }
 
-/// <summary>The outcome of <see cref="Sdl3ShaderCompiler.CompileCompute"/> (M22).</summary>
+/// <summary>The outcome of <see cref="Sdl3ShaderCompiler.CompileCompute"/>.</summary>
 /// <param name="Shader">The compute shader; null when it failed.</param>
 /// <param name="Log">The error, empty on success.</param>
 /// <param name="Origin">Where it came from (the disk cache or glslang; never the seed).</param>
@@ -118,7 +118,7 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
     /// The version of the toolchain's own rules (rewrites, options, patching, the value format). Part of every cache
     /// key: bump it whenever compiled output would change, then re-run <c>tools/sdl3-shader-seed</c>.
     /// </summary>
-    public const int ShaderAbi = 6; // 3: the value format carries the target and entry points (M21 MO1); 4: storage and compute (M22); 5: read-only storage images as sampled images; 6: contract v2's profiles (M23 A5: the full tier's SPIR-V 1.6 target and the portable yeti.glsl)
+    public const int ShaderAbi = 6; // 3: the value format carries the target and entry points; 4: storage and compute; 5: read-only storage images as sampled images; 6: contract v2's profiles (the full tier's SPIR-V 1.6 target and the portable yeti.glsl)
 
     /// <summary>
     /// The most uniform bytes one stage may read, from the start of the program's block: 4,096. SDL 3.4's Vulkan backend
@@ -315,7 +315,8 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
         return null;
     }
 
-    private static string Log(string? info, string? debug) => ((info ?? "") + (string.IsNullOrWhiteSpace(debug) ? "" : "\n" + debug)).Trim();
+    /// <summary>glslang's info and debug logs as one text.</summary>
+    internal static string Log(string? info, string? debug) => ((info ?? "") + (string.IsNullOrWhiteSpace(debug) ? "" : "\n" + debug)).Trim();
 
     /// <summary>Merges the two stages' reflection, applies the limits, assigns units and slots and patches the SPIR-V.</summary>
     private static Sdl3ShaderResult Assemble(string name, SpirvStageInfo vertex, SpirvStageInfo fragment, uint[] vertexWords, uint[] fragmentWords,
@@ -366,7 +367,7 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
         var inputs = new List<VertexInput>(vertex.Inputs.Count);
         foreach (var i in vertex.Inputs) inputs.Add(new VertexInput(Sdl3ShaderRewrites.InputName(i.Name), i.Location));
 
-        // Storage (M22), program-wide: SDL's graphics stages only read it.
+        // Storage, program-wide: SDL's graphics stages only read it.
         var storage = new List<StorageSlot>();
         foreach (var (stage, info) in (ReadOnlySpan<(string, SpirvStageInfo)>)[("vertex", vertex), ("fragment", fragment)])
             foreach (var st in info.Storage)
@@ -478,7 +479,7 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
         return slots;
     }
 
-    // ------------------------------------------------------------------ compute (M22)
+    // ------------------------------------------------------------------ compute
 
     /// <summary>
     /// Compiles a compute shader: from the disk cache when it has it, else with glslang (and the result goes to the disk

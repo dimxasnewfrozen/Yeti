@@ -1,5 +1,5 @@
 #version 450
-// Volumetric fog (M22 S8, D-076), pass 2 "scatter", once per camera: one thread per froxel lights its fog: every
+// Volumetric fog, pass 2 "scatter", once per camera: one thread per froxel lights its fog: every
 // directional light (the shadow-casting one through its cascaded shadow map: the god rays), the sky's ambient (the
 // image-based irradiance, or the hemispheric ambient), and with clustered lighting the point and spot lights of the
 // froxel's light cluster (yeti_clusters.glsl: the lantern halos), each through a Henyey-Greenstein phase; adds the
@@ -12,7 +12,7 @@ layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 #include "yeti_clusters.glsl"
 
 #ifdef YETI_V2
-// M23b B5a: the v2 kernel (KernelTwin): the volumes through the heap by v1 slot (material 0, emissive 1, scattering 2, the
+// The v2 kernel (KernelTwin): the volumes through the heap by v1 slot (material 0, emissive 1, scattering 2, the
 // history 3, sampled through its 3D heap slot with the sampler in push word 2), the clusters at buffer slots 0-2, the
 // atlases as the record's combined slots, the rest from the record.
 #define material yetiFogImage3D(0)

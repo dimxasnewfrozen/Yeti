@@ -2,7 +2,7 @@ using Yeti.Systems;
 
 namespace Yeti.Net.Tests;
 
-/// <summary>Host mode (D-035): the server's socketless local player.</summary>
+/// <summary>Host mode: the server's socketless local player.</summary>
 public class HostModeTests
 {
     private const string Address = "sim.test:4100";

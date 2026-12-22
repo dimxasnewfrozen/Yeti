@@ -3,8 +3,8 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// A device render pass on the window for code that draws after the client's screen pass: the editor's ImGui renderer
-/// (M19 S10). The pass keeps the window's contents.
+/// A device render pass on the window for code that draws after the client's screen pass: the editor's ImGui renderer.
+/// The pass keeps the window's contents.
 /// </summary>
 internal sealed class WindowPass
 {

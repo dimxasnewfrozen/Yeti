@@ -7,8 +7,9 @@ public enum ClusteredLightingMode
     Off,
 
     /// <summary>
-    /// Where the device can build clusters (compute and storage buffers: the SDL3 backend) and the quality tier allows
-    /// it (<see cref="RenderQuality.ClusteredLighting"/>: High and Ultra). Elsewhere, quietly the uniform path. The default.
+    /// Where the device can build clusters (compute and storage buffers: every backend but raylib) and the quality tier
+    /// allows it (<see cref="RenderQuality.ClusteredLighting"/>: High and Ultra). Elsewhere, quietly the uniform path.
+    /// The default.
     /// </summary>
     Auto,
 
@@ -27,7 +28,7 @@ public enum ClusteredLightingMode
 /// small lights (lanterns, embers, fireflies) at once.
 /// </summary>
 /// <remarks>
-/// <para><b>Where.</b> SDL3 only (D-076 D1: it needs compute and storage buffers). On OpenGL 3.3, and when it is off, the
+/// <para><b>Where.</b> Native Vulkan and SDL3 (it needs compute and storage buffers). On raylib, and when it is off, the
 /// lit shaders keep the uniform arrays and the per-camera light selection (<see cref="Lighting.MaxPointLights"/>,
 /// <see cref="Lighting.MaxSpotLights"/>). Directional lights, the ambient and every shadow are the same either way: the
 /// shadow-casting spot and point lights are still the best <see cref="Lighting.MaxShadowedSpotLights"/> and

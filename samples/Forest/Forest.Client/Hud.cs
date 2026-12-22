@@ -112,7 +112,7 @@ internal sealed class HudState
         Resume = Button("menu.resume", 70);
         Save = Button("menu.save", 122);
         Load = Button("menu.load", 174);
-        Settings = Button("menu.settings", 226); // M21: graphics, audio and controls
+        Settings = Button("menu.settings", 226); // graphics, audio and controls
         Language = Button("menu.language", 278);
         Quit = Button("menu.quit", 330);
         MenuStatus = world.CreateEntity(UiRect.TopCenter(new Vector2(0, 384), new Vector2(280, 30)), new UiText("", 20) { Color = new Color(170, 230, 170) });

@@ -30,7 +30,7 @@ internal readonly record struct ShotDiff(bool SameSize, long Pixels, long Differ
 }
 
 /// <summary>
-/// The cross-backend match rule (docs/design/sdl3-backend.md 7.2, D-074), for the same scene and frame captured on two
+/// The cross-backend match rule (docs/design/sdl3-backend.md 7.2), for the same scene and frame captured on two
 /// backends on one machine: at most <see cref="MaxOverFraction"/> of the pixels differ by more than
 /// <see cref="Threshold"/> LSB in a channel, the mean absolute difference is at most <see cref="MaxMean"/> LSB, and no
 /// 8×8 block has more than <see cref="MaxBlockFraction"/> of its pixels over the threshold (a missing object or a moved
@@ -38,7 +38,7 @@ internal readonly record struct ShotDiff(bool SameSize, long Pixels, long Differ
 /// </summary>
 internal readonly record struct CrossBackendRule(int Threshold, double MaxOverFraction, double MaxMean, double MaxBlockFraction)
 {
-    /// <summary>The M20 rule: 3 LSB, 0.5 %, 0.5 LSB, 25 %.</summary>
+    /// <summary>The rule: 3 LSB, 0.5 %, 0.5 LSB, 25 %.</summary>
     public static CrossBackendRule Default => new(3, 0.005, 0.5, 0.25);
 }
 

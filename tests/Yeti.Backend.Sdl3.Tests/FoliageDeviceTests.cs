@@ -8,7 +8,7 @@ using Yeti.Terrains;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M22 S7 (D-076): the GPU foliage kernels and the foliage programs through the SDL3 toolchain (SPIR-V and MSL, no GPU),
+/// The GPU foliage kernels and the foliage programs through the SDL3 toolchain (SPIR-V and MSL, no GPU),
 /// then on a real SDL_gpu device: a tiny terrain placed on the GPU and read back, compared with the CPU placement
 /// (same seed, same spots within float tolerance), frustum culling counts, Hi-Z occlusion from a captured depth, and
 /// the indirect arguments. The device tests skip where SDL can't create a GPU device, as

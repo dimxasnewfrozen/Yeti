@@ -67,7 +67,7 @@ public sealed partial class PhysicsWorld3D
     /// </para>
     /// <para>The transform's position is the source of truth: write it to teleport. Allocation-free.</para>
     /// <para>
-    /// <b>Under a parent</b> (such as prefab content under its linked instance's root, D-044), the controller still
+    /// <b>Under a parent</b> (such as prefab content under its linked instance's root), the controller still
     /// moves in world space: its position is placed through the parent chain's current transforms
     /// (<see cref="WorldTransforms"/>), and the result is written back relative to the parent. Motion of the parent
     /// itself isn't swept: the child simply goes where the parent puts it, like a teleport, and the next move pushes it
@@ -419,6 +419,8 @@ public sealed partial class PhysicsWorld3D
         return true;
     }
 
+    // The contacts of the controller's shape standing still at a position: a broad-phase query for candidates, then Bepu's
+    // collision batcher for the exact pairs. Returns how many were written.
     private int ControllerPenetrations(ref ControllerBackend b, Vector3 position, Span<MotorContact> contacts)
     {
         var center = position + b.Offset;

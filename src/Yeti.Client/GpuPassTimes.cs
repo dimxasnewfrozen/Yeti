@@ -5,7 +5,7 @@ using Yeti.Backend;
 namespace Yeti.Client;
 
 /// <summary>
-/// The debug switch <c>YETI_DEBUG_GPU_PASSES=N</c> (M23b B0a): after 120 frames to settle, collect the GPU time of every
+/// The debug switch <c>YETI_DEBUG_GPU_PASSES=N</c>: after 120 frames to settle, collect the GPU time of every
 /// render-graph pass for N completed frames (passes of the same name summed per frame), then log each name's median and
 /// spread and the frame's total, once. Single-frame timings (<c>YETI_DEBUG_FRAME_GRAPH</c>) are too noisy for changes of a
 /// few hundredths of a millisecond. Full tier only (the native device times every graph pass). Debug only: it allocates

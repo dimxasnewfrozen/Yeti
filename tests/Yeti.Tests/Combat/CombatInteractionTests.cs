@@ -10,7 +10,7 @@ using Yeti.Transforms;
 namespace Yeti.Tests.Combat;
 
 /// <summary>
-/// M18 combat and interaction building blocks, headless: hitbox/hurtbox overlap (once per window per victim, masks,
+/// Combat and interaction building blocks, headless: hitbox/hurtbox overlap (once per window per victim, masks,
 /// teams, owners, windows opened between steps, scripts), the shape math, hit-stop, attack windows from animation
 /// events and from <see cref="AnimationTiming"/> data, and the interaction finder (nearest, priority, facing, line of
 /// sight). Overlap and finder steady states allocate nothing.
@@ -438,8 +438,8 @@ public sealed class CombatInteractionTests
         var timing = AnimationTiming.Read(Encoding.UTF8.GetBytes(gltf), Encoding.UTF8.GetBytes(table));
         Assert.Equal(2, timing.ClipCount);
         Assert.Equal(1f, timing.Duration(0));
-        Assert.Equal("AVeryLongAnimationNameThatGoesOnAndOn", timing.ClipName(1)); // whole, like the client's names (M24)
-        Assert.Equal(1, timing.FindClip("AVeryLongAnimationNameThatGoesO")); // a name cut to 31 as before M24 still finds it
+        Assert.Equal("AVeryLongAnimationNameThatGoesOnAndOn", timing.ClipName(1)); // whole, like the client's names
+        Assert.Equal(1, timing.FindClip("AVeryLongAnimationNameThatGoesO")); // a name cut to 31 characters still finds it
         Assert.Equal(-1, timing.FindClip("AVeryLong")); // only the old cut length counts as a cut name
         Assert.Equal(0.5f, timing.Duration(1));
         Assert.Equal([0.1f, 0.25f, 0.6f], timing.EventTimes(0).ToArray());

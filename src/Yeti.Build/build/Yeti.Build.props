@@ -1,6 +1,6 @@
 <Project>
   <!--
-    Yeti.Build: publish defaults for Yeti games (M13, D-048). Build time only: no runtime code.
+    Yeti.Build: publish defaults for Yeti games. Build time only: no runtime code.
     Imported early (NuGet's build/ props, or a game's Directory.Build.props in engine-source mode), so these defaults
     apply before the SDK decides how to publish. Every one is a property a game or the command line can override.
     The publish pipeline (asset pack, headless check, Dockerfile, the one-command YetiPublish target) is in

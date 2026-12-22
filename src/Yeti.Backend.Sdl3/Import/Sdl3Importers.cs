@@ -4,7 +4,7 @@ using Yeti.Backend.Raylib;
 namespace Yeti.Backend.Sdl3;
 
 /// <summary>
-/// The SDL3 backend's CPU importers (D-074, docs/design/sdl3-backend.md 5). Images and fonts go through raylib's CPU
+/// The SDL3 backend's CPU importers (docs/design/sdl3-backend.md 5). Images and fonts go through raylib's CPU
 /// decoders (stb_image, stb_truetype) in <c>Yeti.Backend.Raylib</c>, so they decode to the same pixels; the default font
 /// and primitive meshes are the C# ports shared with the raylib backend; glTF/GLB and OBJ are C# ports of raylib's loaders
 /// (<see cref="GltfImporter"/>, <see cref="ObjImporter"/>). None of it needs a GPU context.
@@ -106,11 +106,11 @@ internal sealed class Sdl3Importers : IAssetImporters
 
     /// <summary>
     /// Creates the material textures on <paramref name="device"/>: each map gets its own texture with a full mip chain
-    /// (generated on the GPU at load) and a repeat, trilinear sampler (M24: imported models used to be point sampled with
+    /// (generated on the GPU at load) and a repeat, trilinear sampler (imported models used to be point sampled with
     /// one level, as raylib's <c>LoadTextureFromImage</c> leaves them, and shimmered). A map whose glTF sampler asks for
     /// <c>NEAREST</c> (<see cref="CpuModel.Nearest"/>), or an image that can't be mipmapped on the GPU, keeps one level
     /// and point sampling. A default map gets the device's white texture. The client gives the mipmapped ones its
-    /// anisotropy and mip bias. With <paramref name="startBytes"/> (M24 A7, texture streaming), a mipmapped map whose image
+    /// anisotropy and mip bias. With <paramref name="startBytes"/> (texture streaming), a mipmapped map whose image
     /// can be read again (<see cref="CpuModel.Sources"/>) is created with only its smallest mips that fit it.
     /// </summary>
     internal static ModelData Upload(CpuModel cpu, IGpuDevice device, int startBytes = 0)
@@ -126,7 +126,7 @@ internal sealed class Sdl3Importers : IAssetImporters
                     model.Materials[material].Maps[map].Texture = device.White;
                     continue;
                 }
-                var levels = Mipmapped(cpu, material, map, image) ? MipLevels(image.Width, image.Height) : 1;
+                var levels = Mipmapped(cpu, material, map, image) ? TextureChecks.FullMipLevels(image.Width, image.Height) : 1;
                 if (levels > 1 && cpu.Sources.TryGetValue((material, map), out var source))
                 {
                     var top = startBytes > 0 ? MipChain.StartLevel(image.Width, image.Height, startBytes) : 0;
@@ -165,21 +165,13 @@ internal sealed class Sdl3Importers : IAssetImporters
             foreach (var texture in created) device.Destroy(texture);
             throw;
         }
-        MeshTangents.Ensure(model, device.White); // M22 S2: normal-mapped meshes without tangents get generated ones
+        MeshTangents.Ensure(model, device.White); // normal-mapped meshes without tangents get generated ones
         return model;
     }
 
     /// <summary>Whether a material map's image gets a mip chain: not asked for exact texels, uncompressed RGBA8, larger than 1x1.</summary>
     internal static bool Mipmapped(CpuModel cpu, int material, int map, ImageData image) =>
         !cpu.Nearest.Contains((material, map)) && image.Format == TextureFormat.Rgba8 && Math.Max(image.Width, image.Height) > 1;
-
-    /// <summary>A full mip chain's level count: 1 + floor(log2(max(width, height))).</summary>
-    internal static int MipLevels(int width, int height)
-    {
-        var levels = 1;
-        for (var size = Math.Max(width, height); size > 1; size >>= 1) levels++;
-        return levels;
-    }
 }
 
 /// <summary>Decodes an image file's bytes by its extension (with the dot), or null.</summary>
@@ -197,7 +189,7 @@ internal sealed class CpuModel
     /// <summary>Material maps whose texture must keep exact texels (a glTF sampler asking for <c>NEAREST</c>): one level, point sampled.</summary>
     public HashSet<(int Material, int Map)> Nearest { get; } = [];
 
-    /// <summary>Where a map's image can be read from again (M24 A7, texture streaming); absent for data URIs and OBJ textures.</summary>
+    /// <summary>Where a map's image can be read from again (texture streaming); absent for data URIs and OBJ textures.</summary>
     public Dictionary<(int Material, int Map), ImageSource> Sources { get; } = [];
 
     /// <summary>
@@ -234,7 +226,7 @@ internal sealed class SideFiles
     }
 
     /// <summary>
-    /// The path of a side file in the asset server's provider, for reading it again later (M24 A7), as <see cref="Read"/>
+    /// The path of a side file in the asset server's provider, for reading it again later, as <see cref="Read"/>
     /// finds it; null when it doesn't exist or the files are a staged copy.
     /// </summary>
     public string? PathOf(string name)

@@ -60,7 +60,7 @@ public sealed class M14EarlyConverter : SceneValueConverter<M14Early>
 [SceneName("m14.early")]
 public struct M14EarlyHolder : IComponent { public M14Early Early; }
 
-/// <summary>Arrays and lists in scenes, and value converters (D-038).</summary>
+/// <summary>Arrays and lists in scenes, and value converters.</summary>
 public class CollectionAndConverterTests
 {
     [Fact]

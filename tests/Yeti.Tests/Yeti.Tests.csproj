@@ -12,7 +12,7 @@
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
-    <!-- Shared "cleanest of N windows" allocation check (M18 combat and interaction). -->
+    <!-- Shared "cleanest of N windows" allocation check (combat and interaction). -->
     <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
   </ItemGroup>
 </Project>

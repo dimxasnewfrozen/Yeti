@@ -6,7 +6,7 @@
   <ItemGroup>
     <!-- Rule 1: headless. Only Core; physics integration lives in the optional Yeti.Navigation.Physics3D bridge. -->
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
-    <!-- D-012/D-057: backend types must not leak to games. -->
+    <!-- Backend types must not leak to games. -->
     <PackageReference Include="DotRecast.Core" PrivateAssets="compile" />
     <PackageReference Include="DotRecast.Recast" PrivateAssets="compile" />
     <PackageReference Include="DotRecast.Detour" PrivateAssets="compile" />

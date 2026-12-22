@@ -11,6 +11,7 @@ namespace Yeti.Timing;
 /// </summary>
 public sealed class Wait
 {
+    /// <summary>What a wait waits for.</summary>
     internal enum Kind : byte { Seconds, Frames, Until, Tween }
 
     private Wait(Kind kind, float seconds, int frames, Func<bool>? until, TweenHandle tween = default)
@@ -112,6 +113,7 @@ public readonly record struct CoroutineHandle
 /// </remarks>
 public sealed class Coroutines
 {
+    /// <summary>A running coroutine: its stack of nested enumerators and what it waits for.</summary>
     private sealed class Routine
     {
         public readonly List<IEnumerator> Stack = new(4);

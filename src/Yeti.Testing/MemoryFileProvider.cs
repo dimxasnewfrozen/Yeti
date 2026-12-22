@@ -197,6 +197,7 @@ public sealed class MemoryFileProvider : IFileProvider
                 w.Changed(key);
     }
 
+    /// <summary>A watch on the paths under a prefix.</summary>
     private sealed class Watcher(MemoryFileProvider owner, string prefix, Action<string> changed) : IDisposable
     {
         public readonly string Prefix = prefix;

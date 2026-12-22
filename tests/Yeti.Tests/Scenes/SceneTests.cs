@@ -359,7 +359,7 @@ public class SceneTests
     [Fact]
     public void Hot_reload_changes_later_spawns_only()
     {
-        // Migrated to Yeti.Testing (M14): in-memory files notify the watcher at once, so no disk watcher or CI skip.
+        // Migrated to Yeti.Testing: in-memory files notify the watcher at once, so no disk watcher or CI skip.
         using var test = TestApp.Create();
         const string template = """{ "version": 1, "entities": [ { "id": 1, "components": { "test.value": { "N": NUM } } } ] }""";
         var scene = test.LoadScene("v.scene.json", template.Replace("NUM", "1"));

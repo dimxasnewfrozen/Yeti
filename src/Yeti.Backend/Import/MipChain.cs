@@ -1,6 +1,6 @@
 namespace Yeti.Backend;
 
-/// <summary>Which part of an image a texture holds (M24 A7): glTF's metallic-roughness image becomes two grey textures.</summary>
+/// <summary>Which part of an image a texture holds: glTF's metallic-roughness image becomes two grey textures.</summary>
 internal enum ImageChannel : byte
 {
     /// <summary>The image as it is.</summary>
@@ -14,7 +14,7 @@ internal enum ImageChannel : byte
 }
 
 /// <summary>
-/// Where an imported image can be read again (M24 A7, texture streaming): bytes of a file in the asset server's provider.
+/// Where an imported image can be read again (texture streaming): bytes of a file in the asset server's provider.
 /// </summary>
 /// <param name="Path">The file.</param>
 /// <param name="Offset">Where the encoded image starts in it.</param>
@@ -33,7 +33,7 @@ internal sealed record ImageSource(string Path, long Offset, int Length, string 
 internal readonly record struct StreamedMap(int Material, int Map, ImageSource Source, int Width, int Height, int Top);
 
 /// <summary>
-/// Mip chains of RGBA8 images on the CPU (M24 A7), for streaming images whose file holds no mips. Each level is the
+/// Mip chains of RGBA8 images on the CPU, for streaming images whose file holds no mips. Each level is the
 /// average of 2×2 texels of the one above, as the GPU's linear blits generate them. Pure; runs on asset workers.
 /// </summary>
 internal static class MipChain

@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S6 (D-073): Yeti's 2D batcher and text renderer on the device, without a GPU. <see cref="Batch2D"/> is raylib's
+/// Yeti's 2D batcher and text renderer on the device, without a GPU. <see cref="Batch2D"/> is raylib's
 /// rlgl batch ported line for line, so these check the batch output on the <see cref="RecordingDevice"/>: quads (raylib's
 /// vertex order, texcoords, colours and depth increment), draw calls split by texture within one flush, a new flush on a
 /// blend, shader or scissor change and when the batch is full, the vertex alignment between primitive modes, and the draw
@@ -105,7 +105,7 @@ public class Batch2DTests
         Shapes2D.CircleLinesV(batch, new Vector2(30, 30), 5, Color.Green);                                            // lines (72 vertices)
         Finish(device, batch);
 
-        // One flush: the batch's vertices, then the lines expanded to triangles (M20: 36 segments x 6 vertices).
+        // One flush: the batch's vertices, then the lines expanded to triangles (36 segments x 6 vertices).
         var transients = Of(device, RecordedKind.Transient);
         Assert.Equal(2, transients.Count);
         Assert.Equal(36 * LineQuads.VerticesPerSegment * Vertex2D.Size, transients[1].Size);
@@ -120,7 +120,7 @@ public class Batch2DTests
 
         var textures = Of(device, RecordedKind.BindTextures).Select(c => c.Textures[0].Texture).ToList();
         Assert.Equal([device.White, a, device.White, b, device.White], textures);
-        // Quads, triangles and lines (as triangles, M20) share the triangle-list pipeline; the lines rebind it after
+        // Quads, triangles and lines (as triangles) share the triangle-list pipeline; the lines rebind it after
         // their own vertex buffer and matrices, then the batch's are restored.
         var pipelines = Of(device, RecordedKind.BindPipeline).Select(c => device.Describe(new GpuPipeline(c.Handle)).Primitive).ToList();
         Assert.All(pipelines, p => Assert.Equal(Primitive.Triangles, p));

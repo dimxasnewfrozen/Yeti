@@ -232,6 +232,7 @@ public sealed class SpriteClipConverter : Yeti.Scenes.SceneValueConverter<Sprite
 /// </remarks>
 public sealed class SpriteAnimations
 {
+    /// <summary>A sprite sheet's named animation.</summary>
     internal sealed class Clip(Rect[] frames, float fps, bool loop)
     {
         public readonly Rect[] Frames = frames;

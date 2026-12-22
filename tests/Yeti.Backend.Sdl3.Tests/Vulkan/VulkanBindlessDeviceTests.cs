@@ -6,11 +6,11 @@ using Yeti.Testing;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23 A5 (D-077): the bindless heap and shader interface v2 on the native device (the full tier), on a real GPU without
+/// The bindless heap and shader interface v2 on the native device (the full tier), on a real GPU without
 /// a window: the whole bindless self-test (non-uniform heap indexing over 16 textures in one draw, push constants, the
 /// frame constants with reverse-Z and an infinite far plane, a heap kernel, a buffer read through its address, slot reuse
 /// after the timeline); the heap's capacity and placeholders; slots of destroyed buffers and textures held while frames
-/// may read them; v2 culling (Vulkan's counter-clockwise is the screen's); a v2 program in a v1 pass (M23 A6c: upright,
+/// may read them; v2 culling (Vulkan's counter-clockwise is the screen's); a v2 program in a v1 pass (upright,
 /// sharing v1's depth) and a v1 pipeline call for one refused; ring slices as heap storage buffers; a steady v2 frame that
 /// allocates nothing. With the validation layers installed
 /// (Debug), synchronization validation is on and any validation error fails. Skipped where no GPU meets the native
@@ -171,11 +171,11 @@ public class VulkanBindlessDeviceTests
     }
 
     /// <summary>
-    /// M23 A6c (updated deliberately: before A6c a v2 program was refused in a v1 pass). The engine's moved mesh draws put v2
-    /// programs in the frame recorder's v1-convention passes, so a v2 program now draws in any pass: Y-down through an
+    /// The engine's mesh draws put v2 programs in the frame recorder's v1-convention passes, so a v2 program draws in any
+    /// pass: Y-down through an
     /// upright viewport onto the rows a v1 program's flipped one gave, with the pass's depth (v1's standard values stored
     /// reversed), so draws in the pass test against each other in standard terms. GetPipeline still refuses a v2 program.
-    /// (M23b B5c part 2: the v1 draw this test once shared the depth with is gone; a second v2 draw behind takes its place.)
+    /// (the v1 draw this test once shared the depth with is gone; a second v2 draw behind takes its place.)
     /// </summary>
     [Fact]
     public void V2_programs_draw_in_v1_passes_upright_and_share_the_passs_depth()
@@ -223,7 +223,7 @@ public class VulkanBindlessDeviceTests
     }
 
     /// <summary>
-    /// M24 A1 (D-078): <see cref="PipelineDesc.AlphaToCoverage"/> turns the output alpha into the samples' coverage on a
+    /// <see cref="PipelineDesc.AlphaToCoverage"/> turns the output alpha into the samples' coverage on a
     /// multisampled pass: white at alpha 0.5 over black covers about half of each pixel's 4 samples, so the resolve is
     /// grey, while the same pipeline without it writes white; a single-sampled pass ignores it.
     /// </summary>
@@ -266,7 +266,7 @@ public class VulkanBindlessDeviceTests
         AssertNoValidationErrors(device);
     }
 
-    /// <summary>M23 A6c: ring chunks are storage buffers with heap slots and (M23b B0a) device addresses, and their slices' memory can be fetched again (record arenas).</summary>
+    /// <summary>Ring chunks are storage buffers with heap slots and device addresses, and their slices' memory can be fetched again (record arenas).</summary>
     [Fact]
     public void Transient_slices_are_heap_storage_buffers_whose_memory_the_arena_fetches_again()
     {
@@ -277,12 +277,11 @@ public class VulkanBindlessDeviceTests
         Assert.True(device.HeapIndexOf(slice.Buffer).IsValid);
         Assert.Equal(7, device.TransientData(slice)[5]);
         var arena = new RecordArena(592, recordsPerSlice: 4);
-        var a = arena.Allocate(cmd, device, device.Frame, out var first);
-        var b = arena.Allocate(cmd, device, device.Frame, out _);
-        first[0] = 1;
+        var a = arena.Write(cmd, device, device.Frame, new byte[592]);
+        var b = arena.Write(cmd, device, device.Frame, new byte[592]);
         Assert.Equal(a.Slice.Buffer, b.Slice.Buffer);
         Assert.Equal(a.Slice.Offset + arena.Stride, b.Slice.Offset);
-        // M23b B0a: records sit at uniform offsets the device's draw-record binding takes, and have GPU addresses.
+        // Records sit at uniform offsets the device's draw-record binding takes, and have GPU addresses.
         Assert.Equal(0, a.Slice.Offset % RecordArena.UniformAlignment);
         Assert.Equal(device.DeviceAddressOf(a.Slice.Buffer) + (ulong)a.Slice.Offset, a.Address);
         Assert.NotEqual(0UL, a.Address);

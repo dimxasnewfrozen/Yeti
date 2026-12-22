@@ -115,8 +115,6 @@ public sealed class CollisionMeshData
 /// </summary>
 internal sealed record CollisionMeshLimits(int MaxVertices, int MaxTriangles, int MaxNodeVisits)
 {
-    /// <summary>The <see cref="Physics3DConfig"/> defaults.</summary>
-    public static CollisionMeshLimits Default { get; } = new(1 << 22, 1 << 22, 1 << 16);
 }
 
 /// <summary>Collects one file's vertices and triangles within <see cref="CollisionMeshLimits"/>.</summary>
@@ -172,8 +170,6 @@ internal sealed class MeshBuilder(CollisionMeshLimits limits)
 /// <summary>Reads <see cref="CollisionMeshData"/> from OBJ, glTF and GLB files, headlessly.</summary>
 internal sealed class CollisionMeshLoader(CollisionMeshLimits limits) : IAssetLoader<CollisionMeshData>
 {
-    public CollisionMeshLoader() : this(CollisionMeshLimits.Default) { }
-
     public IReadOnlyList<string> Extensions { get; } = [".obj", ".gltf", ".glb"];
 
     public CollisionMeshData? LoadOnWorker(AssetLoadContext context)

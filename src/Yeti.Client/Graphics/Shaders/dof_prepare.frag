@@ -1,15 +1,15 @@
 #version 330
-#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (reverse-Z on the native backend)
 #include "yeti_brdf.glsl"
 
-// Yeti depth of field, pass 1 (M22 S3): the scene at half resolution (the bilinear tap averages each 2x2 block),
+// Yeti depth of field, pass 1: the scene at half resolution (the bilinear tap averages each 2x2 block),
 // decoded to linear light when the post stack works in it, with the signed blur radius in half-resolution pixels in
 // alpha (negative in front of the focus). The radius is the nearest of the block's four depths, so foreground edges
 // keep their blur.
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (BatchInterface2)
 #else
 uniform sampler2D texture0;   // the scene colour
 uniform sampler2D depthTex;   // the scene depth
@@ -29,7 +29,7 @@ float viewDistanceAt(ivec2 t)
     vec2 ndc = ((vec2(t) + 0.5) * depthTexel - viewRect.xy) / viewRect.zw * 2.0 - 1.0;
     vec4 p = invProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
 #ifdef YETI_V2
-    // w is 1 / distance, 0 on the sky with the infinite far plane (M23b B5c part 3): clamped, the sky is 10,000 km away.
+    // w is 1 / distance, 0 on the sky with the infinite far plane: clamped, the sky is 10,000 km away.
     return -p.z / max(p.w, 1e-7);
 #else
     return -p.z / p.w;

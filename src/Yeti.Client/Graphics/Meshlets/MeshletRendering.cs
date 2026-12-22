@@ -3,28 +3,28 @@ namespace Yeti.Graphics;
 /// <summary>When the 3D renderer draws static meshes as GPU-culled meshlets (<see cref="MeshletRendering.Mode"/>).</summary>
 public enum MeshletRenderingMode
 {
-    /// <summary>Never: every mesh draws through the classic vertex path. The default until meshlets are tuned (Hi-Z culling).</summary>
+    /// <summary>Never: every mesh draws through the classic vertex path. The default.</summary>
     Off,
 
     /// <summary>
-    /// On the native Vulkan backend's full tier when the GPU has mesh shaders, or else draw counts from buffers (M23b B0: a
-    /// compute pass culls the meshlets and the classic vertex path draws the survivors with <c>drawIndexedIndirectCount</c>)
-    /// (D-077): static, opaque meshes of at least
-    /// <see cref="MeshletRendering.MinTriangles"/> triangles drawn with the built-in lit and shadow shaders are culled per
-    /// meshlet on the GPU. Elsewhere (SDL3, raylib, GPUs below that) quietly the classic path. Opt-in: set it
-    /// before meshes upload.
+    /// On the native Vulkan backend's full tier when the GPU has mesh shaders, or else draw counts from buffers (a
+    /// compute pass culls the meshlets and the classic vertex path draws the survivors with
+    /// <c>drawIndexedIndirectCount</c>): static, opaque meshes of at least <see cref="MeshletRendering.MinTriangles"/>
+    /// triangles drawn with the built-in lit and shadow shaders are culled per meshlet on the GPU. Elsewhere (SDL3,
+    /// raylib, GPUs below that) quietly the classic path. Opt-in: set it before meshes upload.
     /// </summary>
     Auto,
 }
 
 /// <summary>
-/// GPU-driven meshlet rendering (M23 A7, D-077; docs/design/native-vulkan.md, step A7), a resource the client plugin adds
-/// (insert your own before <c>ClientPlugin</c> to change the defaults before any mesh loads). Meshes are cut into meshlets
-/// of up to 64 vertices and 124 triangles, each with a bounding sphere and a normal cone: at import by meshoptimizer
-/// (<c>Yeti.Import</c>'s meshlet processor, stored in the model file), or at load by a simpler builder for meshes without
-/// that stream. A task shader culls them against the view frustum, where back faces are culled by their normal cone, and
-/// in cameras against a Hi-Z pyramid of the camera's depth (two passes: last frame's visible meshlets first, then the
-/// ones that became visible, M23b B0); a mesh shader draws the rest with the lit (or shadow) fragment shader the classic path uses, so the pixels are the same.
+/// GPU-driven meshlet rendering (docs/design/native-vulkan.md), a resource the client plugin adds (insert your own
+/// before <c>ClientPlugin</c> to change the defaults before any mesh loads). Meshes are cut into meshlets of up to 64
+/// vertices and 124 triangles, each with a bounding sphere and a normal cone: at import by meshoptimizer
+/// (<c>Yeti.Import</c>'s meshlet processor, stored in the model file), or at load by a simpler builder for meshes
+/// without that stream. A task shader culls them against the view frustum, where back faces are culled by their normal
+/// cone, and in cameras against a Hi-Z pyramid of the camera's depth (two passes: last frame's visible meshlets first,
+/// then the ones that became visible); a mesh shader draws the rest with the lit (or shadow) fragment shader the
+/// classic path uses, so the pixels are the same.
 /// </summary>
 /// <remarks>
 /// <para>Not drawn as meshlets: skinned meshes, blended (transparent) materials, custom shaders, meshes rewritten at run
@@ -39,15 +39,16 @@ public sealed class MeshletRendering
     private int _minTriangles = 256;
 
     /// <summary>
-    /// When meshes draw as meshlets (default <see cref="MeshletRenderingMode.Off"/>: without Hi-Z occlusion culling, meshlets
-    /// can cost more GPU time than the classic path on dense scenes). Read when meshes upload: set it before they load, then
+    /// When meshes draw as meshlets. Default <see cref="MeshletRenderingMode.Off"/>: even with
+    /// <see cref="OcclusionCulling"/>, meshlets can cost more GPU time than the classic path on dense scenes, so turn
+    /// them on where you measured a gain. Read when meshes upload: set it before they load, then
     /// <see cref="MeshletRenderingMode.Off"/> and back switch already uploaded meshes at run time.
     /// </summary>
     public MeshletRenderingMode Mode { get; set; } = MeshletRenderingMode.Off;
 
     /// <summary>
     /// Make the meshlet buffers and the mesh-shader variants at upload even while <see cref="Mode"/> is
-    /// <see cref="MeshletRenderingMode.Off"/> (M23b B6; default false). Drawing still follows <see cref="Mode"/>, so with it
+    /// <see cref="MeshletRenderingMode.Off"/> (default false). Drawing still follows <see cref="Mode"/>, so with it
     /// a game can switch meshlets on at run time for meshes already loaded (an options menu, an A/B comparison); without
     /// it, turning <see cref="Mode"/> on applies only to meshes loaded afterwards. Costs the meshlet buffers' memory and
     /// the variants' compile time on GPUs that draw meshlets; nothing elsewhere.
@@ -76,7 +77,7 @@ public sealed class MeshletRendering
     public bool ConeCulling { get; set; } = true;
 
     /// <summary>
-    /// Cull meshlets hidden behind nearer geometry (M23b B0): two-pass Hi-Z occlusion in the cameras' passes (not in shadow
+    /// Cull meshlets hidden behind nearer geometry: two-pass Hi-Z occlusion in the cameras' passes (not in shadow
     /// atlases), from a per-camera history of which meshlets were visible, so nothing pops (default true).
     /// </summary>
     public bool OcclusionCulling { get; set; } = true;
@@ -116,20 +117,20 @@ public sealed class MeshletRendering
     public bool CpuStatistics { get; set; }
 
     /// <summary>
-    /// Count drawn and culled meshlets on the GPU (M23b B0: early and late draws, occlusion, frustum and cone culls) with
+    /// Count drawn and culled meshlets on the GPU (early and late draws, occlusion, frustum and cone culls) with
     /// atomic counters in the task stage, for profiling; read back only for the frame report (<c>YETI_DEBUG_FRAME_GRAPH=N</c>).
     /// Costs GPU time. Default false.
     /// </summary>
     public bool GpuStatistics { get; set; }
 
     /// <summary>
-    /// The opposite A/B switch's environment variable (M23b B0): <c>YETI_DEBUG_MESHLETS=1</c> sets <see cref="Mode"/> to
+    /// The opposite A/B switch's environment variable: <c>YETI_DEBUG_MESHLETS=1</c> sets <see cref="Mode"/> to
     /// <see cref="MeshletRenderingMode.Auto"/> at startup, for measuring a game that leaves meshlets off.
     /// </summary>
     public const string EnableVariable = "YETI_DEBUG_MESHLETS";
 
     /// <summary>
-    /// A test switch's environment variable (M23b B0): <c>YETI_DEBUG_MESHLET_FALLBACK=1</c> draws meshlets through the
+    /// A test switch's environment variable: <c>YETI_DEBUG_MESHLET_FALLBACK=1</c> draws meshlets through the
     /// compute + <c>drawIndexedIndirectCount</c> fallback even on a GPU with mesh shaders (read once).
     /// </summary>
     public const string FallbackVariable = "YETI_DEBUG_MESHLET_FALLBACK";

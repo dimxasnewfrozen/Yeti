@@ -55,12 +55,12 @@ internal static partial class ChildProcesses
             return new Job(handle);
         }
 
-        /// <summary>Adds <paramref name="process"/> (and the processes it starts later) to the job. False if that failed.</summary>
-        public bool Assign(Process process)
+        /// <summary>Adds <paramref name="process"/> (and the processes it starts later) to the job (best effort).</summary>
+        public void Assign(Process process)
         {
-            if (_handle == 0) return false;
-            try { return AssignProcessToJobObject(_handle, process.Handle); }
-            catch (InvalidOperationException) { return false; } // it already exited
+            if (_handle == 0) return;
+            try { AssignProcessToJobObject(_handle, process.Handle); }
+            catch (InvalidOperationException) { } // it already exited
         }
 
         /// <summary>Kills every process in the job now.</summary>
@@ -80,6 +80,7 @@ internal static partial class ChildProcesses
         private const uint SilentBreakawayOk = 0x1000;
         private const uint KillOnJobClose = 0x2000;
 
+        /// <summary>Win32's <c>JOBOBJECT_BASIC_LIMIT_INFORMATION</c>.</summary>
         [StructLayout(LayoutKind.Sequential)]
         private struct JobBasicLimitInformation
         {
@@ -94,12 +95,14 @@ internal static partial class ChildProcesses
             public uint SchedulingClass;
         }
 
+        /// <summary>Win32's <c>IO_COUNTERS</c>.</summary>
         [StructLayout(LayoutKind.Sequential)]
         private struct IoCounters
         {
             public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount, ReadTransferCount, WriteTransferCount, OtherTransferCount;
         }
 
+        /// <summary>Win32's <c>JOBOBJECT_EXTENDED_LIMIT_INFORMATION</c>.</summary>
         [StructLayout(LayoutKind.Sequential)]
         private struct JobExtendedLimitInformation
         {

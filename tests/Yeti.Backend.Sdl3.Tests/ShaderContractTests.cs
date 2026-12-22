@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M20 T0 (D-074 addendum; docs/design/sdl3-backend.md 2.1, 2.7, 3.1, 3.4): the shared shader contract for SDL3's
+/// docs/design/sdl3-backend.md 2.1, 2.7, 3.1, 3.4: the shared shader contract for SDL3's
 /// conventions. SDL3 keeps GL's framebuffer layout, so it gets GL's <c>yeti_platform.glsl</c>, and its vertex wrapper
 /// negates clip Y before the depth fix-up. Injected text is followed by <c>#line</c> directives so errors name the
 /// user's line. GL's text is unchanged (<c>ShaderPipelineTests.Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19</c>).
@@ -20,7 +20,7 @@ public class ShaderContractTests
     {
         Assert.Equal(new GpuConventions(OffscreenFlipY: true, ClipDepthZeroToOne: true, FragCoordOriginTopLeft: false, FlipClipY: true), Sdl3);
         Assert.False(Gl.FlipClipY);
-        Assert.Equal(new GpuConventions(true, false, false), Gl); // the M19 three-argument form still means "no clip-Y flip"
+        Assert.Equal(new GpuConventions(true, false, false), Gl); // the three-argument form still means "no clip-Y flip"
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public class ShaderContractTests
     [Fact]
     public void The_native_conventions_get_the_v2_target_define_and_decode_reverse_z_depth()
     {
-        // M23 A6b (D-077 A6 answer 3): the native backend's v1 programs read depth targets that hold reverse-Z; yetiDepth
+        // The native backend's v1 programs read depth targets that hold reverse-Z; yetiDepth
         // gives back the standard depth their math expects. The window is drawn like an off-screen target there, and
         // yetiFragCoord keeps counting its rows from the bottom through a uniform the device fills. GL and SDL3 keep the
         // identity and gl_FragCoord, so their output is unchanged.
@@ -127,7 +127,7 @@ public class ShaderContractTests
         var fs = ShaderPreprocessor.Prepare(User, ShaderStage.Fragment, "#define A 1\n#define B 2", Resolve, Sdl3);
         var n = Numbering(fs);
 
-        // M22 S4: every backend but GL also defines YETI_GBUFFER (the G-buffer outputs), after the stage.
+        // Every backend but GL also defines YETI_GBUFFER (the G-buffer outputs), after the stage.
         Assert.StartsWith("#version 330\n#define YETI_FRAGMENT 1\n#define YETI_GBUFFER 1\n#define A 1\n#define B 2\n#line 2 0\nfloat userTwo;\n", fs, StringComparison.Ordinal);
         // The user's source is string 0, at its own line numbers, after the defines and every include.
         Assert.Equal((0, 2), n["float userTwo;"]);

@@ -342,7 +342,7 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         var count = items?.Count ?? 0;
         var open = ImGui.TreeNodeEx(label, ImGuiTreeNodeFlags.None);
         ImGui.SameLine();
-        Ui.Dim(IndexLabel(count, "(", ")"));
+        Ui.Dim(IndexLabel(count, round: true));
         if (!open) return false;
 
         int remove = -1, from = -1, to = -1, edited = -1;
@@ -366,11 +366,11 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             _element = outer * 31 + i + 1;
             if (IsRow(meta.Element!))
             {
-                Ui.Dim(IndexLabel(i, "[", "]"));
+                Ui.Dim(IndexLabel(i, round: false));
                 ImGui.SameLine();
                 Ui.Labelled();
             }
-            if (DrawValue(IndexLabel(i, "[", "]"), meta.Element!, field, ref item)) (edited, editedValue) = (i, item);
+            if (DrawValue(IndexLabel(i, round: false), meta.Element!, field, ref item)) (edited, editedValue) = (i, item);
             _element = outer;
             ImGui.PopID();
         }
@@ -401,10 +401,10 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         return list;
     }
 
-    /// <summary>"[3]" or "(3)", cached so drawing a collection doesn't allocate labels.</summary>
-    private static string IndexLabel(int index, string open, string close)
+    /// <summary>"[3]", or "(3)" when <paramref name="round"/>; cached so drawing a collection doesn't allocate labels.</summary>
+    private static string IndexLabel(int index, bool round)
     {
-        var slot = index * 2 + (open == "[" ? 0 : 1);
+        var slot = index * 2 + (round ? 1 : 0);
         while (IndexLabels.Count <= slot)
         {
             var n = IndexLabels.Count / 2;

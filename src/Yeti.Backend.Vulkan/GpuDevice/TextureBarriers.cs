@@ -38,8 +38,8 @@ internal readonly record struct Transition(
     VkImageLayout From, VkImageLayout To, VkPipelineStageFlags2 SrcStage, VkAccessFlags2 SrcAccess, VkPipelineStageFlags2 DstStage, VkAccessFlags2 DstAccess);
 
 /// <summary>
-/// The native device's synchronization outside render graphs (M23 A3), as pure decisions. The v1 contract's passes,
-/// uploads, copies and readbacks declare no reads and writes up front (the render graph does, A4), so the device keeps
+/// The native device's synchronization outside render graphs, as pure decisions. The v1 contract's passes,
+/// uploads, copies and readbacks declare no reads and writes up front (the render graph does), so the device keeps
 /// every texture in a <b>resting layout</b> between commands and brackets each
 /// command that needs another layout or writes it:
 /// <list type="bullet">
@@ -49,7 +49,7 @@ internal readonly record struct Transition(
 /// </list>
 /// So a texture is always at rest outside the command using it, sampling inside a render pass never needs a barrier, and
 /// read-after-write, write-after-read and write-after-write hazards between commands are all ordered: what SDL_gpu does
-/// with its "default usage" (D-076 S1), in the form synchronization validation checks. Buffers use global memory barriers
+/// with its "default usage", in the form synchronization validation checks. Buffers use global memory barriers
 /// the same way (<see cref="BufferBegin"/>, <see cref="BufferEnd"/>). Conservative by design: the render graph replaces it
 /// with derived barriers.
 /// </summary>

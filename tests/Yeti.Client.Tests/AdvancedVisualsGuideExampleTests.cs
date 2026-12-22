@@ -46,7 +46,7 @@ public class AdvancedVisualsGuideExampleTests
         Assert.Equal(4f, lantern.EmissiveIntensity);
         Assert.Equal(0f, default(Material).Roughness);
 
-        // foliage-and-wind.md: foliage shading (M24).
+        // foliage-and-wind.md: foliage shading.
         {
             Texture leafTexture = default;
             Mesh grass = default;
@@ -64,7 +64,7 @@ public class AdvancedVisualsGuideExampleTests
             Assert.True(app.Resources.Get<Lighting>().AntiAliasCutouts);
         }
 
-        // foliage-and-wind.md: wind (M24).
+        // foliage-and-wind.md: wind.
         {
             Model oak = default;
             Texture barkTexture = default;
@@ -203,7 +203,7 @@ public class AdvancedVisualsGuideExampleTests
         Assert.True(probe.Running);
         Assert.Equal(FrameTimeProbeMode.FrameTime, probe.Mode); // no GPU here: the frame time delta
 
-        // M23b B6: the pass timings resource (FrameTimeProbePlugin added it), unsupported without a GPU.
+        // The pass timings resource (FrameTimeProbePlugin added it), unsupported without a GPU.
         var timings = app.Resources.Get<GpuPassTimings>();
         if (timings.Supported)                                    // the native full tier
         {

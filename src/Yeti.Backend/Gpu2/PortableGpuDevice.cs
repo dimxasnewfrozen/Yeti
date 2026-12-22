@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Yeti.Backend;
 
 /// <summary>
-/// The generic portable adapter (D-077; docs/design/native-vulkan.md D3): contract v2's portable tier on any v1 device:
+/// The generic portable adapter (docs/design/native-vulkan.md D3): contract v2's portable tier on any v1 device:
 /// SDL3 (SDL_gpu), raylib/GL 3.3, and the <see cref="RecordingDevice"/> in CI. The frozen backends get no new code;
 /// the renderer has one code path.
 /// </summary>
@@ -13,11 +13,11 @@ namespace Yeti.Backend;
 /// load operations, so SDL3's clear folding survives (a whole-target clear arrives as <see cref="LoadOp.Clear"/>; a
 /// <c>ClearRect</c> of the whole target inside a pass still folds in SDL3's own planner). Resolves become
 /// <see cref="StoreOp.Resolve"/>. Compute passes become v1 compute passes; a pass with dependent dispatches gets one v1
-/// compute pass per dispatch, its bindings replayed (SDL_gpu doesn't order dispatches within a pass, D-076 S2/S6). Copy
+/// compute pass per dispatch, its bindings replayed (SDL_gpu doesn't order dispatches within a pass). Copy
 /// passes run v1 copies between passes. Islands get the v1 command list itself.</item>
 /// <item><b>Conventions:</b> v2 rectangles (top-left) are flipped into v1's GL window coordinates; depth stays standard.</item>
 /// <item><b>Synchronization:</b> none to record: the v1 device orders its own work.</item>
-/// <item><b>v2 programs (step A5, D4):</b> compiled with the portable <c>yeti.glsl</c> (<see cref="ShaderInterface2"/>)
+/// <item><b>v2 programs (D4):</b> compiled with the portable <c>yeti.glsl</c> (<see cref="ShaderInterface2"/>)
 /// by the v1 device. Before each v2 draw or dispatch the adapter writes the push constants, the frame constants, the
 /// heap indices of the draw's units and storage slots and the target size into the program's v1 block, binds the draw's
 /// <see cref="ICommandEncoder.UseHeap"/> textures to the units <c>yetiHeapTexture0..7</c> read, and its heap buffers to
@@ -96,7 +96,7 @@ internal sealed class PortableGpuDevice : IGpuDevice2
 
     private ICommandList Commands => _commands ??= V1.FrameCommands ?? throw new InvalidOperationException("The portable adapter needs an open v1 frame.");
 
-    // ------------------------------------------------------------------ the heap and v2 programs (step A5)
+    // ------------------------------------------------------------------ the heap and v2 programs
 
     /// <inheritdoc />
     /// <remarks>The texture's handle slot: resolved to a unit per draw through <see cref="ICommandEncoder.UseHeap"/>.</remarks>
@@ -256,7 +256,7 @@ internal sealed class PortableGpuDevice : IGpuDevice2
         private ulong _uniformMask;
         private bool _uniformHigh;
 
-        // v2 state (step A5): the bound v2 program, the push and frame constants, the draw's heap uses.
+        // v2 state: the bound v2 program, the push and frame constants, the draw's heap uses.
         private Program2? _program;
         private readonly byte[] _push = new byte[Backend.PushConstants.Bytes];
         private readonly byte[] _frame = new byte[FrameConstants.Size];

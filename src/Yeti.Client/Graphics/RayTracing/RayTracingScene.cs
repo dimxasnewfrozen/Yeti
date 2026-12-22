@@ -5,7 +5,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// What an instance's material gives the scene (M23b B1): the base colour (texture and tint), the alpha cutoff (an
+/// What an instance's material gives the scene: the base colour (texture and tint), the alpha cutoff (an
 /// alpha-tested surface), and whether it is two-sided or blended.
 /// </summary>
 /// <param name="BaseColor">The base colour texture (default: white).</param>
@@ -13,7 +13,7 @@ namespace Yeti.Graphics;
 /// <param name="AlphaCutoff">The alpha cutoff (0: opaque).</param>
 /// <param name="TwoSided">Both faces are surfaces.</param>
 /// <param name="Transparent">Blended.</param>
-/// <param name="Emission">The emitted colour, linear (M23b B3b: the GI probes' rays add it; default none).</param>
+/// <param name="Emission">The emitted colour, linear (the GI probes' rays add it; default none).</param>
 internal readonly record struct RayTracingSurface(GpuTexture BaseColor, Color Tint, float AlphaCutoff, bool TwoSided, bool Transparent, Vector3 Emission = default)
 {
     /// <summary>An opaque white surface.</summary>
@@ -21,7 +21,7 @@ internal readonly record struct RayTracingSurface(GpuTexture BaseColor, Color Ti
 }
 
 /// <summary>
-/// The ray-tracing scene (M23b B1, D-077; <see cref="RayTracing"/>): once per frame, after the 3D gather, it turns the
+/// The ray-tracing scene (<see cref="RayTracing"/>): once per frame, after the 3D gather, it turns the
 /// render queue (every item, not culled per camera: rays leave the view) into acceleration structures on the native
 /// device, and hands later passes the top level (<see cref="TopLevel"/>) and the per-instance records
 /// (<see cref="Records"/>).
@@ -47,6 +47,7 @@ internal sealed class RayTracingScene(RayTracing settings)
     /// <summary>The top-level build pass's name.</summary>
     public const string TopLevelPass = "ray tracing: top level";
 
+    /// <summary>An instance added this frame, drawn into the scene once its geometry is built.</summary>
     private struct Pending
     {
         public RayTracingGeometry Geometry;
@@ -84,7 +85,7 @@ internal sealed class RayTracingScene(RayTracing settings)
     public Action<string>? Report { get; set; }
 
     private long _frames;
-    private bool _casting = true; // whether the render item being collected casts shadows (M23b B2)
+    private bool _casting = true; // whether the render item being collected casts shadows
 
     /// <summary>The settings.</summary>
     public RayTracing Settings => settings;
@@ -107,14 +108,8 @@ internal sealed class RayTracingScene(RayTracing settings)
     /// <summary>The instances in the top level this frame.</summary>
     public int InstanceCount => _count;
 
-    /// <summary>This frame's instances (tests).</summary>
-    internal ReadOnlySpan<AccelerationStructureInstance> Instances => _instances.AsSpan(0, _count);
-
     /// <summary>This frame's records (tests).</summary>
     internal ReadOnlySpan<RayTracingRecord> RecordData => _records.AsSpan(0, _count);
-
-    /// <summary>Geometries waiting for their build.</summary>
-    internal int QueuedCount => _queue.Count;
 
     // ------------------------------------------------------------------ the frame
 
@@ -148,7 +143,7 @@ internal sealed class RayTracingScene(RayTracing settings)
         _pendingCount = 0;
         foreach (ref readonly var item in items)
         {
-            _casting = item.CastShadows; // M23b B2: the instances it adds cast ray-traced shadows (RayTracingMask.CastsShadows)
+            _casting = item.CastShadows; // the instances it adds cast ray-traced shadows (RayTracingMask.CastsShadows)
             kinds[item.Kind].CollectRayTracing(item.Payload, this);
         }
         _casting = true;
@@ -251,7 +246,7 @@ internal sealed class RayTracingScene(RayTracing settings)
             var material = ModelRendererKind.MeshMaterial(model, i);
             var index = ModelRendererKind.MaterialIndex(model, i);
             ref readonly var albedo = ref material.Maps[DrawMaterial.Albedo];
-            var surface = new RayTracingSurface(albedo.Texture, Multiply(albedo.Color, tint), cutoff > 0 ? cutoff : asset.Cutoff(index),
+            var surface = new RayTracingSurface(albedo.Texture, ModelRendererKind.Multiply(albedo.Color, tint), cutoff > 0 ? cutoff : asset.Cutoff(index),
                 twoSided || asset.TwoSided(index), transparent, material.Pbr.Emissive);
             Add(model.Meshes[i], world, surface, kind);
         }
@@ -261,8 +256,6 @@ internal sealed class RayTracingScene(RayTracing settings)
     public static RayTracingSurface SurfaceOf(in Material material, Textures textures) =>
         new(material.Texture.IsValid ? textures.Resolve(material.Texture.Id).Handle : default, material.Albedo, material.AlphaCutoff, material.TwoSided,
             material.IsTransparent, PbrSurface.Of(material, 0).Emission.AsVector3());
-
-    private static Color Multiply(Color a, Color b) => new((byte)(a.R * b.R / 255), (byte)(a.G * b.G / 255), (byte)(a.B * b.B / 255), (byte)(a.A * b.A / 255));
 
     /// <summary>The geometry of a mesh on the device: its position stream and indices (null when it has no triangles).</summary>
     internal static RayTracingGeometry? GeometryOf(MeshGpu gpu)

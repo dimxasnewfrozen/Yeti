@@ -3,7 +3,7 @@ using System.Net;
 namespace Yeti.Net.Tests;
 
 /// <summary>
-/// The server salt in session keys (M15, D-024's known limit): a replayed connect request accepted by a restarted
+/// The server salt in session keys (D-053): a replayed connect request accepted by a restarted
 /// server (empty replay cache) gets new keys, so no nonce is reused and the old session's packets don't open.
 /// </summary>
 public class ServerSaltTests

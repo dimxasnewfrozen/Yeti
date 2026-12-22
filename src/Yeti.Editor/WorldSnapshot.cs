@@ -25,6 +25,7 @@ internal sealed class WorldSnapshot
     private readonly List<Entity> _entities = [];
     private readonly List<int> _rootIndices = [];
 
+    /// <summary>An entity's components as copied when the snapshot was taken.</summary>
     private sealed class Item
     {
         public int ParentIndex = -1;
@@ -135,12 +136,11 @@ internal sealed class WorldSnapshot
     /// Points <see cref="Entity"/> fields anywhere in <paramref name="world"/> that name a key of <paramref name="map"/>
     /// at its value: after a restore recreated entities under new ids, references from outside the restored set (a
     /// <see cref="SceneSettings.DefaultCamera"/>, a follow target) follow them. Only archetypes with a component that
-    /// has <see cref="Entity"/> fields are visited. Returns how many fields changed.
+    /// has <see cref="Entity"/> fields are visited.
     /// </summary>
-    public static int RemapReferences(World world, IReadOnlyDictionary<Entity, Entity> map)
+    public static void RemapReferences(World world, IReadOnlyDictionary<Entity, Entity> map)
     {
-        if (map.Count == 0) return 0;
-        var changed = 0;
+        if (map.Count == 0) return;
         foreach (var archetype in world.Store.Archetypes)
         {
             if (archetype.Count == 0) continue;
@@ -150,14 +150,10 @@ internal sealed class WorldSnapshot
                 foreach (var handle in archetype.Entities)
                 {
                     var box = info.Copy(info.Meta.Get!(handle)); // patched as a copy: collections stay unshared
-                    var n = EntityFields.Remap(box, e => map.TryGetValue(e, out var now) ? now : e);
-                    if (n == 0) continue;
-                    info.Meta.Set!(handle, box);
-                    changed += n;
+                    if (EntityFields.Remap(box, e => map.TryGetValue(e, out var now) ? now : e) != 0) info.Meta.Set!(handle, box);
                 }
             }
         }
-        return changed;
     }
 }
 

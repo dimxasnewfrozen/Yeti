@@ -47,6 +47,7 @@ public sealed class NavMesh3D
     private Task<List<(int X, int Z, DtMeshData? Data)>>? _rebuild;
     private int _obstacleStamp;
 
+    /// <summary>An obstacle carved into the mesh, as last applied.</summary>
     private struct ObstacleRecord
     {
         public Vector3 Position;
@@ -300,6 +301,8 @@ public sealed class NavMesh3D
 
     private Query<NavObstacle, Transform3D>? _obstacleQuery;
 
+    // Finds obstacles that appeared, moved, changed shape or vanished (their stamp wasn't refreshed) and marks the tiles
+    // under their old and new bounds for a rebuild.
     internal void SyncObstacles(World world)
     {
         if (_baker == null) return;

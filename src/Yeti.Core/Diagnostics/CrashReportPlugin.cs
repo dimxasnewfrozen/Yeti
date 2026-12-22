@@ -4,7 +4,7 @@ using Yeti.Persistence;
 namespace Yeti.Diagnostics;
 
 /// <summary>
-/// Crash reporting (D-075): adds the <see cref="CrashReports"/> resource and a ring of recent log lines, configured by
+/// Crash reporting: adds the <see cref="CrashReports"/> resource and a ring of recent log lines, configured by
 /// <see cref="AppConfig.CrashReports"/>. <see cref="App"/> adds it automatically unless
 /// <see cref="AppConfig.DefaultPlugins"/> leaves out <see cref="DefaultPlugins.CrashReports"/>. Headless: the BCL plus
 /// OS calls only, so it runs on servers too.

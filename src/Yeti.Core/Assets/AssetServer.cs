@@ -60,6 +60,7 @@ public sealed class AssetServer : IDisposable
     /// <summary>Whether file paths compare ignoring case on this platform.</summary>
     internal static readonly bool FilePathsIgnoreCase = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
 
+    /// <summary>Compares asset keys: file paths by the file system's case rules, virtual ones exactly.</summary>
     private sealed class KeyComparer(StringComparer files) : StringComparer
     {
         public override int Compare(string? x, string? y)
@@ -988,6 +989,7 @@ public sealed class AssetServer : IDisposable
         public abstract object? AssetObject { get; }
     }
 
+    /// <summary>A loaded (or loading) <typeparamref name="TAsset"/> and the loader that made it.</summary>
     private sealed class Slot<TAsset>(IAssetLoader<TAsset> loader, int id, string key, string fullPath)
         : Slot(id, key, fullPath, typeof(TAsset)) where TAsset : class
     {
@@ -1012,7 +1014,7 @@ public sealed class AssetServer : IDisposable
         public readonly Slot Slot = slot;
         public readonly int Generation = slot.Generation;
         public readonly bool IsReload = reload;
-        // The file read may be an import product (M21: .yeti/imports.json); the slot's key and path stay the source's.
+        // The file read may be an import product (.yeti/imports.json); the slot's key and path stay the source's.
         public readonly AssetLoadContext Context = new(server.Redirects.Resolve(slot.FullPath), reload, server.Files, server.Root);
         public Exception? Error;
 
@@ -1030,6 +1032,7 @@ public sealed class AssetServer : IDisposable
         public abstract void Discard();
     }
 
+    /// <summary>A load of a <typeparamref name="TAsset"/>: read on a worker, finished on the main thread.</summary>
     private sealed class Request<TAsset>(AssetServer server, Slot<TAsset> slot, bool reload)
         : Request(server, slot, reload) where TAsset : class
     {

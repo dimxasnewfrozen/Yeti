@@ -222,12 +222,10 @@ internal sealed class ProcessTracker : IDisposable
         }
     }
 
-    /// <summary>Starts <c>dotnet args…</c> as a tracked child whose output goes to the log, prefixed with <paramref name="name"/>.</summary>
-    public Process? Start(string name, string workingDirectory, params string[] args) => Start(null, name, workingDirectory, args);
-
     /// <summary>
-    /// <see cref="Start(string, string, string[])"/>, unless <see cref="StopAll"/> ran since <paramref name="generation"/>
-    /// was read (then nothing starts and it returns null).
+    /// Starts <c>dotnet args…</c> as a tracked child whose output goes to the log, prefixed with <paramref name="name"/>,
+    /// unless <see cref="StopAll"/> ran since <paramref name="generation"/> was read (then nothing starts and it returns
+    /// null). A null <paramref name="generation"/> always starts.
     /// </summary>
     public Process? Start(int? generation, string name, string workingDirectory, params string[] args)
     {

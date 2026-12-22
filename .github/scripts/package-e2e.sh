@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Package mode end to end (M14, the M13 priorities): the engine and templates as NuGet packages in a local feed, a game
+# Package mode end to end: the engine and templates as NuGet packages in a local feed, a game
 # generated from them with no YetiSource, published with its own publish.sh, and the published server and client run.
 #
 #   bash .github/scripts/package-e2e.sh [work-dir]          (Linux; CI's `package-e2e` job)

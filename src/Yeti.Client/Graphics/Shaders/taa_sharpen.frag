@@ -1,8 +1,8 @@
 #version 330
 #include "yeti_brdf.glsl"
 
-// Yeti temporal anti-aliasing, the sharpening (M22 S4, D-076; SDL3): contrast-adaptive sharpening after AMD's CAS on
-// the resolved history, which the blend of jittered frames softens a little. M24: the full CAS, whose amount comes from
+// Yeti temporal anti-aliasing, the sharpening (devices with compute): contrast-adaptive sharpening after AMD's CAS on
+// the resolved history, which the blend of jittered frames softens a little. The full CAS, whose amount comes from
 // the 3x3 neighbourhood's soft minimum and maximum (the cross plus the diagonals), so edges at full contrast get none
 // and no halos, while texture detail at low contrast gets the most. CAS works on 0..1 values, so the HDR
 // colour goes through a reversible Reinhard (c / (1 + max(c))) first and back after. Then the result is encoded for the
@@ -11,7 +11,7 @@
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (BatchInterface2)
 #else
 uniform sampler2D texture0;   // the resolved history (linear)
 uniform vec4 viewRect;        // the viewport in the buffer: uv min, size

@@ -2,7 +2,6 @@ using System.Numerics;
 using ImGuiNET;
 using Microsoft.Extensions.Logging;
 using Yeti.Assets;
-using Yeti.Input;
 using Yeti.Terrains;
 using Yeti.Transforms;
 
@@ -12,7 +11,7 @@ namespace Yeti.Editor.TerrainTools;
 internal enum TerrainTool { Select, Raise, Lower, Smooth, Flatten, SetHeight, Paint }
 
 /// <summary>
-/// The terrain editor (M18): sculpts and paints the selected entity's <see cref="Terrain"/> with circular brushes, on the
+/// The terrain editor: sculpts and paints the selected entity's <see cref="Terrain"/> with circular brushes, on the
 /// public extension API like the tile tools: a panel (create, brushes, layers, heightmap import/export, save), a viewport
 /// gizmo (the brush on the surface; strokes), an update hook (shortcuts, viewport capture) and a menu item. Each stroke is
 /// one undo step (<see cref="TerrainEditCommand"/>). Terrain files are saved with the scene, or with the panel's Save.
@@ -108,15 +107,15 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
 
         if (!ImGui.GetIO().WantTextInput)
         {
-            if (Pressed(_config.Raise)) Tool = TerrainTool.Raise;
-            else if (Pressed(_config.Lower)) Tool = TerrainTool.Lower;
-            else if (Pressed(_config.Smooth)) Tool = TerrainTool.Smooth;
-            else if (Pressed(_config.Flatten)) Tool = TerrainTool.Flatten;
-            else if (Pressed(_config.SetHeight)) Tool = TerrainTool.SetHeight;
-            else if (Pressed(_config.Paint)) Tool = TerrainTool.Paint;
-            else if (Pressed(_config.Select)) Tool = TerrainTool.Select;
-            if (Pressed(_config.SmallerBrush)) Brush.Radius = MathF.Max(0.25f, Brush.Radius / _config.BrushResizeFactor);
-            if (Pressed(_config.LargerBrush)) Brush.Radius = MathF.Min(_config.MaxBrushRadius, Brush.Radius * _config.BrushResizeFactor);
+            if (_config.Raise.PressedOnce()) Tool = TerrainTool.Raise;
+            else if (_config.Lower.PressedOnce()) Tool = TerrainTool.Lower;
+            else if (_config.Smooth.PressedOnce()) Tool = TerrainTool.Smooth;
+            else if (_config.Flatten.PressedOnce()) Tool = TerrainTool.Flatten;
+            else if (_config.SetHeight.PressedOnce()) Tool = TerrainTool.SetHeight;
+            else if (_config.Paint.PressedOnce()) Tool = TerrainTool.Paint;
+            else if (_config.Select.PressedOnce()) Tool = TerrainTool.Select;
+            if (_config.SmallerBrush.PressedOnce()) Brush.Radius = MathF.Max(0.25f, Brush.Radius / _config.BrushResizeFactor);
+            if (_config.LargerBrush.PressedOnce()) Brush.Radius = MathF.Min(_config.MaxBrushRadius, Brush.Radius * _config.BrushResizeFactor);
         }
         if (Tool != TerrainTool.Select) ctx.CaptureViewport = true;
     }
@@ -142,7 +141,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         if (!view.Hovered && _stroke == null) return;
         if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && view.Hovered)
         {
-            _stroke = new TerrainStroke(target.Get<Terrain>().Data.Id, Tools[(int)Tool]);
+            _stroke = new TerrainStroke(target.Get<Terrain>().Data.Id);
             _strokeEntity = target;
             _flattenHeight = data.SampleHeight(center.X, center.Y);
         }
@@ -309,7 +308,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         {
             gui.TextField("PNG", ref _pngPath);
             gui.LabelDim("Relative to the asset root. 16-bit grayscale; black is 0, white the height scale.");
-            if (gui.Button("Import")) Import(ctx, target, data, id);
+            if (gui.Button("Import")) Import(ctx, data, id);
             gui.SameLine();
             if (gui.Button("Export")) Export(data);
             if (_status.Length > 0) gui.LabelDim(_status);
@@ -355,12 +354,12 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         }
     }
 
-    private void Import(EditorContext ctx, Entity target, TerrainData data, int id)
+    private void Import(EditorContext ctx, TerrainData data, int id)
     {
         try
         {
             using var file = File.OpenRead(Path.GetFullPath(_pngPath, Assets.Root));
-            var stroke = new TerrainStroke(id, "Import heightmap");
+            var stroke = new TerrainStroke(id);
             stroke.TouchAll(data);
             TerrainHeightmap.ImportPng(data, file);
             Record(ctx, stroke.Finish(Assets, data, MarkUnsaved));
@@ -415,25 +414,5 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             _app.Log.LogWarning("Saving terrain {Path} failed: {Message}", path, ex.Message);
             ctx.SetStatus($"Saving {Path.GetFileName(path)} failed: {ex.Message}");
         }
-    }
-
-    private static bool Pressed(EditorShortcut shortcut)
-    {
-        if (shortcut.Key == Key.None) return false;
-        var io = ImGui.GetIO();
-        if (io.KeyCtrl != shortcut.Ctrl || io.KeyShift != shortcut.Shift || io.KeyAlt != shortcut.Alt) return false;
-        var key = shortcut.Key switch
-        {
-            >= Key.A and <= Key.Z => ImGuiKey.A + (shortcut.Key - Key.A),
-            >= Key.Zero and <= Key.Nine => ImGuiKey._0 + (shortcut.Key - Key.Zero),
-            >= Key.F1 and <= Key.F12 => ImGuiKey.F1 + (shortcut.Key - Key.F1),
-            Key.Escape => ImGuiKey.Escape,
-            Key.LeftBracket => ImGuiKey.LeftBracket,
-            Key.RightBracket => ImGuiKey.RightBracket,
-            Key.Minus => ImGuiKey.Minus,
-            Key.Equal => ImGuiKey.Equal,
-            _ => ImGuiKey.None,
-        };
-        return key != ImGuiKey.None && ImGui.IsKeyPressed(key, false);
     }
 }

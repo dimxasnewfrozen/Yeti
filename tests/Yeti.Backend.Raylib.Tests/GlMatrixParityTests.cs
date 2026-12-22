@@ -4,7 +4,7 @@ using Raymath = Raylib_cs.Raymath;
 
 namespace Yeti.Backend.Raylib.Tests;
 
-/// <summary>The client's GL-clip-space matrices against raymath's (moved from Yeti.Client.Tests in M19 S11).</summary>
+/// <summary>The client's GL-clip-space matrices against raymath's.</summary>
 public class GlMatrixParityTests
 {
     [Fact]

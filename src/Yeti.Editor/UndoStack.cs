@@ -28,7 +28,7 @@ internal sealed class UndoStack
     private bool _open;
 
     /// <summary>
-    /// False while the game plays: commands still run, but aren't recorded (Stop throws those edits away anyway, D-025).
+    /// False while the game plays: commands still run, but aren't recorded (Stop throws those edits away anyway).
     /// </summary>
     public bool Recording { get; set; } = true;
 
@@ -46,9 +46,6 @@ internal sealed class UndoStack
     /// <see cref="Clear"/>.
     /// </summary>
     public long ChangeCount { get; private set; }
-
-    /// <summary>Counts a change made outside a command (e.g. Stop re-applying kept values without recording).</summary>
-    public void MarkChanged() => ChangeCount++;
 
     public bool CanUndo => _done.Count > 0;
     public bool CanRedo => _undone.Count > 0;

@@ -15,7 +15,7 @@ internal sealed class HideFilter : IRelevanceFilter
         Rule?.Invoke(connection, entity) ?? !Hidden.Contains(entity.Get<NetId>().Value);
 }
 
-/// <summary>Interest management (D-035): per-client views, despawns on leaving, full spawns on re-entering.</summary>
+/// <summary>Interest management: per-client views, despawns on leaving, full spawns on re-entering.</summary>
 public class RelevanceTests
 {
     private static Entity Replicated(App server, int value)

@@ -7,7 +7,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M22 S4 (D-076): temporal anti-aliasing, motion vectors and screen-space reflections. The Halton jitter and the
+/// Temporal anti-aliasing, motion vectors and screen-space reflections. The Halton jitter and the
 /// projection it shifts, the motion maths (a static point writes no motion whatever the camera does, a moved one its
 /// offset; the camera reprojection), the entity history (last matrices, teleports, jumps), the settings' documented
 /// defaults and the quality tiers; then, on a <see cref="RecordingDevice"/>, a camera's G-buffer pass (three colour
@@ -223,7 +223,7 @@ public class TemporalTests
     [Fact]
     public void The_dither_phase_spreads_its_thresholds_over_any_few_frames()
     {
-        // M24 A6b: a pixel's threshold is its noise plus the phase, modulo 1; the history averages about 8 to 20 frames, so
+        // A pixel's threshold is its noise plus the phase, modulo 1; the history averages about 8 to 20 frames, so
         // any 8 in a row must leave no gap much larger than an even spread's 1/8.
         Assert.Equal(0, TemporalMath.DitherPhase(0));
         foreach (var first in new long[] { 0, 1, 777, 123_456_789 })
@@ -634,7 +634,7 @@ public class TemporalTests
             var desc = c.Device.Describe(pass.Pass.Color0.Texture);
             Assert.Equal((W / 2, H / 2, TextureFormat.Rgba16F), (desc.Width, desc.Height, desc.Format));
             Assert.Equal(PostProcessor.AoHistoryPass, pass.Pass.Name);
-            // ...which TAA's resolve samples as the occlusion (M24 A6b: so its edges are anti-aliased), and not the composite
+            // ...which TAA's resolve samples as the occlusion (so its edges are anti-aliased), and not the composite
             // again; with the motion vectors and the depth bound to the accumulation.
             var resolve = commands.FindIndex(x => x.Kind == RecordedKind.BeginPass && c.Device.Describe(x.Pass.Color0.Texture).Name == "taa history B");
             var sharpen = commands.FindIndex(resolve + 1, x => x.Kind == RecordedKind.BeginPass);

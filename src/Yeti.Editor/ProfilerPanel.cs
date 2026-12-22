@@ -39,8 +39,6 @@ internal sealed class Utf8Text
         return this;
     }
 
-    public ReadOnlySpan<byte> Span => _buffer.AsSpan(0, _length);
-
     /// <summary>Shows the line with <c>TextUnformatted</c>.</summary>
     public unsafe void Show()
     {
@@ -129,9 +127,9 @@ internal sealed class ProfilerSummary(FrameProfiler profiler)
 }
 
 /// <summary>
-/// The editor's Profiler window (M18 phase B), built on the public extension API (D-040): turn the
-/// <see cref="FrameProfiler"/> on, watch the frame-time graph and a table of every phase, system and render pass (last,
-/// average, min and max over the history), and capture frames to a Chrome trace file.
+/// The editor's Profiler window, built on the public extension API: turn the <see cref="FrameProfiler"/> on, watch the
+/// frame-time graph and a table of every phase, system and render pass (last, average, min and max over the history),
+/// and capture frames to a Chrome trace file.
 /// </summary>
 internal sealed class ProfilerPanel(App app) : IEditorPanel
 {

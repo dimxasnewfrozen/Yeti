@@ -15,7 +15,7 @@ public struct FollowTarget : IComponent
 }
 
 /// <summary>
-/// The editor's window-free logic (M15): Save as Prefab's reference retargeting and sibling order, Open keeping the
+/// The editor's window-free logic: Save as Prefab's reference retargeting and sibling order, Open keeping the
 /// game's persistent roots, the selection and undo history across a reload, the close request, the stats text and the
 /// UiStack hint. Runs <see cref="EditorState"/> on an app without a window.
 /// </summary>

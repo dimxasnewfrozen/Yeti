@@ -16,7 +16,7 @@ internal sealed class SkyRenderer(Textures textures)
     /// </summary>
     public const int FirstUnit = TextureUnits.FirstFree;
 
-    /// <summary>The define that turns sky.frag into the image-based lighting capture (M22 S2).</summary>
+    /// <summary>The define that turns sky.frag into the image-based lighting capture.</summary>
     public const string CaptureDefine = "#define YETI_SKY_CAPTURE 1\n";
 
     /// <summary>A sky program and its uniform members.</summary>
@@ -38,7 +38,7 @@ internal sealed class SkyRenderer(Textures textures)
     /// <summary>The camera quad's six vertices (two triangles, as the batch splits a quad: 0 1 2, 0 2 3), in clip space.</summary>
     private static readonly Vector3[] Quad = [new(-1f, -1f, 0f), new(1f, -1f, 0f), new(1f, 1f, 0f), new(-1f, -1f, 0f), new(1f, 1f, 0f), new(-1f, 1f, 0f)];
 
-    /// <summary>Sky draws made with the v2 twin (M23 A6d; tests).</summary>
+    /// <summary>Sky draws made with the v2 twin (tests).</summary>
     public int V2Draws { get; private set; }
 
     /// <summary>The capture's v2 draws (tests).</summary>
@@ -66,7 +66,7 @@ internal sealed class SkyRenderer(Textures textures)
         var capture = GpuProgram.Compile(LitShader.ReadResource("sky.vert"), LitShader.ReadResource("sky.frag"), CaptureDefine, "sky capture", out glsl);
         if (capture == null) log.LogWarning("The sky capture shader failed to compile; image-based lighting is off. {Log}", glsl);
         else _capture = new SkyProgram(capture);
-        // M23 A6d: on the native device's full tier the sky and its capture draw through their v2 twins (LitInterface2.Sky).
+        // On the native device's full tier the sky and its capture draw through their v2 twins (LitInterface2.Sky).
         AttachTwins(_sky.Program, _capture?.Program, log);
     }
 
@@ -101,8 +101,8 @@ internal sealed class SkyRenderer(Textures textures)
     /// fully fogged ground). Must run inside the camera's viewport, before anything else is drawn.
     /// </summary>
     /// <remarks>
-    /// The quad draws through <paramref name="batch"/> in the camera's pass on the device (<paramref name="camera"/>, M19
-    /// S7d: no depth test or write, both faces, the images on their units through a clamped sampler); nothing without
+    /// The quad draws through <paramref name="batch"/> in the camera's pass on the device (<paramref name="camera"/>:
+    /// no depth test or write, both faces, the images on their units through a clamped sampler); nothing without
     /// an open camera.
     /// </remarks>
     public void Draw(in Sky sky, in Matrix4x4 view, in Matrix4x4 projection, bool hasSun, Vector3 sunTravel, Vector3 sunColor,
@@ -126,8 +126,18 @@ internal sealed class SkyRenderer(Textures textures)
         batch.End();
     }
 
+    /// <summary>Puts the images <paramref name="mode"/> samples in <paramref name="bindings"/>, from <see cref="FirstUnit"/>; returns how many.</summary>
+    private static int Bind(Span<TextureBinding> bindings, SkyMode mode, GpuTexture panorama, ReadOnlySpan<GpuTexture> faces, GpuSampler sampler)
+    {
+        var n = 0;
+        if (mode == SkyMode.Panorama) bindings[n++] = new TextureBinding(FirstUnit, panorama, sampler);
+        else if (mode == SkyMode.Cubemap)
+            for (var i = 0; i < 6; i++) bindings[n++] = new TextureBinding(FirstUnit + i, faces[i], sampler);
+        return n;
+    }
+
     /// <summary>
-    /// The camera's sky with the v2 twin (M23 A6d): the batch's quad (two triangles, no depth test or write, both faces,
+    /// The camera's sky with the v2 twin: the batch's quad (two triangles, no depth test or write, both faces,
     /// alpha blending) through the camera's custom v2 path, its values and images in one draw record. False when the
     /// camera can't draw it (nothing is bound): the batch draws it.
     /// </summary>
@@ -143,10 +153,7 @@ internal sealed class SkyRenderer(Textures textures)
         if (!camera.BindCustomV2(program, pipeline, _quad, default, IndexFormat.UInt16)) return false;
         var clamped = GpuInterop.Device.GetSampler(SamplerDesc.ClampedLinear);
         Span<TextureBinding> bindings = stackalloc TextureBinding[6];
-        var n = 0;
-        if (mode == SkyMode.Panorama) bindings[n++] = new TextureBinding(FirstUnit, panorama, clamped);
-        else if (mode == SkyMode.Cubemap)
-            for (var i = 0; i < 6; i++) bindings[n++] = new TextureBinding(FirstUnit + i, faces[i], clamped);
+        var n = Bind(bindings, mode, panorama, faces, clamped);
         camera.CustomRecordV2(bindings[..n]);
         camera.DrawCustomV2(Quad.Length);
         camera.CountDraws(1);
@@ -156,7 +163,7 @@ internal sealed class SkyRenderer(Textures textures)
 
     /// <summary>
     /// Draws <paramref name="sky"/> as seen from everywhere into <paramref name="target"/> (an octahedral map, linear
-    /// light, no sun disk: the direct light already has the sun) for the image-based lighting bake (M22 S2): one render
+    /// light, no sun disk: the direct light already has the sun) for the image-based lighting bake: one render
     /// pass on <paramref name="cmd"/>, outside any other. False when the capture program isn't available.
     /// </summary>
     public bool Capture(ICommandList cmd, IGpuDevice device, GpuTexture target, int size, in Sky sky, bool hasSun, Vector3 sunTravel, Vector3 sunColor,
@@ -169,14 +176,11 @@ internal sealed class SkyRenderer(Textures textures)
         var rect = new RectI(0, 0, size, size);
         var clamped = device.GetSampler(SamplerDesc.ClampedLinear);
         Span<TextureBinding> bindings = stackalloc TextureBinding[6];
-        var n = 0;
-        if (mode == SkyMode.Panorama) bindings[n++] = new TextureBinding(FirstUnit, panorama, clamped);
-        else if (mode == SkyMode.Cubemap)
-            for (var i = 0; i < 6; i++) bindings[n++] = new TextureBinding(FirstUnit + i, faces[i], clamped);
+        var n = Bind(bindings, mode, panorama, faces, clamped);
         var formats = new TargetFormats(device.Describe(target).Format);
         if (FullscreenPassV2.For(cmd, _capture.Program) is { } list)
         {
-            // M23 A6d: the capture's v2 twin, its values in a draw record.
+            // The capture's v2 twin, its values in a draw record.
             _captureV2.Begin(cmd, list, _capture.Program, formats, rect, bindings[..n]);
             Push(_capture, sky, mode, Matrix4x4.Identity, hasSun, sunTravel, sunColor, fog, disk: false, v2: true);
             _captureV2.Draw(cmd, list, _capture.Program, device.Frame);

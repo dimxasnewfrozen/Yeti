@@ -55,6 +55,8 @@ internal static class Evaluator
                     }
                     break;
                 }
+                // Short circuit: a falsy left side is the result (as false) and jumps past the right side; else it's dropped.
+                // The jump target is one less because the loop adds one.
                 case DialogueExpression.Op.AndJump:
                     if (!stack[sp - 1].IsTruthy)
                     {

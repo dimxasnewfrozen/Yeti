@@ -4,7 +4,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The material of one mesh draw (M19 S11, replacing raylib's <c>Material</c>): its twelve maps (texture on the device,
+/// The material of one mesh draw (replacing raylib's <c>Material</c>): its twelve maps (texture on the device,
 /// colour, value), map <c>i</c> bound to texture unit <c>i</c> as raylib's <c>DrawMesh</c> bound them. A value: draw
 /// paths copy a model's material, change the albedo colour or put <see cref="MaterialUniforms"/> textures in maps 1..4,
 /// and draw, without touching the model.
@@ -17,7 +17,7 @@ internal struct DrawMaterial
     /// <summary>The maps.</summary>
     public MaterialMaps Maps;
 
-    /// <summary>The PBR factors (M22 S2): a model material's, or <see cref="PbrFactors.Default"/>.</summary>
+    /// <summary>The PBR factors: a model material's, or <see cref="PbrFactors.Default"/>.</summary>
     public PbrFactors Pbr;
 
     /// <summary>A model's material.</summary>
@@ -49,15 +49,15 @@ internal struct DrawMaterial
 }
 
 /// <summary>
-/// The PBR inputs of one lit draw (M22 S2): lit.frag's <c>yetiPbr</c> (metallic, roughness, normal scale, occlusion
+/// The PBR inputs of one lit draw: lit.frag's <c>yetiPbr</c> (metallic, roughness, normal scale, occlusion
 /// strength), <c>yetiEmission</c> (linear emitted colour) and <c>yetiPbrMaps</c> (bit <c>i</c> set when material map
-/// <c>i</c>, 1..5, holds a texture to use), and <c>yetiTranslucency</c> (M24 A1).
+/// <c>i</c>, 1..5, holds a texture to use), and <c>yetiTranslucency</c>.
 /// </summary>
 /// <param name="Factors">Metallic, roughness, normal scale, occlusion strength.</param>
 /// <param name="Emission">The emitted colour, linear (w unused).</param>
 /// <param name="Maps">The map bits.</param>
 /// <param name="Translucency">
-/// The light the surface lets through (M24 A1, yeti_lighting.glsl's <c>yetiShadePbrFoliage</c>): rgb the linear tint
+/// The light the surface lets through (yeti_lighting.glsl's <c>yetiShadePbrFoliage</c>): rgb the linear tint
 /// times the strength (zero: opaque), w the thickness 0..1.
 /// </param>
 internal readonly record struct PbrSurface(Vector4 Factors, Vector4 Emission, int Maps, Vector4 Translucency = default)

@@ -4,7 +4,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The ray-tracing scene's decisions (M23b B1), pure so the tests drive them by hand: how many queued bottom levels build
+/// The ray-tracing scene's decisions, pure so the tests drive them by hand: how many queued bottom levels build
 /// this frame, and whether the top level is kept, refitted or rebuilt.
 /// </summary>
 internal static class RayTracingPolicy
@@ -53,7 +53,7 @@ internal static class RayTracingPolicy
     public static int Capacity(int instances, int max) => Math.Min(max, Math.Max(64, instances + instances / 2));
 }
 
-/// <summary>Which rays see an instance: its top-level mask bits (B2's effects pick which kinds of surface they trace).</summary>
+/// <summary>Which rays see an instance: its top-level mask bits (the effects pick which kinds of surface they trace).</summary>
 internal static class RayTracingMask
 {
     /// <summary>Opaque surfaces.</summary>
@@ -69,7 +69,7 @@ internal static class RayTracingMask
     public const byte Terrain = 1 << 3;
 
     /// <summary>
-    /// M23b B2: the instance's renderer casts shadows (<c>CastShadows</c>): shadow rays see only these, so a lantern's glass
+    /// The instance's renderer casts shadows (<c>CastShadows</c>): shadow rays see only these, so a lantern's glass
     /// or a firefly's glow doesn't shadow its own light.
     /// </summary>
     public const byte CastsShadows = 1 << 4;
@@ -82,7 +82,7 @@ internal static class RayTracingMask
 }
 
 /// <summary>
-/// Whether each ray-traced effect runs this frame (M23b B2), pure so the tests drive it: the scene's mode, the effect's
+/// Whether each ray-traced effect runs this frame, pure so the tests drive it: the scene's mode, the effect's
 /// mode, the quality tier's cap and whether the device can trace. An effect that is wanted where it can't run falls back
 /// quietly, with one log line.
 /// </summary>
@@ -143,7 +143,7 @@ internal static class RayTracedEffectPolicy
 }
 
 /// <summary>
-/// One instance's record (M23b B1), std430, 64 bytes, at the index a hit reports as its instance custom index in the
+/// One instance's record, std430, 64 bytes, at the index a hit reports as its instance custom index in the
 /// frame's record buffer (<see cref="RayTracingScene.Records"/>): where its geometry is (buffer device addresses of the
 /// float3 positions, normals and texcoords, 0 where absent, and of the indices) and what its material is (the base colour's
 /// combined heap slot, <c>yetiHeapCombined</c>, the tint, the alpha cutoff, and flags), so a pass that hits it can
@@ -191,6 +191,6 @@ internal struct RayTracingRecord
     /// <summary>The render queue kind the instance came from (debugging).</summary>
     public uint Kind;
 
-    /// <summary>The emitted colour (linear) as half floats (M23b B3b): red and green, then blue in the low half.</summary>
+    /// <summary>The emitted colour (linear) as half floats: red and green, then blue in the low half.</summary>
     public uint Emission0, Emission1;
 }

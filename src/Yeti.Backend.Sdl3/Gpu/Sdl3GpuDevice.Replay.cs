@@ -129,7 +129,7 @@ internal sealed partial class Sdl3GpuDevice
     }
 
     /// <summary>
-    /// Window-pass planning before replay (M21), which saves the GPU whole passes over the (multisampled) back buffer:
+    /// Window-pass planning before replay, which saves the GPU whole passes over the (multisampled) back buffer:
     /// <list type="bullet">
     /// <item>An empty window pass (only a clear folded into its load ops, such as the runner's clear at the start of the
     /// frame) is skipped, and its load ops move to the next window pass, when nothing in between reads the window
@@ -458,21 +458,8 @@ internal sealed partial class Sdl3GpuDevice
                 _api.ReleaseTransferBuffer(r.Transfer);
                 r.Transfer = 0;
             }
-            if (r.Window) FlipRows(pixels, rowBytes, r.Height); // the window's row 0 is its bottom (GL's layout): top-down for the contract
+            if (r.Window) TextureChecks.FlipRows(pixels, rowBytes, r.Height); // the window's row 0 is its bottom (GL's layout): top-down for the contract
             r.Done(new ImageData(r.Width, r.Height, r.Format, pixels));
-        }
-    }
-
-    private static void FlipRows(byte[] pixels, int rowBytes, int height)
-    {
-        var row = new byte[rowBytes];
-        for (int top = 0, bottom = height - 1; top < bottom; top++, bottom--)
-        {
-            var a = pixels.AsSpan(top * rowBytes, rowBytes);
-            var b = pixels.AsSpan(bottom * rowBytes, rowBytes);
-            a.CopyTo(row);
-            b.CopyTo(a);
-            row.CopyTo(b);
         }
     }
 

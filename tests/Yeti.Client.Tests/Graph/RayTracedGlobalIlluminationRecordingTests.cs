@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23b B3a, B3b (D-077): ray-traced global illumination on a recording full-tier device with ray queries. The probe
+/// Ray-traced global illumination on a recording full-tier device with ray queries. The probe
 /// volume updates once per frame in three compute passes (the rays into the ray texture; the probes' states, relocation
 /// and classification, into the probe data, from the rays; the blend into the irradiance and visibility atlases, which
 /// reads the rays and the states), and a camera that samples it draws its lit twins with the GI variant, declares the
@@ -140,7 +140,7 @@ public class RayTracedGlobalIlluminationRecordingTests
         Assert.Equal(gi!.Value.IrradianceSlot, At(views[0], LitInterface2.GiAtlas, 0));
         Assert.Equal(gi.Value.VisibilitySlot, At(views[0], LitInterface2.GiAtlas, 1));
         Assert.Equal(gi.Value.ProbeDataSlot, At(views[0], LitInterface2.GiAtlas, 2));
-        Assert.Equal(0.75f, BitConverter.Int32BitsToSingle(At(views[0], LitInterface2.GiAtlas, 3))); // M23b B7a: the specular occlusion
+        Assert.Equal(0.75f, BitConverter.Int32BitsToSingle(At(views[0], LitInterface2.GiAtlas, 3))); // the specular occlusion
         Assert.Equal(new Vector4(0.1f, 0.3f, 1f, RayTracedFrame.VisibilityDistance(2f)), MemoryMarshal.Read<Vector4>(views[0].AsSpan(layout.OffsetOf(LitInterface2.GiBias))));
         Assert.Equal(0, At(views[1], LitInterface2.GiCells, 3)); // the second camera doesn't sample it
         Assert.Empty(device.Validate());

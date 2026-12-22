@@ -5,12 +5,13 @@ using Yeti.Terrains;
 
 namespace Yeti.Physics3D;
 
-// M18: terrain collision. Bepu has no heightfield shape, so each terrain chunk becomes a static triangle mesh built
+// Terrain collision. Bepu has no heightfield shape, so each terrain chunk becomes a static triangle mesh built
 // from the heightmap. Only chunks whose heights changed since they were built are rebuilt; the rest keep their
 // contacts. The statics belong to the terrain entity (raycasts, events and controller hits report it), but they aren't
 // body records: the terrain has no RigidBody3D or Collider3D.
 public sealed partial class PhysicsWorld3D
 {
+    /// <summary>A terrain's collision, as last built.</summary>
     private sealed class TerrainRecord
     {
         public Entity Entity;
@@ -21,6 +22,7 @@ public sealed partial class PhysicsWorld3D
         public TerrainChunk[] Chunks = [];
     }
 
+    /// <summary>A terrain chunk's static body and mesh.</summary>
     private struct TerrainChunk
     {
         public StaticHandle Static;

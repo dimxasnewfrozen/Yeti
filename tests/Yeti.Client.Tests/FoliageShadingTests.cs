@@ -4,7 +4,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M24 A1 (D-078): foliage shading. The material's translucency and thickness, the foliage prototype's blade width and
+/// Foliage shading. The material's translucency and thickness, the foliage prototype's blade width and
 /// root occlusion, <see cref="FoliageSettings.MinBladePixels"/> and <see cref="Lighting.AntiAliasCutouts"/>: their
 /// documented defaults (which change nothing on existing materials), what the lit shader receives, and the v2 records and
 /// shaders that carry them.

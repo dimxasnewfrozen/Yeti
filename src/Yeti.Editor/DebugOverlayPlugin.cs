@@ -83,6 +83,7 @@ public sealed class DebugOverlayPlugin : IPlugin
         return native;
     }
 
+    /// <summary>Builds the ImGui frame from the registered layers and draws it over the game.</summary>
     private sealed class ImGuiFrameSystem(App app, ImGuiLayers layers, DebugOverlayConfig config, ImGuiPlatform platform, ImGuiRenderer? renderer)
         : GameSystem
     {
@@ -91,7 +92,7 @@ public sealed class DebugOverlayPlugin : IPlugin
         private readonly InputDevices _devices = app.Resources.Get<InputDevices>();
         private readonly Window _window = app.Resources.Get<Window>();
         private readonly StatsView _stats = new(app);
-        private readonly ProfilerSummary _profiler = new(app.Profiler); // M18 phase B: while the profiler is on
+        private readonly ProfilerSummary _profiler = new(app.Profiler); // while the profiler is on
         private readonly string _hint = config.ToggleKey == Key.None ? "" : config.ToggleKey + " to hide";
         private bool _visible = config.StartVisible;
 

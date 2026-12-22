@@ -6,7 +6,7 @@ using RlSound = Raylib_cs.Sound;
 namespace Yeti.Backend.Raylib;
 
 /// <summary>
-/// The send bus on raudio (M21): a sub-mix that only the voices with a send level feed, processed once per device block
+/// The send bus on raudio: a sub-mix that only the voices with a send level feed, processed once per device block
 /// and added into the final mix (<see cref="IAudioBackend.AttachSendProcessor"/>).
 /// </summary>
 /// <remarks>
@@ -106,20 +106,12 @@ internal static unsafe class RaylibSendBus
     private static delegate* unmanaged[Cdecl]<float*, float*, uint, void> _process;
     private static volatile bool _hooked;
 
+    /// <summary>One voice's tap: the callback slot that copies its audio into the bus, and its send level.</summary>
     private struct TapState
     {
         public int Slot;
         public RlSound Sound;
         public float Level, Volume;
-    }
-
-    /// <summary>Voices feeding the bus now.</summary>
-    public static int Feeding
-    {
-        get
-        {
-            lock (Gate) return ByVoice.Count;
-        }
     }
 
     /// <summary>Sets a voice's send level (0 removes its tap); <paramref name="volume"/> is the voice's volume.</summary>

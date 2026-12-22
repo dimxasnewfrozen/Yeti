@@ -32,9 +32,9 @@ var app = new App(new AppConfig { Name = "Forest" });
 var input = app.Resources.Get<InputActions>();
 input.Button(UiPlugin.Submit).Bind(Key.Enter).Bind(Key.KeypadEnter).Bind(Key.Space).Bind(GamepadButton.RightFaceDown);
 
-// M21: the player's settings. Graphics settings first, so the window opens with them; goldens and benches ignore them.
+// The player's settings. Graphics settings first, so the window opens with them; goldens and benches ignore them.
 if (!args.Contains("--smoke-frames") && !options.Bench)
-    app.AddPlugin(new Yeti.Graphics.GraphicsSettingsPlugin()); // Yeti's backends are registered by default (M23b)
+    app.AddPlugin(new Yeti.Graphics.GraphicsSettingsPlugin()); // Yeti's backends are registered by default
 app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Title = "Yeti: Forest", VSync = !options.Bench }, args)))
     .AddPlugin(new ForestPlugin(new ForestConfig
     {

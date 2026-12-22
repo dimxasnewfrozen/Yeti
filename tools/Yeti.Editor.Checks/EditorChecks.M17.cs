@@ -10,7 +10,7 @@ internal sealed partial class EditorChecks
 {
     private const string M17Graph = "editor-m17check" + AnimationGraph.Suffix;
 
-    /// <summary>Runs the M17 check (set by the plugin from <c>--editor-m17test</c>).</summary>
+    /// <summary>Runs the check (set by the plugin from <c>--editor-m17test</c>).</summary>
     public bool M17 { get; init; }
 
     private Entity _m17Robot;

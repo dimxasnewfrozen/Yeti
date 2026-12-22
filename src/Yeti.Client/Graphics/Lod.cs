@@ -78,7 +78,7 @@ public struct LodLevel
 /// scatter prototypes carry one too.
 /// </summary>
 /// <remarks>
-/// <para><b>Batching.</b> LOD objects are always drawn instanced, batched by the level each camera chose (D-054), in the
+/// <para><b>Batching.</b> LOD objects are always drawn instanced, batched by the level each camera chose, in the
 /// lit pass and every shadow pass.</para>
 /// <para><b>Popping.</b> <see cref="Hysteresis"/> keeps a level until the metric has moved past its threshold by that
 /// fraction, so an object at a boundary doesn't flicker. <see cref="FadeBand"/> instead crossfades two levels with a
@@ -286,7 +286,7 @@ internal static class LodMath
     }
 
     /// <summary>
-    /// A crossfade code with a camera-occluder fade (M18 phase B; 0 none, 255 gone) folded in: it keeps the fraction
+    /// A crossfade code with a camera-occluder fade (0 none, 255 gone) folded in: it keeps the fraction
     /// (1 − fade) of the pixels the code kept, same pattern side. Unchanged when <paramref name="fade"/> is 0.
     /// </summary>
     public static byte WithOccluderFade(byte code, byte fade)
@@ -300,7 +300,7 @@ internal static class LodMath
     /// <summary>
     /// The dither threshold (0..1) of the pixel whose centre is (<paramref name="x"/>, <paramref name="y"/>), as lit.frag
     /// and impostor.frag compute it: interleaved gradient noise, no repeating grid. In fixed point, exactly as the
-    /// shaders do (M20), so the result is the same bits on every backend.
+    /// shaders do, so the result is the same bits on every backend.
     /// </summary>
     public static float Dither(float x, float y)
     {

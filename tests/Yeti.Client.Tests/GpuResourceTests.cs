@@ -4,7 +4,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S4 (D-073): GPU resources on the device. Load-time uploads (<see cref="IGpuDevice.UploadBuffer"/> and the other
+/// GPU resources on the device. Load-time uploads (<see cref="IGpuDevice.UploadBuffer"/> and the other
 /// <c>Upload*</c> calls) are legal between frames and rejected inside one; in-frame uploads go through the frame's
 /// command list, and <see cref="GpuInterop"/> picks the path. Also the texture sampling state, the raylib-equivalent
 /// filter and mip rules, the font atlas expansion to RGBA8, and the mesh stream layout. The GL side runs on a real GPU
@@ -109,7 +109,7 @@ public class GpuResourceTests
     [Fact]
     public void The_window_batch_and_particle_looks_upload_before_any_pass()
     {
-        // M20 E1: SDL3 can't upload inside a render pass. The 2D batch's quad indices are made when the device is
+        // SDL3 can't upload inside a render pass. The 2D batch's quad indices are made when the device is
         // attached, and the particle looks at startup, so drawing the first 2D or particle quad inside a camera's open
         // pass uploads nothing there.
         using var device = new RecordingDevice();
@@ -207,7 +207,7 @@ public class GpuResourceTests
     [InlineData(300, 17, 9)] // 1 + floor(log2(300)), as raylib's GenTextureMipmaps
     [InlineData(1024, 4096, 13)]
     public void Full_mip_chains_match_raylibs_count(int width, int height, int levels) =>
-        Assert.Equal(levels, GpuInterop.FullMipLevels(width, height));
+        Assert.Equal(levels, TextureChecks.FullMipLevels(width, height));
 
     // ------------------------------------------------------------------ fonts
 

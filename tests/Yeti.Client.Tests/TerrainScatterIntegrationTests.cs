@@ -7,7 +7,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// Window-free M18 integration of the three phase-A tracks: terrain chunks receive decals and obey per-layer cull
+/// Window-free integration of the three phase-A tracks: terrain chunks receive decals and obey per-layer cull
 /// distances like any item, scatter obeys them per instance, and the terrain shader gets the hemispheric ambient.
 /// </summary>
 public class TerrainScatterIntegrationTests

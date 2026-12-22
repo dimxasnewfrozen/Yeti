@@ -3,7 +3,7 @@ using Yeti.Transforms;
 
 namespace Yeti.Physics2D.Tests;
 
-/// <summary>M15 polish: waking on gravity changes, children following their bodies, trigger raycasts, joint debug shapes, local anchors.</summary>
+/// <summary>Polish: waking on gravity changes, children following their bodies, trigger raycasts, joint debug shapes, local anchors.</summary>
 public class Polish2DTests
 {
     // ---------------------------------------------------------------- gravity wakes sleepers

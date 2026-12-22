@@ -5,7 +5,7 @@ namespace Yeti.Graphics;
 
 /// <summary>
 /// CPU skinning (the fallback path, <see cref="SkinningMode.Cpu"/>): raylib 6.0's <c>UpdateModelAnimation</c> for a
-/// one-keyframe clip at frame 0, operation for operation, without its GL upload (M19 S7c, D-073; the self-test of S7c
+/// one-keyframe clip at frame 0, operation for operation, without its GL upload (a self-test
 /// proved it bit for bit against raylib). The skinned positions and normals land in each owned mesh's
 /// <c>AnimVertices</c>/<c>AnimNormals</c>; <see cref="Animators"/> then writes them into the mesh's dynamic device buffers
 /// through the frame's command list, before the frame's first pass.

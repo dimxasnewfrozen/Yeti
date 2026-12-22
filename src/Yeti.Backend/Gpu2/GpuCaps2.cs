@@ -1,7 +1,7 @@
 namespace Yeti.Backend;
 
 /// <summary>
-/// The tier a device implements contract v2 at (D-077; docs/design/native-vulkan.md D1, D3, D4).
+/// The tier a device implements contract v2 at (docs/design/native-vulkan.md D1, D3, D4).
 /// </summary>
 internal enum GpuTier
 {
@@ -47,7 +47,7 @@ internal enum GpuFeatures2
     /// <summary>A texture may be sampled while it is the read-only depth attachment of the same pass (full tier; SDL_gpu forbids it).</summary>
     DepthReadOnlySampling = 1 << 6,
 
-    /// <summary>The global bindless heap (descriptor indexing, design D4, step A5): one draw may index any heap texture. Baseline on the full tier.</summary>
+    /// <summary>The global bindless heap (descriptor indexing, design D4): one draw may index any heap texture. Baseline on the full tier.</summary>
     Bindless = 1 << 7,
 
     /// <summary>Buffer device addresses (baseline on the full tier).</summary>
@@ -66,7 +66,7 @@ internal enum GpuFeatures2
     RayTracingPipeline = 1 << 12,
 
     /// <summary>
-    /// Variable-rate shading (optional; lavapipe has none; M23b B4): a render pass may attach a shading-rate image
+    /// Variable-rate shading (optional; lavapipe has none): a render pass may attach a shading-rate image
     /// (<see cref="RenderPassDesc.ShadingRate"/>, <see cref="GraphPassBuilder.ShadingRate"/>) and draws may set their own rate
     /// (<see cref="ICommandEncoder.SetShadingRate"/>). <see cref="GpuCaps2.ShadingRateTexelSize"/> and
     /// <see cref="GpuCaps2.ShadingRates"/> say how.
@@ -74,7 +74,7 @@ internal enum GpuFeatures2
     VariableRateShading = 1 << 13,
 
     /// <summary>
-    /// Indirect draw arguments may start past instance 0 (<c>drawIndirectFirstInstance</c>; M23b B5a: GPU foliage draws its
+    /// Indirect draw arguments may start past instance 0 (<c>drawIndirectFirstInstance</c>; GPU foliage draws its
     /// slots from one instance buffer). SDL_gpu's indirect draws start at 0.
     /// </summary>
     IndirectFirstInstance = 1 << 14,
@@ -94,14 +94,14 @@ internal enum GpuFeatures2
 /// <param name="FramesInFlight">How many frames the GPU may lag behind the CPU.</param>
 /// <param name="MaxPushConstantBytes">
 /// The push constants v2 programs have: <see cref="PushConstants.Bytes"/> on both tiers (the portable tier writes them
-/// into the v1 uniform block, step A5).
+/// into the v1 uniform block).
 /// </param>
 /// <param name="HeapTextures">
 /// How many heap textures a v2 program can reach: the whole heap on the full tier (one draw may index any of them), the
 /// units one draw binds on the portable tier (<see cref="ShaderInterface2.PortableTextures"/>).
 /// </param>
 /// <param name="ShadingRateTexelSize">
-/// M23b B4: the pixels on a side of the tile one shading-rate image texel covers (a power of two the device supports, 16
+/// The pixels on a side of the tile one shading-rate image texel covers (a power of two the device supports, 16
 /// where it can; 0 without <see cref="GpuFeatures2.VariableRateShading"/>).
 /// </param>
 /// <param name="ShadingRates">The fragment sizes the device supports on single-sampled targets (None without VRS).</param>
@@ -157,8 +157,9 @@ internal static class PushConstants
 
 /// <summary>
 /// A texture's or buffer's 32-bit index in the global bindless heap (design D4, Binding model): materials and per-draw
-/// records hold these instead of texture units. The device gives them out (<see cref="IGpuDevice2.HeapIndexOf(GpuTexture)"/>,
-/// step A5); slot 0 of each heap array is a placeholder (white, a nearest sampler, a zeroed buffer).
+/// records hold these instead of texture units. The device gives them out
+/// (<see cref="IGpuDevice2.HeapIndexOf(GpuTexture)"/>); slot 0 of each heap array is a placeholder (white, a nearest
+/// sampler, a zeroed buffer).
 /// </summary>
 /// <param name="Value">The heap slot.</param>
 internal readonly record struct HeapIndex(uint Value)

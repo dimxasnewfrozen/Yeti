@@ -5,7 +5,7 @@ using Yeti.Testing;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23 A2 (D-077): the native device's pure frame logic, with no GPU: frames in flight on the timeline, deferred
+/// The native device's pure frame logic, with no GPU: frames in flight on the timeline, deferred
 /// destruction ordered by timeline values, timestamp arithmetic, and the swapchain's extent, present mode, image count
 /// and format choices.
 /// </summary>

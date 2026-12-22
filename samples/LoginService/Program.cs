@@ -2,7 +2,7 @@ using System.Text;
 using LoginService;
 using Yeti.Net;
 
-// A demo login service (D-024). Players sign in here over HTTPS; the game servers never see credentials. On success
+// A demo login service. Players sign in here over HTTPS; the game servers never see credentials. On success
 // it returns a connect token: single-use, valid for about 45 s, for the configured game servers, and sealed with the
 // network key that only this service and the game servers know.
 //

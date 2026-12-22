@@ -4,7 +4,7 @@ using static Yeti.Physics3D.Tests.Kit3D;
 
 namespace Yeti.Physics3D.Tests;
 
-/// <summary>Joint3D lifecycle (D-039, D-041 review notes): creation, body loss, rebuilds, restores, breaking, runtime changes, roles, no-collide.</summary>
+/// <summary>Joint3D lifecycle: creation, body loss, rebuilds, restores, breaking, runtime changes, roles, no-collide.</summary>
 public class Joints3DTests
 {
     private static readonly RigidBody3D Floating = new() { GravityScale = 0 };

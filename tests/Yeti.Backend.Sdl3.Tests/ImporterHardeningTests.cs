@@ -5,7 +5,7 @@ using Yeti.Assets;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M20 review: the SDL3 importers treat model files as untrusted. Counts, indices, joints and key times from a file are
+/// The SDL3 importers treat model files as untrusted. Counts, indices, joints and key times from a file are
 /// checked before they size an allocation or reach the GPU, malformed JSON gives an <see cref="InvalidDataException"/>,
 /// and a staged OBJ's side files can't be read from outside its folder.
 /// </summary>

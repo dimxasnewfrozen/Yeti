@@ -6,7 +6,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// M23b B0 (D-077): the compute + <c>drawIndexedIndirectCount</c> fallback for full-tier GPUs that draw counts from
+/// The compute + <c>drawIndexedIndirectCount</c> fallback for full-tier GPUs that draw counts from
 /// buffers but have no mesh shaders (or with <see cref="MeshletRendering.FallbackVariable"/>). A camera's meshlet draws
 /// are queued (their draw record written as the classic v2 path writes it); at <see cref="FinishOcclusion"/> the camera's
 /// section ends, one compute pass culls every queued draw's meshlets (meshlet_cull.comp: meshlet.task's decision, so the
@@ -33,6 +33,7 @@ internal sealed partial class MeshDraw
     /// <summary>The words of one indexed indirect command (<c>VkDrawIndexedIndirectCommand</c>).</summary>
     internal const int CommandWords = 5;
 
+    /// <summary>A meshlet draw queued until the camera's section ends, when one compute pass culls them all.</summary>
     private readonly record struct CulledDraw(GpuPipeline Pipeline, V2Twin Twin, GpuProgram Program, MeshGpu Mesh, MeshletGpu Meshlets, BufferSlice Record,
         BufferSlice Instances, int Rows, bool Occlude, bool Instanced);
 
@@ -66,7 +67,7 @@ internal sealed partial class MeshDraw
         meshlets = mesh.Meshlets!;
         return !_cullShader.IsNull && !_depthOnly && twin.Kind == V2ProgramKind.Lit && ReferenceEquals(twin.DrawInterface, LitInterface2.Mesh) && meshlets is { IndexOffset: >= 0, OpaqueColors: true } && albedo.A == 255
             && pipeline.Primitive == Primitive.Triangles && Meshlets is { Enabled: true } && _v2!.Device2.Caps2.Has(GpuFeatures2.DrawIndirectCount)
-            && WindResponse == Vector4.Zero; // M24 A3: the meshlet cones and bounds don't know the wind
+            && WindResponse == Vector4.Zero; // the meshlet cones and bounds don't know the wind
     }
 
     /// <summary>

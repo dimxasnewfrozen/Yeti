@@ -7,7 +7,7 @@ using Yeti.Transforms;
 
 namespace Yeti.Tests.Timing;
 
-/// <summary>Timers, tweens, coroutines and the scene manager (D-027, D-028 review notes).</summary>
+/// <summary>Timers, tweens, coroutines and the scene manager.</summary>
 public class TimingAndSceneManagerTests
 {
     // ---------------------------------------------------------------- timers

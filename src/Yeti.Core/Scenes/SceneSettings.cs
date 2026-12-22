@@ -20,7 +20,7 @@ namespace Yeti.Scenes;
 /// plugin's configured gravity, the <c>WindowConfig</c> clear color, and the <c>Lighting</c> values that were set before
 /// the scene overrode them.
 /// </para>
-/// <para>Plain data only (D-012): lighting values are colors and numbers, not client types.</para>
+/// <para>Plain data only: lighting values are colors and numbers, not client types.</para>
 /// </remarks>
 public struct SceneSettings : IComponent
 {

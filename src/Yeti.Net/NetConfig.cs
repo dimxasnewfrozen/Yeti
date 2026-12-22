@@ -14,7 +14,7 @@ public sealed record NetServerConfig
     public int MaxClients { get; init; } = 16;
 
     /// <summary>
-    /// The per-address limit on connect requests (D-024), checked before any parsing or cryptography so a flood of
+    /// The per-address limit on connect requests, checked before any parsing or cryptography so a flood of
     /// forged requests stays cheap. Default <see cref="NetConnectRateLimit.Default"/>: 5 a second per address, bursts
     /// of 10, 4096 addresses tracked. A transport that secures sessions itself (<see cref="INetTransport.SecuresSessions"/>,
     /// like the default <see cref="UdpTransport"/>, which applies it per source IP in its packet layer when tokens are
@@ -63,7 +63,7 @@ public sealed record NetServerConfig
     public int MaxReliableMessageBytes { get; init; } = NetLimits.DefaultMaxReliableMessageBytes;
 
     /// <summary>
-    /// Who may connect (D-024). <see cref="NetSecurity.None"/> (the default, for development and LAN) accepts any
+    /// Who may connect. <see cref="NetSecurity.None"/> (the default, for development and LAN) accepts any
     /// client with a plain address and doesn't encrypt; the server logs a warning. Production servers use
     /// <see cref="NetSecurity.Tokens"/>: only clients with a valid connect token from the game's login service
     /// connect, and every packet of their session is encrypted and authenticated.
@@ -254,6 +254,7 @@ public sealed record NetConnectRateLimit
     }
 }
 
+/// <summary>The allowed range of <c>MaxReliableMessageBytes</c>, shared by both configs.</summary>
 internal static class NetLimits
 {
     public const int DefaultMaxReliableMessageBytes = 64 * 1024;

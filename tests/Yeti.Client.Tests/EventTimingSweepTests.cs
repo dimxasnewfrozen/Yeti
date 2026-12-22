@@ -5,7 +5,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M16 review: animation and sprite events must fire exactly once per pass at ordinary frame rates. The collector once
+/// Animation and sprite events must fire exactly once per pass at ordinary frame rates. The collector once
 /// recomputed a step's end as <c>(double)start + delta</c> while the clock stored the float sum, so an event near a step
 /// boundary fired in two steps or in none. These sweeps step the real clocks (<see cref="AnimatorTiming.Advance"/>,
 /// <see cref="Animators"/>' step, <see cref="SpriteAnimationSystem.Advance"/>) over many loops and compare every

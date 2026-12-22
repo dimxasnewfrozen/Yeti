@@ -1,3 +1,4 @@
+using ImGuiNET;
 using Yeti.Input;
 
 namespace Yeti.Editor;
@@ -15,7 +16,7 @@ public sealed class EditorConfig
     public string ScenePath { get; init; } = "editor.scene.json";
 
     /// <summary>
-    /// The 2D grid step and position snap, in world units (pixels). Default 8. Snapping is absolute (D-029): positions
+    /// The 2D grid step and position snap, in world units (pixels). Default 8. Snapping is absolute: positions
     /// land on multiples of the step. The arrow next to the toolbar's snap button changes it at runtime.
     /// </summary>
     public float SnapMove2D { get; init; } = 8f;
@@ -101,7 +102,7 @@ public sealed class EditorConfig
 
     /// <summary>
     /// Whether a scene dragged from the asset browser into the view is placed as a <b>linked</b> instance (true: it
-    /// follows its source file, D-043) or as a flat copy of its entities (false). Holding Alt while dropping places the
+    /// follows its source file) or as a flat copy of its entities (false). Holding Alt while dropping places the
     /// other kind. Default true.
     /// </summary>
     public bool PlaceLinkedByDefault { get; init; } = true;
@@ -174,6 +175,14 @@ public readonly record struct EditorShortcut(Key Key, bool Ctrl = false, bool Sh
     /// <summary>The shortcut as text, such as "Ctrl+Shift+Z", or "" for <see cref="None"/>.</summary>
     public override string ToString() => Key == Key.None ? ""
         : (Ctrl ? "Ctrl+" : "") + (Shift ? "Shift+" : "") + (Alt ? "Alt+" : "") + Key;
+
+    /// <summary>Whether it was pressed this frame with exactly its modifiers, without key repeat (the viewport tools' keys).</summary>
+    internal bool PressedOnce()
+    {
+        if (Key == Key.None) return false;
+        var io = ImGui.GetIO();
+        return io.KeyCtrl == Ctrl && io.KeyShift == Shift && io.KeyAlt == Alt && ImGui.IsKeyPressed(ImGuiPlatform.ToImGuiKey(Key), false);
+    }
 }
 
 /// <summary>The editor's keyboard shortcuts (<see cref="EditorConfig.Keys"/>). Set one to <see cref="EditorShortcut.None"/> to turn it off.</summary>

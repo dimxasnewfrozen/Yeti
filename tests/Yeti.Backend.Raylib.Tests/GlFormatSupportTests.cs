@@ -1,6 +1,6 @@
 namespace Yeti.Backend.Raylib.Tests;
 
-/// <summary>M21 CT1: which block-compressed formats the GL device offers, from the context's version and extensions.</summary>
+/// <summary>Which block-compressed formats the GL device offers, from the context's version and extensions.</summary>
 public class GlFormatSupportTests
 {
     [Fact]

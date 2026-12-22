@@ -9,7 +9,7 @@ namespace Yeti.Graphics;
 /// <see cref="BoneSlot"/>), and the bone index/weight stream added once to each shared model mesh. Main thread only.
 /// </summary>
 /// <remarks>
-/// M19 S7c (D-073): the bone matrices are gathered in PostUpdate (<see cref="Add"/>, <see cref="Stage"/>) and uploaded
+/// The bone matrices are gathered in PostUpdate (<see cref="Add"/>, <see cref="Stage"/>) and uploaded
 /// once per frame in <see cref="Flush"/>, through the frame's command list before its first render pass.
 /// </remarks>
 internal sealed class GpuSkinning(LitShader lit)
@@ -32,7 +32,7 @@ internal sealed class GpuSkinning(LitShader lit)
     public GpuTexture Handle => _texture;
 
     /// <summary>
-    /// Last frame's bone texture (M22 S4: the motion vectors' previous palette): the texture <see cref="Flush"/> wrote the
+    /// Last frame's bone texture (the motion vectors' previous palette): the texture <see cref="Flush"/> wrote the
     /// frame before, which the current frame leaves alone (the two alternate). Default before two frames have bones.
     /// </summary>
     public GpuTexture PreviousHandle => _previous;
@@ -92,7 +92,7 @@ internal sealed class GpuSkinning(LitShader lit)
 
     /// <summary>
     /// Uploads the staged bone matrices (the rows in use) into the RGBA32F bone texture, growing it when needed: once per
-    /// frame, through the frame's command list before its first render pass (SDL3 allows no upload inside a pass; D-073),
+    /// frame, through the frame's command list before its first render pass (SDL3 allows no upload inside a pass),
     /// so every draw of the frame reads them. Does nothing when nothing is staged or it already ran this frame.
     /// </summary>
     public void Flush()
@@ -100,7 +100,7 @@ internal sealed class GpuSkinning(LitShader lit)
         if (!_pending) return;
         _pending = false;
         var rows = BoneTextureLayout.RowsFor(_used);
-        // M22 S4: where motion vectors can be drawn, alternate between two textures, so last frame's palette stays.
+        // Where motion vectors can be drawn, alternate between two textures, so last frame's palette stays.
         if (Motion is { Supported: true })
         {
             (_texture, _previous) = (_previous, _texture);

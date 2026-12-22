@@ -10,7 +10,7 @@ namespace Yeti.Graphics;
 /// </summary>
 /// <remarks>
 /// Uses each entity's <see cref="RenderMatrix"/> (what is drawn) and culls with the transformed bounding sphere before
-/// testing triangles (a port of raylib's <c>GetRayCollisionMesh</c>, M19 S11). That reads the CPU copy of the vertex
+/// testing triangles (a port of raylib's <c>GetRayCollisionMesh</c>). That reads the CPU copy of the vertex
 /// data every Yeti mesh keeps (<see cref="MeshData"/>): primitives, <see cref="Meshes.Create"/> meshes and models.
 /// Triangles are hit from both sides. Not for per-frame gameplay use: it walks every renderer and allocates nothing,
 /// but it is O(triangles hit by the sphere test).

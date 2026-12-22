@@ -6,10 +6,10 @@ using Yeti.Graphics;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M22 S8 (D-076): volumetric fog through the SDL3 toolchain (SPIR-V and MSL, no GPU): the three kernels, and every
+/// Volumetric fog through the SDL3 toolchain (SPIR-V and MSL, no GPU): the three kernels, and every
 /// program that includes yeti_fog.glsl reading the header and the volume at slot 12 within SDL3's per-stage limits; then
 /// on a real SDL_gpu device a tiny volume of homogeneous fog lit by the ambient only, its integrated volume read back
-/// through a compute pass that copies it into a buffer (3D textures can't be read back, D-076 S1), compared with the
+/// through a compute pass that copies it into a buffer (3D textures can't be read back), compared with the
 /// closed form (<see cref="FroxelMath.Integrate"/>). The device test skips where SDL can't create a GPU device, as
 /// <see cref="ClusteredLightingDeviceTests"/>'s do.
 /// </summary>

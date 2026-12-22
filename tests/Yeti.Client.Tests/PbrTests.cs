@@ -9,7 +9,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M22 S2 (D-076 D2): PBR lighting, image-based lighting and reflection probes. The BRDF terms against known values and
+/// PBR lighting, image-based lighting and reflection probes. The BRDF terms against known values and
 /// energy conservation (the C# mirror of yeti_brdf.glsl), the settings and their documented defaults, the quality tiers,
 /// the shader contract (units, uniforms, the Classic path), the per-view uniforms, and the bakes recorded on a
 /// <see cref="RecordingDevice"/> without a GPU.
@@ -118,7 +118,7 @@ public class PbrTests
         {
             quality.Apply(tier);
             var low = tier.Name == "Low";
-            Assert.True(quality.Ibl, tier.Name); // PBR and the sky's diffuse light at every tier (D-076 D6)
+            Assert.True(quality.Ibl, tier.Name); // PBR and the sky's diffuse light at every tier
             Assert.Equal(!low, quality.IblSpecular);
             Assert.Equal(!low, quality.ReflectionProbes);
         }
@@ -155,7 +155,7 @@ public class PbrTests
     [Fact]
     public void Gltf_base_colours_and_vertex_colours_become_display_colours_so_pbr_decodes_the_files_linear_values()
     {
-        // The hue bug after M22 S2: glTF's baseColorFactor is linear light, and the importers keep it as raylib does (the
+        // A hue bug this guards against: glTF's baseColorFactor is linear light, and the importers keep it as raylib does (the
         // factor times 255), which every Yeti tint treats as a display colour. The robot's (0.738, 0.364, 0.048) became
         // the albedo (188, 92, 12), which PBR decoded a second time: an orange-red robot instead of an amber one.
         var dir = AppContext.BaseDirectory;
@@ -248,9 +248,8 @@ public class PbrTests
     public void Classic_keeps_the_pre_M22_lighting_function_word_for_word()
     {
         var lighting = LitShader.ReadResource("yeti_lighting.glsl").Replace("\r\n", "\n", StringComparison.Ordinal);
-        // yetiLight's body as of M21 (commit e75b5b6), now yetiLightClassic, and the Blinn-Phong term it calls. M22 S5
-        // re-hashed it deliberately: the point and spot loops are unchanged but now the uniform branch of the clustered loop
-        // (#ifdef YETI_CLUSTERS, SDL3 only), and the cascade tint moved, as it was, into yetiDebugOverlays.
+        // yetiLightClassic's body and the Blinn-Phong term it calls: Classic lighting must keep its look, so a change to
+        // either has to be deliberate.
         Assert.Equal("5C998F117CFC16F68DE372613CF70DD015534F1CC99A6FEC3088FC10DA89BE62", BodyHash(lighting, "vec3 yetiLightClassic(vec3 albedo, vec3 position, vec3 n)\n"));
         Assert.Equal("BCB9A0F972E0389DD5169421936471D380FD0B92D5BB8AAAC4EF31DCDBA378C5",
             BodyHash(lighting, "void yetiAddLight(vec3 n, vec3 v, vec3 l, vec3 radiance, inout vec3 diffuse, inout vec3 specular)\n"));

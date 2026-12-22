@@ -3,7 +3,7 @@ using Vortice.Vulkan;
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// How many slots each array of the bindless heap gets (M23 A5): the device options' sizes (or the defaults), clamped to
+/// How many slots each array of the bindless heap gets: the device options' sizes (or the defaults), clamped to
 /// the GPU's update-after-bind limits, and scaled down together when their sum passes the per-stage resource limit
 /// (one set reaches every stage). Pure: tested with hand-made feature sets.
 /// </summary>
@@ -22,7 +22,7 @@ internal readonly record struct HeapCapacity(int Textures, int Samplers, int Buf
     public const int DefaultBuffers = 4096;
 
     /// <summary>
-    /// The combined image-sampler slots (M23b B0a): always <see cref="ShaderInterface2.CombinedSlots"/>, the size the
+    /// The combined image-sampler slots: always <see cref="ShaderInterface2.CombinedSlots"/>, the size the
     /// prelude declares; each counts as a sampled image and as a sampler.
     /// </summary>
     public const int Combined = ShaderInterface2.CombinedSlots;
@@ -33,7 +33,7 @@ internal readonly record struct HeapCapacity(int Textures, int Samplers, int Buf
     /// <summary>The capacity for <paramref name="device"/> with the requested sizes (0 or less: the default).</summary>
     public static HeapCapacity For(VulkanFeatureSet device, int textures = 0, int samplers = 0, int buffers = 0)
     {
-        // The combined slots (M23b B0a) are fixed and count as sampled images and samplers: the rest share what is left.
+        // The combined slots are fixed and count as sampled images and samplers: the rest share what is left.
         var t = Clamp(textures > 0 ? textures : DefaultTextures, Math.Min(Less(device.MaxBindlessSampledImages, Combined), device.MaxBindlessStorageImages));
         var s = Clamp(samplers > 0 ? samplers : DefaultSamplers, Less(device.MaxBindlessSamplers, Combined));
         var b = Clamp(buffers > 0 ? buffers : DefaultBuffers, device.MaxBindlessStorageBuffers);
@@ -54,9 +54,9 @@ internal readonly record struct HeapCapacity(int Textures, int Samplers, int Buf
 }
 
 /// <summary>
-/// The global bindless heap of contract v2's full tier (M23 A5, D-077; docs/design/native-vulkan.md D4, Binding model):
+/// The global bindless heap of contract v2's full tier (docs/design/native-vulkan.md D4, Binding model):
 /// one descriptor set with update-after-bind, partially bound runtime arrays at set 0 — binding 0 sampled images, 1
-/// samplers, 2 storage images, 3 storage buffers, 4 combined image samplers (M23b B0a: a 2D texture with a sampler, one
+/// samplers, 2 storage images, 3 storage buffers, 4 combined image samplers (a 2D texture with a sampler, one
 /// descriptor fetch where an image and a sampler take two) — bound once per pass for every v2 draw and dispatch. Slots
 /// come from <see cref="HeapAllocator"/>s (textures share one index between the sampled and storage arrays; combined
 /// slots have their own); a freed slot is reused
@@ -75,7 +75,7 @@ internal sealed unsafe class BindlessHeap : IDisposable
 
     /// <summary>
     /// Creates the heap's set layout, pool and set on <paramref name="api"/>'s device with <paramref name="capacity"/>; with
-    /// <paramref name="meshShaders"/> the task and mesh stages see it too (M23 A7).
+    /// <paramref name="meshShaders"/> the task and mesh stages see it too.
     /// </summary>
     public BindlessHeap(VkDeviceApi api, HeapCapacity capacity, bool meshShaders = false)
     {
@@ -144,11 +144,8 @@ internal sealed unsafe class BindlessHeap : IDisposable
     /// <summary>Storage buffer slots.</summary>
     public HeapAllocator Buffers { get; }
 
-    /// <summary>Combined image-sampler slots (M23b B0a): a 2D texture's sampled view with one sampler each.</summary>
+    /// <summary>Combined image-sampler slots: a 2D texture's sampled view with one sampler each.</summary>
     public HeapAllocator Combined { get; }
-
-    /// <summary>Descriptor writes since the heap was made (tests, stats).</summary>
-    public int Writes { get; private set; }
 
     /// <summary>Writes a texture's sampled view (<paramref name="layout"/>: the layout it rests in) at <paramref name="index"/>.</summary>
     public void WriteSampled(HeapIndex index, VkImageView view, VkImageLayout layout)
@@ -173,7 +170,7 @@ internal sealed unsafe class BindlessHeap : IDisposable
 
     /// <summary>
     /// Writes a 2D texture's sampled view (<paramref name="layout"/>: the layout it rests in) with <paramref name="sampler"/>
-    /// at combined slot <paramref name="index"/> (M23b B0a).
+    /// at combined slot <paramref name="index"/>.
     /// </summary>
     public void WriteCombined(HeapIndex index, VkImageView view, VkImageLayout layout, VkSampler sampler)
     {
@@ -196,7 +193,6 @@ internal sealed unsafe class BindlessHeap : IDisposable
             dstSet = Set, dstBinding = (uint)binding, dstArrayElement = index.Value, descriptorCount = 1, descriptorType = type, pImageInfo = image, pBufferInfo = buffer,
         };
         _api.vkUpdateDescriptorSets(1, &write, 0, null);
-        Writes++;
     }
 
     /// <summary>Releases every freed slot whose timeline value the GPU has reached (<see cref="HeapAllocator.Collect"/>).</summary>

@@ -5,7 +5,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M15 rendering polish without a window: 3D draw commands on layers, per-camera light selection, and tile layers that
+/// Rendering polish without a window: 3D draw commands on layers, per-camera light selection, and tile layers that
 /// follow their entity's rotation.
 /// </summary>
 public class RenderPolishTests

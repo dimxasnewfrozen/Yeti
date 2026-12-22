@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Yeti.Backend;
 
 /// <summary>
-/// A material's metallic-roughness factors (M22 S2, D-076 D2): glTF's <c>pbrMetallicRoughness</c> factors, the normal
+/// A material's metallic-roughness factors: glTF's <c>pbrMetallicRoughness</c> factors, the normal
 /// map's scale, the occlusion strength and the emissive factor. The textures stay in the material's maps (raylib's
 /// layout: 1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission); these multiply them.
 /// </summary>
@@ -47,7 +47,7 @@ internal struct PbrFactors
 }
 
 /// <summary>
-/// Reads glTF materials' PBR factors (M22 S2) for both model importers: the SDL3 importer reads each material's JSON, the
+/// Reads glTF materials' PBR factors for both model importers: the SDL3 importer reads each material's JSON, the
 /// raylib importer the whole file after raylib's loader (which keeps the factors only when a texture is present).
 /// </summary>
 internal static class GltfMaterials
@@ -130,7 +130,7 @@ internal static class GltfMaterials
 }
 
 /// <summary>
-/// Tangent generation (M22 S2) for meshes whose material has a normal map and whose file brought no tangents: per
+/// Tangent generation for meshes whose material has a normal map and whose file brought no tangents: per
 /// vertex, the triangles' UV-derived tangents accumulated with corner-angle weights (as MikkTSpace weights them),
 /// Gram-Schmidt orthogonalized against the normal, with the bitangent's sign in <c>w</c> (glTF's convention: the
 /// bitangent <c>cross(normal, tangent) * w</c> points up the image, as for a normal map whose green is up). Vertices are taken as the

@@ -21,7 +21,7 @@ public sealed class CoroutineScript : Script
     private static IEnumerator Routine() { yield return null; }
 }
 
-/// <summary>Opting out of built-in plugins (D-038, M11 priority 5): each flag alone, and what needs what.</summary>
+/// <summary>Opting out of built-in plugins: each flag alone, and what needs what.</summary>
 public class DefaultPluginsTests
 {
     public static TheoryData<DefaultPlugins> EachFlag()

@@ -4,7 +4,7 @@ using Yeti.Tools.Sdl3ShaderSeed;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M23 A7 (D-077): the meshlet programs through the full tier's toolchain, with no GPU. The task and mesh stages compile
+/// The meshlet programs through the full tier's toolchain, with no GPU. The task and mesh stages compile
 /// for Vulkan 1.3 / SPIR-V 1.6 (<c>GL_EXT_mesh_shader</c>) and link with the lit and depth fragment stages into contract
 /// v2's one layout; the native seed holds them (mesh and fragment under the program's key, the task stage under its own)
 /// and serves them; a mesh stage that reads outside the layout is rejected.

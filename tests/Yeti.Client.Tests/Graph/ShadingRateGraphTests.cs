@@ -3,7 +3,7 @@ using Yeti.Backend;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23b B4 (D-077): variable-rate shading in contract v2. The render graph declares a pass's shading-rate image as a read
+/// Variable-rate shading in contract v2. The render graph declares a pass's shading-rate image as a read
 /// in its own layout with a barrier into it (and back to rest), refuses it without VRS, in another pass kind or in another
 /// format; the frame recorder attaches a recorded pass's image on the full tier and records draws' rates there only; the
 /// rate encoding and the combiner fallbacks.
@@ -22,7 +22,7 @@ public class ShadingRateGraphTests
         Assert.Equal(ShadingRate.Rate4x4, ShadingRates.FromLog2(2, 2));
         Assert.Equal(ShadingRate.Rate2x1, ShadingRates.FromLog2(1, 0));
         Assert.Equal(ShadingRate.Rate4x4, ShadingRates.FromLog2(5, 9)); // clamped
-        Assert.Equal("2x4", ShadingRate.Rate2x4.Text());
+        Assert.Equal((2, 4), ShadingRate.Rate2x4.Size());
         Assert.True(ShadingRateSet.All.Contains(ShadingRate.Rate4x4));
         Assert.False((ShadingRateSet.Rate1x1 | ShadingRateSet.Rate2x2).Contains(ShadingRate.Rate4x4));
     }

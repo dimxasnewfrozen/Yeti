@@ -7,7 +7,7 @@ using Yeti.Transforms;
 namespace Sandbox3D;
 
 /// <summary>
-/// M18: the optional terrain around the sandbox (<c>--terrain</c> on client and server): rolling hills and a few cliffs
+/// The optional terrain around the sandbox (<c>--terrain</c> on client and server): rolling hills and a few cliffs
 /// around a flat clearing level with the sandbox's ground box (hidden on clients while the terrain is on), painted with grass, dirt, rock and snow. The data is the
 /// asset <c>assets/sandbox.terrain</c>, written by <see cref="Generate"/> through the server's <c>--save-terrain</c>;
 /// the layer textures are client assets.

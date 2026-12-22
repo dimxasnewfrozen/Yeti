@@ -3,7 +3,7 @@ using Yeti.Input;
 
 namespace Yeti.Client.Tests;
 
-/// <summary>M21 SR4: the client hands the backend's key names to <see cref="InputNames"/>; raylib guesses pad layouts from names.</summary>
+/// <summary>The client hands the backend's key names to <see cref="InputNames"/>; raylib guesses pad layouts from names.</summary>
 public class InputNamesBackendTests
 {
     [Theory]

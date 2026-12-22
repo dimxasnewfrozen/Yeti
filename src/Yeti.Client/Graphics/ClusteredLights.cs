@@ -5,7 +5,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The GPU side of clustered lighting (M22 S5, D-076; docs/design/advanced-visuals.md 3.4): the frame's light list in a
+/// The GPU side of clustered lighting (docs/design/advanced-visuals.md 3.4): the frame's light list in a
 /// storage buffer, and per camera a compute pass that fills each cluster's light list. Main thread only; nothing is
 /// read back in the frame.
 /// </summary>
@@ -20,9 +20,9 @@ namespace Yeti.Graphics;
 /// earlier camera's reads.</para>
 /// <para><b>Drawing</b> (<see cref="MeshDraw.SetClusters"/>): the three buffers are bound read-only at storage slots
 /// <see cref="SlotLights"/>, <see cref="SlotCells"/> and <see cref="SlotIndices"/> in every camera section. Programs
-/// compiled with storage (every <c>yeti_lighting.glsl</c> program on SDL3) read them whether or not the view is clustered,
-/// so a view that isn't gets three small placeholder buffers.</para>
-/// <para><b>SDL_gpu limits (D-076 S1 addendum).</b> Storage binds whole (the cluster's range is in <c>cells</c>); each
+/// compiled with storage (every <c>yeti_lighting.glsl</c> program but raylib's) read them whether or not the view is
+/// clustered, so a view that isn't gets three small placeholder buffers.</para>
+/// <para><b>SDL_gpu limits.</b> Storage binds whole (the cluster's range is in <c>cells</c>); each
 /// buffer has one graphics use, a storage read (fragment for the lit shaders, vertex for GPU particles).</para>
 /// </remarks>
 internal sealed class ClusteredLights
@@ -74,7 +74,7 @@ internal sealed class ClusteredLights
     /// <summary>Where problems are reported (the kernel not compiling); null drops them.</summary>
     public Action<string>? Warning { get; set; }
 
-    /// <summary>Whether the device can build clusters: compute and storage buffers (SDL3; not GL 3.3).</summary>
+    /// <summary>Whether the device can build clusters: compute and storage buffers (not GL 3.3).</summary>
     public bool HasCompute => DeviceSource() is { } d && d.Caps.Compute && d.Caps.StorageBuffers;
 
     /// <summary>Whether clusters can be built here: the device can, and the kernel didn't fail to compile.</summary>
@@ -92,10 +92,7 @@ internal sealed class ClusteredLights
     /// <summary>The cluster builds (compute passes) recorded since the last <see cref="Upload"/>.</summary>
     public int Builds { get; private set; }
 
-    /// <summary>The view of the last <see cref="Build"/>.</summary>
-    public ClusterView View { get; private set; }
-
-    /// <summary>The dispatches the kernel's v2 twin made (M23b B5b; tests and stats).</summary>
+    /// <summary>The dispatches the kernel's v2 twin made (tests and stats).</summary>
     internal int V2Dispatches => _v2?.Dispatches ?? 0;
 
     /// <summary>The buffers (tests): the lights, the cells and the indices.</summary>
@@ -188,7 +185,7 @@ internal sealed class ClusteredLights
         f.Clear();
         f[0] = light.Position.X; f[1] = light.Position.Y; f[2] = light.Position.Z; f[3] = light.Range;
         f[4] = light.Color.X; f[5] = light.Color.Y; f[6] = light.Color.Z; f[7] = spot ? 1f : 0f;
-        f[13] = light.CastShadows ? 1f : 0f; // M23b B2: ray-traced shadows trace every light that casts (extra.y)
+        f[13] = light.CastShadows ? 1f : 0f; // ray-traced shadows trace every light that casts (extra.y)
         if (!spot) return;
         f[8] = light.Direction.X; f[9] = light.Direction.Y; f[10] = light.Direction.Z; f[11] = light.Cone.X;
         f[12] = light.Cone.Y;
@@ -207,8 +204,7 @@ internal sealed class ClusteredLights
     {
         if (_device == null || _pipeline.IsNull || LightCount == 0 || _cells.IsNull) return false;
         var s = Settings;
-        View = view;
-        // M23b B5b: on the full tier the kernel dispatches through its v2 twin (one record, the three buffers by heap index;
+        // On the full tier the kernel dispatches through its v2 twin (one record, the three buffers by heap index;
         // the graph orders it after the lights' upload and before this camera's readers).
         var v2 = cmd is ICommandListV2 { DrawsV2: true } list && _v2 != null ? list : null;
         ReadOnlySpan<StorageBinding> writes = [StorageBinding.Of(KernelCells, _cells), StorageBinding.Of(KernelIndices, _indices)];
@@ -297,7 +293,7 @@ internal sealed class ClusteredLights
         _reflection = result.Reflection!;
         _block = new byte[Math.Max(16, _reflection.BlockSize)];
         _pipeline = device.GetComputePipeline(new ComputePipelineDesc(result.Shader));
-        // M23b B5b: on the native device's full tier the kernel dispatches through its v2 twin (KernelTwin).
+        // On the native device's full tier the kernel dispatches through its v2 twin (KernelTwin).
         _v2 = KernelTwin.Create(device, KernelFile, _reflection, null);
         return true;
     }

@@ -22,6 +22,7 @@ namespace Yeti.Graphics;
 /// </remarks>
 internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
 {
+    /// <summary>A tile layer to draw.</summary>
     internal struct Item
     {
         public MapCache Map;
@@ -41,6 +42,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         public int AnimationMs;
     }
 
+    /// <summary>A tileset's tiles, looked up once with their textures.</summary>
     internal sealed class TilesetCache(Tileset tileset)
     {
         public readonly Tileset Tileset = tileset;
@@ -51,10 +53,10 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         public readonly List<int> TextureRefs = [];
     }
 
-    internal sealed class MapCache(TileMap map, int id)
+    /// <summary>What drawing a loaded map needs, built the first time it is drawn.</summary>
+    internal sealed class MapCache(TileMap map)
     {
         public readonly TileMap Map = map;
-        public readonly int Id = id;
         public readonly TilesetCache[] Tilesets = CreateTilesets(map);
         /// <summary>The largest tileset tile, in grid cells beyond one, for culling bottom-aligned oversized tiles.</summary>
         public readonly Vector2 Overhang = ComputeOverhang(map);
@@ -137,7 +139,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         if (!_cache.TryGetValue(layerRef.Map.Id, out var cache) || cache.Map != map)
         {
             cache?.Release(_textures.Assets); // a map reload: the new cache loads its tile textures again
-            _cache[layerRef.Map.Id] = cache = new MapCache(map, layerRef.Map.Id);
+            _cache[layerRef.Map.Id] = cache = new MapCache(map);
         }
 
         var transform = TileLayerTransform.From(m);
@@ -335,7 +337,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     internal void AttachForTest(Textures textures) => _textures = textures;
 
     /// <summary>Test support: caches <paramref name="map"/> under <paramref name="id"/> as its first draw would (tiles resolve lazily).</summary>
-    internal void CacheForTest(TileMap map, int id) => _cache[id] = new MapCache(map, id);
+    internal void CacheForTest(TileMap map, int id) => _cache[id] = new MapCache(map);
 
     /// <summary>Releases every texture reference the map caches hold. Called at shutdown, before the textures unload.</summary>
     internal void Shutdown()

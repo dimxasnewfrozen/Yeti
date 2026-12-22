@@ -6,7 +6,7 @@ using Yeti.Terrains;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M23b B1 (D-077): the ray-tracing scene's pure parts. The build budget spreads bottom levels over frames and always moves
+/// The ray-tracing scene's pure parts. The build budget spreads bottom levels over frames and always moves
 /// the queue; the top level is kept, refitted or rebuilt by what changed; capacities grow with headroom; a terrain's grid
 /// is its height field at the chosen step, wound up; the settings check their ranges and default to off.
 /// </summary>
@@ -71,7 +71,7 @@ public class RayTracingTests
     [Fact]
     public void A_refitted_bottom_level_makes_the_top_level_at_least_refit_though_nothing_moved()
     {
-        // The M23b review: a dynamic mesh (rewritten through UpdateStream) refits its bottom level every frame, and may grow
+        // A dynamic mesh (rewritten through UpdateStream) refits its bottom level every frame, and may grow
         // past its old bounds; the top level holds the instance bounds, so it must take the new ones (Vulkan and DXR require it).
         AccelerationStructureInstance[] last = [Instance(0), Instance(1, index: 1)];
         Assert.Equal(RayTracingTopLevelAction.Refitted, RayTracingPolicy.TopLevel(last, last, true, false, 5, 30, bottomLevelsRefitted: true));

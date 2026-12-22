@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Yeti.Net.Tests;
 
-/// <summary>Shared setup for the connect-token and encrypted-session tests (D-024).</summary>
+/// <summary>Shared setup for the connect-token and encrypted-session tests.</summary>
 internal static class Sec
 {
     public const string Generic = NetServer.InvalidTokenReason;

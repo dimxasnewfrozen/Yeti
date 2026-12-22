@@ -47,7 +47,7 @@ jobs:
       - name: Format and analyzers (dotnet format --verify-no-changes)
         if: matrix.os == 'ubuntu-latest'
         run: dotnet format Yeti.slnx --verify-no-changes --verbosity minimal
-      # yeti_fbx (ufbx + Yeti's wrapper, D-075 A3) from source, so the FBX tests run on both OSes; build-natives.yml
+      # yeti_fbx (ufbx + Yeti's wrapper) from source, so the FBX tests run on both OSes; build-natives.yml
       # makes the release artifacts. The tests fail, rather than skip, when CI lacks the library.
       - name: Build the FBX native library (Windows, MSVC)
         if: runner.os == 'Windows'
@@ -56,7 +56,7 @@ jobs:
       - name: Build the FBX native library (Linux, gcc)
         if: runner.os == 'Linux'
         run: bash native/ufbx/build.sh
-      # yeti_meshopt (meshoptimizer v1.3 + Yeti's wrapper, D-077 A7), the same way: import time only, so the meshlet
+      # yeti_meshopt (meshoptimizer v1.3 + Yeti's wrapper), the same way: import time only, so the meshlet
       # import and stream tests run on both OSes.
       - name: Build the meshlet native library (Windows, MSVC)
         if: runner.os == 'Windows'
@@ -73,7 +73,7 @@ jobs:
       - name: Test (twice on main, to catch flaky tests)
         shell: bash
         env:
-          # D-075 CR2: the opt-in crash tests (a child process that crashes on purpose, writing dumps) run in CI.
+          # The opt-in crash tests (a child process that crashes on purpose, writing dumps) run in CI.
           YETI_CRASH_TESTS: '1'
         run: |
           for run in $(seq 1 "$TEST_RUNS"); do
@@ -102,7 +102,7 @@ jobs:
         with:
           name: packages
           path: artifacts/packages/*.nupkg
-      # One-command publish (M13, D-048). Nothing is pushed to any feed; the folders are uploaded as build artifacts.
+      # One-command publish. Nothing is pushed to any feed; the folders are uploaded as build artifacts.
       - name: Publish Platformer client (self-contained, asset pack)
         shell: pwsh
         run: samples/publish.ps1 Platformer --no-server --rid ${{ matrix.os == 'windows-latest' && 'win-x64' || 'linux-x64' }} --pack-assets
@@ -172,15 +172,15 @@ jobs:
   # The Vulkan backends on a real device with no GPU: Mesa's software Vulkan driver (lavapipe) and the Khronos validation
   # layers from apt (CI tools, not shipped), headless through SDL's offscreen video driver (no X server; the native
   # device's surface is VK_EXT_headless_surface there). Debug builds turn the validation layers on.
-  #   - SDL3 (M20, D-074; docs/design/sdl3-backend.md 6.2): the shader-seed check on Linux, the device self-test and a
+  #   - SDL3 (docs/design/sdl3-backend.md 6.2): the shader-seed check on Linux, the device self-test and a
   #     short Sandbox3D capture. The capture is compared with the previous green run's on main (lavapipe against lavapipe,
   #     the cross-backend tolerance), never with the Windows goldens.
-  #   - Native Vulkan (M23, D-077; docs/design/native-vulkan.md section 4), with synchronization validation on as well:
-  #     the native device's own self-test and the device self-test through v2 twins (B5c part 2), then a short Sandbox3D
+  #   - Native Vulkan (docs/design/native-vulkan.md section 4), with synchronization validation on as well:
+  #     the native device's own self-test and the device self-test through v2 twins, then a short Sandbox3D
   #     capture rendered natively.
   # Fails on any validation error. Pinned to ubuntu-26.04 (Mesa 26.2.4: Vulkan 1.4, mesh shaders, acceleration
   # structures, ray query and RT pipelines; no VRS) so a later ubuntu-latest move can't change Mesa under the captures.
-  # Renamed from sdl3-lavapipe in M23; its artifact keeps the name sdl3-lavapipe, so the capture comparison continues.
+  # Its artifact keeps the name sdl3-lavapipe, so the capture comparison continues.
   vulkan-lavapipe:
     runs-on: ubuntu-26.04
     timeout-minutes: 40
@@ -222,14 +222,14 @@ jobs:
         shell: bash
         run: |
           bin=samples/Sandbox3D.Client/bin/Debug/net10.0/runtimes
-          # The native Vulkan backend's VMA (D-077): win-x64 and linux-x64 only.
+          # The native Vulkan backend's VMA: win-x64 and linux-x64 only.
           vma=$(cd "$bin" && find . -iname '*vma*' -type f | sort | xargs)
           if [ "$vma" != "./linux-x64/native/libvma.so ./win-x64/native/vma.dll" ]; then
             echo "VMA natives: $vma"
             echo "::error::The native Vulkan backend's buildTransitive target should keep VMA only for win-x64 and linux-x64."; exit 1
           fi
           test -f "$bin/linux-x64/native/libSDL3.so"
-          test -f "$bin/osx-arm64/native/libSDL3.dylib" # macOS since M21 (MO1)
+          test -f "$bin/osx-arm64/native/libSDL3.dylib" # macOS
           # Each stray file is listed on its own, so a partial regression fails too.
           stray=$(find "$bin" \( -path "$bin/linux-x64" -o -path "$bin/win-x64" -o -path "$bin/osx-arm64" -o -path "$bin/osx-x64" -o -path "$bin/osx" \) -prune -o -type f \
             \( -iname '*sdl3*' -o -iname '*glslang*' -o -iname '*spirv-cross*' \) -print)
@@ -242,7 +242,7 @@ jobs:
           # raylib's natives belong to the raylib backend and are never pruned (macOS and win-x86 included).
           test -n "$(find "$bin" -path '*osx*' -name 'libraylib*' -print -quit)"
           ldd "$bin/linux-x64/native/libSDL3.so"
-      - name: Shader seeds on Linux (sdl3-shader-seed --verify; SDL3's and, since M23 A6, the native full tier's)
+      - name: Shader seeds on Linux (sdl3-shader-seed --verify; SDL3's and the native full tier's)
         run: dotnet run --project tools/sdl3-shader-seed -c Release -- --verify
       - name: Device self-test on SDL3 (lavapipe, validation)
         shell: bash
@@ -250,9 +250,9 @@ jobs:
           cd artifacts/sdl3
           timeout 300 ../../samples/Sandbox3D.Client/bin/Debug/net10.0/Sandbox3D.Client --backend sdl3 --device-selftest 2>&1 | tee selftest.log
           grep -q "Device self-test .*PASS" selftest.log
-          # M23 A4: the render graph through the portable adapter (compute split per dependent dispatch, no barriers).
+          # The render graph through the portable adapter (compute split per dependent dispatch, no barriers).
           grep -q "Render graph self-test on SDL3 .*Portable tier.*PASS" selftest.log
-          # M23 A5: the bindless heap and shader interface v2 through the adapter (8 heap units per draw, a heap kernel).
+          # The bindless heap and shader interface v2 through the adapter (8 heap units per draw, a heap kernel).
           grep -q "Bindless heap and shader interface v2 self-test on SDL3 .*Portable tier.*PASS" selftest.log
           grep -q "PASS kernel: a compute shader read a texture and wrote a buffer by heap index" selftest.log
       - name: Device self-test on native Vulkan (lavapipe, validation and synchronization validation)
@@ -268,17 +268,17 @@ jobs:
           fi
           grep -q "Native Vulkan device self-test .*PASS" native-selftest.log
           # The device self-test (draws, storage, MRT, 3D textures, readback) on the native device, through v2 twins of its
-          # programs since M23b B5c part 2 (the v1 shim is gone; its compute case is the graph and bindless self-tests').
+          # programs (the v1 shim is gone; its compute case is the graph and bindless self-tests').
           grep -q "Device self-test on Vulkan .*PASS" native-selftest.log
-          # M23 A4: contract v2 and the render graph at the full tier (derived barriers under synchronization validation).
+          # Contract v2 and the render graph at the full tier (derived barriers under synchronization validation).
           grep -q "Render graph self-test on Vulkan .*Full tier.*PASS" native-selftest.log
-          # M23 A5: the bindless heap (non-uniform indexing, update-after-bind, slot reuse after the timeline), push and frame
+          # The bindless heap (non-uniform indexing, update-after-bind, slot reuse after the timeline), push and frame
           # constants with reverse-Z, a heap kernel and a buffer device address, under synchronization validation.
           grep -q "Bindless heap and shader interface v2 self-test on Vulkan .*Full tier.*PASS" native-selftest.log
           grep -q "PASS stripes: one draw read 16 heap textures by non-uniform index" native-selftest.log
           grep -q "PASS heap reuse: slot" native-selftest.log
           grep -q "PASS device address: a kernel read a buffer through its address" native-selftest.log
-          # M23 A7: GPU-driven meshlets: task-shader culling through the payload (lavapipe has VK_EXT_mesh_shader) and a
+          # GPU-driven meshlets: task-shader culling through the payload (lavapipe has VK_EXT_mesh_shader) and a
           # draw count a kernel wrote, under validation and synchronization validation.
           grep -q "Meshlet self-test on Vulkan .*Full tier.*PASS" native-selftest.log
           grep -q "PASS mesh tasks: a task workgroup culled meshlet 2 of 4" native-selftest.log
@@ -290,7 +290,7 @@ jobs:
         shell: bash
         env:
           YETI_VK_SYNC_VALIDATION: "1"
-          # M23 A6: the frame runs as one render graph (graph barriers, under synchronization validation); log it at frame 10.
+          # The frame runs as one render graph (graph barriers, under synchronization validation); log it at frame 10.
           YETI_DEBUG_FRAME_GRAPH: "10"
         run: |
           mkdir -p artifacts/sdl3/native
@@ -310,7 +310,7 @@ jobs:
         run: |
           cd artifacts/sdl3
           YETI_DEBUG_FRAME_GRAPH=10 timeout 900 ../../samples/Sandbox3D.Client/bin/Debug/net10.0/Sandbox3D.Client --backend sdl3 --window 640x360 --smoke-frames 60 2>&1 | tee smoke.log
-          grep -q "Frame graph at frame 10 .*through the graph.*Portable tier" smoke.log # M23 A6: islands through the portable adapter
+          grep -q "Frame graph at frame 10 .*through the graph.*Portable tier" smoke.log # islands through the portable adapter
           test -f sandbox3d-smoke.png
       - name: No validation errors
         shell: bash
@@ -320,8 +320,8 @@ jobs:
             echo "::error::The Vulkan validation layers did not load."; exit 1
           fi
           # Errors (synchronization hazards included) fail on every backend. Warnings fail on the native backend only: it
-          # routes the layer's errors and warnings to its app log as "Vulkan Validation:" (M23 A7b). The SDL3 backend's
-          # known warnings (SDL_gpu's 3D-image barrier range; the zero G-buffer outputs M22 injects, D-076) stay allowed.
+          # routes the layer's errors and warnings to its app log as "Vulkan Validation:". The SDL3 backend's
+          # known warnings (SDL_gpu's 3D-image barrier range; the zero G-buffer outputs the engine injects) stay allowed.
           if grep -h "Validation Error\|SYNC-HAZARD" selftest.log native-selftest.log smoke.log native-smoke.log validation.log 2>/dev/null; then
             echo "::error::Vulkan validation errors (above)."; exit 1
           fi
@@ -340,7 +340,7 @@ jobs:
           test -n "$id"
           gh run download "$id" --repo "$GITHUB_REPOSITORY" -n sdl3-lavapipe -D artifacts/previous
           test -f artifacts/previous/sandbox3d-smoke.png && echo "found=true" >> "$GITHUB_OUTPUT"
-      # A deliberate look change (e.g. M22's PBR) is declared with the PR label `look-change`, or `[look-change]` in the
+      # A deliberate look change (e.g. a new lighting model) is declared with the PR label `look-change`, or `[look-change]` in the
       # pushed head commit's message (the merge commit on main): the comparison is skipped, and that run's capture becomes
       # the next reference once it is green on main.
       - name: Look change declared (comparison skipped)
@@ -357,15 +357,15 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-  # macOS (M21 MO2, D-075; docs/design/shipping-essentials.md 6.1), EXPERIMENTAL: no Mac is available to the team, so
+  # macOS (docs/design/shipping-essentials.md 6.1), EXPERIMENTAL: no Mac is available to the team, so
   # this job is what macOS has. It builds everything, runs the non-GUI tests (the SDL3 tests load the osx natives:
   # SDL3, glslang, SPIRV-Cross, raylib's audio and image decoding), translates every engine program to MSL and compiles
   # each file with Xcode's metal (the Metal toolchain is downloaded when this Xcode doesn't include it), and runs the
   # SDL3 device self-test on Metal when SDL can create a Metal device on the runner. Hosted Apple silicon runners are
   # VMs with a paravirtual GPU, so the self-test is best effort: "skipped" (a notice with SDL's reason) when there is
   # no Metal device, and a failure there doesn't fail the job until it proves stable. Nothing here sees a frame rendered:
-  # the goldens, Retina DPI, signing and notarization are human checks on a real Mac (MO4). The .app bundle, signing and
-  # notarization steps (MO3) join this job with Yeti.Build.
+  # the goldens, Retina DPI, signing and notarization are human checks on a real Mac. The .app bundle, signing and
+  # notarization steps join this job with Yeti.Build.
   macos:
     runs-on: macos-latest
     timeout-minutes: 50
@@ -420,7 +420,7 @@ jobs:
           retention-days: 14
       - name: Headless server smoke test
         run: dotnet run -c Release --no-build --project samples/Bounce.Server -- --ticks 120
-      # M21 MO3: a yeti-3d game (engine source) published as an ad-hoc signed .app: layout, Info.plist, codesign.
+      # A yeti-3d game (engine source) published as an ad-hoc signed .app: layout, Info.plist, codesign.
       - name: App bundle (yeti-3d template, osx-arm64, ad-hoc signed)
         run: |
           set -e

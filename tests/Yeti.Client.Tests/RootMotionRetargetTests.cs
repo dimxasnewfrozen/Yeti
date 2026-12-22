@@ -7,7 +7,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M18 animation building blocks, without a GPU (managed clips): root motion extracted from plain clips, crossfades,
+/// Animation building blocks, without a GPU (managed clips): root motion extracted from plain clips, crossfades,
 /// graphs and blend trees (taken out of the pose, frame-rate independent, consumed per fixed step), retargeting between
 /// two differently named and proportioned humanoid rigs, one-shot additive hit reactions, bones driven by bodies
 /// (<see cref="SkeletonPoses"/>), and animation events opening hitbox windows at the same ticks as a server's timing data.

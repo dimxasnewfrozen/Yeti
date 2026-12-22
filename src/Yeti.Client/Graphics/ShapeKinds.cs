@@ -6,6 +6,7 @@ namespace Yeti.Graphics;
 /// <summary>Gathers and draws <see cref="CircleShape"/>s.</summary>
 internal sealed class CircleKind : RenderableKind<CircleKind.Item>
 {
+    /// <summary>A circle to draw.</summary>
     internal struct Item
     {
         public Vector2 Center;
@@ -66,6 +67,7 @@ internal sealed class CircleKind : RenderableKind<CircleKind.Item>
 /// <summary>Gathers and draws <see cref="RectShape"/>s (rotated and scaled by the transform).</summary>
 internal sealed class RectKind : RenderableKind<RectKind.Item>
 {
+    /// <summary>A rectangle to draw.</summary>
     internal struct Item
     {
         public Rect Rect;

@@ -27,7 +27,7 @@ namespace Yeti.Net;
 /// <see cref="INetTransportListener.OnDisconnected"/> with <see cref="DisconnectCause.Rejected"/> and the reason text.
 /// </para>
 /// <para>
-/// <b>Security (D-024).</b> Connect tokens are checked by the engine whatever the transport. Session traffic is
+/// <b>Security.</b> Connect tokens are checked by the engine whatever the transport. Session traffic is
 /// protected in one of two ways. A transport whose <see cref="SecuresSessions"/> is true gets the session keys (in
 /// <see cref="TryConnect"/> and <see cref="NetConnectResponse.Keys"/>) and must encrypt and authenticate every packet
 /// of that session itself, as <see cref="UdpTransport"/> does. Otherwise the engine seals every message it sends
@@ -215,7 +215,7 @@ public readonly struct NetConnectResponse
     /// <summary>Reject the connection; the client gets <paramref name="reason"/>.</summary>
     /// <param name="reason">The reason the client sees.</param>
     /// <param name="leaveNoTrace">The transport should keep no per-connection state at all for the rejection (a
-    /// server with connect tokens, D-024), even if the reason then arrives less reliably.</param>
+    /// server with connect tokens), even if the reason then arrives less reliably.</param>
     public static NetConnectResponse Reject(string reason, bool leaveNoTrace = false) => new(false, reason, null, leaveNoTrace);
 
     /// <summary>Whether the connection is accepted.</summary>
@@ -232,7 +232,7 @@ public readonly struct NetConnectResponse
 }
 
 /// <summary>
-/// The two 32-byte ChaCha20-Poly1305 keys of one connect-token session (D-024), derived for one server address. A
+/// The two 32-byte ChaCha20-Poly1305 keys of one connect-token session, derived for one server address. A
 /// transport whose <see cref="INetTransport.SecuresSessions"/> is true encrypts what this side sends with its send
 /// key and opens what it receives with the other. Never log them.
 /// </summary>

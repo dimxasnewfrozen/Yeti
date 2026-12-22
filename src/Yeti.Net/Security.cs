@@ -172,7 +172,7 @@ public readonly struct NetUser
 }
 
 /// <summary>
-/// A connect token (D-024): issued by a login service with <see cref="ConnectTokenIssuer"/>, handed to the client over
+/// A connect token: issued by a login service with <see cref="ConnectTokenIssuer"/>, handed to the client over
 /// HTTPS, and passed to <see cref="NetClient.Connect(ConnectToken)"/>.
 /// </summary>
 /// <remarks>
@@ -335,7 +335,7 @@ internal readonly record struct TokenHeader(byte Version, ulong GameHash, long C
 }
 
 /// <summary>
-/// Issues connect tokens (D-024). For login services: it uses only the BCL (ChaCha20-Poly1305 from
+/// Issues connect tokens. For login services: it uses only the BCL (ChaCha20-Poly1305 from
 /// System.Security.Cryptography), no transport, and is safe to call from concurrent requests.
 /// </summary>
 public sealed class ConnectTokenIssuer
@@ -448,13 +448,13 @@ public sealed class ConnectTokenIssuer
 internal sealed record TokenGrant(ulong TokenId, ulong UserId, byte[] UserData, byte[] ClientToServerKey, byte[] ServerToClientKey, long Expires);
 
 /// <summary>
-/// Per-server session keys (D-024). A token's keys are never used directly: each side derives the keys of one
+/// Per-server session keys. A token's keys are never used directly: each side derives the keys of one
 /// session with HKDF-SHA256, the token key as input and <c>"yeti-net v1" + direction + server address</c> as info,
 /// the address being the token address the client connects to, canonicalized (trimmed, ASCII lower case). A token
 /// accepted by two servers (whose replay caches are separate) therefore never seals two sessions under one key, so
 /// sequence numbers restarting at 0 never reuse a nonce. At accept time the server then mixes in a random salt of
 /// its own (<see cref="Salt"/>), sent to the client in the clear, so a restarted server never reuses a session's keys
-/// either (D-024's known limit, fixed in M15).
+/// either.
 /// </summary>
 internal static class SessionKeys
 {
@@ -692,6 +692,7 @@ internal sealed class ReplayCache(int capacity)
     }
 }
 
+/// <summary>The hash that ties a token to one game and protocol version.</summary>
 internal static class TokenCrypto
 {
     /// <summary>FNV-1a 64 over the UTF-8 game id, a zero byte and the protocol version: binds a token to one game build.</summary>
@@ -705,6 +706,7 @@ internal static class TokenCrypto
     }
 }
 
+/// <summary>Checks that the OS has the cipher secure sessions need.</summary>
 internal static class Crypto
 {
     public static void EnsureSupported()

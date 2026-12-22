@@ -1,6 +1,6 @@
 <Project>
   <!--
-    Yeti.Build publish pipeline (M13, D-048). Build time only. docs/PUBLISHING.md documents every setting.
+    Yeti.Build publish pipeline. Build time only. docs/PUBLISHING.md documents every setting.
 
     In every project that imports it, a `dotnet publish`:
       - packs the published assets/ folder into one zip (-p:YetiAssetPack=zip), which the runtime then reads
@@ -51,12 +51,12 @@
     <YetiDockerUid Condition="'$(YetiDockerUid)' == ''">1654</YetiDockerUid>
     <YetiDockerfileTemplate Condition="'$(YetiDockerfileTemplate)' == ''">$(MSBuildThisFileDirectory)Dockerfile.server</YetiDockerfileTemplate>
     <YetiDockerfile Condition="'$(YetiDockerfile)' == '' and '$(YetiHeadless)' == 'true' and $(RuntimeIdentifier.StartsWith('linux'))">true</YetiDockerfile>
-    <!-- Crash reports and runtime dumps in the generated Dockerfile: YETI_CRASH_DIR and the DOTNET_DbgMiniDump* variables, /data/crashes (D-075). -->
+    <!-- Crash reports and runtime dumps in the generated Dockerfile: YETI_CRASH_DIR and the DOTNET_DbgMiniDump* variables, /data/crashes. -->
     <YetiServerCrashDumps Condition="'$(YetiServerCrashDumps)' == ''">true</YetiServerCrashDumps>
   </PropertyGroup>
 
   <!--
-    Asset import at publish (M21 CT3, D-075, docs/design/shipping-essentials.md 3.3): YetiImportAssets runs yeti-import
+    Asset import at publish (docs/design/shipping-essentials.md 3.3): YetiImportAssets runs yeti-import
     over the published assets/ folder before it is packed. Textures become BC-compressed KTX2 and FBX models GLB; each
     product replaces its source, and assets/.yeti/imports.json redirects the source's key to it. The tool comes from the
     Yeti.Import package (its build/Yeti.Import.props sets YetiImportTool), or, with engine source, is built from
@@ -303,7 +303,7 @@
   </Target>
 
   <!--
-    Steam (M21 ST2, D-075's exception): Valve's steam_api library is proprietary, so Yeti never ships it. A Steam game
+    Steam: Valve's steam_api library is proprietary, so Yeti never ships it. A Steam game
     names its own Steamworks SDK (-p:YetiSteamSdk=C:/sdks/steamworks, or a property in the project), and each publish
     copies the library for its RID from <sdk>/redistributable_bin into the publish output only: never into bin/, the
     repo, a package or a CI artifact. YetiSteamSdk may name the SDK folder, its sdk/ subfolder or redistributable_bin.
@@ -380,7 +380,7 @@
   </Target>
 
   <!--
-    macOS app bundle (M21 MO3, D-075, docs/design/shipping-essentials.md 6.1). A publish for osx-arm64 or osx-x64 becomes
+    macOS app bundle (docs/design/shipping-essentials.md 6.1). A publish for osx-arm64 or osx-x64 becomes
     <PublishDir>/<YetiMacBundleName>.app:
       Contents/Info.plist   from the properties below      Contents/PkgInfo
       Contents/MacOS/       the apphost, managed assemblies and every native library (codesign seals it as code)

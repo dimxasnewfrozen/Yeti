@@ -58,6 +58,13 @@ internal sealed class RenderQueue
         Count++;
     }
 
+    /// <summary>Draw order: key, then gather order. A cached delegate, so sorting with it allocates nothing.</summary>
+    public static readonly Comparison<RenderItem> Order = static (x, y) =>
+    {
+        var c = x.SortKey.CompareTo(y.SortKey);
+        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
+    };
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static ulong MakeSortKey(int layer, float order, uint batch)
     {
@@ -65,16 +72,6 @@ internal sealed class RenderQueue
         var bits = BitConverter.SingleToUInt32Bits(float.IsNaN(order) ? 0f : order + 0f);
         bits = (bits & 0x80000000u) != 0 ? ~bits : bits | 0x80000000u;
         return ((ulong)(uint)layer << 59) | ((ulong)bits << 27) | (batch & 0x7FFFFFFu);
-    }
-}
-
-/// <summary>Sorts by key, then by gather order. A struct comparer, so sorting neither boxes nor allocates.</summary>
-internal readonly struct RenderItemComparer : IComparer<RenderItem>
-{
-    public int Compare(RenderItem x, RenderItem y)
-    {
-        var c = x.SortKey.CompareTo(y.SortKey);
-        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
     }
 }
 
@@ -194,7 +191,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
     protected override void OnUpdate()
     {
         renderer3D?.Shader.Stats.Reset();
-        profiling?.BeginFrame(); // M18 phase B: pass timings while the frame profiler is on
+        profiling?.BeginFrame(); // pass timings while the frame profiler is on
         try
         {
             RenderCameras();
@@ -214,7 +211,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         post.BeginFrame();
 
         var viewCount = cameras.Collect(ref _views);
-        BeginMotion(viewCount); // M22 S4: before the 3D kinds gather, so they remember last frame's transforms only when needed
+        BeginMotion(viewCount); // before the 3D kinds gather, so they remember last frame's transforms only when needed
         renderer3D?.EvictContactDepth();
         var gathered3D = false;
         var cleared = 0;
@@ -231,8 +228,8 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                     renderer3D.Gather();
                     gathered3D = true;
                     UploadMotion();
-                    renderer3D.UpdateRayTracing(); // M23b B1: the acceleration structures, once for the world, before any camera
-                    renderer3D.PrepareEnvironment(_views.AsSpan(0, viewCount), draw); // M22 S2: the IBL and probe bakes, before any camera
+                    renderer3D.UpdateRayTracing(); // the acceleration structures, once for the world, before any camera
+                    renderer3D.PrepareEnvironment(_views.AsSpan(0, viewCount), draw); // the IBL and probe bakes, before any camera
                 }
                 profiling?.Begin(RenderPassTiming.Shadows);
                 renderer3D.RenderShadows(view); // its own atlas passes: before the camera's
@@ -240,7 +237,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             }
 
             // The output: the window, or the camera's target, cleared on its first use this frame by the first pass
-            // drawn on it (M19 S8: a load operation, not a pass of its own).
+            // drawn on it (a load operation, not a pass of its own).
             RenderSurface output;
             Color? firstClear = null;
             if (view.HasTarget)
@@ -263,12 +260,12 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             var processed = view.Entity.IsAlive && view.Entity.TryGet(out settings) && post.IsActive(settings, view.Is3D);
             if (!processed && view.Is3D && !view.HasTarget && renderer3D!.NeedsSceneDepth && post.Available)
             {
-                // M18: decals read the scene depth, which the window's framebuffer can't give: draw through the buffer
+                // Decals read the scene depth, which the window's framebuffer can't give: draw through the buffer
                 // with every effect off (Decals.WindowCamerasUsePostBuffer, on by default, turns this off).
                 settings = new PostProcess();
                 processed = true;
             }
-            var drawn = view; // M22 S4: jittered by temporal anti-aliasing (the shadows above and the screen stages keep the camera's own)
+            var drawn = view; // jittered by temporal anti-aliasing (the shadows above and the screen stages keep the camera's own)
             if (processed && post.Begin(output, view.ClearColor ?? background, settings, ref drawn, out var scene, out var temporal))
             {
                 DrawAny(drawn, scene, temporal); // its first pass clears the scene buffer
@@ -277,8 +274,8 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                 post.End(settings, output.WithClear(firstClear), drawn);
                 profiling?.End(RenderPassTiming.Post);
                 if (pipeline.HasPasses(RenderStage.AfterPostProcess)) ScreenStage(RenderStage.AfterPostProcess, view, output);
-                if (view.Is3D) renderer3D!.DrawRayTracingDebug(view, output, _batch); // M23b B1: YETI_DEBUG_RT_VIEW
-                if (view.Is3D) renderer3D!.DrawVariableRateDebug(view, output, _batch); // M23b B4: YETI_DEBUG_VRS_VIEW
+                if (view.Is3D) renderer3D!.DrawRayTracingDebug(view, output, _batch); // YETI_DEBUG_RT_VIEW
+                if (view.Is3D) renderer3D!.DrawVariableRateDebug(view, output, _batch); // YETI_DEBUG_VRS_VIEW
                 continue;
             }
             DrawAny(view, output.WithClear(firstClear));
@@ -298,7 +295,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
     }
 
     /// <summary>
-    /// M22 S4: starts the motion vectors' frame, active when some 3D camera runs temporal anti-aliasing or screen-space
+    /// Starts the motion vectors' frame, active when some 3D camera runs temporal anti-aliasing or screen-space
     /// reflections (otherwise the kinds skip their per-entity history: no cost while both are off).
     /// </summary>
     private void BeginMotion(int viewCount)
@@ -320,7 +317,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         }
     }
 
-    /// <summary>M22 S4: after the 3D gather (which adds the moved draws' last matrices), uploads the frame's motion data, outside any pass.</summary>
+    /// <summary>After the 3D gather (which adds the moved draws' last matrices), uploads the frame's motion data, outside any pass.</summary>
     private void UploadMotion()
     {
         if (post.Motion is { Active: true } motion && GpuInterop.HasDevice && GpuInterop.Commands(GpuInterop.Device) is { } cmd)
@@ -331,7 +328,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
     private void ScreenStage(RenderStage stage, in CameraView view, in RenderSurface surface)
     {
         if (!pipeline.HasPasses(stage)) return;
-        // One 2D section on the surface (M19 S6: Batch2D on the device), clipped to the camera's viewport.
+        // One 2D section on the surface (Batch2D on the device), clipped to the camera's viewport.
         _batch.Begin(Batch2D.ForSurface(surface));
         if (!view.FullWindow) _batch.SetScissor(surface.GlRect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight));
         var pass = pipeline.Pass;
@@ -349,7 +346,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
 
     private void DrawView(in CameraView view, in RenderSurface surface)
     {
-        // The camera's 2D section (M19 S6): raylib's BeginScissorMode, clear rectangle and BeginMode2D, on Batch2D.
+        // The camera's 2D section: raylib's BeginScissorMode, clear rectangle and BeginMode2D, on Batch2D.
         _batch.Begin(Batch2D.ForSurface(surface));
         if (!view.FullWindow) _batch.SetScissor(surface.GlRect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight));
         if (view.ClearColor is { } clear)
@@ -392,7 +389,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         // Sort and draw runs of the same kind.
         var context = new RenderContext(min, max, App.Time.Elapsed);
         var visible = _visible.AsSpan(0, count);
-        visible.Sort(new RenderItemComparer());
+        visible.Sort(RenderQueue.Order);
         var start = 0;
         for (var i = 1; i <= count; i++)
         {

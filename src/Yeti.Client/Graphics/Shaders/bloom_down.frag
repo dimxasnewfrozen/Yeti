@@ -2,12 +2,12 @@
 #include "yeti_brdf.glsl"
 
 // Yeti bloom: 13-tap downsample (Jimenez 2014). With prefilter on (the first pass), keeps only what is brighter than
-// the threshold, with a soft knee, and tames single very bright pixels (Karis average). With decode on (M22: the first
+// the threshold, with a soft knee, and tames single very bright pixels (Karis average). With decode on (the first
 // pass of a camera whose post stack works in linear light), the scene's display values are decoded to linear first.
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (BatchInterface2)
 #else
 uniform sampler2D texture0;
 uniform vec2 texelSize;     // of the source

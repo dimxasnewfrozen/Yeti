@@ -3,7 +3,7 @@ using SDL3;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M23 A4 (D-077; docs/design/native-vulkan.md D3): the render graph on SDL_gpu through the generic portable adapter:
+/// docs/design/native-vulkan.md D3: the render graph on SDL_gpu through the generic portable adapter:
 /// the graph self-test (transients, clear folding into load operations, culling, islands, depth conventions, dependent
 /// dispatches split into one SDL compute pass each, no barriers, no timestamps) on a real SDL3 device. Skipped where SDL
 /// can't create one.

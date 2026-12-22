@@ -16,10 +16,10 @@ internal static class Icons
         Sun = "\uf185", Light = "\uf0eb", Fire = "\uf06d", Clock = "\uf017", Cloud = "\uf0c2", Settings = "\uf1de",
         Mountain = "\uf6fc", Tree = "\uf1bb", Sound = "\uf028", Music = "\uf001", Ear = "\uf025",
         Camera = "\uf03d", Image = "\uf03e", Text = "\uf031", Interface = "\uf2d0", Map = "\uf279", Grid = "\uf84c",
-        Person = "\uf183", Animation = "\uf70c", Brain = "\uf5dc", Eye = "\uf06e", Route = "\uf4d7", Script = "\uf121",
+        Person = "\uf183", Animation = "\uf70c", Eye = "\uf06e", Route = "\uf4d7", Script = "\uf121",
         Physics = "\uf5cd", Shape = "\uf5ee", Joint = "\uf0c1", Combat = "\uf05b", Hand = "\uf256", Effect = "\ue2ca",
         Mirror = "\uf042", Trail = "\uf773", Transform = "\uf0b2", Data = "\uf1c0", Code = "\uf1c9", Font = "\uf031",
-        Tag = "\uf02b", Network = "\uf6ff", Streaming = "\uf0ac";
+        Network = "\uf6ff", Streaming = "\uf0ac";
 
     /// <summary>The icons the title font has too, at <see cref="EditorTheme.LargeIconSize"/>: those of asset tiles and the hub.</summary>
     public const string Large = Folder + File + Scene + Prefab + Data + Image + Map + Entity + Music + Font + Code + Mountain + Route + Tree;

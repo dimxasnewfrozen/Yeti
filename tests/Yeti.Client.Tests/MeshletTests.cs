@@ -7,7 +7,7 @@ using Yeti.Tests.Shared;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M23 A7 (D-077): the CPU side of GPU-driven meshlets, with no GPU. The load-time builder covers every triangle once
+/// The CPU side of GPU-driven meshlets, with no GPU. The load-time builder covers every triangle once
 /// with its winding, within the mesh shader's limits, with bounds that contain the vertices and cones that are
 /// conservative; the meshlet buffer's layout is what yeti_meshlet.glsl reads; the culling reference never culls a meshlet
 /// that has a vertex inside the frustum or a triangle facing the camera; and meshlets are only made where a device draws
@@ -268,7 +268,7 @@ public class MeshletTests
         var device = new RecordingDevice(); // a v1 device: the portable tier
         Assert.False(GpuInterop.MeshletsSupported(device));
         var settings = new MeshletRendering();
-        Assert.Equal(MeshletRenderingMode.Off, settings.Mode); // opt-in (D-077 A7; B0 reports the numbers, the human decides)
+        Assert.Equal(MeshletRenderingMode.Off, settings.Mode); // opt-in
         Assert.Equal(256, settings.MinTriangles);
         Assert.True(settings.OcclusionCulling);
         Assert.Equal((10f, 45f), (settings.CutDistance, settings.CutAngle));
@@ -282,7 +282,7 @@ public class MeshletTests
     [Fact]
     public void Build_while_off_makes_meshlets_without_drawing_them()
     {
-        // M23b B6: uploads make the buffers and variants, draws keep the classic path until Mode turns on (a live toggle).
+        // Uploads make the buffers and variants, draws keep the classic path until Mode turns on (a live toggle).
         var settings = new MeshletRendering();
         Assert.False(settings.BuildWhileOff);
         Assert.False(settings.Builds);

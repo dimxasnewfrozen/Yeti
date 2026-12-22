@@ -2,7 +2,7 @@ using Yeti.Graphics;
 
 namespace Yeti.Client.Tests;
 
-/// <summary>M23b B6 (D-077 D9): the graph's pass timings over a window of frames, and the A/B probe's GPU-time mode, with fake timings.</summary>
+/// <summary>The graph's pass timings over a window of frames, and the A/B probe's GPU-time mode, with fake timings.</summary>
 public class GpuPassTimingsTests
 {
     private static readonly string[] Fog = ["fog *"];

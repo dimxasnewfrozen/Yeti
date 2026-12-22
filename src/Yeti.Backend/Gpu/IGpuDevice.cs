@@ -1,7 +1,7 @@
 namespace Yeti.Backend;
 
 /// <summary>
-/// The low-level GPU device, shaped like SDL3 GPU (docs/design/backend-abstraction.md 2.3, D-073): handles with
+/// The low-level GPU device, shaped like SDL3 GPU (docs/design/backend-abstraction.md 2.3): handles with
 /// generations, immutable pipelines cached by value, explicit render passes, one uniform block per program pushed per
 /// draw, a per-frame transient ring, uploads only outside passes, asynchronous readback and timestamps.
 /// </summary>
@@ -59,7 +59,7 @@ internal interface IGpuDevice : IDisposable
     GpuTexture CreateTexture(in TextureDesc desc);
 
     /// <summary>
-    /// Whether textures of <paramref name="format"/> can be created and sampled (M21 CT1). Every uncompressed format is;
+    /// Whether textures of <paramref name="format"/> can be created and sampled. Every uncompressed format is;
     /// block-compressed ones depend on the GPU: GL 3.3 has BC4/BC5 in core, BC7 with <c>ARB_texture_compression_bptc</c>
     /// and BC1 with <c>EXT_texture_compression_s3tc</c>; SDL3 asks <c>SDL_GPUTextureSupportsFormat</c>. Where it is
     /// false, loaders decode the blocks on the CPU instead (RGBA8).
@@ -76,7 +76,7 @@ internal interface IGpuDevice : IDisposable
     GpuPipeline GetPipeline(in PipelineDesc desc);
 
     /// <summary>
-    /// Compiles a compute shader (M22, D-076; <see cref="ComputeShaderDesc"/>); on failure the result has no shader and
+    /// Compiles a compute shader (<see cref="ComputeShaderDesc"/>); on failure the result has no shader and
     /// carries the log. Its reflection gives the uniform block, samplers, storage slots and
     /// <see cref="ShaderReflection.WorkgroupSize"/>. <see cref="Destroy(GpuShader)"/> frees it with its pipelines.
     /// </summary>
@@ -88,7 +88,7 @@ internal interface IGpuDevice : IDisposable
     GpuComputePipeline GetComputePipeline(in ComputePipelineDesc desc);
 
     /// <summary>
-    /// Tests only (D-076: no readback in the frame): waits for the GPU to finish everything submitted, then copies
+    /// Tests only (no readback in the frame): waits for the GPU to finish everything submitted, then copies
     /// <paramref name="size"/> bytes of <paramref name="buffer"/> from <paramref name="offset"/>. Outside a frame only.
     /// The recording device returns zeros.
     /// </summary>
@@ -218,7 +218,7 @@ internal interface ICommandList
     /// Clears a rectangle of the pass's targets: colour when <paramref name="color"/> is given, depth when
     /// <paramref name="depth"/> is. The pass's other state (pipeline, scissor) is unaffected. GL: scissored
     /// <c>glClear</c>; SDL3: a clear-quad pipeline. Only the first colour attachment takes <paramref name="color"/>;
-    /// further ones (M22 S4: a camera's motion-vector and surface targets) are cleared to transparent black.
+    /// further ones (a camera's motion-vector and surface targets) are cleared to transparent black.
     /// </summary>
     void ClearRect(in RectI rect, Color? color, float? depth);
 
@@ -246,7 +246,7 @@ internal interface ICommandList
     /// <summary>
     /// Draws <paramref name="drawCount"/> non-indexed draws whose arguments are in <paramref name="args"/>
     /// (<see cref="IndirectArgs.DrawBytes"/> each, consecutive, at a multiple of 4; a buffer with
-    /// <see cref="BufferUsage.Indirect"/>, not a transient slice), typically written by a compute pass (M22), or by
+    /// <see cref="BufferUsage.Indirect"/>, not a transient slice), typically written by a compute pass, or by
     /// <see cref="UpdateBuffer"/>. The count comes from the CPU: SDL_gpu has no draw count from a buffer. Needs
     /// <see cref="GpuCaps.IndirectDraws"/>. A buffer that holds arguments should hold nothing a draw reads otherwise
     /// (SDL synchronizes a written buffer for one use; see <see cref="BufferUsage.Indirect"/>).
@@ -257,14 +257,14 @@ internal interface ICommandList
     void DrawIndexedIndirect(BufferSlice args, int drawCount = 1);
 
     /// <summary>
-    /// Binds storage buffers and textures read-only to logical storage slots (M22; <see cref="StorageBinding"/>), for
+    /// Binds storage buffers and textures read-only to logical storage slots (<see cref="StorageBinding"/>), for
     /// the next draws (any stage reads them with <c>readonly</c> declarations) or dispatches. Inside a render or compute
     /// pass, like <see cref="BindTextures"/>. A resource the current compute pass writes can't also be bound here.
     /// </summary>
     void BindStorage(ReadOnlySpan<StorageBinding> storage);
 
     /// <summary>
-    /// Begins a compute pass (M22, D-076): no render pass may be open. SDL_gpu declares a compute pass's written
+    /// Begins a compute pass: no render pass may be open. SDL_gpu declares a compute pass's written
     /// resources up front, so <paramref name="writes"/> lists every storage buffer and texture (mip level) its dispatches
     /// write, at the slots the compute shaders declare them; each needs the <c>Storage</c> usage. Inside it:
     /// <see cref="BindComputePipeline"/>, <see cref="BindTextures"/>, <see cref="BindStorage"/>, <see cref="PushUniforms"/>
@@ -293,7 +293,7 @@ internal interface ICommandList
     /// <summary>
     /// Records a GPU timestamp under <paramref name="query"/>; results arrive in <see cref="IGpuDevice.CompletedTimestamps"/>
     /// a few frames later (the latest completed frame's, kept until a newer one is in). Allowed inside and outside passes;
-    /// a no-op without <see cref="GpuCaps.TimestampQueries"/>. GL (M19 S9): it takes nothing from raylib, only submits
+    /// a no-op without <see cref="GpuCaps.TimestampQueries"/>. GL: it takes nothing from raylib, only submits
     /// raylib's batch first.
     /// </summary>
     void Timestamp(int query);

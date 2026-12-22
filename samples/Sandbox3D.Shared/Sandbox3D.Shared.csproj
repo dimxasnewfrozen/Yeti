@@ -3,18 +3,18 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
     <ProjectReference Include="../../src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
-    <!-- M17: navigation and its physics bridge (both headless). -->
+    <!-- Navigation and its physics bridge (both headless). -->
     <ProjectReference Include="../../src/Yeti.Navigation/Yeti.Navigation.csproj" />
     <ProjectReference Include="../../src/Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Prefabs: client and server load the same files (the server skips the render components). -->
     <None Include="assets/*.scene.json" CopyToOutputDirectory="PreserveNewest" />
-    <!-- M17: the pre-baked navmesh for the prebaked-navmesh flag, written by the server's save-navmesh flag. -->
+    <!-- The pre-baked navmesh for the prebaked-navmesh flag, written by the server's save-navmesh flag. -->
     <None Include="assets/*.navmesh" CopyToOutputDirectory="PreserveNewest" />
-    <!-- M18: the terrain for the terrain flag, written by the server's save-terrain flag. -->
+    <!-- The terrain for the terrain flag, written by the server's save-terrain flag. -->
     <None Include="assets/*.terrain" CopyToOutputDirectory="PreserveNewest" />
-    <!-- M18: the streamed world's layout (its cells are streamcell.scene.json). -->
+    <!-- The streamed world's layout (its cells are streamcell.scene.json). -->
     <None Include="assets/*.streaming.data.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
