@@ -475,8 +475,12 @@ A developer should be able to build most of a game by configuring it in the edit
 - [ ] **3b. Ready-made behaviours,** in a new optional package, `Yeti.Gameplay` (rule 10: Core stays neutral): player mover, follow camera, health and damage, pickups, doors, spawners, patrol and chase. An input panel for actions and bindings, saved as an asset.
 - [ ] **4. Event lists:** "when this happens, do that" on an object (triggers, UI, health, pickups), picked from menus; scripts can add their own events and actions. No node-graph visual scripting.
 - [ ] **5. Paths and curves** drawn in the viewport and the inspector: patrol routes, doors and platforms, fades.
-- [ ] **6. The proof:** a small third-person game with a menu, enemies, pickups and a win screen, made with no code. Whatever forces code is the next gap to close. It ships as a sample.
-- [ ] **7. The tutorial (the human, 2026-12-22):** a docs guide that builds that game step by step from the empty `yeti-3d` template, with a picture per stage, ending with "now override it in code": change a value from a script, replace the jump, and swap a behaviour for your own.
+- [ ] **6. The proof: Forest, rebuilt mostly without code (the human, 2026-12-22).** The Forest sample becomes the demo project for this milestone instead of a new sample. Its level, player, camera, enemies, combat, pickups, quest, dialogue, menus, HUD, day cycle, look and saves are configured in the editor with the tools above. Code stays only where a real game would want it, each piece small and explained. Whatever else forces code is the next gap to close.
+  - Its art made in code (trees, rocks, hut) becomes asset files; the level generator goes.
+  - Its existing 13-step playthrough (`--smoke-flow`) must still pass, finding things by component instead of by coordinates.
+  - The headless server and co-op keep working.
+  - Record its lines of game code before and after (today about 3,700 with tests' tools).
+- [ ] **7. The guide: "Build Forest, step by step" (the human, 2026-12-22):** from the empty `yeti-3d` template to the finished game, in chapters that each end with something playable, with pictures and a downloadable starting point per chapter. It ends with "now override it in code": change a value from a script, replace the jump, and swap a behaviour for your own.
 
 ## M26: Ready to ship (queued by the human, 2026-12-22)
 - [ ] **Game icon** for the executable and window, set in the project settings.
@@ -487,17 +491,6 @@ A developer should be able to build most of a game by configuring it in the edit
 - [ ] **Third-party packages in the Packages panel:** search NuGet for packages that declare Yeti support, showing author, licence, version and compatibility. Installing one runs its code, so it needs explicit consent. Also: publish Yeti's own packages, which this depends on.
 - [ ] **Guide:** "Ship your game" (store-neutral). The Steam steps go in the add-on's own docs.
 - Not planned: lobbies and Workshop, until a game needs them.
-
-## After M24: Forest, built the way a studio would (queued 2026-12-21, the human; moved after M24, whose demo is built the same way)
-Rework the Forest sample so it models a real team's workflow on Yeti. Engineers write systems and components with tunable fields; designers build the level and tune the game in the editor. Code finds things by what they are (components), never by coordinates. Sample only, no engine features (editor friction is recorded as feedback).
-- [ ] Positions (hut, campfire, NPC, gear, player spawn) placed in `forest.scene.json`; code finds them through components (`PlayerSpawn`, `QuestGiver`, `QuestItem`).
-- [ ] Patrol routes as waypoint entities in the level, referenced by the enemy's `Patrol` component, replacing `ForestLayout.PatrolRoutes`.
-- [ ] Player and combat tuning (run/walk speed, jump, punch timing, respawn, damage, scales) as prefab component fields edited in the Inspector, or a small data asset.
-- [ ] Quest definition (flags, item ids, reward) as a data asset.
-- [ ] Lighting, fog, shadows, sky, camera and post in the scene (scene settings and a camera entity) instead of `Visuals.cs` / `CameraControl.cs`.
-- [ ] Dirt paths and the clearing painted on the terrain. The terrain/forest generators become a "regenerate" tool that bakes into assets, not game code.
-- [ ] Smoke flow drives the game by components, not coordinates.
-- [ ] README: "how a team works on this" (engineer vs designer roles, the edit, play, tweak, commit loop).
 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.

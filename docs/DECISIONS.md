@@ -1571,7 +1571,7 @@ The human wants most of a game built by configuring it in the editor, with code 
 - **`Yeti.Gameplay` is a new optional package** (approved) for ready-made behaviours. Core and the client stay free of game policy (rule 10); a game that doesn't reference the package gets none of it.
 - **Every behaviour is an ordinary component** with its own system. A game can change its values, replace one part, or disable it and write its own.
 - **Event lists instead of visual scripting:** simple cause and effect is configured; anything beyond that is C#.
-- **The measure is a small third-person game made with no code,** shipped as a sample with a step-by-step guide.
+- **The measure is the Forest sample, rebuilt mostly without code** (the human, 2026-12-22), with a step-by-step guide that builds it from an empty project. It replaces both the planned new sample and the separate Forest rework.
 - **Packages are added from the editor (the human, 2026-12-22).** Yeti's own optional packages come first (M25), because `Yeti.Gameplay` must be addable without code. They stay ordinary references plus plugins, so code can do the same. Third-party packages use NuGet rather than a store of our own (M26), with consent before their code runs.
 - **Store integrations are add-ons, not engine parts (the human, 2026-12-22).** `Yeti.Steam` leaves the engine in M26, once packages can hook into publishing. Core keeps only the store-neutral interfaces. This will supersede D-075's place for Steam in the engine repository; its rules about Valve's files still hold.
 
