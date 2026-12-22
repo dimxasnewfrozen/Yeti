@@ -1540,3 +1540,9 @@ The human's choices when M24 started:
   - `ScatterPrototype.ShadowDistance` (0 = cast as far as drawn) and `ScatterPrototype.ForModel(model, detail, draw, shadow)`.
   - Wildwood: 16.6 → 13.5 ms per frame with the new distances.
   - raylib keeps its own animation sampling (frozen backend).
+- **A6 temporal upscaling (2026-12-22):**
+  - `TemporalAntiAliasing.RenderScale` per camera (0 follows quality), `RenderQuality`/`QualityTier.RenderScale`, and the player's `GraphicsSettings.RenderScale`, which wins over the tier. Every default is 1 (native). Presets: 0.77, 0.67, 0.5.
+  - Scene, occlusion and reflections run at render size; TAA resolves to output size; exposure, DoF, bloom, the composite, user effects and all 2D run at output size.
+  - Native Vulkan and SDL3. GL has no TAA, so it renders at native size.
+  - At 0.67, 1600×900: a still frame keeps 82–84 % of native sharpness, a panned one 68 %; the GPU frame is 19–32 % shorter.
+  - Open: the cut-out dither is fixed to render pixels, so near foliage keeps stair-steps.
