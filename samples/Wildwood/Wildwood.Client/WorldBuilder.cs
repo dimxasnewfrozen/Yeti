@@ -120,7 +120,7 @@ internal static class WorldBuilder
                 Wind = new Vector3(0.5f, 0.04f, 0.3f), Shadows = true,
             },
             HazeColor = new Color(168, 188, 208), HazeStart = 140f, HazeEnd = 700f, // aerial perspective only far off
-            Shadows = new ShadowSettings { Enabled = true, Distance = 60f, Cascades = 3, Resolution = 2048, Strength = 1f, Softness = 2, CascadeSplitLambda = 0.75f, CascadeBlend = 0.1f, DepthBias = 0.0005f, NormalBias = 0.02f },
+            Shadows = new ShadowSettings { Enabled = true, Distance = 60f, Cascades = 3, Resolution = 2048, Strength = 1f, Softness = 2, CascadeSplitLambda = 0.75f, CascadeBlend = 0.1f, DepthBias = 1f, NormalBias = 1.5f },
             ContactShadows = new ContactShadows { Steps = 8 }, // no visible difference from 12 in the ferns
             TerrainLodDistance = 3f,
         }, new Name("Look")));
