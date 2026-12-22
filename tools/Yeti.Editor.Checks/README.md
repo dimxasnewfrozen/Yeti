@@ -1,6 +1,6 @@
 # Yeti.Editor.Checks
 
-The editor's self-checks, kept out of the shipped `Yeti.Editor` package. It lives in `tools/` (not `tests/`) because the samples reference it, and it is never packed (`IsPackable` is false). Until M11 they were hidden `--editor-*` flags inside the engine. Since M14 they assert what they log and `tests/Yeti.Editor.Tests` runs them (see Automated runs).
+The editor's self-checks, kept out of the shipped `Yeti.Editor` package. It lives in `tools/` (not `tests/`) because the samples reference it, and it is never packed (`IsPackable` is false). They assert what they log, and `tests/Yeti.Editor.Tests` runs them (see Automated runs).
 
 Each check starts the editor in edit mode, drives the editor's tools from an `EditorExtensions.AddUpdate` hook (one step per frame), logs what happened, and exits. The checks call the editor's internal tools (gizmo, placement, clipboard, undo stack) directly, so this project is listed in `Yeti.Editor`'s `InternalsVisibleTo`.
 
@@ -26,7 +26,7 @@ dotnet run -- --editor-m17test       # 3D: Animation Graph panel on the animated
 
 Each run ends by itself. Every assertion logs a line `<Check> check <what>: PASS` (or `FAIL`, with what it saw), and the
 last line is `<Check> done: PASS (0 failed)` or `... FAIL (n failed)`, with `<Check>` one of `Playtest`, `Undotest`,
-`Leveltest`, `M8test` or `Reftest`. **A failure sets the exit code to 1.** A check that hasn't finished after
+`Leveltest`, `M8test`, `M17test` or `Reftest`. **A failure sets the exit code to 1.** A check that hasn't finished after
 `--editor-check-timeout <seconds>` (default 120) fails too. Steps a sample can't exercise are logged as `skipped` and
 don't fail: Platformer has no 3D pick or physics body at its menu, Sandbox3D has no UI button, so the automated runs use both.
 

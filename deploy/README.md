@@ -31,7 +31,7 @@ dotnet run -- --connect localhost
 dotnet run -- --connect localhost --latency 100 --loss 0.05     # simulated bad network
 ```
 
-See `samples/Bounce.Client/README.md` for controls and flags.
+See [Bounce](../samples/Bounce.Client/README.md) for controls and flags.
 
 ## Docker
 
@@ -39,7 +39,7 @@ There are two ways to build the image:
 - **From a published folder** (no SDK image): `bash samples/publish.sh Bounce --no-client --rid linux-x64 --docker` (or a
   game's `bash publish.sh --no-client --rid linux-x64 --docker`; on Windows `publish.cmd`) publishes the server to
   `dist/Bounce.Server-<version>-linux-x64/`, writes a `Dockerfile` there and, when Docker runs, builds
-  `bounce.server:<version>-linux-x64` (and `bounce.server:<version>`). Without Docker it prints the `docker build` command for later. See `docs/PUBLISHING.md`.
+  `bounce.server:<version>-linux-x64` (and `bounce.server:<version>`). Without Docker it prints the `docker build` command for later. See [Publishing](../docs/PUBLISHING.md).
 - **From source**, with `deploy/Dockerfile` and `docker-compose.yml` below. Both produce the same layout: the same
   self-contained server on the same `runtime-deps` base image.
 
@@ -90,7 +90,7 @@ linux-x64` (or `dotnet publish <project> -c Release -r linux-x64`, which uses th
 is self-contained, so that box doesn't need .NET at all; `-p:SelfContained=false` makes it smaller but needs the .NET 10
 runtime there. Start it with `./<Name>`.
 
-## Security: connect tokens (D-024)
+## Security: connect tokens
 
 By default a server runs with `NetSecurity.None`: anyone who can reach the port connects, traffic isn't encrypted,
 and the server logs a loud warning. That's fine for development and a LAN. **Production servers turn on connect
@@ -163,7 +163,7 @@ Things to know:
   `docker compose down` and systemd all shut it down properly. Connected clients get "The server shut down." right
   away instead of timing out. The image still sets `STOPSIGNAL SIGINT`, which is harmless.
 - **Client and server must match.** They must agree on `GameId`, `ProtocolVersion`, `FixedHz` and the list of
-  registered message types (D-023). Deploy the server whenever you ship a client that changes any of these, and bump
+  registered message types. Deploy the server whenever you ship a client that changes any of these, and bump
   `ProtocolVersion` when you change messages. Mismatched clients are rejected with a reason that says what differs.
 - **Logs** go to stdout, one line each (`docker logs`, `journalctl`).
 - **systemd.** Run `/opt/<game>/<Name>` (a self-contained publish) or `dotnet /opt/<game>/<Name>.dll` (the

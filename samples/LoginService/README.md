@@ -1,6 +1,6 @@
 # LoginService
 
-A minimal login service for connect tokens (D-024): players sign in here, and game servers never see credentials.
+A minimal login service for connect tokens: players sign in here, and game servers never see credentials.
 It is an ASP.NET Core minimal API. ASP.NET Core is MIT-licensed and ships in the .NET shared framework
 (`Microsoft.NET.Sdk.Web`), so it adds no NuGet packages.
 

@@ -1,13 +1,13 @@
 # Yeti project templates
 
 The `dotnet new` templates for Yeti games: `yeti-2d`, `yeti-3d` and `yeti-net`. The Yeti editor's hub uses these same
-templates. They are examples (AGENTS.md rule 10): the engine assumes nothing about them.
+templates. They are examples: the engine assumes nothing about them.
 
 ## Use
 ```sh
-dotnet new install templates/content                  # from this repo (or: dotnet new install Yeti.Templates::<version>)
-dotnet new yeti-2d -n MyGame                          # references the Yeti NuGet packages (--YetiVersion, default 0.1.0-preview.1)
-dotnet new yeti-3d -n MyGame --YetiSource <repo>/src  # engine development: project references to a Yeti checkout
+dotnet new install templates/content                  # from this repo
+dotnet new yeti-3d -n MyGame --YetiSource <repo>/src  # project references to this checkout
+dotnet new yeti-2d -n MyGame                          # or NuGet packages (--YetiVersion, default 0.1.0-preview.1; not published yet)
 dotnet build MyGame/MyGame.slnx
 ```
 That installs them into your global `dotnet new` template list, which is the way to use them from the command line.

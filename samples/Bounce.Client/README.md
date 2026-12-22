@@ -7,7 +7,7 @@ networked: a dedicated server plus any number of clients, each steering its own 
 |---|---|
 | `Bounce.Shared` | Gameplay (`BouncePlugin`), the network contract (`BounceNet.Configure`: replicated `Transform2D` and `Ball`, the `BounceInput` command) and the server gameplay (`BounceServerPlugin`: player balls, input, replication tags). Core + Net only, no graphics. |
 | `Bounce.Server` | Headless dedicated server: `NetServerPlugin` + `BouncePlugin` + `BounceServerPlugin`. Logs connections, entities and traffic every second. |
-| `Bounce.Client` | The window. Offline it simulates locally; with `--connect` it only mirrors what the server replicates. |
+| `Bounce.Client` | The window. Offline it simulates locally; with `--connect` it draws what the server replicates and predicts its own ball. |
 
 ## Offline
 
@@ -40,9 +40,9 @@ dotnet run -- --connect localhost:7777 --latency 100 --loss 0.05
 Each client gets a bigger player ball in its own colour; yours has a gold ring. WASD / arrows / left stick push it,
 Space (or the bottom face button) brakes. The HUD shows the connection state, round trip, traffic and player count.
 
-- The networked client runs **no simulation**: the server is authoritative, and the client renders the replicated
-  balls about 100 ms behind (interpolated). Your own ball is shown at the server's position too, so it reacts after
-  a round trip; client-side prediction is planned after M5 (D-023).
+- The server is authoritative. The client draws the replicated balls about 100 ms behind (interpolated), and
+  **predicts its own ball**: it reacts at once, and is corrected when the server disagrees. `--no-predict` turns that
+  off, so you can feel the round trip.
 - **Pause, single-step, time scale and click-to-spawn are offline only**, because time belongs to the server.
 - `--latency ms` and `--loss 0..1` simulate a bad network on the client's receive side (`NetClientConfig.SimulateLatencyMs` / `SimulatePacketLoss`).
 - The full world (about 540 entities) costs roughly 270 KB/s per client at 20 snapshots/s. That is fine on a LAN;
@@ -50,7 +50,7 @@ Space (or the bottom face button) brakes. The HUD shows the connection state, ro
 
 ## Secure: login service and connect tokens
 
-A server started with `--key` only admits clients with a connect token from the login service (D-024), and encrypts
+A server started with `--key` only admits clients with a connect token from the login service, and encrypts
 every packet. Locally, with one key for both:
 
 ```sh
@@ -61,7 +61,7 @@ cd samples/Bounce.Client
 dotnet run -- --login http://localhost:5000 --user demo --password demo
 ```
 
-Without `YETI_NET_KEY`, the login service generates a development key, saves it in the temp folder and logs the
+Without `YETI_NET_KEY`, the login service generates a development key, saves it in your user profile and logs the
 path: start the server with `--key file:<that path>`. `--connect` against a secure server is rejected with "This
 server requires a connect token from the game's login service."; the server log names each player's user id.
 
@@ -94,6 +94,9 @@ a client receives about a sixth of the traffic.
 | `--host` | client | Run the server in this app and play too (listen server); `--port`, `--relevance` apply |
 | `--login <url>`, `--user <u>`, `--password <p>` | client | Sign in at a login service and connect with its token (default user demo/demo) |
 | `--latency <ms>`, `--loss <0..1>` | client, networked | Simulated latency / packet loss |
+| `--no-predict` | client, networked | Don't predict the own ball |
+| `--bot` | client, networked or hosting | Steer by itself |
+| `--backend vulkan\|sdl3\|raylib`, `--window WxH` | client | The rendering backend and the window size |
 | `--ticks <n>` | server | Exit after `n` fixed ticks |
 | `--port <p>` | server, host | UDP port (default 7777) |
 | `--relevance <r>` | server, host | Send each client only balls within `r` pixels of its player ball |

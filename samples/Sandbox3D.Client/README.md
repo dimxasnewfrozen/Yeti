@@ -1,8 +1,8 @@
 # Sandbox3D
 
-A small 3D physics sandbox that shows off M3: BepuPhysics v2 bodies (D-020) (boxes, spheres, capsules), a trigger volume,
-`Camera3D` with an orbit camera, picking with `Cameras.ScreenRay`, meshes and materials, lights and fog,
-and `Draw` gizmos and HUD. For M4 it adds scene save/load and a prefab.
+A 3D physics sandbox where each engine feature sits behind a key or a flag: bodies, triggers and picking; a character on a
+controller; navigation; shadows, instancing and a robot crowd; terrain, a forest, a sky; UI, AI and dialogue. For a game
+that puts them together, see [Forest](../Forest/README.md) and [Wildwood](../Wildwood/README.md).
 
 - **Sandbox3D.Shared** (`SandboxPlugin`): the ground, a 30-box pyramid, spheres and capsules, the goal zone
   (a prefab, `assets/goal-zone.scene.json`, placed as a linked instance; its `GoalZoneCounter` script keeps the
@@ -35,11 +35,13 @@ The bar at the bottom shows the main controls; H shows all of them, wrapped to t
 | F9 | Delete the props and load the saved ones |
 | F3 | Show or hide the field of 5,000 swaying blocks (instanced `MeshRenderer`s with a custom vertex shader) |
 | F4 | Turn automatic instancing on or off (compare the frame time and the draw counts in F1) |
+| F6 | Turn post-processing on or off (with `--ui-demo`: English or German) |
 | F7 | Turn all shadows on or off |
+| F8 | Next clip on the animated robot |
 | F10 | Tint the sun's four shadow cascades |
 | G | Spawn or remove a crowd of animated robots (300, or `--crowd N`), each on one of the 14 clips |
 | K | Switch animation skinning between GPU (default) and CPU |
-| P (`--gpu-particles [N]`) | Switch the ember fountain between GPU (compute, SDL3) and CPU simulation |
+| P (`--gpu-particles [N]`) | Switch the ember fountain between GPU (native Vulkan and SDL3) and CPU simulation |
 | F1 (Debug) | Toggle the stats overlay (with the 3D draw calls, instanced draws and shadow tiles) |
 | F2 (Debug) | Switch between the game and the in-game editor; `--editor` starts in it, with the top box selected. In the editor: right-drag orbits, middle-drag pans, wheel zooms, F frames the selection; left-click selects; W/E/R move/rotate/scale gizmo (Ctrl snaps); Ctrl+Z/Ctrl+Y undo/redo; Play/Stop run and restore the scene |
 
@@ -48,14 +50,26 @@ The bar at the bottom shows the main controls; H shows all of them, wrapped to t
 ```sh
 cd samples/Sandbox3D.Client && dotnet run              # play
 cd samples/Sandbox3D.Client && dotnet run -- --smoke 3 # writes sandbox3d-smoke.png after 3 s and exits
-cd samples/Sandbox3D.Client && dotnet run -- --ui-demo  # M18 UI: nameplates, damage numbers, a 6x4 inventory, F6 switches English/German
-cd samples/Sandbox3D.Client && dotnet run -- --ai-demo  # M18 phase C AI: two guards patrol, chase the hero on sight and search (behaviour tree, perception, MoveTo)
-cd samples/Sandbox3D.Client && dotnet run -- --dialogue-demo  # M18 dialogue: press E (gamepad Y) by the robot R-7 for a short quest conversation
+cd samples/Sandbox3D.Client && dotnet run -- --ui-demo  # UI: nameplates, damage numbers, a 6x4 inventory, F6 switches English/German
+cd samples/Sandbox3D.Client && dotnet run -- --ai-demo  # AI: two guards patrol, chase the hero on sight and search (behaviour tree, perception, MoveTo)
+cd samples/Sandbox3D.Client && dotnet run -- --dialogue-demo  # dialogue: press E (gamepad Y) by the robot R-7 for a short quest conversation
 cd samples/Sandbox3D.Client && dotnet run -- --dialogue-demo --editor --dialogue-panel  # ...and its conversation open in Window > Dialogue
 dotnet run --project samples/Sandbox3D.Server -- --ticks 180
 ```
 
-## Characters and navigation (M17)
+More flags, each turning on one thing:
+
+| Flag | Shows |
+|---|---|
+| `--terrain`, `--hero-terrain` | Hills around the sandbox; the hero walks up one ([Terrain](../../docs/guides/terrain.md)) |
+| `--cam-rig`, `--top-down` | A camera rig on the hero in a hut whose walls fade: B switches views, J shakes ([Cameras](../../docs/guides/cameras.md)) |
+| `--ambience` | Forest sounds, a hut with reverb, footsteps by surface ([Audio](../../docs/guides/audio.md)) |
+| `--ragdoll` | F shoots the hero into a ragdoll ([Animation](../../docs/guides/animation.md#ragdolls)) |
+| `--trails` | Trails behind moving things ([Particles and trails](../../docs/guides/particles-and-trails.md#trails)) |
+| `--profiler` | Times 120 frames and saves them to `sandbox3d-profile.json` |
+| `--backend vulkan\|sdl3\|raylib`, `--window WxH`, `--msaa N` | The rendering backend, the window size, the anti-aliasing samples |
+
+## Characters and navigation
 
 - **Course** (`Sandbox3D.Shared/Hero.cs`): left of the pyramid, a ramp up to a deck, four 0.24 m steps down from it, and
   an orange kinematic platform that swings and turns beside the deck (`PlatformSystem` sets its velocity each tick).
@@ -82,17 +96,17 @@ dotnet run --project samples/Sandbox3D.Server -- --ticks 180
   `sandbox3d-hero-platform.png`), `--click-walk` (send every walker to one point; `sandbox3d-click-walk.png`),
   `--nav-debug` (start with N on), `--no-foot-ik`. Each logs the hero's graph layers and foot heights, or the agents' status.
 
-## Shadows and instancing (M16)
+## Shadows and instancing
 
 - The sun casts 4 cascades of 1024 px over 60 m; the magenta spot light by the toon sphere and the warm point light
   (with a post beside it) cast shadows too. `ShadowsAndInstancing.cs` holds the field and the keys above.
 - Flags: `--field` (start with the field shown), `--no-instancing`, `--cascade-debug`, `--cascades N`, and `--bench`
   (vsync off; logs the average frame time between second 1 and the smoke screenshot). `--orbit yaw,pitch,distance,x,y,z`
   sets where the camera starts, for screenshots.
-- Measured on the dev machine (Release, 1600x900, `--smoke 3 --field --bench`): 32.5 ms a frame (31 FPS, 15,787 draw
+- Measured on an RTX 4060 laptop (Release, 1600x900, `--smoke 3 --field --bench`): 32.5 ms a frame (31 FPS, 15,787 draw
   calls) with `--no-instancing`, 2.9 ms (340 FPS, 144 draw calls) with instancing.
 
-## Forest: LOD, impostors, cutout and scatter (M18)
+## Forest: LOD, impostors, cutout and scatter
 
 - `--forest` (`Forest.cs`): rolling hills around the play area with about 4,600 scattered firs and rocks: one
   `ScatterRenderer` drawing a `.scatter` file (written to `assets/forest.scatter` at startup by `ScatterPlacement`, with
@@ -104,7 +118,7 @@ dotnet run --project samples/Sandbox3D.Server -- --ticks 180
 - Keys: L turns LOD off and on, I impostors. Flags: `--no-lod`, `--no-impostors`; `--bench` with `--smoke 6` logs the
   average frame time over seconds 2 to 6; `--lod-level N` (hidden) forces every object to level N, for screenshots;
   `--select-forest` (hidden, Debug) starts the editor with the forest selected for the scatter brush (Window > Scatter).
-- Measured on the dev machine (Release, 1920x1080, `--forest --smoke 6 --bench --orbit 0.35,0.25,160,0,4,-90`):
+- Measured on an RTX 4060 laptop (Release, 1920x1080, `--forest --smoke 6 --bench --orbit 0.35,0.25,160,0,4,-90`):
   9.0 ms a frame with LOD and impostors, 8.3 ms with impostors off (the 18-triangle level all the way), 12.2 ms with LOD
   off (every fir at full detail).
 - With `--terrain` as well, the forest grows on the sandbox's terrain instead of the hills mesh: the probe is
@@ -112,18 +126,18 @@ dotnet run --project samples/Sandbox3D.Server -- --ticks 180
   with `TerrainRendering.LodDistance` raised to 4 so far chunks keep enough detail). The terrain is 160 m across, so
   there are fewer instances (about 900).
 
-## GPU skinning crowd (M16)
+## GPU skinning crowd
 
 - `Crowd.cs`: G spawns a grid of robots behind the field, on a floor of their own, sharing one model; every 5th uses the
   toon surface shader and every 7th the `bob` shader (`assets/bob.frag` + `bob.vert`, a custom vertex shader that calls
   `yetiDeform`), so all three skin on the GPU and batch per shader. Their shadows animate in every shadow pass.
 - Flags: `--crowd N` (start with N robots), `--skinning cpu|gpu`; with `--bench` the log line also says how many
   robots skinned on each path.
-- Measured on the dev machine (Release, 1600x900, `--smoke 3 --bench`): 1.75 ms a frame without the crowd; 300 robots
+- Measured on an RTX 4060 laptop (Release, 1600x900, `--smoke 3 --bench`): 1.75 ms a frame without the crowd; 300 robots
   3.64 ms with GPU skinning (463 draw calls, 256 of them instanced) vs 172.9 ms with CPU skinning (16,384 draw
   calls); 500 robots 4.74 ms vs 222.0 ms.
 
-## World, sky and atmosphere (M18)
+## World, sky and atmosphere
 
 Each behind a flag (`WorldAndSky.cs`), so the default sandbox is unchanged:
 
@@ -138,9 +152,9 @@ Each behind a flag (`WorldAndSky.cs`), so the default sandbox is unchanged:
   `Sandbox3D.Server --stream` loads every cell (`LoadAll`). With `--terrain` too, `CellsOnTerrainSystem` (Shared)
   drops each cell's flat tile and lifts its trees and rocks onto the terrain as the cell loads, on client and server.
 - With `--terrain`, the ground box keeps its collider but isn't drawn: the terrain's clearing is level with its top.
-  `--terrain --forest --sky --ssao --decals` shows every M18 phase-A feature together (add `--stream` for the cells).
+  `--terrain --forest --sky --ssao --decals` shows every outdoor feature together (add `--stream` for the cells).
 - `--bench-until S` stretches `--bench`'s window from second 1 to second S, for small differences.
-- Measured on the dev machine (Release, 1600x900, `--smoke 10 --bench --bench-until 9.5`): about 3.4 ms a frame; SSAO
+- Measured on an RTX 4060 laptop (Release, 1600x900, `--smoke 10 --bench --bench-until 9.5`): about 3.4 ms a frame; SSAO
   (half resolution, 16 samples) under 0.3 ms more, within the noise; the decals 0.2–0.4 ms more.
 
 ## Scenes and prefabs
