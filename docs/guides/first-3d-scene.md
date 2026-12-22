@@ -38,9 +38,9 @@ Add more lights by creating an entity with a `Transform3D` and one of these:
 
 **Spot and point lights cast shadows too.** Tick their `CastShadows`. A spot light renders one shadow map; a point light renders six (one per cube face), so it's the most expensive. By default each camera gives shadows to the best 2 spot lights and 1 point light that ask for them; the others still light, without shadows.
 
-The renderer uses up to 4 directional, 8 point and 4 spot lights per camera by default, choosing the strongest visible ones. **Window > Lighting** shows those limits, the ambient light and the default light.
+The renderer uses up to 4 directional, 8 point and 4 spot lights per camera by default, choosing the strongest visible ones. **Window > Lighting** shows those limits under **Light limits**.
 
-Ambient light and fog belong to the scene. Open the **Scene Settings** tab next to the Inspector, click **Create Scene Settings**, then tick and set `AmbientColor`, `AmbientIntensity`, `FogColor`, `FogStart` and `FogEnd`. Scene settings also set `ShadowDistance` and `ShadowStrength`. The rest of the shadow settings are on the `Lighting` resource in code.
+Ambient light, fog and the rest of the look belong to the scene. Open **Window > Lighting** and click **Create Scene Look**, then tick a field to set it: `AmbientColor`, `FogStart` and `FogEnd`, `ShadowDistance`, `ShadowCascades`, `ContactShadows` and more. Hover a name to see what it does. It's all saved with the scene; [A scene's look](rendering-and-shadows.md#a-scenes-look) has the details.
 
 Each `MeshRenderer` and `ModelRenderer` has `CastShadows` and `ReceiveShadows`, both on by default.
 

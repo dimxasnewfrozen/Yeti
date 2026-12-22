@@ -60,9 +60,10 @@ graphics.Value.Quality = "Medium";
 graphics.NotifyChanged();      // a preview: applied now, saved later
 ```
 
-- **Applied live:** `Width`/`Height` (physical pixels), `Mode`, `Monitor`, `VSync`, `TargetFps`, `Quality`, `Anisotropy`, `RenderScale`, `TextureStreaming` and `TextureBudgetMegabytes`.
+- **Applied live:** `Width`/`Height` (physical pixels), `Mode`, `Monitor`, `VSync`, `TargetFps`, `Quality`, `Anisotropy`, `RenderScale`, `RayTracing`, `TextureStreaming` and `TextureBudgetMegabytes`.
 - **`Anisotropy`** (1 off, 2, 4, 8 or 16; `null` = the tier's) sets anisotropic texture filtering, which keeps textures seen at a grazing angle sharp: distant terrain, floors, roads. The player's value wins over the tier's `QualityTier.Anisotropy` (see [Anisotropic filtering](textures-and-import.md#anisotropic-filtering)).
 - **`TextureStreaming`** and **`TextureBudgetMegabytes`** (`null` = the game's or the tier's) turn [texture streaming](textures-and-import.md#streaming) on or off and set its memory budget. They win over what the game sets. Applied live on native Vulkan; on SDL3 and raylib, turning it on or off affects textures loaded afterwards.
+- **`RayTracing`**: `false` turns ray tracing off, whatever the game or a scene asks for. `null` or `true` leaves it to them and to the quality tier.
 - **`RenderScale`** (1 native, down to 0.25; `null` = the tier's) renders 3D at that fraction of the window's width and height and rebuilds the full image with temporal upscaling (cameras with temporal anti-aliasing on native Vulkan and SDL3). A menu can offer the presets `TemporalAntiAliasing.QualityScale` (0.77), `BalancedScale` (0.67) and `PerformanceScale` (0.5). The player's value wins over `QualityTier.RenderScale` (see [Temporal upscaling](post-processing.md#temporal-upscaling)).
 - **Applied at the next launch:** `MsaaSamples` and `Backend`. `GraphicsSettingsState.PendingRestart()` lists those that differ from what the app launched with, so your menu can say "applies after restart".
 

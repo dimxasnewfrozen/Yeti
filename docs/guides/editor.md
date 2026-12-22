@@ -67,6 +67,40 @@ The Physics entries are there when the game uses `Yeti.Physics2D` or `Yeti.Physi
 
 **Placing things:** drag a `.scene.json` or `.prefab.json` from Assets into the view. In 3D it lands on the surface under the cursor. In 2D you can also drop a texture to make a sprite. Hold Alt to place an unlinked copy.
 
+## The Inspector
+
+The Inspector shows the selected object's components and scripts. Hover a field's name for its help: what it does, and its limits.
+
+**Right-click a field's name** to set it back to its default. **Right-click a component's or script's header** for:
+
+| Menu item | Does |
+|---|---|
+| **Copy Values** | Copies the whole component |
+| **Paste Values** | Gives those values to the same component on another object. On any other component's menu, and on **Add Component**, it reads **Paste (name)** and adds the copied component |
+| **Reset to Default** | Sets every field to what a new one starts with |
+| **Remove Component** | Takes it off the object |
+
+Each is one undo step.
+
+### Several objects at once
+
+Select several objects (Ctrl+click, or drag a box) and the Inspector edits all of them. It shows the components, tags and scripts they all have, with the values of the last one you selected. A field reads **—** where they differ.
+
+- **An edit changes only that field**, on every object, down to one axis of a vector.
+- **Dragging a transform's numbers** moves, turns or scales each object by the same amount, so they keep their arrangement. Typing a number gives it to all of them.
+- **Set All to This Value**, in a field's right-click menu, gives the others the value of the object the Inspector shows.
+- Adding, removing, pasting and resetting work on all of them, and each is one undo step.
+
+Read-only objects in the selection, such as the inside of a linked prefab, are left out. A game's own inspector drawer (`AddInspector`) shows the last object's values without the **—** marks; its edits reach every object all the same.
+
+### Fields of your own
+
+Attributes on your fields set the slider, the unit and the help: see [How fields look in the Inspector](scripts-and-data-assets.md#how-fields-look-in-the-inspector).
+
+## The scene's look
+
+**Window > Lighting** edits how the open scene looks: ambient light, fog, shadows, contact shadows, wind, ray tracing and default post-processing. It is saved with the scene. See [A scene's look](rendering-and-shadows.md#a-scenes-look).
+
 ## Gameplay tools
 
 The editor finds the optional packages at run time, so these tools appear only when your game uses them.
@@ -98,7 +132,7 @@ Selecting an entity with a `CharacterController2D` or `CharacterController3D` dr
 - while grounded, `GroundNormal` at `GroundPoint` (yellow);
 - the normals of its recent `ControllerHits` (red).
 
-**View > Physics > Controllers** draws every controller, including during Play. The colours are `EditorConfig.Colors` settings (`Controller`, `ControllerStep`, `ControllerSnap`, `ControllerGround`, `ControllerHit`). The inspector shows `SlopeLimit` as a slider in degrees.
+**View > Physics > Controllers** draws every controller, including during Play. The colours are `EditorConfig.Colors` settings (`Controller`, `ControllerStep`, `ControllerSnap`, `ControllerGround`, `ControllerHit`). The Inspector shows `SlopeLimit` as a slider in degrees.
 
 A physics world keeps only the hits of the last `Move`, so the editor samples them once per frame. With several controllers, only the one moved last shows its hits in a given frame.
 

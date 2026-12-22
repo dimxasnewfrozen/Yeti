@@ -23,7 +23,19 @@ Select the camera and add two components:
 - `Sky`: a gradient sky with a sun where your light comes from.
 - `PostProcess`: turn on `TemporalAntiAliasing`, `AmbientOcclusion`, and `ToneMapping` with Mode `AgX`. Thin leaves and grass need the anti-aliasing.
 
-## 3. Trees, grass and wind
+Then open **Window > Lighting**, click **Create Scene Look**, and set:
+
+| Field | Value | Why |
+|---|---|---|
+| `ShadowDistance` | 90 | Shadows far into the woods |
+| `ShadowCascades` | 4 | Sharp near you, all the way out |
+| `VolumetricFog` | `Density` 0.006, `HeightFalloff` 0.1 | The mist. Ticking it turns it on |
+| `WindStrength` | 1.2 | How hard the trees sway |
+| `FoliageBend` | 0.1 m | How far the grass leans |
+
+Save the scene: the look belongs to this level.
+
+## 3. Trees and grass
 
 The plants aren't placed one by one. A `FoliageLayer` holds rules (how dense, how steep, what size), and Yeti places the plants around the camera, always in the same spots. The meshes here are made in code, so you can start without any art. Create `MyGame.Client/Forest.cs`:
 
@@ -37,16 +49,11 @@ using Yeti.Transforms;
 
 namespace MyGame;
 
-/// <summary>Grows trees and grass on every terrain, and sets the light and the wind. Add it in Program.cs.</summary>
+/// <summary>Grows trees and grass on every terrain. Add it in Program.cs.</summary>
 public sealed class ForestPlugin : IPlugin
 {
     public void Build(App app)
     {
-        app.Resources.Get<Wind>().Strength = 1.2f;                               // the trees'
-        app.Resources.Get<FoliageSettings>().WindStrength = 0.1f;                // the grass's
-        var lighting = app.Resources.Get<Lighting>();
-        lighting.Shadows = lighting.Shadows with { Distance = 90f, Cascades = 4 };
-        lighting.VolumetricFog = new VolumetricFog { Mode = VolumetricFogMode.Auto, Density = 0.006f, HeightFalloff = 0.1f };
         app.Resources.Get<TerrainRendering>().BaseColor = new Color(78, 88, 46); // the bare ground, until you paint layers
         app.AddSystem(Phase.Update, new PlantForestSystem(app.Resources.Get<Meshes>()));
     }
@@ -150,7 +157,7 @@ To start in this level, set `GameInfo.StartupScene` in `MyGamePlugin.cs`, and `s
 | A clearing | An entity with a `FoliageExclusion(radius)` |
 | Better trees | `ScatterPrototype.ForModel` with a glTF tree, with [an impostor](../large-scenes.md#impostors) for the far ones |
 | Grass that bends around the player | `FoliageInteractor` on the player |
-| The storm | `Wind.Strength` and `FoliageSettings.WindStrength` |
+| The storm | `WindStrength` and `FoliageBend` in the Lighting panel, or `Wind.Strength` from code while playing |
 
 ## Common mistakes
 

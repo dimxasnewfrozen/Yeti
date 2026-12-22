@@ -50,7 +50,7 @@ If the game crashes, it leaves a report in the player's data folder: ask for it 
 ## Common mistakes
 
 - **An asset is missing.** Load assets by a path relative to `assets/`, with the exact upper and lower case. Linux treats `Tree.png` and `tree.png` as two files.
-- **A JPEG or TGA texture doesn't show.** The game can't load them. Use PNG.
+- **A TGA texture doesn't show.** The game can't load them. Use PNG or JPG.
 - **It won't start on an old PC.** The game needs a Vulkan driver, or at least OpenGL 3.3. The log says which one it picked ([Choosing a backend](../backends.md#requirements-and-fallback)).
 - **Windows warns about an unknown publisher.** Yeti doesn't sign the executable. That needs your own certificate.
 - **The Debug tools are missing.** F1 and F2 are in Debug builds only. A publish is a Release build.

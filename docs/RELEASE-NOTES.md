@@ -2,6 +2,36 @@
 
 Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each removal or deprecation is listed here.
 
+## Unreleased (M25)
+
+### Behaviour changes
+
+- **The Lighting panel edits the scene** instead of the running app, so its changes are saved, undoable and restored by
+  Stop. Scenes saved before look the same. See [A scene's look](guides/rendering-and-shadows.md#a-scenes-look).
+- **Angles stored in radians show in degrees** in the inspector (`Transform2D.Rotation`, `NavAgent.AngularSpeed`, joint
+  angles), and fields with known limits have sliders. Files and code keep their units.
+- **Several selected objects are edited together** in the inspector; it used to edit only the active one.
+- **TGA, HDR, PSD, PIC and PNM files** fail to load with a message that says so, and the editor no longer offers `.tga`
+  as a texture. None of them ever decoded.
+- A shadow distance or strength changed in place on an active `SceneSettings` now applies at once. It used to wait for
+  another field to change.
+
+### Added
+
+- **`SceneLook`**, a client component beside `SceneSettings`: ground ambient, lighting model, light from the sky, shadow
+  settings, contact shadows, volumetric fog, cut-out anti-aliasing, wind, ray tracing and variable-rate shading, saved
+  with the scene, applied while it is active and given back after. A `PostProcess` on the same entity is the default of
+  cameras without their own. Quality tiers and the player's settings still win.
+- **`GraphicsSettings.RayTracing`**, **`QualityTier.RayTracing`** and **`RenderQuality.RayTracing`**: a limit on ray
+  tracing that wins over the game and its scenes.
+- **Inspector attributes** for components, scripts and data assets: `[Range]`, `[Unit]`, `[Step]`, `[Header]`,
+  `[ShowIf]` and `[Tooltip]`. Help comes from XML documentation comments. See
+  [How fields look in the Inspector](guides/scripts-and-data-assets.md#how-fields-look-in-the-inspector). New projects
+  write the documentation file; in an older one, set `GenerateDocumentationFile`.
+- **Copy, paste and reset** component and script values, and reset one field, from right-click menus. See
+  [The Inspector](guides/editor.md#the-inspector).
+- **JPG textures** on every backend, in glTF models and in `yeti-import`.
+
 ## Unreleased (M24)
 
 ### Samples

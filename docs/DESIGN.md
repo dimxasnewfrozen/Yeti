@@ -94,6 +94,7 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | Logging | Microsoft.Extensions.Logging | MIT | Core |
 | Serialization | System.Text.Json | MIT | Core (scenes, D-022) |
 | Window, GL context, input, audio, image/font/model decoding | [Raylib-cs](https://github.com/ChrisDill/Raylib-cs) | zlib | Backend.Raylib (the OpenGL client backend, D-073; on request since M23b, and its audio and decoders serve SDL3 and Vulkan) |
+| JPEG decoding | [StbImageSharp](https://github.com/StbSharp/StbImageSharp)'s JPEG file, vendored in `src/Yeti.Backend/Import/StbImage` | Public domain or MIT | Backend (every backend's textures, and the importer; raylib's build has JPEG off) |
 | Window, input, GPU (Vulkan, Metal) | [SDL3](https://github.com/libsdl-org/SDL) through SDL3-CS (approved 2026-12-19) | zlib / MIT | Backend.Sdl3 (M20, D-074); its window and input serve Backend.Vulkan too |
 | GLSL to SPIR-V | [glslang](https://github.com/KhronosGroup/glslang) (approved 2026-12-19) | BSD-3 | Backend.Sdl3 build and runtime shader compile (M20) |
 | SPIR-V reflection, and MSL for macOS | [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) (approved 2026-12-19) | Apache-2.0 | Backend.Sdl3 (M20) |
@@ -229,7 +230,7 @@ Each section says which milestone built it. Plans are in [ROADMAP.md](ROADMAP.md
 - **Native Vulkan only (M23b, M24; D-077, D-078):** ray-traced shadows, occlusion, reflections and probe-based global illumination (`RayTracing`, off by default), variable-rate shading (`VariableRateShading`, off), meshlets with two-pass Hi-Z occlusion (`MeshletRendering`, off), screen-space contact shadows (`Lighting.ContactShadows`, off), hierarchical wind on meshes, models and foliage (`Wind`, `WindResponse`), anti-aliased cut-out edges and blade widening, and PNG, terrain and model texture streaming (`TextureStreaming`, off; KTX2 streams on every backend). Translucent foliage and temporal upscaling (`TemporalAntiAliasing.RenderScale`) also run on SDL3.
 - **Shadows (M9, D-030):**
   - Set `DirectionalLight.CastShadows` on one light to make it cast.
-  - `Lighting.Shadows` holds distance, resolution, strength, biases and PCF softness. Scenes can override distance and strength through `SceneSettings`.
+  - `Lighting.Shadows` holds distance, resolution, strength, biases and PCF softness. Scenes can override distance and strength through `SceneSettings`, and the rest through `SceneLook`.
   - `MeshRenderer`/`ModelRenderer` have `CastShadows`/`ReceiveShadows`.
   - Each window 3D camera renders its own shadow maps, fitted to its view frustum. `Camera3D.Shadows` is `Auto`, which skips them for render-target cameras; set it to `On` to include them.
   - **M16 (D-054):** the directional light can use 1–4 cascades in one atlas. Spot lights and point lights (as six cube faces) cast shadows into a second atlas. Custom vertex shaders get a `SHADOW_PASS` variant.
@@ -427,6 +428,7 @@ Each section says which milestone built it. Plans are in [ROADMAP.md](ROADMAP.md
 ### Scene settings (built in M8, D-029)
 - **`SceneSettings`:** one component per scene, with nullable gravity 2D/3D, clear colour, ambient light, fog and a default camera.
 - **`ActiveSceneSettings`** resolves the effective settings each frame: the active Single scene's, otherwise the only one present. Physics and the client apply each value only when it changes and restore the previous value when it's unset.
+- **`SceneLook`** (client, M25) is the rest of a scene's look beside it: ground ambient, shadow settings, contact shadows, volumetric fog, wind, and switches for ray tracing and variable-rate shading, all nullable. `ActiveSceneLook` finds it by the same rule and writes each value to its resource when that value changes. A `PostProcess` on the same entity is the default of cameras without their own. Quality tiers and player settings stay limits on top.
 
 ### Window
 - **Settings:** `Window` has `SetSize`, `Fullscreen` (borderless or exclusive), `VSync`, `TargetFps`, `Monitors` and `MonitorIndex`, all applied at the next frame.

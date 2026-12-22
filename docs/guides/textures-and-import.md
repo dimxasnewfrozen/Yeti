@@ -144,10 +144,11 @@ for that alone (`PrivateAssets="all" IncludeAssets="build"`), so nothing of it r
 `dotnet exec yeti-import.dll <published assets folder> --compression bc --cache .yeti/import-cache --verbose`.
 Problems are reported in MSBuild's format, so a broken texture fails the publish and names the file.
 
-**Formats.** PNG is read by `Yeti.Import` itself, and BMP by raylib's CPU decoder (stb_image), which needs no window.
-**JPEG and TGA are not imported**, and the game can't load them either: the raylib build that Raylib-cs ships leaves
-raylib's `SUPPORT_FILEFORMAT_JPG` and `SUPPORT_FILEFORMAT_TGA` off, so both the importer and the runtime decoder reject
-them. They ship as they are, with a warning (`YI004`). Use PNG (or BMP).
+**Formats.** Textures can be PNG, JPG, BMP, GIF or QOI, on every backend, also inside glTF models. The importer compresses
+PNG, JPG and BMP; the others ship as they are. JPG suits photos such as ground and bark. It has no transparency, and its
+compression damages normal maps, so use PNG for those. A JPG's EXIF rotation is ignored.
+**TGA, HDR and PSD files aren't supported:** loading one fails with a message that says so, the editor doesn't offer them
+as textures, and the importer warns about TGA (`YI004`). Save them as PNG or JPG.
 
 ## The cache
 

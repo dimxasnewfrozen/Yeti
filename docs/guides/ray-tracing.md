@@ -25,6 +25,8 @@ rt.GlobalIllumination.Mode = RayTracedEffectMode.On; // bounce light at every ti
 Console.WriteLine(rt.Supported ? "ray tracing available" : "raster fallbacks");
 ```
 
+A level can ask for ray tracing in its [look](rendering-and-shadows.md#a-scenes-look) (`RayTracing` and a switch per effect). On means `Auto` there, so the quality tier still decides. To let players turn it off everywhere, save `GraphicsSettings.RayTracing = false`; `QualityTier.RayTracing` and `RenderQuality.RayTracing` do the same for a tier or from code.
+
 With `Mode = Auto`, each effect decides by its own `Mode`:
 
 | Effect mode | What it means |

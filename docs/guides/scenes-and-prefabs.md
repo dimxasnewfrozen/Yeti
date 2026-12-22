@@ -231,6 +231,10 @@ In code, the same machinery is `AssetReferences.Rewrite` and `AssetServer.Rename
 
 A scene can carry a `SceneSettings` component with its own gravity, clear colour, ambient light, fog and shadow distance. The editor's **Scene Settings** panel (a tab next to the Inspector) edits it. When the scene is active, the engine applies its values and puts the previous ones back when it unloads.
 
+A 3D scene can also carry a `SceneLook` with the rest of its lighting, shadows, wind and effects, and a `PostProcess` for cameras without their own. The **Lighting** panel (Window menu) edits all of it. [A scene's look](rendering-and-shadows.md#a-scenes-look) says what it holds and what wins when code, the scene and the player's settings disagree.
+
+Placing or pasting a whole scene into another drops these components, so the level you're in keeps its own.
+
 ## See also
 
 - [Your first 2D game](first-2d-game.md) builds prefabs and levels step by step.

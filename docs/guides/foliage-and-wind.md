@@ -56,6 +56,8 @@ Trees and plants can move in a world wind, hierarchically: the trunk sways from 
 | `TrunkFrequency`, `BranchFrequency`, `FlutterFrequency` | 0.25, 0.9, 4 Hz | How often each level moves. |
 | `DefaultHeight` | 8 m | The trunk height of a response without one, when the renderer doesn't know the mesh's bounds. |
 
+A level can set its own wind in **Window > Lighting** ([A scene's look](rendering-and-shadows.md#a-scenes-look)): `WindDirection` turns trees and foliage layers together, `WindStrength` and the gust fields set this resource, and `FoliageBend` sets `FoliageSettings.WindStrength`.
+
 | `WindResponse` | Default | What |
 |---|---|---|
 | `Trunk` | 0 | How far the top of the trunk moves (m at strength 1): it leans downwind, sways around the lean and sinks a little to keep its length. Trees about 0.1 to 0.4. |
