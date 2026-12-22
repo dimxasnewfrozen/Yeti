@@ -41,7 +41,7 @@ internal sealed partial class ProjectHost
     private bool Publishing => _publish is { IsCompleted: false };
 
     /// <summary>A build, run or reload is under way (Publish waits for it).</summary>
-    private bool BuildBusy => _reloadBuild != null || _runBusy;
+    private bool BuildBusy => _reloadBuild != null || _packageBuild != null || _runBusy;
 
     private void DrawPublishMenuItems()
     {

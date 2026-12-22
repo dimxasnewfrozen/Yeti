@@ -36,7 +36,19 @@ internal sealed partial class OutputLog
     /// <summary>Build errors added since the last <see cref="ResetErrorCount"/>.</summary>
     public int ErrorCount => Volatile.Read(ref _errors);
 
-    public void ResetErrorCount() => Volatile.Write(ref _errors, 0);
+    public void ResetErrorCount()
+    {
+        Volatile.Write(ref _errors, 0);
+        lock (_lock) _errorTexts.Clear();
+    }
+
+    private readonly List<string> _errorTexts = [];
+
+    /// <summary>The first few build errors since the last <see cref="ResetErrorCount"/>, without their paths; also those without a source line (a package that can't be restored).</summary>
+    public string[] ErrorTexts()
+    {
+        lock (_lock) return [.. _errorTexts];
+    }
 
     /// <summary>Also echo every line to the console (the supervisor's terminal).</summary>
     public bool EchoToConsole { get; set; } = true;
@@ -54,8 +66,10 @@ internal sealed partial class OutputLog
                 int.Parse(m.Groups["line"].Value, CultureInfo.InvariantCulture), m.Groups["col"].Success ? int.Parse(m.Groups["col"].Value, CultureInfo.InvariantCulture) : 0);
         }
         else line = new OutputLine(text, kind);
+        var error = BuildError().Match(text);
         lock (_lock)
         {
+            if (error.Success && _errorTexts.Count < 3 && !_errorTexts.Contains(error.Groups["what"].Value)) _errorTexts.Add(error.Groups["what"].Value);
             _lines.Add(line);
             if (_lines.Count > MaxLines) _lines.RemoveRange(0, _lines.Count - MaxLines + MaxLines / 10);
             _version++;
@@ -98,6 +112,10 @@ internal sealed partial class OutputLog
     // C:\x\Foo.cs(12,5): error CS0103: The name 'x' does not exist ... [C:\x\Foo.csproj]
     [GeneratedRegex(@"^\s*(?<file>[^:(]?:?[^(]+?)\((?<line>\d+)(,(?<col>\d+))?(,\d+,\d+)?\)\s*:\s*(?<sev>error|warning)\s+\w+\s*:", RegexOptions.CultureInvariant)]
     private static partial Regex MsBuildDiagnostic();
+
+    // ... : error NU1101: Unable to find package X. [C:\x\Foo.csproj]
+    [GeneratedRegex(@":\s*error\s+(?<what>\w+\s*:.*?)(\s*\[[^\]]*\])?\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex BuildError();
 }
 
 /// <summary>Sends the app's log (engine, game, editor) to an <see cref="OutputLog"/>.</summary>

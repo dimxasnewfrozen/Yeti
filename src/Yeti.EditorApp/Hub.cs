@@ -395,6 +395,7 @@ internal sealed partial class HubLayer : IImGuiLayer
     {
         _status = $"Building {project.Name}...";
         _log.ResetErrorCount();
+        ProjectHost.SyncPackages(project.FilePath, _log);
         if (await Dotnet.BuildAsync(project.BuildProjectPath, _log) != 0)
         {
             _status = "";

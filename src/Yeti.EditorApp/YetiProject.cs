@@ -16,7 +16,8 @@ namespace Yeti.EditorApp;
 ///   "startupScene": "main.scene.json",
 ///   "clientProject": "MyGame.Client/MyGame.Client.csproj",
 ///   "serverProject": "MyGame.Server/MyGame.Server.csproj",
-///   "editorPlugins": { "project": "MyGame.Editor/MyGame.Editor.csproj", "types": ["MyGame.Editor.MyGameEditorPlugin"] }
+///   "editorPlugins": { "project": "MyGame.Editor/MyGame.Editor.csproj", "types": ["MyGame.Editor.MyGameEditorPlugin"] },
+///   "packages": [{ "id": "physics3d", "settings": { "Yeti.Physics3D.Physics3DConfig": { "SubSteps": 8 } } }]
 /// }
 /// </code>
 /// </remarks>
@@ -69,6 +70,9 @@ internal sealed class YetiProject
         /// <summary>Full names of the <c>IPlugin</c> types to add (parameterless constructors), in order.</summary>
         public List<string> Types { get; set; } = [];
     }
+
+    /// <summary>The packages added in the Packages panel, and their settings (<see cref="PackageProject"/>). Optional.</summary>
+    public List<PackageEntry>? Packages { get; set; }
 
     /// <summary>The project file's full path (not saved).</summary>
     [JsonIgnore] public string FilePath { get; private set; } = "";

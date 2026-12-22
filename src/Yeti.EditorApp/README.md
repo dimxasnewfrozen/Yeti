@@ -58,7 +58,11 @@ then the usual install locations. The version check runs from the user's profile
   "editorPlugins": {
     "project": "MyGame.Editor/MyGame.Editor.csproj",
     "types": ["MyGame.Editor.MyGameEditorPlugin"]
-  }
+  },
+  "packages": [
+    { "id": "physics3d", "settings": { "Yeti.Physics3D.Physics3DConfig": { "Gravity": [0, -20, 0] } } },
+    { "id": "physics2d", "inCode": true, "settings": { "Yeti.Physics2D.Physics2DConfig": { "SubSteps": 8 } } }
+  ]
 }
 ```
 - Paths are relative to the file, and must stay inside the project folder: an `assets`, `gameplayProject`,
@@ -68,6 +72,11 @@ then the usual install locations. The version check runs from the user's profile
 - `assets` is the **source** asset folder. It is the editor's asset root, so Save writes into the project, not `bin/`.
 - `clientProject` and `serverProject` are optional. They enable Run and Server + Clients.
 - `editorPlugins` is optional: the game's editor extensions (see below). Its `project` follows the same path rules.
+- `packages` is optional: what the Packages panel added, and the settings that differ from the defaults. `inCode` marks
+  a package the game adds itself, so the entry holds only settings. Before every build the editor brings the project
+  references and the generated `YetiPackages.g.cs` files in line with it. The design is in `docs/design/packages.md`, and
+  each package describes itself in `src/<package>/yeti.package.json`; a new one is added to the list of
+  `EmbeddedResource`s in `Yeti.EditorApp.csproj`, and its assemblies to the project references.
 
 ## Game editor extensions (editorPlugins)
 The gameplay project can't reference `Yeti.Editor` (it is headless), so a game's panels, inspectors and menu
@@ -291,6 +300,9 @@ Code-made asset handles are saved empty, and `[Transient]` components are droppe
   exits.
 - `--smoke-gameplay`: makes the project use 3D physics and navigation, reloads, bakes the navmesh and shows it with the
   Animation Graph panel (`yeti-editor-navmesh.png`, `yeti-editor-animgraph.png`), then restores the project's files.
+- `--smoke-packages`: adds 3D physics to a project without it, as the Packages panel does, reloads, changes its gravity in
+  the settings form, reloads and checks it (`yeti-editor-package-needed.png`, `yeti-editor-packages.png`,
+  `yeti-editor-package-settings.png`). The project keeps the package, so use a scratch one: `--smoke-new yeti-3d`.
 - `--smoke-multiplayer N`: Run Server + N Clients. Waits until the server logs N connections (the clients get
   `--smoke 8`), screenshots `yeti-editor-multiplayer.png`, and stops everything.
 

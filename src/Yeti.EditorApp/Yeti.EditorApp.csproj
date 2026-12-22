@@ -26,8 +26,24 @@
     <ProjectReference Include="../Yeti.Tiled/Yeti.Tiled.csproj" />
     <ProjectReference Include="../Yeti.Navigation/Yeti.Navigation.csproj" />
     <ProjectReference Include="../Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj" />
+    <ProjectReference Include="../Yeti.AI/Yeti.AI.csproj" />
+    <ProjectReference Include="../Yeti.AI.Navigation/Yeti.AI.Navigation.csproj" />
+    <ProjectReference Include="../Yeti.AI.Editor/Yeti.AI.Editor.csproj" />
+    <ProjectReference Include="../Yeti.Dialogue/Yeti.Dialogue.csproj" />
+    <ProjectReference Include="../Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
+    <ProjectReference Include="../Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj" />
     <!-- The hub and the app chrome are drawn with Dear ImGui, like Yeti.Editor (a tool, so allowed; never in a public API). -->
     <PackageReference Include="ImGui.NET" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- What the Packages panel lists: each feature describes itself (docs/design/packages.md). -->
+    <EmbeddedResource Include="../Yeti.Physics2D/yeti.package.json" LogicalName="yeti.package/physics2d" />
+    <EmbeddedResource Include="../Yeti.Physics3D/yeti.package.json" LogicalName="yeti.package/physics3d" />
+    <EmbeddedResource Include="../Yeti.Navigation/yeti.package.json" LogicalName="yeti.package/navigation" />
+    <EmbeddedResource Include="../Yeti.AI/yeti.package.json" LogicalName="yeti.package/ai" />
+    <EmbeddedResource Include="../Yeti.Dialogue/yeti.package.json" LogicalName="yeti.package/dialogue" />
+    <EmbeddedResource Include="../Yeti.Net/yeti.package.json" LogicalName="yeti.package/networking" />
+    <EmbeddedResource Include="../Yeti.Tiled/yeti.package.json" LogicalName="yeti.package/tiled" />
   </ItemGroup>
   <ItemGroup>
     <!-- The dotnet new templates, shipped next to the app; the hub installs them from here (dotnet new install <folder>). -->

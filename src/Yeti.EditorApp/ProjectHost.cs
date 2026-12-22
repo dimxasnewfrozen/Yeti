@@ -11,7 +11,7 @@ namespace Yeti.EditorApp;
 /// <summary>
 /// The editor app around <see cref="EditorPlugin"/> in project mode: the File and Game menus (an ImGui layer drawn
 /// before the editor's toolbar, which appends to the same menu bar), the Output panel, Rebuild &amp; Reload, Build &amp;
-/// Run, Run Server + Clients, Publish (ProjectHost.Publish.cs), and the window title.
+/// Run, Run Server + Clients, Publish (ProjectHost.Publish.cs), the packages (ProjectHost.Packages.cs), and the window title.
 /// </summary>
 internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 {
@@ -65,6 +65,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 
         var extensions = app.Resources.Get<EditorExtensions>();
         extensions.AddPanel(new OutputPanel(log), EditorDock.Bottom);
+        AddPackagesPanel(extensions);
         extensions.AddUpdate(ctx => _context = ctx);
         extensions.AddToolbarIcon(Icons.Refresh, "Rebuild & Reload", _ => StartReload(),
             "Rebuild the game code and reload it (Ctrl+R). The world, scene and camera are kept.", _ => _codeChanged || _reloadBuild != null);
@@ -235,6 +236,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             }
         }
 
+        PollPackageBuild();
+        CheckScenePackages();
+
         if (!io.WantTextInput && _state.Ui is { } ui)
         {
             var keys = _state.Config.Keys; // EditorConfig.Keys: SaveScene (Ctrl+S) and RebuildAndReload (Ctrl+R)
@@ -329,6 +333,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         var running = _processes.RunningCount;
         if (ImGui.MenuItem(running > 0 ? $"Stop Running Games ({running})" : "Stop Running Games", "", false, running > 0)) _processes.StopAll();
         ImGui.Separator();
+        if (ImGui.MenuItem("Packages...")) _state.ShowPanel(PackagesPanel.WindowTitle);
         DrawPublishMenuItems();
         ImGui.EndMenu();
     }
@@ -403,7 +408,8 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 
     private void BeginReloadBuild()
     {
-        if (_reloadBuild != null) return;
+        if (_reloadBuild != null || _packageBuild != null) return;
+        SyncPackages(_project.FilePath, _log);
         _reloadStarted = DateTime.UtcNow.Ticks;
         _log.ResetErrorCount();
         _context?.SetStatus("Building...");
@@ -454,6 +460,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         if (_pendingSmokeSession != null) args.Add("--smoke-reload-check");
         if (_smokeAuthoringReload) args.Add("--smoke-authoring-reload");
         if (_gameplaySmokeReload) args.Add("--smoke-gameplay-check");
+        if (_options.SmokePackages > 0) args.AddRange(["--smoke-packages-stage", (_options.SmokePackages + 1).ToString(CultureInfo.InvariantCulture)]);
         Supervisor.RequestRelaunch(args);
         _app.RequestExit();
     }
@@ -563,6 +570,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 _smokeStage = 2;
                 if (_options.SmokeReloadCheck) SmokeReloadCheck();
                 else if (_options.SmokeGameplayCheck) _smokeStage = 20;
+                else if (_options.SmokePackages > 0) _smokeStage = 30;
                 else if (_options.SmokeGameplay) SmokeGameplayEdit();
                 else if (_options.SmokeAuthoringReload)
                 {
@@ -607,6 +615,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 break;
             case 20:
                 SmokeGameplayStep();
+                break;
+            case 30:
+                SmokePackagesStep();
                 break;
         }
     }
