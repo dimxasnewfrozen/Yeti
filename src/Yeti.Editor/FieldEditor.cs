@@ -198,7 +198,7 @@ internal sealed partial class FieldEditor(AssetServer assets, World world, Entit
     }
 
     /// <summary>A field's label: its name in words, except the material file's, which says what it is.</summary>
-    internal static string LabelOf(FieldInfo field) => field == SharedField ? "Material file" : FieldNames.Readable(field.Name);
+    internal static string LabelOf(FieldInfo field) => field == SharedField ? "Material file" : FieldNames.Readable(SettingsSchema.NameOf(field));
 
     /// <summary>The right-click menu of a field, on its label or its widget: back to the default, or the same value for the whole selection.</summary>
     private bool FieldMenu(FieldMeta field, bool differs, ref object? value)

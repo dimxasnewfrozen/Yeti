@@ -367,6 +367,21 @@ public sealed class EditorGui
         }
     }
 
+    /// <summary>The form of a settings object, which is edited in place, with a titled group per settings object inside it. True when a value changed.</summary>
+    internal bool SettingsFields(SettingsSchema schema, object settings)
+    {
+        ImGui.PushID(schema.Type.FullName);
+        var changed = schema.Meta.Fields.Length > 0 && _fields.DrawStruct(schema.Meta, settings, 0);
+        foreach (var child in schema.Children)
+        {
+            if (child.Field.GetValue(settings) is not { } inner || !ImGui.TreeNodeEx(FieldNames.Readable(child.Name))) continue;
+            changed |= SettingsFields(child.Schema, inner);
+            ImGui.TreePop();
+        }
+        ImGui.PopID();
+        return changed;
+    }
+
     /// <summary>The last asset path that failed to load in <see cref="Fields{T}"/> or <see cref="AssetField{T}"/>, or null.</summary>
     public string? FieldError => _fields.Error;
 

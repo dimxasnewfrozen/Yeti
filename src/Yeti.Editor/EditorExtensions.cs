@@ -105,6 +105,9 @@ public sealed class EditorExtensions
     /// <summary>What the editor does with material files; null without 3D rendering.</summary>
     internal MaterialTools? MaterialTools { get; set; }
 
+    /// <summary>The package a component type needs that the project doesn't have; null for a component that works. Set by YetiEditor.</summary>
+    internal Func<Type, PackageNeed?>? NeededPackage { get; set; }
+
     internal EditorExtensions() { }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
+using Yeti.Scenes;
 
 namespace Yeti.Editor;
 
@@ -21,8 +22,10 @@ internal sealed class FieldHints
 
     private FieldHints() { }
 
-    private FieldHints(FieldInfo field)
+    private FieldHints(FieldInfo backing)
     {
+        // A settings class has properties: their attributes and help are the property's, not its backing field's.
+        var field = SettingsSchema.PropertyOf(backing) ?? (MemberInfo)backing;
         _member = field;
         CodeName = field.Name;
         if (field.GetCustomAttribute<UnitAttribute>() is { } unit) (Unit, Scale) = (unit.Symbol, unit.Scale);
@@ -118,6 +121,7 @@ internal sealed class FieldHints
     {
         for (; type != null; type = type.BaseType)
             if (type.GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly) is { } f) return f;
+            else if (type.GetField($"<{name}>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly) is { } property) return property;
         return null;
     }
 

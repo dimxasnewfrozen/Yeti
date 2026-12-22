@@ -72,8 +72,8 @@ internal sealed class InspectorPanel
         _assets = app.Resources.Get<AssetServer>();
         _fields = new FieldEditor(_assets, app.World, labels, extensions, context.Gui);
         var recent = state.Config.RecentTypeCount;
-        _componentPicker = new TypePicker("add-component", "components", prefs, recent);
-        _tagPicker = new TypePicker("add-tag", "tags", prefs, recent);
+        _componentPicker = new TypePicker("add-component", "components", prefs, recent) { Note = NeedsNote };
+        _tagPicker = new TypePicker("add-tag", "tags", prefs, recent) { Note = NeedsNote };
         _scriptPicker = new TypePicker("add-script", "scripts", prefs, recent);
         _assetInspector = new AssetInspector(app, state, _fields);
         _authored = app.World.Query<Authored>();
@@ -520,9 +520,10 @@ internal sealed class InspectorPanel
         {
             var keep = true;
             var kept = _state.IsPlaying && _state.IsKept(entity, component);
-            var open = Ui.Section(_extensions.EntityIcons.ForComponent(component.Type), component.Name, kept ? Kept : OverrideNote(component.Meta.Name), closable: true, ref keep);
+            var open = Ui.Section(_extensions.EntityIcons.ForComponent(component.Type), component.Name, kept ? Kept : NeedsNote(component.Type) ?? OverrideNote(component.Meta.Name), closable: true, ref keep);
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.ForTooltip)) Ui.Help(component.Name, XmlDocs.Summary(component.Type) ?? "");
             ComponentMenu(entity, component);
+            if (open && _extensions.NeededPackage?.Invoke(component.Type) is { } need) DrawNeededPackage(component, need);
             if (open)
             {
                 _context.Gui.TakeAssetChanges(); // only loads made while drawing this component belong to its edit
@@ -555,6 +556,18 @@ internal sealed class InspectorPanel
             if (!keep) _toRemove = component;
         }
         ImGui.PopID();
+    }
+
+    /// <summary>"needs 3D physics" for a component whose package the project doesn't have, else null.</summary>
+    private string? NeedsNote(Type type) => _extensions.NeededPackage?.Invoke(type)?.Note;
+
+    /// <summary>Says that a component does nothing without its package, with a button that adds the package.</summary>
+    private static void DrawNeededPackage(ComponentInfo component, PackageNeed need)
+    {
+        Ui.Warning($"{component.Name} does nothing yet: it is part of {need.Name}, which this project doesn't have.", wrap: 0f);
+        if (ImGui.Button($"{Icons.Add} Add {need.Name}")) need.Add();
+        Ui.Tooltip("Adds the package to the project, then rebuilds and reloads. Your scene is kept.");
+        ImGui.Spacing();
     }
 
     /// <summary>

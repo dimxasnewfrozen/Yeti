@@ -19,6 +19,9 @@ internal sealed class TypePicker(string popupId, string recentKey, EditorPrefere
     private IReadOnlyList<Item>? _source;
     private bool _close;
 
+    /// <summary>What to say after a type's name (the package it needs), or null.</summary>
+    public Func<Type, string?>? Note { get; init; }
+
     /// <summary>Closes the popup on its next draw (test support).</summary>
     public void Close() => _close = true;
 
@@ -85,12 +88,17 @@ internal sealed class TypePicker(string popupId, string recentKey, EditorPrefere
         return picked;
     }
 
-    private static bool Row(Item item, string scope)
+    private bool Row(Item item, string scope)
     {
         ImGui.PushID(scope);
         ImGui.PushID(item.Type.GetHashCode());
         var clicked = ImGui.Selectable(item.Label);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(item.Tooltip ?? item.Type.FullName ?? item.Label);
+        if (Note?.Invoke(item.Type) is { } note)
+        {
+            ImGui.SameLine();
+            Ui.Dim(note);
+        }
         ImGui.PopID();
         ImGui.PopID();
         return clicked;

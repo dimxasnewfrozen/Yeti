@@ -5,7 +5,7 @@ using System.Xml;
 namespace Yeti.Editor;
 
 /// <summary>
-/// The XML documentation summaries of types and fields as plain text, for the inspector's help. Each assembly's
+/// The XML documentation summaries of types, fields and properties as plain text, for the inspector's help. Each assembly's
 /// <c>.xml</c> file is read once, when something in it is first asked for; without the file there is no text.
 /// </summary>
 internal static class XmlDocs
@@ -20,7 +20,7 @@ internal static class XmlDocs
             if (!Folders.Contains(folder)) Folders.Add(folder);
     }
 
-    /// <summary>The summary of a type or a field (an enum value is a field too), or null.</summary>
+    /// <summary>The summary of a type, a field (an enum value is one too) or a property, or null.</summary>
     public static string? Summary(MemberInfo member)
     {
         var type = member as Type ?? member.DeclaringType;
@@ -28,7 +28,7 @@ internal static class XmlDocs
         if (type.IsConstructedGenericType) type = type.GetGenericTypeDefinition();
         var name = type.FullName?.Replace('+', '.');
         if (name == null) return null;
-        var key = member is Type ? "T:" + name : "F:" + name + "." + member.Name;
+        var key = member is Type ? "T:" + name : (member is PropertyInfo ? "P:" : "F:") + name + "." + member.Name;
         lock (Files)
         {
             if (!Files.TryGetValue(type.Assembly, out var docs)) Files[type.Assembly] = docs = Find(type.Assembly) is { } path ? Read(path) : [];
@@ -57,7 +57,7 @@ internal static class XmlDocs
         return candidates.Find(File.Exists);
     }
 
-    /// <summary>The types' and fields' summaries in a documentation file; what was read before an error if it is damaged.</summary>
+    /// <summary>The types', fields' and properties' summaries in a documentation file; what was read before an error if it is damaged.</summary>
     internal static Dictionary<string, string> Read(string path)
     {
         var docs = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -69,7 +69,7 @@ internal static class XmlDocs
             {
                 if (reader.NodeType != XmlNodeType.Element) continue;
                 if (reader.Name == "member") member = reader.GetAttribute("name");
-                else if (reader.Name == "summary" && member != null && member.Length > 2 && member[0] is 'T' or 'F')
+                else if (reader.Name == "summary" && member != null && member.Length > 2 && member[0] is 'T' or 'F' or 'P')
                 {
                     using var summary = reader.ReadSubtree();
                     var text = Plain(summary);
