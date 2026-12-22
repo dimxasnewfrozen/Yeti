@@ -28,7 +28,7 @@ This design was accepted as D-077. What M23a built, against the plan in section 
 
 ## B5 migration status (M23b B5a survey, 2026-12-21)
 
-**Status:** the B5a rows below are done (D-077's B5a addendum); B5b and B5c are open.
+**Status:** the B5a and B5b rows below are done (D-077's B5a and B5b addenda); B5c is open.
 
 What still records through the v1 shim (`VulkanGpuDevice`'s v1 path: `ICommandList` with v1 programs, texture units as
 per-draw descriptor sets, the merged uniform block in the dynamic-offset ring, SDL3's SPIR-V) on the native full tier,
@@ -44,17 +44,25 @@ touches (C# + GLSL). Every row keeps its v1 path on SDL3 and raylib (the portabl
 | **GPU particles, draw** | `GpuParticles.Draw`, `particles_gpu.vert/frag` | a v1 program reading storage in the vertex stage (slots 0, 5, 6, 10), the clusters (13–15) and the fog (12); a ~1 KB merged block with 8 point and 8 spot lights; one `DrawIndexedIndirect` per emitter | fog in storage slot 12 (`imageLoad`, no sampled use); light clusters at fixed slots | 150 C# + 170 GLSL | **B5a** |
 | **CPU particles, trails** | `Particles/ParticleKinds.cs`, `MeshParticles.cs`, `Trails/Trails.cs` | billboards and trails go through `Batch3D` on Batch2D's default program, mesh particles through the lit program | none: both have had v2 twins since A6c/A6d (only a custom `Material.Shader` on a mesh particle stays v1, see user shaders) | 0 | done (A6c/A6d) |
 | **Volumetric fog** | `FroxelFog.cs`; `fog_inject/scatter/integrate.comp`, `fog_common.glsl`; readers through `yeti_fog.glsl` | three v1 kernels; `scatter`'s ~1 KB block; 3D storage images; a `sampler3D` history; clusters at slots 13–15 | one compute pass per dependent dispatch; the volume read with `imageLoad` through storage slot 12 by v1 readers (storage-only volumes, since SDL_gpu can't sample what a graphics stage reads as storage) | 540 C# + 340 GLSL | **B5a** |
-| **Light clusters build** | `ClusteredLights.cs`, `clusters_build.comp` | one v1 kernel | its own compute pass | 300 C# + 130 GLSL | B5b |
-| **Decals** | `DecalRenderer.cs`, `decal.vert/frag` | a v1 program through `MeshDraw.DrawWithState`; a depth copy | fog slot 12; units | 230 C# + 65 GLSL | B5b |
-| **Impostors** (scatter and foliage impostor levels, their bake) | `Impostors.cs`, `impostor*.vert/frag` | three v1 programs; `LodDrawIndirect` for GPU foliage's impostor slots | units; the atlas keeps v1's layout (A6b decision 2) | 570 C# + 200 GLSL | B5b |
-| **LOD crossfades, scatter** | `LodRendering.cs`, `Scatter.cs` | mesh levels already draw through the lit twins (`lodFade` is in the draw record); only impostor levels stay v1 | (with impostors) | 0 beyond impostors | B5b |
-| **Editor** | `ImGuiBackend/ImGuiRenderer.cs`, `AssetInspector.cs` (preview) | two v1 programs, `BindTextures`, `PushUniforms` | none beyond the shim | 800 C# | B5b |
+| **Light clusters build** | `ClusteredLights.cs`, `clusters_build.comp` | one v1 kernel | its own compute pass | 300 C# + 130 GLSL | **B5b** |
+| **Decals** | `DecalRenderer.cs`, `decal.vert/frag` | a v1 program through `MeshDraw.DrawWithState`; a depth copy | fog slot 12; units | 230 C# + 65 GLSL | **B5b** (the depth copy stays: see below) |
+| **Impostors** (scatter and foliage impostor levels, their bake) | `Impostors.cs`, `impostor*.vert/frag` | three v1 programs; `LodDrawIndirect` for GPU foliage's impostor slots | units; the atlas keeps v1's layout (A6b decision 2) | 570 C# + 200 GLSL | **B5b** (the atlas layout stays) |
+| **LOD crossfades, scatter** | `LodRendering.cs`, `Scatter.cs` | mesh levels already draw through the lit twins (`lodFade` is in the draw record); only impostor levels stay v1 | (with impostors) | 0 beyond impostors | **B5b** |
+| **Editor** | `ImGuiBackend/ImGuiRenderer.cs`, `AssetInspector.cs` (preview) | two v1 programs, `BindTextures`, `PushUniforms` | none beyond the shim | 800 C# | **B5b** |
 | **User GLSL 330 shaders** | `Shaders.cs`, `MeshDraw.cs` (custom `Material.Shader`/`Lighting.Shader`), `Batch2D.cs`, `RenderPass.cs`, `PostStack.cs` (`PostEffect`) | v1 programs: units 5–8, `texture0`, the merged block | all of the shim | compatibility prelude, ~600 | B5c |
 | **The shim itself** | `Yeti.Backend.Vulkan/V1Shim/*` (3,330 lines), the v1 half of `FrameRecorder`'s islands | per-draw descriptor sets, the dynamic-offset uniform ring, SDL's set/binding layout, `FragmentOutputs` (per-attachment-count modules), `SpirvLayout.Fix` on v1 modules, flipped v1 viewports and the inverted depth range (finite-far reverse-Z), `ShimBarriers` | all of them; lavapipe's push-constant offset quirk is the self-test's own | −3,300 | B5c |
 
 **Not shim users** (checked): the ray-tracing, GI, VRS and meshlet kernels, the post core, sky, IBL, terrain, lit, shadow
 and Batch2D default programs dispatch or draw v2 programs through `ICommandListV2`; their remaining `ICommandList` calls
 are the portable tier's branches.
+
+**After B5b** (checked, not surveyed): the native device records every v1 program that draws or dispatches through the
+shim (`VulkanGpuDevice.ShimUsers`; `YETI_DEBUG_SHIM_USERS=1` logs each on first use). Under validation, the Showcase
+(`--rt on --vrs on`), Forest and the editor on Forest report none; Sandbox3D (`--decals --trails`) reports only
+`toon.frag?surface`, its custom surface shader. The decals keep their depth copy: they draw in the camera's pass, whose
+depth attachment is written there, so sampling it directly would need a read-only-depth section first (a renderer change,
+not a shim workaround). The impostor atlas keeps v1's layout, as the shadow atlas does (A6b decision 2): its writer and readers moved together,
+and the same unflipped bake gives the same atlas.
 
 **drawIndexedIndirectCount.** No B5a system loops over single indirect draws of one pipeline. GPU foliage issues one
 indirect draw per slot and mesh, each its own mesh, material and program, and GPU particles one per emitter, each its own
