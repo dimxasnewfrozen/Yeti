@@ -278,4 +278,18 @@ public class MeshletTests
         Assert.True(settings.Enabled || MeshletRendering.SwitchedOff);
         Assert.Throws<ArgumentOutOfRangeException>(() => settings.MinTriangles = -1);
     }
+
+    [Fact]
+    public void Build_while_off_makes_meshlets_without_drawing_them()
+    {
+        // M23b B6: uploads make the buffers and variants, draws keep the classic path until Mode turns on (a live toggle).
+        var settings = new MeshletRendering();
+        Assert.False(settings.BuildWhileOff);
+        Assert.False(settings.Builds);
+        settings.BuildWhileOff = true;
+        Assert.False(settings.Enabled);
+        Assert.Equal(!MeshletRendering.SwitchedOff, settings.Builds);
+        settings.Mode = MeshletRenderingMode.Auto;
+        Assert.Equal(!MeshletRendering.SwitchedOff, settings.Enabled && settings.Builds);
+    }
 }

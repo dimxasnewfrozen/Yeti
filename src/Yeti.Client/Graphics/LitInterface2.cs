@@ -1012,7 +1012,7 @@ internal static class LitInterface2
     public static bool AttachMeshletTwin(GpuProgram program, string fragmentFile, string lightDefines, string name, Microsoft.Extensions.Logging.ILogger? log)
     {
         if (program.V2 is not { Skinned: false } twin || !ReferenceEquals(twin.DrawInterface, Mesh) || twin.Kind == V2ProgramKind.Plain) return false;
-        if (GpuInterop.Meshlets is not { Enabled: true } || !GpuInterop.HasDevice || !GpuInterop.MeshShadersUsable(GpuInterop.Device)) return false;
+        if (GpuInterop.Meshlets is not { Builds: true } || !GpuInterop.HasDevice || !GpuInterop.MeshShadersUsable(GpuInterop.Device)) return false;
         var device = (IGpuDevice2)GpuInterop.Device;
         var defines = Defines(lightDefines, false) + (twin.Kind == V2ProgramKind.Depth ? MeshletDepthDefine : "");
         var result = device.CreateShader2(new ShaderDesc2("", LitShader.ReadResourceRaw(fragmentFile), name, defines, Include,
@@ -1037,7 +1037,7 @@ internal static class LitInterface2
     /// </summary>
     public static GpuShader? CompileMeshletCull(string lightDefines, Microsoft.Extensions.Logging.ILogger? log)
     {
-        if (GpuInterop.Meshlets is not { Enabled: true } || !GpuInterop.HasDevice || !GpuInterop.MeshletsSupported(GpuInterop.Device)
+        if (GpuInterop.Meshlets is not { Builds: true } || !GpuInterop.HasDevice || !GpuInterop.MeshletsSupported(GpuInterop.Device)
             || GpuInterop.MeshShadersUsable(GpuInterop.Device))
             return null;
         return CompileMeshletCull((IGpuDevice2)GpuInterop.Device, lightDefines, log);

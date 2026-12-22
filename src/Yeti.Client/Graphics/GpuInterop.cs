@@ -349,7 +349,7 @@ internal static class GpuInterop
     /// </summary>
     private static MeshletGpu? UploadMeshlets(IGpuDevice device, MeshData mesh)
     {
-        if (Meshlets is not { Enabled: true } settings || !MeshletsSupported(device) || mesh.Vertices == null || mesh.TriangleCount < Math.Max(1, settings.MinTriangles))
+        if (Meshlets is not { Builds: true } settings || !MeshletsSupported(device) || mesh.Vertices == null || mesh.TriangleCount < Math.Max(1, settings.MinTriangles))
             return null;
         var data = mesh.Meshlets;
         if (data == null || data.MaxVertices > MeshletBuilder.MaxVertices || data.MaxTriangles > MeshletBuilder.MaxTriangles)

@@ -472,10 +472,10 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         var extras = FinalExtras(bloomTexture, ao, exposure, dof, dof.IsNull ? default : b.SceneDepth, dirt);
         if (effects == 0)
         {
-            Draw(cmd, _final, scene, src, output, dest, Batch2D.Blend.Alpha, clear: true, default, extras);
+            Draw(cmd, _final, scene, src, output, dest, Batch2D.Blend.Alpha, clear: true, default, extras, CompositePass);
             return;
         }
-        Draw(cmd, _final, scene, Whole(scene), b.Ping.Surface, Whole(b.Ping.View), Batch2D.Blend.None, clear: false, default, extras);
+        Draw(cmd, _final, scene, Whole(scene), b.Ping.Surface, Whole(b.Ping.View), Batch2D.Blend.None, clear: false, default, extras, CompositePass);
 
         // User effects, ping-ponging; the last one writes the output.
         var source = b.Ping;
@@ -488,10 +488,10 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             Apply(program, e.Uniforms, new Vector2(b.Width, b.Height), (float)time.Elapsed);
             if (done == effects)
             {
-                Draw(cmd, program, source.View, Whole(source.View), output, dest, Batch2D.Blend.Alpha, clear: true, e.Uniforms, []);
+                Draw(cmd, program, source.View, Whole(source.View), output, dest, Batch2D.Blend.Alpha, clear: true, e.Uniforms, [], EffectPass);
                 break;
             }
-            Draw(cmd, program, source.View, Whole(source.View), spare.Surface, Whole(spare.View), Batch2D.Blend.None, clear: false, e.Uniforms, []);
+            Draw(cmd, program, source.View, Whole(source.View), spare.Surface, Whole(spare.View), Batch2D.Blend.None, clear: false, e.Uniforms, [], EffectPass);
             (source, spare) = (spare, source);
         }
     }
@@ -761,6 +761,14 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     /// <summary>The occlusion passes' names in the render graph (their GPU time, <c>YETI_DEBUG_GPU_PASSES</c>).</summary>
     internal const string AoPass = "ambient occlusion", AoBlurPass = "ambient occlusion blur", AoHistoryPass = "ambient occlusion history";
 
+    /// <summary>
+    /// The other post passes' names in the render graph (M23b B6: each feature's GPU time, <see cref="GpuPassTimings"/>):
+    /// TAA's resolve and sharpen, bloom's mip chain, depth of field's prepare and bokeh, the portable tier's exposure
+    /// meter, the composite (tone mapping), and user effects.
+    /// </summary>
+    internal const string TaaPass = "temporal anti-aliasing", BloomPass = "bloom", DofPass = "depth of field", ExposureMeterPass = "exposure meter",
+        CompositePass = "post composite", EffectPass = "post effect";
+
     private static bool EnsureAo(Buffers b, bool half)
     {
         if (b.AoA.Ok && b.AoHalf == half) return true;
@@ -870,8 +878,8 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             w.Set(lum.Find("decode"), linear ? 1 : 0);
             lum.Stage(w);
             var scene = new TextureView(_sceneColor, b.Width, b.Height);
-            Draw(cmd, lum, scene, src, _meter[0].Surface, Whole(_meter[0].View), Batch2D.Blend.None, clear: false, default, []);
-            for (var i = 1; i < MeterLevels; i++) Draw(cmd, _meterReduce, _meter[i - 1].View, _meter[i]);
+            Draw(cmd, lum, scene, src, _meter[0].Surface, Whole(_meter[0].View), Batch2D.Blend.None, clear: false, default, [], ExposureMeterPass);
+            for (var i = 1; i < MeterLevels; i++) Draw(cmd, _meterReduce, _meter[i - 1].View, _meter[i], name: ExposureMeterPass);
 
             var adapt = _meterAdapt;
             var aw = adapt.Begin();
@@ -880,7 +888,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             aw.Set(adapt.Find("snap"), snap ? 1 : 0);
             adapt.Stage(aw);
             var target = new Buffer { Texture = next, Width = 1, Height = 1 };
-            Draw(cmd, adapt, _meter[MeterLevels - 1].View, target, adapt.FindTexture("previous"), previous);
+            Draw(cmd, adapt, _meter[MeterLevels - 1].View, target, adapt.FindTexture("previous"), previous, name: ExposureMeterPass);
         }
         state.Flip = !state.Flip;
         state.Valid = true;
@@ -979,7 +987,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         w.Set(prepare.Find("dofLens"), lens);
         w.Set(prepare.Find("decode"), linear ? 1 : 0);
         prepare.Stage(w);
-        Draw(cmd, prepare, new TextureView(_sceneColor, b.Width, b.Height), b.DofA, prepare.FindTexture("depthTex"), b.SceneDepth);
+        Draw(cmd, prepare, new TextureView(_sceneColor, b.Width, b.Height), b.DofA, prepare.FindTexture("depthTex"), b.SceneDepth, name: DofPass);
 
         var bokeh = _dofBokeh;
         var bw = bokeh.Begin();
@@ -987,7 +995,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         bw.Set(bokeh.Find("maxRadius"), maxRadius * 0.5f);
         bw.Set(bokeh.Find("spacing"), DofSpacing);
         bokeh.Stage(bw);
-        Draw(cmd, bokeh, b.DofA.View, b.DofB);
+        Draw(cmd, bokeh, b.DofA.View, b.DofB, name: DofPass);
         return b.DofB.Texture;
     }
 
@@ -1028,7 +1036,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             w.Set(_locDownKnee, knee);
             w.Set(_locDownDecode, i == 0 && linear ? 1 : 0);
             _down.Stage(w);
-            Draw(cmd, _down, source, b.Mips[i]);
+            Draw(cmd, _down, source, b.Mips[i], name: BloomPass);
             source = b.Mips[i].View;
         }
 
@@ -1039,7 +1047,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             w.Set(_locUpTexel, new Vector2(1f / small.Width, 1f / small.Height));
             w.Set(_locUpRadius, radius);
             _up.Stage(w);
-            Draw(cmd, _up, small, Whole(small), b.Mips[i - 1].Surface, Whole(b.Mips[i - 1].View), Batch2D.Blend.Additive, clear: false, default, []);
+            Draw(cmd, _up, small, Whole(small), b.Mips[i - 1].Surface, Whole(b.Mips[i - 1].View), Batch2D.Blend.Additive, clear: false, default, [], BloomPass);
         }
     }
 

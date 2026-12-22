@@ -367,7 +367,7 @@ internal sealed partial class PostProcessor
         r.Stage(w);
         var history = new Buffer { Texture = state.HistoryNext, Width = b.Width, Height = b.Height };
         var extras = TaaExtras(r, state.HistoryValid ? state.HistoryPrevious : GpuInterop.Device.White, b.Velocity, b.SceneDepth);
-        Draw(cmd, r, new TextureView(b.SceneColor, b.Width, b.Height), src, history.Surface, src, Batch2D.Blend.None, clear: false, default, extras);
+        Draw(cmd, r, new TextureView(b.SceneColor, b.Width, b.Height), src, history.Surface, src, Batch2D.Blend.None, clear: false, default, extras, TaaPass);
         TemporalPasses++;
 
         var sh = _taaSharpen;
@@ -377,7 +377,7 @@ internal sealed partial class PostProcessor
         sw.Set(sh.Find("sharpness"), Unit(t.Sharpness, 0.25f));
         sw.Set(sh.Find("encode"), linear ? 1 : 0);
         sh.Stage(sw);
-        Draw(cmd, sh, history.View, src, b.TaaOut.Surface, src, Batch2D.Blend.None, clear: false, default, []);
+        Draw(cmd, sh, history.View, src, b.TaaOut.Surface, src, Batch2D.Blend.None, clear: false, default, [], TaaPass);
         TemporalPasses++;
         state.HistoryValid = true;
         state.TaaFrame = _frame;

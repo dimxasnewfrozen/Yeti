@@ -46,6 +46,15 @@ public sealed class MeshletRendering
     public MeshletRenderingMode Mode { get; set; } = MeshletRenderingMode.Off;
 
     /// <summary>
+    /// Make the meshlet buffers and the mesh-shader variants at upload even while <see cref="Mode"/> is
+    /// <see cref="MeshletRenderingMode.Off"/> (M23b B6; default false). Drawing still follows <see cref="Mode"/>, so with it
+    /// a game can switch meshlets on at run time for meshes already loaded (an options menu, an A/B comparison); without
+    /// it, turning <see cref="Mode"/> on applies only to meshes loaded afterwards. Costs the meshlet buffers' memory and
+    /// the variants' compile time on GPUs that draw meshlets; nothing elsewhere.
+    /// </summary>
+    public bool BuildWhileOff { get; set; }
+
+    /// <summary>
     /// Meshes with fewer triangles keep the classic path (default 256: a couple of meshlets gain nothing from culling and
     /// cost a meshlet buffer). Read when a mesh is uploaded.
     /// </summary>
@@ -139,6 +148,9 @@ public sealed class MeshletRendering
 
     /// <summary>Whether meshlets are on for this process (<see cref="Mode"/>, and the A/B switch isn't set).</summary>
     internal bool Enabled => Mode != MeshletRenderingMode.Off && !SwitchedOff;
+
+    /// <summary>Whether uploads make meshlet buffers and variants: <see cref="Enabled"/>, or <see cref="BuildWhileOff"/> without the A/B switch.</summary>
+    internal bool Builds => (Mode != MeshletRenderingMode.Off || BuildWhileOff) && !SwitchedOff;
 
     /// <summary>Whether <see cref="DisableVariable"/> was set to 1 when the process first asked (read once: draws check it).</summary>
     internal static bool SwitchedOff { get; } = Environment.GetEnvironmentVariable(DisableVariable) == "1";
