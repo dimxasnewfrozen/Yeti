@@ -12,36 +12,46 @@ public sealed class NavigationConfig
     public NavMeshSettings NavMesh { get; set; } = new();
 
     /// <summary>Half the size of the box navmesh queries snap positions within, in meters. Defaults to (2, 4, 2).</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public Vector3 QueryExtents { get; set; } = new(2, 4, 2);
 
     /// <summary>The most navmesh polygons a path may cross (the search's corridor buffer). Defaults to 512.</summary>
+    [Range(1)]
     public int MaxPathPolygons { get; set; } = 512;
 
     /// <summary>How far a <see cref="NavObstacle"/> moves before its tiles are rebuilt, in meters. Defaults to 0.1.</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(0.05)]
     public float ObstacleMoveThreshold { get; set; } = 0.1f;
 
     /// <summary>The most agent paths planned per fixed step; the rest wait their turn. Defaults to 16.</summary>
+    [Range(1)]
     public int MaxPathRequestsPerStep { get; set; } = 16;
 
     /// <summary>Seconds between re-plans of a moving agent's path (0 turns periodic re-planning off). Defaults to 1.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float RepathInterval { get; set; } = 1f;
 
     /// <summary>The most corners an agent's path holds; longer paths are re-planned as the agent goes. Defaults to 32.</summary>
+    [Range(2)]
     public int MaxCorners { get; set; } = 32;
 
     /// <summary>How many neighbours each agent avoids at most: the nearest ones within range. Defaults to 6.</summary>
+    [Header("Avoidance"), Range(0, SoftMax = 16)]
     public int AvoidanceMaxNeighbours { get; set; } = 6;
 
     /// <summary>Neighbours within this many of the agent's radii are avoided. Defaults to 12.</summary>
+    [Range(0)]
     public float AvoidanceRangeScale { get; set; } = 12f;
 
     /// <summary>How far ahead avoidance looks for collisions, in seconds. Defaults to 2.5.</summary>
+    [Range(0.01), Unit(FieldUnit.Seconds)]
     public float AvoidanceTimeHorizon { get; set; } = 2.5f;
 
     /// <summary>
     /// Where the agent system runs in <see cref="Phase.FixedUpdate"/>. Defaults to <c>SystemOrder.BeforePhysics - 100</c>,
     /// so movers at <see cref="SystemOrder.BeforePhysics"/> read this step's <see cref="NavAgent.DesiredVelocity"/>.
     /// </summary>
+    [Header("Systems")]
     public int AgentSystemOrder { get; set; } = SystemOrder.BeforePhysics - 100;
 
     /// <summary>
@@ -92,18 +102,18 @@ public sealed class NavigationConfig
 /// </remarks>
 public sealed class NavigationPlugin : IPlugin
 {
-    private readonly NavigationConfig _config;
+    private readonly NavigationConfig? _config; // null: the project's
 
-    /// <summary>Creates the plugin with default settings.</summary>
+    /// <summary>Creates the plugin with the project's settings (<see cref="ProjectPackages"/>), else the defaults.</summary>
     public NavigationPlugin() : this(null) { }
 
     /// <summary>Creates the plugin.</summary>
-    /// <param name="config">Settings; null for defaults.</param>
+    /// <param name="config">Settings; null for the project's, else the defaults.</param>
     /// <exception cref="ArgumentOutOfRangeException">A setting is out of its documented range.</exception>
     public NavigationPlugin(NavigationConfig? config)
     {
-        _config = (config ?? new NavigationConfig()).Copy();
-        _config.Validate();
+        _config = config?.Copy();
+        _config?.Validate();
     }
 
     /// <inheritdoc />
@@ -111,16 +121,18 @@ public sealed class NavigationPlugin : IPlugin
     {
         if (app.Resources.Contains<NavMesh3D>())
             throw new InvalidOperationException("NavigationPlugin was already added.");
-        var mesh = app.Resources.Insert(new NavMesh3D(_config, app.World));
+        var config = ProjectPackages.Settings(app, _config, static () => new NavigationConfig());
+        config.Validate();
+        var mesh = app.Resources.Insert(new NavMesh3D(config, app.World));
         var grid = app.Resources.Insert(new NavGrid2D());
-        var agents = app.Resources.Insert(new NavAgents(_config));
+        var agents = app.Resources.Insert(new NavAgents(config));
         if (app.Resources.TryGet<AssetServer>(out var assets) && !assets.HasLoader<NavMeshData>())
             assets.Register(new NavMeshDataLoader());
-        if (_config.IncludeTerrain && app.Resources.TryGet<AssetServer>(out var terrainAssets))
+        if (config.IncludeTerrain && app.Resources.TryGet<AssetServer>(out var terrainAssets))
             mesh.Sources.Add(new TerrainNavGeometrySource(terrainAssets));
         app.AddSystem(Phase.First, new NavMeshUpdateSystem(mesh, grid, app.Resources), SystemOrder.Engine + 300);
-        if (_config.AddAgentSystem)
-            app.AddSystem(Phase.FixedUpdate, new NavAgentSystem(agents, mesh, grid, _config), _config.AgentSystemOrder);
+        if (config.AddAgentSystem)
+            app.AddSystem(Phase.FixedUpdate, new NavAgentSystem(agents, mesh, grid, config), config.AgentSystemOrder);
     }
 }
 

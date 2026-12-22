@@ -132,30 +132,38 @@ public readonly record struct NoiseEvent(Vector3 Position, float Loudness, Entit
 public sealed class PerceptionSettings
 {
     /// <summary>The spatial grid's cell size, in world units: about a typical sight range or a little less. 8 by default.</summary>
+    [Range(0.01), Step(0.5)]
     public float CellSize { get; set; } = 8f;
 
     /// <summary>The most perceivers updated per fixed step; the rest wait their turn (round robin). 64 by default.</summary>
+    [Range(1)]
     public int MaxUpdatesPerStep { get; set; } = 64;
 
     /// <summary>Seconds a noise can still be heard by perceivers that update late. 0.5 by default.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float NoiseLifetime { get; set; } = 0.5f;
 
     /// <summary>The most targets one agent remembers (the oldest is forgotten first). 8 by default.</summary>
+    [Range(1)]
     public int MaxKnownTargets { get; set; } = 8;
 
     /// <summary>Whether perception writes the keys below into each perceiver's blackboard. True by default.</summary>
     public bool WriteBlackboard { get; set; } = true;
 
     /// <summary>The Entity key for the primary target (visible and nearest, else most recently sensed). <c>"target"</c> by default; empty skips it.</summary>
+    [ShowIf(nameof(WriteBlackboard))]
     public string TargetKey { get; set; } = "target";
 
     /// <summary>The Bool key: whether the primary target is in sight. <c>"targetVisible"</c> by default; empty skips it.</summary>
+    [ShowIf(nameof(WriteBlackboard))]
     public string TargetVisibleKey { get; set; } = "targetVisible";
 
     /// <summary>The Vector3 key: where the primary target is (in sight) or was last sensed. <c>"targetPosition"</c> by default; empty skips it.</summary>
+    [ShowIf(nameof(WriteBlackboard))]
     public string TargetPositionKey { get; set; } = "targetPosition";
 
     /// <summary>The Vector3 key: the last noise heard (any source), until forgotten. <c>"noisePosition"</c> by default; empty skips it.</summary>
+    [ShowIf(nameof(WriteBlackboard))]
     public string NoiseKey { get; set; } = "noisePosition";
 
     internal PerceptionSettings Copy() => (PerceptionSettings)MemberwiseClone();

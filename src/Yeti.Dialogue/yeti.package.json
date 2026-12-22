@@ -1,0 +1,16 @@
+{
+  "id": "dialogue",
+  "name": "Dialogue",
+  "summary": "Conversations with choices, conditions and events, a panel to write them in, and a dialogue box and speech bubbles to show them.",
+  "guide": "dialogue",
+  "parts": [
+    { "package": "Yeti.Dialogue", "in": "shared", "plugin": "Yeti.Dialogue.DialoguePlugin", "settings": ["Yeti.Dialogue.DialogueConfig"] },
+    {
+      "package": "Yeti.Dialogue.Client", "in": "client", "preview": true,
+      "plugin": "Yeti.Dialogue.DialogueUiPlugin",
+      "needs": ["Yeti.Dialogue.DialoguePlugin, Yeti.Dialogue"],
+      "settings": ["Yeti.Dialogue.DialogueBoxStyle", "Yeti.Dialogue.SpeechBubbleStyle"]
+    },
+    { "package": "Yeti.Dialogue.Editor", "in": "editor", "plugin": "Yeti.Dialogue.Editor.DialogueEditorPlugin", "needs": ["Yeti.Editor.EditorPlugin, Yeti.Editor"] }
+  ]
+}

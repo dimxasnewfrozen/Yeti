@@ -1,0 +1,10 @@
+{
+  "id": "tiled",
+  "name": "Tiled maps",
+  "summary": "Reads maps made in the Tiled map editor (.tmx, .tmj). Yeti's own tile maps don't need it.",
+  "guide": "tile-maps",
+  "files": [".tmx", ".tmj"],
+  "parts": [
+    { "package": "Yeti.Tiled", "in": "shared", "plugin": "Yeti.Tiled.TiledPlugin" }
+  ]
+}

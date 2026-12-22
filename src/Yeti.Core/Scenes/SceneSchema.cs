@@ -55,11 +55,11 @@ internal readonly record struct PathStep(FieldInfo? Field, int Index)
     }
 }
 
-/// <summary>One serialized field.</summary>
-internal sealed class FieldMeta(FieldInfo field, ValueMeta value)
+/// <summary>One serialized field. <paramref name="name"/> is its name in files when that isn't the field's (a property's backing field).</summary>
+internal sealed class FieldMeta(FieldInfo field, ValueMeta value, string? name = null)
 {
     public readonly FieldInfo Field = field;
-    public readonly string Name = field.Name;
+    public readonly string Name = name ?? field.Name;
     public readonly ValueMeta Value = value;
     /// <summary>Left out of files while it holds its default (<see cref="OmitDefaultAttribute"/>).</summary>
     public readonly bool OmitDefault = field.IsDefined(typeof(OmitDefaultAttribute), false);

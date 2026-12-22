@@ -158,6 +158,24 @@ public sealed class App
     /// <summary>Whether a plugin of type <typeparamref name="T"/> was added.</summary>
     public bool HasPlugin<T>() where T : IPlugin => _pluginTypes.Contains(typeof(T));
 
+    internal bool HasPlugin(Type type) => _pluginTypes.Contains(type);
+
+    /// <summary>The plugins <see cref="ProjectPackages"/> added, not the game's code.</summary>
+    internal HashSet<Type> PackagePlugins { get; } = [];
+
+    /// <summary>The settings types the game's code passed to a plugin itself.</summary>
+    internal HashSet<Type> SettingsFromCode { get; } = [];
+
+    private bool _packagesAdded;
+
+    /// <summary>Adds the project's packages, once, after everything the game's code added.</summary>
+    private void AddProjectPackages()
+    {
+        if (_packagesAdded || !Config.UseProjectPackages) return;
+        _packagesAdded = true;
+        ProjectPackages.Build(this);
+    }
+
     /// <summary>
     /// Adds a system to a phase. Systems in a phase run sorted by <paramref name="order"/> (see
     /// <see cref="SystemOrder"/>); systems with the same order run in the order they were added.
@@ -220,6 +238,7 @@ public sealed class App
     public void Run()
     {
         EnsureBuilding();
+        AddProjectPackages(); // before the callbacks below, which a package may add to
         Log.LogInformation("Starting with {Runner}", Runner.GetType().Name);
         foreach (var action in _run)
             action(this);
@@ -240,6 +259,7 @@ public sealed class App
     public void Startup()
     {
         EnsureBuilding();
+        AddProjectPackages(); // when a test drives the app without Run
         _state = State.Running;
         IsRunning = true;
         foreach (var action in _startup)

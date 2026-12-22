@@ -5,7 +5,8 @@ namespace Yeti;
 /// With both ends finite (or a soft range) the inspector shows a slider; with one end, a number that stops there.
 /// </summary>
 /// <remarks>
-/// <para>For components, scripts, data assets and the structs inside them. It guides editing only: code can still write
+/// <para>For components, scripts, data assets and the structs inside them, and for the properties of a package's settings
+/// class, which the Packages panel shows as a form. It guides editing only: code can still write
 /// any value, and nothing is clamped when a scene loads.</para>
 /// <para>The numbers are in the unit the inspector shows (<see cref="UnitAttribute"/>): degrees for an angle stored in
 /// radians. On a vector they limit each component.</para>
@@ -16,7 +17,7 @@ namespace Yeti;
 /// </remarks>
 /// <param name="min">The smallest value.</param>
 /// <param name="max">The largest value; infinity (the default) for no limit.</param>
-[AttributeUsage(AttributeTargets.Field)]
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
 public sealed class RangeAttribute(double min, double max = double.PositiveInfinity) : Attribute
 {
     /// <summary>The smallest value that can be entered; negative infinity for no limit.</summary>
@@ -35,7 +36,7 @@ public sealed class RangeAttribute(double min, double max = double.PositiveInfin
 /// <summary>How much a number field changes at a time while it is dragged in the inspector; typed values aren't rounded to it.</summary>
 /// <remarks>Dragging moves between multiples of the step, in the unit shown: <c>[Step(0.25f)]</c>, or <c>[Step(256)]</c> for a texture size.</remarks>
 /// <param name="value">The step, above 0.</param>
-[AttributeUsage(AttributeTargets.Field)]
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
 public sealed class StepAttribute(double value) : Attribute
 {
     /// <summary>The step, in the unit the inspector shows.</summary>
@@ -94,7 +95,7 @@ public enum FieldUnit
 /// [Unit("km", 0.001)] public float Range;                          // stored in meters, edited in kilometers
 /// </code>
 /// </remarks>
-[AttributeUsage(AttributeTargets.Field)]
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
 public sealed class UnitAttribute : Attribute
 {
     /// <summary>One of the common units.</summary>
@@ -141,7 +142,7 @@ public sealed class UnitAttribute : Attribute
 /// project for your own types. Without the file there is simply no text.
 /// </remarks>
 /// <param name="text">The text.</param>
-[AttributeUsage(AttributeTargets.Field)]
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
 public sealed class TooltipAttribute(string text) : Attribute
 {
     /// <summary>The text.</summary>
@@ -150,7 +151,7 @@ public sealed class TooltipAttribute(string text) : Attribute
 
 /// <summary>Starts a titled group in the inspector: the title is drawn above this field, and the fields after it follow under it.</summary>
 /// <param name="title">The group's title.</param>
-[AttributeUsage(AttributeTargets.Field)]
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
 public sealed class HeaderAttribute(string title) : Attribute
 {
     /// <summary>The group's title.</summary>
@@ -168,7 +169,7 @@ public sealed class HeaderAttribute(string title) : Attribute
 /// [ShowIf(nameof(Shape), ColliderShape.Sphere, ColliderShape.Capsule)] public float Radius;
 /// </code>
 /// </remarks>
-[AttributeUsage(AttributeTargets.Field, AllowMultiple = true)]
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, AllowMultiple = true)]
 public sealed class ShowIfAttribute : Attribute
 {
     /// <summary>Shows the field while <paramref name="field"/> is set: true, not zero, not empty, not null.</summary>

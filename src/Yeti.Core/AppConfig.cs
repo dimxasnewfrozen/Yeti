@@ -81,4 +81,10 @@ public sealed record AppConfig
     /// same type (an <see cref="Input.InputDevices"/>, an <see cref="Assets.AssetServer"/>) and keep the built-in systems.
     /// </summary>
     public IReadOnlyList<IPlugin> EarlyPlugins { get; init; } = [];
+
+    /// <summary>
+    /// Whether the app adds the plugins of the packages the project added in the editor (<see cref="ProjectPackages"/>)
+    /// when it starts. True by default; false for a tool or a test that wants only what its own code adds.
+    /// </summary>
+    public bool UseProjectPackages { get; init; } = true;
 }

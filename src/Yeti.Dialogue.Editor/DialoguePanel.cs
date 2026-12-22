@@ -15,10 +15,13 @@ namespace Yeti.Dialogue.Editor;
 /// #endif
 /// </code>
 /// </remarks>
-/// <param name="open">Whether the panel starts open (else open it from Window &gt; Dialogue). Defaults to false.</param>
+/// <param name="open">Whether the panel starts open (else open it from Window &gt; Dialogue).</param>
 /// <param name="asset">A dialogue asset to open in the panel at startup (a path under the asset root), or null.</param>
 public sealed class DialogueEditorPlugin(bool open = false, string? asset = null) : IPlugin
 {
+    /// <summary>Creates the plugin with the panel closed.</summary>
+    public DialogueEditorPlugin() : this(false) { }
+
     /// <inheritdoc />
     public void Build(App app) => app.OnStartup(a =>
     {

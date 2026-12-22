@@ -88,6 +88,7 @@ public sealed class DialogueConfig
     /// The most nodes one <see cref="DialogueSession.Advance"/> (or start, or choice) may run before it reaches a line,
     /// choice or waiting event; more ends the conversation with an error (a loop of jumps and branches). Defaults to 1000.
     /// </summary>
+    [Range(1)]
     public int MaxStepsPerAdvance { get; set; } = 1000;
 
     /// <summary>Whether events are raised to the participants' scripts through <c>ScriptRunner.Raise</c>. Defaults to true.</summary>
@@ -376,29 +377,31 @@ public sealed class DialogueRunner
 /// </remarks>
 public sealed class DialoguePlugin : IPlugin
 {
-    private readonly DialogueConfig _config;
+    private readonly DialogueConfig? _config; // null: the project's
 
-    /// <summary>Creates the plugin with default settings.</summary>
+    /// <summary>Creates the plugin with the project's settings (<see cref="ProjectPackages"/>), else the defaults.</summary>
     public DialoguePlugin() : this(null) { }
 
     /// <summary>Creates the plugin.</summary>
-    /// <param name="config">Settings; null for defaults.</param>
+    /// <param name="config">Settings; null for the project's, else the defaults.</param>
     /// <exception cref="ArgumentOutOfRangeException">A setting is out of its documented range.</exception>
     public DialoguePlugin(DialogueConfig? config)
     {
-        _config = (config ?? new DialogueConfig()).Copy();
-        _config.Validate();
+        _config = config?.Copy();
+        _config?.Validate();
     }
 
     /// <inheritdoc />
     public void Build(App app)
     {
         if (app.Resources.Contains<DialogueRunner>()) throw new InvalidOperationException("DialoguePlugin was already added.");
+        var config = ProjectPackages.Settings(app, _config, static () => new DialogueConfig());
+        config.Validate();
         var variables = app.Resources.GetOrInsert(() => new DialogueVariables());
         var functions = app.Resources.GetOrInsert(() => new DialogueFunctions());
         app.Resources.TryGet<DataAssets>(out var data);
-        var runner = app.Resources.Insert(new DialogueRunner(variables, functions, _config, data, app.CreateLogger<DialogueRunner>()));
-        app.AddSystem(Phase.First, new DialogueUpdateSystem(runner, app.Resources), _config.UpdateOrder);
+        var runner = app.Resources.Insert(new DialogueRunner(variables, functions, config, data, app.CreateLogger<DialogueRunner>()));
+        app.AddSystem(Phase.First, new DialogueUpdateSystem(runner, app.Resources), config.UpdateOrder);
     }
 }
 

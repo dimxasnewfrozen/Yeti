@@ -75,9 +75,11 @@ public struct UtilityBrainRunner : IComponent
 public sealed class AIConfig
 {
     /// <summary>Behaviour tree ticks per second for runners without their own rate; 0 (the default) ticks every fixed step.</summary>
+    [Range(0, SoftMax = 60), Unit(FieldUnit.Hertz)]
     public float TreeTickRate { get; set; }
 
     /// <summary>Utility brain ticks per second for runners without their own rate. 10 by default.</summary>
+    [Range(0, SoftMax = 60), Unit(FieldUnit.Hertz)]
     public float BrainTickRate { get; set; } = 10f;
 
     /// <summary>Mixed with each entity's id into its random seed when the runner gives none (rule 9). 0 by default.</summary>
@@ -97,6 +99,7 @@ public sealed class AIConfig
     /// don't run. Copied to <see cref="BehaviourRegistry.MaxTreeDepth"/>. 128 (<see cref="BehaviourRegistry.DefaultMaxTreeDepth"/>)
     /// by default; 1 to 4096.
     /// </summary>
+    [Range(1, 4096)]
     public int MaxTreeDepth { get; set; } = BehaviourRegistry.DefaultMaxTreeDepth;
 
     internal AIConfig Copy()

@@ -73,6 +73,9 @@ public sealed class AINavigationPlugin : IPlugin
 {
     private readonly Action<NavAgentMover>? _configure;
 
+    /// <summary>Creates the plugin with the mover's default settings.</summary>
+    public AINavigationPlugin() : this(null) { }
+
     /// <summary>Creates the plugin; <paramref name="configure"/> can change the mover's settings.</summary>
     public AINavigationPlugin(Action<NavAgentMover>? configure = null) => _configure = configure;
 

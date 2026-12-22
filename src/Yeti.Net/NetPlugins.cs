@@ -20,7 +20,13 @@ namespace Yeti.Net;
 /// </remarks>
 public sealed class NetServerPlugin : IPlugin
 {
-    private readonly NetServerConfig _config;
+    private readonly NetServerConfig? _config; // null: the project's
+
+    /// <summary>
+    /// Creates the plugin with the project's settings (<see cref="ProjectPackages"/>), which must name the
+    /// <see cref="NetServerConfig.GameId"/>.
+    /// </summary>
+    public NetServerPlugin() { }
 
     /// <summary>Creates the plugin.</summary>
     /// <param name="config">Server settings. A copy is taken, so later edits to it don't apply.</param>
@@ -38,7 +44,8 @@ public sealed class NetServerPlugin : IPlugin
         if (app.Resources.Contains<NetEndpoint>())
             throw new InvalidOperationException(
                 "The app already has a network endpoint. An app is a server or a client; for a server that also plays (a listen server), set NetServerConfig.LocalPlayer instead of adding NetClientPlugin.");
-        var server = new NetServer(app, _config);
+        var config = ProjectPackages.Settings(app, _config, static () => new NetServerConfig { GameId = "" });
+        var server = new NetServer(app, config);
         app.Resources.Insert(server);
         app.Resources.Insert<NetEndpoint>(server);
         app.Resources.Insert(server.Events);
@@ -46,7 +53,7 @@ public sealed class NetServerPlugin : IPlugin
         app.AddSystem(Phase.FixedUpdate, new ActionSystem(server.AdvanceInputs), SystemOrder.Engine);
         app.AddSystem(Phase.PostUpdate, new ActionSystem(server.SendSnapshots), SystemOrder.Final - 100);
         app.AddSystem(Phase.PostUpdate, new NetSendSystem(server), SystemOrder.Final);
-        if (_config.LocalPlayer)
+        if (config.LocalPlayer)
         {
             // Ownership changes made by gameplay in PreUpdate (spawning players) show in this frame's fixed steps;
             // later ones before rendering.
@@ -73,7 +80,13 @@ public sealed class NetServerPlugin : IPlugin
 /// </remarks>
 public sealed class NetClientPlugin : IPlugin
 {
-    private readonly NetClientConfig _config;
+    private readonly NetClientConfig? _config; // null: the project's
+
+    /// <summary>
+    /// Creates the plugin with the project's settings (<see cref="ProjectPackages"/>), which must name the
+    /// <see cref="NetClientConfig.GameId"/>.
+    /// </summary>
+    public NetClientPlugin() { }
 
     /// <summary>Creates the plugin.</summary>
     /// <param name="config">Client settings. A copy is taken, so later edits to it don't apply.</param>
@@ -91,7 +104,8 @@ public sealed class NetClientPlugin : IPlugin
         if (app.Resources.Contains<NetEndpoint>())
             throw new InvalidOperationException(
                 "The app already has a network endpoint. An app is a server or a client; for a server that also plays (a listen server), set NetServerConfig.LocalPlayer on the server instead of adding NetClientPlugin.");
-        var client = new NetClient(app, _config);
+        var config = ProjectPackages.Settings(app, _config, static () => new NetClientConfig { GameId = "" });
+        var client = new NetClient(app, config);
         app.Resources.Insert(client);
         app.Resources.Insert<NetEndpoint>(client);
         app.Resources.Insert(client.Events);

@@ -1,0 +1,9 @@
+{
+  "id": "physics3d",
+  "name": "3D physics",
+  "summary": "Bodies that fall, bounce and collide in 3D, with triggers, joints, ragdolls and a character controller.",
+  "guide": "physics",
+  "parts": [
+    { "package": "Yeti.Physics3D", "in": "shared", "plugin": "Yeti.Physics3D.Physics3DPlugin", "settings": ["Yeti.Physics3D.Physics3DConfig"] }
+  ]
+}

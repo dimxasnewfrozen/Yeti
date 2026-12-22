@@ -1,0 +1,9 @@
+{
+  "id": "physics2d",
+  "name": "2D physics",
+  "summary": "Bodies that fall, bounce and collide in 2D, with triggers, joints, a character controller and collision from tile maps.",
+  "guide": "physics",
+  "parts": [
+    { "package": "Yeti.Physics2D", "in": "shared", "plugin": "Yeti.Physics2D.Physics2DPlugin", "settings": ["Yeti.Physics2D.Physics2DConfig"] }
+  ]
+}

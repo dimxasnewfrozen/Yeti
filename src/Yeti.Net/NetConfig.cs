@@ -4,6 +4,7 @@ namespace Yeti.Net;
 public sealed record NetServerConfig
 {
     /// <summary>The UDP port to listen on. 0 picks a free port (read it back from <see cref="NetServer.Port"/>).</summary>
+    [Range(0, 65535)]
     public int Port { get; init; } = 7777;
 
     /// <summary>
@@ -11,6 +12,7 @@ public sealed record NetServerConfig
     /// (<see cref="LocalPlayer"/>) the local player counts as one of them: a host for 4 players sets 4, and 3 remote
     /// clients can join.
     /// </summary>
+    [Range(1)]
     public int MaxClients { get; init; } = 16;
 
     /// <summary>
@@ -34,9 +36,11 @@ public sealed record NetServerConfig
     /// The game's network protocol version. Bump it whenever messages or replicated data change incompatibly;
     /// clients with a different version are rejected with a reason that names both versions.
     /// </summary>
+    [Range(0)]
     public int ProtocolVersion { get; init; } = 1;
 
     /// <summary>Seconds without hearing from a client before it is dropped with <see cref="DisconnectCause.Timeout"/>.</summary>
+    [Range(0.1), Unit(FieldUnit.Seconds)]
     public double DisconnectTimeout { get; init; } = 5;
 
     /// <summary>
@@ -44,6 +48,7 @@ public sealed record NetServerConfig
     /// fixed ticks, so the effective rate is a divisor of <see cref="AppConfig.FixedHz"/> (60 Hz → 20 Hz every 3
     /// ticks). Higher costs bandwidth; lower needs a longer <see cref="NetClientConfig.InterpolationDelay"/>.
     /// </summary>
+    [Range(1, SoftMax = 60), Unit(FieldUnit.Hertz)]
     public double SnapshotHz { get; init; } = 20;
 
     /// <summary>
@@ -52,6 +57,7 @@ public sealed record NetServerConfig
     /// stops acknowledging (stalled, or hostile) costs full-state bandwidth until it is dropped. Must be positive;
     /// <see cref="double.PositiveInfinity"/> never drops. Default 10.
     /// </summary>
+    [Range(0.1), Unit(FieldUnit.Seconds)]
     public double AckTimeout { get; init; } = 10;
 
     /// <summary>
@@ -60,6 +66,7 @@ public sealed record NetServerConfig
     /// set the same value on <see cref="NetClientConfig.MaxReliableMessageBytes"/>. Unreliable messages are limited
     /// to one packet (about 1.2 KB) regardless.
     /// </summary>
+    [Range(1024, 16777216)]
     public int MaxReliableMessageBytes { get; init; } = NetLimits.DefaultMaxReliableMessageBytes;
 
     /// <summary>
@@ -83,12 +90,14 @@ public sealed record NetServerConfig
     /// adds to the round trip, so it shows up in <see cref="NetClient.Rtt"/> and <see cref="NetServer.GetRtt"/>.
     /// Order is preserved. The connection handshake itself isn't delayed.
     /// </summary>
+    [Header("Debugging"), Range(0, SoftMax = 1000), Unit("ms")]
     public int SimulateLatencyMs { get; init; }
 
     /// <summary>
     /// Debugging only: the chance (0–1) that each UDP packet this side receives is dropped. Reliable messages are
     /// resent by the transport, so they arrive late; unreliable ones are lost.
     /// </summary>
+    [Range(0, 1)]
     public double SimulatePacketLoss { get; init; }
 
     /// <summary>
@@ -119,15 +128,18 @@ public sealed record NetClientConfig
     public string? Address { get; init; }
 
     /// <summary>The server's UDP port, used with <see cref="Address"/>.</summary>
+    [Range(1, 65535)]
     public int Port { get; init; } = 7777;
 
     /// <summary>Must equal the server's <see cref="NetServerConfig.GameId"/>.</summary>
     public required string GameId { get; init; }
 
     /// <summary>Must equal the server's <see cref="NetServerConfig.ProtocolVersion"/>.</summary>
+    [Range(0)]
     public int ProtocolVersion { get; init; } = 1;
 
     /// <summary>Seconds without hearing from the server before the client gives up with <see cref="DisconnectCause.Timeout"/>.</summary>
+    [Range(0.1), Unit(FieldUnit.Seconds)]
     public double DisconnectTimeout { get; init; } = 5;
 
     /// <summary>
@@ -137,6 +149,7 @@ public sealed record NetClientConfig
     /// while the session never completes, e.g. session keys that don't match the server's, or a server that stalls.
     /// With a token listing several servers, a timeout moves on to the next one, as a failed connect does.
     /// </summary>
+    [Range(0.1), Unit(FieldUnit.Seconds)]
     public double ConnectTimeout { get; init; } = 10;
 
     /// <summary>
@@ -159,24 +172,28 @@ public sealed record NetClientConfig
     /// network latency is added on top automatically. Keep it at least one snapshot interval plus jitter, two to
     /// ride out a lost snapshot: 0.1 s suits 20 Hz snapshots.
     /// </summary>
+    [Header("Smoothing"), Range(0, SoftMax = 1), Unit(FieldUnit.Seconds)]
     public double InterpolationDelay { get; init; } = 0.1;
 
     /// <summary>
     /// Seconds a transform may be extrapolated past the newest snapshot when snapshots are late; after that it
     /// holds still until the next one arrives.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public double MaxExtrapolation { get; init; } = 0.1;
 
     /// <summary>
     /// When two consecutive transform samples are farther apart than this (world units), the transform snaps instead
     /// of sliding: respawns and teleports. 0 turns snapping off.
     /// </summary>
+    [Range(0)]
     public float SnapDistance { get; init; }
 
     /// <summary>
     /// Tags every mirror this client owns (<see cref="LocallyOwned"/>) with <see cref="Predicted"/>, so it is
     /// simulated locally instead of shown a round trip late. Default false.
     /// </summary>
+    [Header("Prediction")]
     public bool PredictOwned { get; init; }
 
     /// <summary>
@@ -185,6 +202,7 @@ public sealed record NetClientConfig
     /// Default 0.01; 0 corrects any difference. A component or field can set its own with
     /// <see cref="NetPrecision.Tolerance"/>; this is the fallback.
     /// </summary>
+    [Range(0), Step(0.01)]
     public float PredictionTolerance { get; init; } = 0.01f;
 
     /// <summary>
@@ -192,6 +210,7 @@ public sealed record NetClientConfig
     /// two seconds at 60 Hz). A correction from further back than this can't be replayed: the predicted entities
     /// then jump to the server's state. Raise it for high latency or a high tick rate.
     /// </summary>
+    [Range(16, 4096)]
     public int PredictionHistory { get; init; } = 128;
 
     /// <summary>
@@ -199,21 +218,26 @@ public sealed record NetClientConfig
     /// decay; about three of them hide it fully). 0 snaps. Corrections longer than <see cref="SnapDistance"/> (when
     /// set) always snap. Default 0.1.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public double PredictionSmoothing { get; init; } = 0.1;
 
     /// <summary>How many recent input commands each input packet repeats, so a lost packet is covered. 1–16.</summary>
+    [Range(1, 16)]
     public int InputRedundancy { get; init; } = 4;
 
     /// <summary>
     /// The largest reliable message, in serialized bytes, this side sends or accepts; see
     /// <see cref="NetServerConfig.MaxReliableMessageBytes"/>. Set it to the same value as the server.
     /// </summary>
+    [Range(1024, 16777216)]
     public int MaxReliableMessageBytes { get; init; } = NetLimits.DefaultMaxReliableMessageBytes;
 
     /// <summary>Debugging only; see <see cref="NetServerConfig.SimulateLatencyMs"/>.</summary>
+    [Header("Debugging"), Range(0, SoftMax = 1000), Unit("ms")]
     public int SimulateLatencyMs { get; init; }
 
     /// <summary>Debugging only; see <see cref="NetServerConfig.SimulatePacketLoss"/>.</summary>
+    [Range(0, 1)]
     public double SimulatePacketLoss { get; init; }
 
     /// <summary>

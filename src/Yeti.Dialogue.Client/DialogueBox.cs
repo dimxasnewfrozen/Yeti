@@ -13,6 +13,7 @@ public sealed class DialogueBoxStyle
     public int CanvasOrder { get; set; } = 100;
 
     /// <summary>The box's size in layout units (the canvas is 1280×720). Defaults to 900×200.</summary>
+    [Header("Box"), Range(0), Step(1)]
     public Vector2 Size { get; set; } = new(900, 200);
 
     /// <summary>The gap between the box and the bottom of the screen. Defaults to 24.</summary>
@@ -31,27 +32,33 @@ public sealed class DialogueBoxStyle
     public Color SpeakerColor { get; set; } = new(255, 205, 110);
 
     /// <summary>The speaker name's size. Defaults to 24.</summary>
+    [Range(1), Step(1)]
     public float SpeakerSize { get; set; } = 24;
 
     /// <summary>The line's color. Defaults to off-white.</summary>
     public Color TextColor { get; set; } = Color.OffWhite;
 
     /// <summary>The line's size. Defaults to 26.</summary>
+    [Range(1), Step(1)]
     public float TextSize { get; set; } = 26;
 
     /// <summary>Typewriter speed in characters per second; 0 shows lines at once. Defaults to 45.</summary>
+    [Range(0, SoftMax = 200), Step(1)]
     public float CharactersPerSecond { get; set; } = 45;
 
     /// <summary>Whether the typewriter runs on unscaled time (keeps going while the game is paused). Defaults to true.</summary>
     public bool UseUnscaledTime { get; set; } = true;
 
     /// <summary>A choice button's size. Defaults to 560×44.</summary>
+    [Header("Choices"), Range(0), Step(1)]
     public Vector2 ChoiceSize { get; set; } = new(560, 44);
 
     /// <summary>The gap between choice buttons, and between them and the box. Defaults to 8.</summary>
+    [Range(0), Step(1)]
     public float ChoiceSpacing { get; set; } = 8;
 
     /// <summary>The choice text size. Defaults to 22.</summary>
+    [Range(1), Step(1)]
     public float ChoiceTextSize { get; set; } = 22;
 
     /// <summary>The text color of an unavailable choice (<see cref="DialogueChoice.IsAvailable"/> false). Defaults to grey.</summary>

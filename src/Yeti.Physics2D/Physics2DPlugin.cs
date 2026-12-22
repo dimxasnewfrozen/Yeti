@@ -31,17 +31,24 @@ namespace Yeti.Physics2D;
 /// </remarks>
 public sealed class Physics2DPlugin : IPlugin
 {
-    private readonly Physics2DConfig _config;
+    private readonly Physics2DConfig? _config; // null: the project's
 
-    /// <summary>Creates the plugin with default settings.</summary>
+    /// <summary>Creates the plugin with the project's settings (<see cref="ProjectPackages"/>), else the defaults.</summary>
     public Physics2DPlugin() : this(null) { }
 
     /// <summary>Creates the plugin.</summary>
-    /// <param name="config">Settings; null for defaults.</param>
+    /// <param name="config">Settings; null for the project's, else the defaults.</param>
     /// <exception cref="ArgumentOutOfRangeException">A setting is out of its documented range (PixelsPerMeter or ContactHertz not positive, SubSteps below 1, ...).</exception>
     public Physics2DPlugin(Physics2DConfig? config)
     {
-        config ??= new Physics2DConfig();
+        if (config == null) return;
+        Validate(config);
+        // Copy so later edits to the caller's config don't half-apply.
+        _config = config.Copy();
+    }
+
+    private static void Validate(Physics2DConfig config)
+    {
         if (!(config.PixelsPerMeter > 0) || !float.IsFinite(config.PixelsPerMeter))
             throw new ArgumentOutOfRangeException(nameof(config), "PixelsPerMeter must be positive.");
         if (config.SubSteps < 1)
@@ -56,8 +63,6 @@ public sealed class Physics2DPlugin : IPlugin
             throw new ArgumentOutOfRangeException(nameof(config), "RestitutionThreshold must be non-negative.");
         if (config.MaxLinearSpeed is { } max && !(max > 0))
             throw new ArgumentOutOfRangeException(nameof(config), "MaxLinearSpeed must be positive.");
-        // Copy so later edits to the caller's config don't half-apply.
-        _config = config.Copy();
     }
 
     /// <inheritdoc />
@@ -65,11 +70,13 @@ public sealed class Physics2DPlugin : IPlugin
     {
         if (app.Resources.Contains<PhysicsWorld2D>())
             throw new InvalidOperationException("Physics2DPlugin was already added.");
+        var config = ProjectPackages.Settings(app, _config, static () => new Physics2DConfig());
+        Validate(config);
         var events = app.Resources.Insert(new CollisionEvents2D());
-        var physics = app.Resources.Insert(new PhysicsWorld2D(app.World, app.Time, _config, events));
+        var physics = app.Resources.Insert(new PhysicsWorld2D(app.World, app.Time, config, events));
         physics.ConfigureResources(app.Resources);
         // Tile maps: tilesets are data assets; without Core's DataAssets, maps collide with every tile solid.
-        physics.ConfigureTiles(_config.TileCollision, app.Resources.TryGet<Assets.DataAssets>(out var dataAssets) ? dataAssets : null);
+        physics.ConfigureTiles(config.TileCollision, app.Resources.TryGet<Assets.DataAssets>(out var dataAssets) ? dataAssets : null);
         app.AddSystem(Phase.FixedUpdate, new Physics2DSystem(physics, events, app.Resources), SystemOrder.Physics);
         app.WorldRestored += _ =>
         {
@@ -77,7 +84,7 @@ public sealed class Physics2DPlugin : IPlugin
             events.Clear(); // events from before the restore name entities that may be gone
         };
         if (app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var settings))
-            app.AddSystem(Phase.First, new SceneGravity2DSystem(physics, settings, _config.Gravity), SystemOrder.Engine + 200);
+            app.AddSystem(Phase.First, new SceneGravity2DSystem(physics, settings, config.Gravity), SystemOrder.Engine + 200);
         app.OnShutdown(_ => physics.Dispose());
     }
 }
