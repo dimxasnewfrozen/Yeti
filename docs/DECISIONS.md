@@ -1514,3 +1514,4 @@ The human's choices when M24 started:
   - `FoliagePrototype.RootOcclusion` darkens a plant's ambient light towards its root; foliage gets specular occlusion.
   - SDL3 gets the translucency only. OpenGL gets none of it (a zero constant, so its output is unchanged).
   - The still-camera flicker metric can't show the widening (0.091 % → 0.097 %; the far grass is under fog). It is measured again in Wildwood with a moving camera.
+- **Anisotropic filtering (2026-12-22, the human: "the distance looks super foggy and blurry"):** `SamplerDesc.MaxAnisotropy` on native Vulkan and SDL3 (GL skipped: it needs an extension check). `QualityTier.Anisotropy` defaults are Low 2, Medium 4, High 8, Ultra 16; the player's `GraphicsSettings.Anisotropy` wins over the tier. It applies to mipmapped, linear, repeat-wrapped colour textures, never to depth, shadow, post or UI. The Forest's fog moved from 70–600 m to 120–1300 m.
