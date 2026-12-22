@@ -16,9 +16,6 @@ namespace Yeti.Import.Tool;
 /// </remarks>
 internal sealed class RaylibTextureDecoder : ITextureDecoder
 {
-    /// <summary>The extensions this decoder handles.</summary>
-    public static readonly string[] Extensions = [".bmp"];
-
     /// <summary>Texture extensions the texture processor knows but raylib's build can't decode: they ship as they are.</summary>
     public static readonly string[] Unsupported = [".jpg", ".jpeg", ".tga"];
 

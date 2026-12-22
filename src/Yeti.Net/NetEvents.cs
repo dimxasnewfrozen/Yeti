@@ -74,8 +74,6 @@ internal sealed class EventBuffer<T>
 
     public ReadOnlySpan<T> Span => new(_items, 0, _count);
 
-    public int Count => _count;
-
     public void Add(in T item)
     {
         if (_count == _items.Length)

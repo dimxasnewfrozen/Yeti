@@ -35,7 +35,6 @@ internal struct CompiledNode
 {
     public string Id;
     public BtNodeKind Kind;
-    public int Parent;
     public int First;   // into CompiledTree.Children
     public int Count;
     public float Seconds, Deviation;
@@ -58,7 +57,6 @@ internal struct CompiledNode
 /// <summary>A checked, flattened behaviour tree, shared by every agent that runs the same tree object.</summary>
 internal sealed class CompiledTree
 {
-    public required BehaviourTree Source;
     public required string[] Errors;
     public CompiledNode[] Nodes = [];
     public int[] Children = [];
@@ -93,13 +91,12 @@ internal static class BehaviourTreeCompiler
         var errors = new List<string>();
         var index = new TreeIndex(tree);
         Check(tree, registry, errors, index);
-        var compiled = new CompiledTree { Source = tree, Errors = errors.ToArray(), Keys = tree.Keys ?? [], MaxDepth = registry.MaxTreeDepth };
+        var compiled = new CompiledTree { Errors = errors.ToArray(), Keys = tree.Keys ?? [], MaxDepth = registry.MaxTreeDepth };
         if (errors.Count > 0) return compiled;
 
         // Breadth-first from the root, so a node's children are contiguous in Children.
         var nodes = tree.Nodes!;
         var order = new List<int> { index.Node(tree.Root) };
-        var parents = new List<int> { -1 };
         var flat = new List<CompiledNode>();
         var children = new List<int>();
         for (var q = 0; q < order.Count; q++)
@@ -109,7 +106,7 @@ internal static class BehaviourTreeCompiler
             BtValue.TryParse(keyType, src.Value, out var value);
             var node = new CompiledNode
             {
-                Id = src.Id!, Kind = src.Kind, Parent = parents[q], Seconds = src.Seconds, Deviation = src.RandomDeviation,
+                Id = src.Id!, Kind = src.Kind, Seconds = src.Seconds, Deviation = src.RandomDeviation,
                 Repeat = src.Count, Abort = src.Abort, Policy = src.Policy, Op = src.Op, Key = src.Key, KeyType = keyType,
                 Value = value, Name = src.Name, Params = src.Params, Weights = src.Weights, Message = src.Value,
                 First = children.Count, Count = src.Children?.Length ?? 0,
@@ -120,7 +117,6 @@ internal static class BehaviourTreeCompiler
                 {
                     children.Add(order.Count);
                     order.Add(index.Node(c));
-                    parents.Add(q);
                 }
             flat.Add(node);
             compiled.ById[node.Id] = q;
@@ -152,11 +148,11 @@ internal static class BehaviourTreeCompiler
         public int Key(string? name) => name != null && _keys.TryGetValue(name, out var i) ? i : -1;
     }
 
-    /// <summary>Adds every problem to <paramref name="errors"/>; returns the nodes the root reaches (by asset index).</summary>
-    public static HashSet<int> Check(BehaviourTree tree, BehaviourRegistry registry, List<string> errors) =>
+    /// <summary>Adds every problem to <paramref name="errors"/>.</summary>
+    public static void Check(BehaviourTree tree, BehaviourRegistry registry, List<string> errors) =>
         Check(tree, registry, errors, new TreeIndex(tree));
 
-    private static HashSet<int> Check(BehaviourTree tree, BehaviourRegistry registry, List<string> errors, TreeIndex index)
+    private static void Check(BehaviourTree tree, BehaviourRegistry registry, List<string> errors, TreeIndex index)
     {
         var reachable = new HashSet<int>();
         var nodes = tree.Nodes ?? [];
@@ -177,9 +173,9 @@ internal static class BehaviourTreeCompiler
             if (string.IsNullOrEmpty(nodes[i].Id)) errors.Add($"Node {i} has no id.");
             else if (!ids.Add(nodes[i].Id!)) errors.Add($"Node id '{nodes[i].Id}' is used twice.");
         }
-        if (nodes.Length == 0) { errors.Add("The tree has no nodes."); return reachable; }
+        if (nodes.Length == 0) { errors.Add("The tree has no nodes."); return; }
         var root = index.Node(tree.Root);
-        if (root < 0) { errors.Add(string.IsNullOrEmpty(tree.Root) ? "The tree has no root." : $"The root '{tree.Root}' isn't a node."); return reachable; }
+        if (root < 0) { errors.Add(string.IsNullOrEmpty(tree.Root) ? "The tree has no root." : $"The root '{tree.Root}' isn't a node."); return; }
 
         // Walk from the root: every reached node must have one parent and no cycle, and no path may be deeper than the
         // limit (ticking, aborting and abort checks recurse once per level, and a stack overflow can't be caught).
@@ -214,7 +210,6 @@ internal static class BehaviourTreeCompiler
                 stack.Push((c, depth + 1));
             }
         }
-        return reachable;
     }
 
     private static void CheckSettings(BehaviourTree tree, BehaviourRegistry registry, TreeIndex index, in BtNode node, string where, HashSet<string> keyNames, List<string> errors)

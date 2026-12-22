@@ -38,7 +38,6 @@ public sealed class NavAgents
         public Vector3 NewVelocity;
         public float Radius;
         public int Priority;
-        public bool Avoid;
         public int Filter;
         // Path state.
         public bool Planned;
@@ -341,7 +340,6 @@ internal sealed class NavAgentSystem : GameSystem
         s.Position = position;
         s.Radius = MathF.Max(0, a.Radius);
         s.Priority = a.AvoidancePriority;
-        s.Avoid = a.Avoidance;
         s.Filter = a.Filter;
         if (!a.HasDestination)
         {

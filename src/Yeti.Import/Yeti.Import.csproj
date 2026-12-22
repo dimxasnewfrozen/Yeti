@@ -48,7 +48,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Import.Fbx" />
     <InternalsVisibleTo Include="Yeti.Import.Tests" />
-    <InternalsVisibleTo Include="Yeti.Client.Tests" />
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
     <InternalsVisibleTo Include="yeti-import" />
   </ItemGroup>

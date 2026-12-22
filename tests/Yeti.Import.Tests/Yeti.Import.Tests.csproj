@@ -11,7 +11,6 @@
     <!-- Independent checks: BCnEncoder.Net's decoder reads the encoded blocks back, and SharpGLTF (D-074) validates and
          reads the converted GLB and the equivalent glTF fixture. -->
     <PackageReference Include="BCnEncoder.Net" />
-    <PackageReference Include="CommunityToolkit.HighPerformance" />
     <PackageReference Include="SharpGLTF.Core" />
   </ItemGroup>
   <ItemGroup>

@@ -8,8 +8,6 @@
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Yeti.Dialogue.Client" />
     <InternalsVisibleTo Include="Yeti.Dialogue.Editor" />
-    <InternalsVisibleTo Include="Yeti.Dialogue.Tests" />
   </ItemGroup>
 </Project>

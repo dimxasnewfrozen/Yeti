@@ -1101,16 +1101,12 @@ public sealed partial class PhysicsWorld3D : IDisposable
             if (next.ContainsKey(key) || _separated.Contains(key)
                 || !TryGetCollidable(p.SerialA, out var a) || !TryGetCollidable(p.SerialB, out var b))
                 continue;
-            // A rebuilt body keeps its serial but gets new Bepu handles; refresh them.
-            var pair = p;
-            pair.A = a;
-            pair.B = b;
             ref var ia = ref _state.Info[a];
             ref var ib = ref _state.Info[b];
             if ((ia.Category & ib.Mask) == 0 || (ib.Category & ia.Mask) == 0)
                 continue; // filtered out since
             if ((!IsAwake(a) && !IsAwake(b)) || (!p.Trigger && BoundsWithin(a, b, _state.StaySlop)))
-                next.Add(key, pair);
+                next.Add(key, p);
         }
         _separated.Clear();
 

@@ -41,7 +41,6 @@ internal sealed class DialogueGraph
         public Option[] Options;
         public Case[] Cases;
         public DialogueExpression? Set;
-        public bool SetBroken;
         public DialogueExpression?[] Parameters;
     }
 
@@ -132,7 +131,7 @@ internal sealed class DialogueGraph
                             TryCompile(id, $"Parameters[{p}]", parameters[p], DialogueExpressionKind.Value, ref maxStack, out n.Parameters[p]);
                     break;
                 case DialogueNodeKind.SetVariable when !string.IsNullOrWhiteSpace(s.Set):
-                    n.SetBroken = !TryCompile(id, "Set", s.Set, DialogueExpressionKind.Assignments, ref maxStack, out n.Set);
+                    TryCompile(id, "Set", s.Set, DialogueExpressionKind.Assignments, ref maxStack, out n.Set);
                     break;
             }
         }

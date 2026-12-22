@@ -181,7 +181,6 @@ public sealed class Ragdolls
 {
     private sealed class Active
     {
-        public Entity Character;
         public readonly List<Entity> Bodies = [];
         public readonly List<int> Bones = [];
         public Entity Root;
@@ -343,7 +342,7 @@ public sealed class Ragdolls
         var density = totalVolume > 0 && profile.TotalMass > 0 ? profile.TotalMass / totalVolume : 1f;
 
         // Bodies, then joints whose limits start centred on the current pose.
-        var active = new Active { Character = character, Follow = profile.FollowRoot };
+        var active = new Active { Follow = profile.FollowRoot };
         var group = profile.SelfCollision ? 0 : ++_group;
         var bodyRotation = new Quaternion[n];
         var bodyOf = new Entity[n];

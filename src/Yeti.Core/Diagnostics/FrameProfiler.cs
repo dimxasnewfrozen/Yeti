@@ -95,7 +95,6 @@ public sealed class FrameProfiler
     {
         public int Marker;
         public long Start, End;
-        public int Depth;
     }
 
     /// <summary>Creates a profiler, off.</summary>
@@ -233,7 +232,7 @@ public sealed class FrameProfiler
         _depth--;
         var start = _stackStart[_depth];
         _frameTicks[marker] += end - start;
-        if (_captureFramesLeft > 0) Capture(marker, start, end, _depth);
+        if (_captureFramesLeft > 0) Capture(marker, start, end);
     }
 
     /// <summary>Times <paramref name="marker"/> until the returned scope is disposed: <c>using (profiler.Scope(id)) { ... }</c>.</summary>
@@ -306,7 +305,7 @@ public sealed class FrameProfiler
             _frameTicks[_frameMarker] += now - _frameStart;
             if (_captureFramesLeft > 0)
             {
-                Capture(_frameMarker, _frameStart, now, -1);
+                Capture(_frameMarker, _frameStart, now);
                 _capturedFrames++;
                 _captureFramesLeft--;
             }
@@ -379,7 +378,7 @@ public sealed class FrameProfiler
     /// <summary>Whether the last capture ran out of room and dropped events.</summary>
     public bool CaptureOverflowed => _captureOverflow;
 
-    private void Capture(int marker, long start, long end, int depth)
+    private void Capture(int marker, long start, long end)
     {
         if (_captureCount == _capture.Length)
         {
@@ -387,7 +386,7 @@ public sealed class FrameProfiler
             return;
         }
         if (_captureOrigin == 0) _captureOrigin = start;
-        _capture[_captureCount++] = new CaptureEvent { Marker = marker, Start = start, End = end, Depth = depth };
+        _capture[_captureCount++] = new CaptureEvent { Marker = marker, Start = start, End = end };
     }
 
     /// <summary>

@@ -54,7 +54,6 @@ internal static class MessageTypeIndex<T>
 internal abstract class MessageType
 {
     public ushort WireId;
-    public abstract Type Type { get; }
 
     /// <summary>A stable string folded into the registry hash: the type name and, for blittable types, the size.</summary>
     public abstract string Signature { get; }
@@ -75,8 +74,6 @@ internal abstract class MessageType<T> : MessageType where T : struct
 {
     private NetMessage<T>[] _items = new NetMessage<T>[8];
     private int _count;
-
-    public override Type Type => typeof(T);
 
     public ReadOnlySpan<NetMessage<T>> Span => new(_items, 0, _count);
 

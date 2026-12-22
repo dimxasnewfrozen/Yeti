@@ -53,9 +53,6 @@ internal struct MeshletRecord
     public uint TriangleOffset;
     public uint VertexCount;
     public uint TriangleCount;
-
-    /// <summary>The record's size in bytes.</summary>
-    public const int Size = 48;
 }
 
 /// <summary>

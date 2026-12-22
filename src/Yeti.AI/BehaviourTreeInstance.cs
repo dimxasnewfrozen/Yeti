@@ -302,7 +302,7 @@ public sealed class BehaviourTreeInstance
                 return BtStatus.Failure;
 
             case BtNodeKind.Parallel:
-                return RunParallel(n, node);
+                return RunParallel(node);
 
             case BtNodeKind.Inverter:
             {
@@ -374,7 +374,7 @@ public sealed class BehaviourTreeInstance
         }
     }
 
-    private BtStatus RunParallel(int n, in CompiledNode node)
+    private BtStatus RunParallel(in CompiledNode node)
     {
         int succeeded = 0, failed = 0;
         for (var i = 0; i < node.Count; i++)

@@ -104,9 +104,6 @@ internal sealed class SecureLayer : PacketLayerBase
     /// <summary>Packets dropped for failing authentication, replay or session checks (for diagnostics and tests).</summary>
     public long Dropped { get; private set; }
 
-    /// <summary>Connect requests dropped by the per-IP rate limit.</summary>
-    public long RateLimited { get; private set; }
-
     public int SessionCount => _sessions.Count;
 
     /// <summary>
@@ -199,7 +196,6 @@ internal sealed class SecureLayer : PacketLayerBase
             else if (_limiter != null && !_limiter.Allow(EndpointKey.From(endPoint) with { Port = 0 }, _clock!()))
             {
                 length = 0;
-                RateLimited++;
             }
         }
         else if (session != null && (session.Established || property != Disconnect))

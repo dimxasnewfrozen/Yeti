@@ -56,11 +56,10 @@ internal sealed class GeomProvider : IRcInputGeomProvider
 internal sealed class TileBaker
 {
     public readonly NavMeshSettings Settings;
-    public readonly NavGeometry Source;
     public readonly GeomProvider Geom;
     public readonly RcConfig Config;
     public readonly List<RcConvexVolume> BaseVolumes;
-    public readonly Vector3 BoundsMin, BoundsMax;
+    public readonly Vector3 BoundsMin;
     public readonly int TilesX, TilesZ;
     private readonly float[] _linkVerts;
     private readonly float[] _linkRad;
@@ -86,9 +85,7 @@ internal sealed class TileBaker
     public TileBaker(NavGeometry source, NavMeshSettings settings, Vector3 boundsMin, Vector3 boundsMax)
     {
         Settings = settings;
-        Source = source;
         BoundsMin = boundsMin;
-        BoundsMax = boundsMax;
         var s = settings;
         var partition = s.Partition switch
         {

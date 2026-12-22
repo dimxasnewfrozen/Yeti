@@ -31,8 +31,6 @@ internal struct PairInfo
 {
     public int SerialA; // the trigger, for trigger pairs
     public int SerialB;
-    public CollidableReference A;
-    public CollidableReference B;
     public Vector3 Normal; // from A to B
     public bool Trigger;
     public bool Separated; // tested this step and found apart (only recorded for previously touching pairs)
@@ -153,8 +151,6 @@ internal struct NarrowPhaseCallbacks(BepuState state) : INarrowPhaseCallbacks
                 {
                     SerialA = aIsTrigger ? ia.Serial : ib.Serial,
                     SerialB = aIsTrigger ? ib.Serial : ia.Serial,
-                    A = aIsTrigger ? pair.A : pair.B,
-                    B = aIsTrigger ? pair.B : pair.A,
                     Trigger = true,
                 });
             }
@@ -190,8 +186,6 @@ internal struct NarrowPhaseCallbacks(BepuState state) : INarrowPhaseCallbacks
             {
                 SerialA = ia.Serial,
                 SerialB = ib.Serial,
-                A = pair.A,
-                B = pair.B,
                 Normal = touching ? -manifold.GetNormal(0) : default, // Bepu's normal points from B to A
                 Separated = !touching,
             });

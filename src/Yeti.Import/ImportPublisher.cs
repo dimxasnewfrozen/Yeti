@@ -85,7 +85,6 @@ internal sealed class ImportPublisher(ImportPipeline pipeline)
         // Sidecars are build input: they never ship.
         foreach (var rel in sidecars) File.Delete(Path.Combine(root, rel));
         WriteManifest(root, redirects);
-        summary.Redirects = redirects;
         return summary;
     }
 
@@ -227,9 +226,6 @@ internal sealed class PublishSummary
 
     /// <summary>Sources that couldn't be imported; the publish should fail.</summary>
     public List<string> Errors { get; } = [];
-
-    /// <summary>The manifest's entries.</summary>
-    public IReadOnlyDictionary<string, string> Redirects { get; set; } = new Dictionary<string, string>();
 
     /// <summary>A one-line summary.</summary>
     public override string ToString()
