@@ -461,14 +461,15 @@ Close the technical gap to an AAA forest shot (the human's reference: a sunlit f
 - [ ] **A panorama sky ignores the time of day,** so Wildwood at night keeps a bright sky unless the look overrides it.
 - [x] Docs, goldens for the demo's fixed shots, a review, and a PR merged on green CI with the human's look.
 
-## Editor restyle: Graphite (in progress, branch `editor-graphite`; D-079)
+## Editor restyle: Graphite ✅ (D-079; PR #15, merged 2026-12-22, with the docs and code passes)
 - [x] One theme, Inter, a regrouped toolbar, icons in the hierarchy, a sectioned inspector, asset tiles (0b07e97).
-- [ ] The human tries it. Known rough edges: letter spacing at 100 %, labels and help text that overflow in the animation graph.
+- [x] The human tried it and liked it.
+- [ ] Rough edges: letter spacing at 100 %, labels and help text that overflow in the animation graph.
 - [ ] Asset thumbnails.
-- [ ] Decide on an Avalonia spike after using it (not approved as a dependency).
+- Avalonia is on hold (the human, 2026-12-22).
 
 ## M25: Build it in the editor (approved by the human, 2026-12-22; D-080)
-A developer should be able to build most of a game by configuring it in the editor, with little code and no hard maths, and override any part in code. Starts after the docs and code passes. Evidence: Forest writes about 200 lines for player movement and 170 for its camera.
+A developer should be able to build most of a game by configuring it in the editor, with little code and no hard maths, and override any part in code. In progress on `m25-editor`. Evidence: Forest writes about 200 lines for player movement and 170 for its camera.
 - [ ] **1. Settings that stick:** lighting, wind, post effects and quality saved with the scene (today the Lighting panel's edits are lost on restart). Ranges, units and tooltips on component and script fields (today three fields have a range, hard-coded in `FieldEditor.DegreeFields`). Edit several selected objects at once.
 - [ ] **2. Reusable pieces:** material assets shared by many objects; per-instance overrides on linked prefabs, with revert and apply to the prefab.
 - [ ] **3a. Packages panel (the human, 2026-12-22):** add, set up and remove Yeti's optional packages from the editor (physics, navigation, AI, dialogue, networking, Tiled, `Yeti.Gameplay`). Adding one references it in the right projects, registers its plugin and reloads; its settings are a form saved with the project. Today that takes a `YetiReference` line and an `AddPlugin` call. A game that adds plugins in code keeps working, and code wins over the panel.

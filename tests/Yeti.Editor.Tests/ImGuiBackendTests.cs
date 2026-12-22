@@ -243,6 +243,7 @@ public class ImGuiBackendTests
             unsafe { io.NativePtr->IniFilename = null; }
             io.DisplaySize = new Vector2(400, 300);
             io.DeltaTime = 1 / 60f;
+            io.ConfigMacOSXBehaviors = false; // on a Mac, ImGui swaps Ctrl and Cmd
             var value = start;
             bool changed = false, typing = false;
             var at = Vector2.Zero;
