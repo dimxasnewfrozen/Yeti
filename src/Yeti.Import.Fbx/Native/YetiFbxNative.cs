@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -146,39 +145,10 @@ internal static unsafe partial class YetiFbxNative
     [LibraryImport(Library, EntryPoint = "yeti_fbx_baked_keys")]
     public static partial int BakedKeys(nint fbx, int index, int channel, float* times, float* values, int capacity);
 
-    /// <summary>
-    /// Finds the native library in <c>runtimes/&lt;rid&gt;/native/</c> next to this assembly (a project reference or a
-    /// RID-less build copies it there) before the default probing (the app folder, a published game's deps.json).
-    /// </summary>
+    /// <summary>Makes the P/Invokes above look next to this assembly first (<see cref="NativeLibraries.Load"/>).</summary>
     [ModuleInitializer]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2255:The 'ModuleInitializer' attribute should not be used in libraries",
         Justification = "Registers the resolver before any P/Invoke in this assembly; it has no other effect.")]
     internal static void RegisterResolver() =>
-        NativeLibrary.SetDllImportResolver(typeof(YetiFbxNative).Assembly, Resolve);
-
-    private static nint Resolve(string name, Assembly assembly, DllImportSearchPath? searchPath)
-    {
-        if (name != Library) return 0;
-        var file = OperatingSystem.IsWindows() ? "yeti_fbx.dll" : OperatingSystem.IsMacOS() ? "libyeti_fbx.dylib" : "libyeti_fbx.so";
-        var rid = RuntimeRid();
-        foreach (var dir in new[] { Path.GetDirectoryName(assembly.Location), AppContext.BaseDirectory })
-        {
-            if (string.IsNullOrEmpty(dir)) continue;
-            foreach (var candidate in new[] { Path.Combine(dir, "runtimes", rid, "native", file), Path.Combine(dir, file) })
-                if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out var handle)) return handle;
-        }
-        return 0;
-    }
-
-    private static string RuntimeRid()
-    {
-        var arch = RuntimeInformation.ProcessArchitecture switch
-        {
-            Architecture.Arm64 => "arm64",
-            Architecture.X86 => "x86",
-            _ => "x64",
-        };
-        var os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
-        return os + "-" + arch;
-    }
+        NativeLibrary.SetDllImportResolver(typeof(YetiFbxNative).Assembly, static (name, assembly, _) => name == Library ? NativeLibraries.Load(Library, assembly) : 0);
 }
