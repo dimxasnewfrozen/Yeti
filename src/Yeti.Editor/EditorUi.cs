@@ -96,6 +96,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         var labels = _labels = new EntityLabels(extensions.EntityIcons);
         var assetServer = app.Resources.Require<AssetServer>("The editor",
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
+        if (app.Resources.Contains<Yeti.Graphics.Materials>()) extensions.MaterialTools = new MaterialTools(app, state, _undo, labels);
         var gui = new EditorGui(assetServer, app.World, labels, extensions);
         _context = new EditorContext(app, state, config, gui, _undo, labels);
         _hierarchy = new HierarchyPanel(app, state, _undo, labels, OpenScene);
@@ -229,7 +230,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         // An asset dragged from the browser: over the view means no editor window under the cursor (the mouse is held
         // by the drag, so WantCaptureMouse stays set).
         var overView = !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
-        _placement.Update(in view, is3D, overView);
+        if (_extensions.MaterialTools?.UpdateDrop(in view, is3D, overView, _picking) != true) _placement.Update(in view, is3D, overView);
 
         DrawSelection(in view, is3D);
         var gizmos = _extensions.Gizmos;
@@ -255,7 +256,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         {
             var ui = _uiTool.Pick(io.MousePos);
             var hit = ui.IsAlive ? ui : is3D ? _picking.Pick3D(in view, io.MousePos) : _picking.Pick2D(in view, io.MousePos);
-            hit = Authoring.Selectable(hit); // linked content is read-only: a click selects its instance root
+            hit = Authoring.Selectable(hit, _state.Selected); // the whole prefab instance first, then the part clicked
             if (hit.IsAlive)
             {
                 if (io.KeyCtrl) _state.ToggleSelection(hit);
@@ -287,7 +288,7 @@ internal sealed partial class EditorUi : IImGuiLayer
             if (!add) _state.Selected = default;
             _picking.InBox(in view, lo, hi, is3D, _boxHits);
             foreach (var e in _boxHits)
-                if (!_state.IsReadOnly(e, _labels)) _state.AddToSelection(e);
+                if (!_state.IsFixed(e, _labels)) _state.AddToSelection(e);
         }
         else if (!add) _state.Selected = default;
         _boxPressed = _boxDragging = false;

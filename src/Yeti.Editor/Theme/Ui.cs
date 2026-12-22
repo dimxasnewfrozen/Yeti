@@ -282,21 +282,35 @@ internal static class Ui
     /// <summary>Makes the previous widget act as a field's label: its help on hover, its menu on a right click.</summary>
     public static void LabelItem(FieldHints hints)
     {
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.ForTooltip | ImGuiHoveredFlags.AllowWhenDisabled)) Help(null, hints.Tooltip);
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.ForTooltip | ImGuiHoveredFlags.AllowWhenDisabled)) Help(null, hints.Tooltip, hints.CodeName);
         _labelMenu |= ImGui.IsItemHovered() && ImGui.IsMouseReleased(ImGuiMouseButton.Right);
     }
 
-    /// <summary>A help tooltip, wrapped to a comfortable width: an optional SemiBold title, then the text.</summary>
-    public static void Help(string? title, string text)
+    /// <summary>A help tooltip, wrapped to a comfortable width: an optional SemiBold title, then the text, then the name in code, dim.</summary>
+    public static void Help(string? title, string text, string? code = null)
     {
-        if (string.IsNullOrEmpty(title) && text.Length == 0) return;
+        if (string.IsNullOrEmpty(title) && text.Length == 0 && code == null) return;
         ImGui.BeginTooltip();
         ImGui.PushTextWrapPos(UiScaling.Px(340f));
         if (!string.IsNullOrEmpty(title)) Bold(title);
         if (text.Length > 0) ImGui.TextUnformatted(text);
+        if (code != null) Dim(code);
         ImGui.PopTextWrapPos();
         ImGui.EndTooltip();
     }
+
+    /// <summary>
+    /// Marks the row at <paramref name="y"/> (screen) as differing from its prefab: a bar at the window's left edge. The label is
+    /// brighter too (<see cref="LabelDiffers"/>), so it doesn't rest on the bar's colour.
+    /// </summary>
+    public static void MarkOverridden(float y)
+    {
+        var x = ImGui.GetWindowPos().X + MathF.Max(0f, MathF.Floor(ImGui.GetStyle().WindowPadding.X * 0.5f) - UiScaling.Px(Theme.MarkWidth));
+        ImGui.GetWindowDrawList().AddRectFilled(new Vector2(x, y), new Vector2(x + UiScaling.Px(Theme.MarkWidth), y + ImGui.GetFrameHeight()), ImGui.GetColorU32(Theme.Accent));
+    }
+
+    /// <summary>While set, labels are drawn as ones that differ from a prefab.</summary>
+    public static bool LabelDiffers { get; set; }
 
     /// <summary>The title of a group of fields (<see cref="HeaderAttribute"/>).</summary>
     public static void GroupTitle(string title)
@@ -324,16 +338,16 @@ internal static class Ui
         ImGui.Dummy(new Vector2(width, height));
         var dl = ImGui.GetWindowDrawList();
         dl.PushClipRect(at, at + new Vector2(width, height), true);
-        dl.AddText(at + new Vector2(0, ImGui.GetStyle().FramePadding.Y), ImGui.GetColorU32(Theme.Muted), text);
+        dl.AddText(at + new Vector2(0, ImGui.GetStyle().FramePadding.Y), ImGui.GetColorU32(LabelDiffers ? Theme.Text : Theme.Muted), text);
         dl.PopClipRect();
         var cut = ImGui.CalcTextSize(text).X > width;
-        if (HelpShownFor != null && text.SequenceEqual(HelpShownFor))
+        if (HelpShownFor != null && (text.SequenceEqual(HelpShownFor) || hints?.CodeName == HelpShownFor))
         {
             ImGui.SetNextWindowPos(at + new Vector2(0, height + UiScaling.Px(4f)));
-            Help(null, hints?.Tooltip ?? "");
+            Help(null, hints?.Tooltip ?? "", hints?.CodeName);
         }
         else if ((cut || hints != null) && ImGui.IsItemHovered(ImGuiHoveredFlags.ForTooltip | ImGuiHoveredFlags.AllowWhenDisabled))
-            Help(cut ? text.ToString() : null, hints?.Tooltip ?? "");
+            Help(cut ? text.ToString() : null, hints?.Tooltip ?? "", hints?.CodeName);
         _labelMenu |= ImGui.IsItemHovered() && ImGui.IsMouseReleased(ImGuiMouseButton.Right);
         ImGui.SameLine(column);
     }

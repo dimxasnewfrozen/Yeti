@@ -159,7 +159,15 @@ public sealed class Materials
     private readonly AssetServer _assets;
     private readonly DataAssets _data;
 
-    internal Materials(AssetServer assets, DataAssets data) => (_assets, _data) = (assets, data);
+    /// <summary>Creates the resource on the app's assets.</summary>
+    /// <param name="assets">The asset server materials load through.</param>
+    /// <param name="data">Reads and writes their files.</param>
+    public Materials(AssetServer assets, DataAssets data)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+        ArgumentNullException.ThrowIfNull(data);
+        (_assets, _data) = (assets, data);
+    }
 
     /// <summary>Loads the material file at <paramref name="path"/> now, with its textures and shader. Adds a reference.</summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>

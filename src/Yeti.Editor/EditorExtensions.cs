@@ -102,6 +102,9 @@ public sealed class EditorExtensions
     /// <summary>Turns such a value into a useful start when the field is switched on: fog that is off starts on. It gets null when nothing is in effect.</summary>
     internal readonly Dictionary<System.Reflection.FieldInfo, Func<object?, object?>> StartValues = new();
 
+    /// <summary>What the editor does with material files; null without 3D rendering.</summary>
+    internal MaterialTools? MaterialTools { get; set; }
+
     internal EditorExtensions() { }
 
     /// <summary>
@@ -301,7 +304,11 @@ public sealed class EditorContext
     /// <summary>Whether the app is networked (a <c>NetClient</c> or <c>NetServer</c>): Play/Stop are off and replicated entities are read-only.</summary>
     public bool IsNetworked => State.NetworkRole != null;
 
-    /// <summary>Whether the editor must not change <paramref name="entity"/> (a replicated entity in a networked app).</summary>
+    /// <summary>
+    /// Whether the editor must not change <paramref name="entity"/>'s values (a replicated entity in a networked app). The
+    /// entities of a linked prefab instance can be changed: the instance keeps the difference. They can't be deleted or moved to
+    /// another parent.
+    /// </summary>
     public bool IsReadOnly(Entity entity) => State.IsReadOnly(entity, _labels);
 
     /// <summary>The entity's display label: its <see cref="Name"/>, or "Entity #id".</summary>
@@ -337,7 +344,7 @@ public sealed class EditorContext
     /// <summary>Deletes an entity with its subtree as one undoable step. Ignored for read-only entities.</summary>
     public void Delete(Entity entity)
     {
-        if (entity.IsAlive && !IsReadOnly(entity)) _undo.Execute(SubtreeCommand.Delete(entity));
+        if (entity.IsAlive && !State.IsFixed(entity, _labels)) _undo.Execute(SubtreeCommand.Delete(entity));
     }
 
     /// <summary>

@@ -52,7 +52,36 @@ public sealed class EditorState
         ScenePath = config.ScenePath;
         Grid = new GridSettings(config);
         Undo.Limit = Math.Max(1, config.UndoLimit);
-        Undo.Restored = app.NotifyWorldRestored; // undo may recreate entities: physics bodies follow at once
+        Undo.Restored = () =>
+        {
+            RecordOverrides(Undo.Touched);
+            app.NotifyWorldRestored(); // undo may recreate entities: physics bodies follow at once
+        };
+        if (!app.Resources.TryGet<Scenes.Scenes>(out var scenes)) return;
+        Overrides = new OverrideView(scenes);
+        scenes.LinkRefreshed += map => // a prefab was reloaded: its instances' entities are new
+        {
+            foreach (var (old, now) in map) Undo.Remap(old, now);
+        };
+    }
+
+    /// <summary>What the instances of linked prefabs override; null without scenes.</summary>
+    internal OverrideView? Overrides { get; }
+
+    /// <summary>After an edit, undo or redo: the entities it changed that belong to a prefab instance are compared with the prefab, and the differences kept on the instance.</summary>
+    private void RecordOverrides(HashSet<Entity> touched)
+    {
+        if (touched.Count == 0 || IsPlaying || Overrides == null) return;
+        HashSet<Entity>? owners = null;
+        foreach (var e in touched)
+        {
+            if (!Authoring.IsLinkedContent(e) || LinkOverrides.OwnerOf(e) is not { IsAlive: true } owner) continue;
+            Scripts?.Flush(e); // a script's values live in its object until then
+            (owners ??= []).Add(owner);
+        }
+        if (owners == null) return;
+        var scenes = _app.Resources.Get<Scenes.Scenes>();
+        foreach (var owner in owners) scenes.CaptureOverrides(owner, touched);
     }
 
     /// <summary>The editor's options.</summary>
@@ -134,23 +163,19 @@ public sealed class EditorState
         return (bool)contains.Invoke(_app.Resources, null)!;
     }
 
+    /// <summary>Whether the editor must not change <paramref name="entity"/>: a replicated entity in a networked app.</summary>
+    internal bool IsReadOnly(Entity entity, EntityLabels labels) => entity.IsAlive && NetworkRole != null && labels.Of(entity).Replicated;
+
     /// <summary>
-    /// Whether the editor must not change <paramref name="entity"/>: a replicated entity in a networked app, or linked
-    /// scene content (it belongs to its source file: open that to edit it, or Make Local).
+    /// Whether <paramref name="entity"/> must stay where it is: it can't be deleted, moved to another parent, copied in place or
+    /// given children. A read-only entity, and a part of a linked prefab instance, whose entities come from the prefab.
     /// </summary>
-    internal bool IsReadOnly(Entity entity, EntityLabels labels) =>
-        entity.IsAlive && ((NetworkRole != null && labels.Of(entity).Replicated) || entity.HasTag<SceneLinkContent>());
+    internal bool IsFixed(Entity entity, EntityLabels labels) => IsReadOnly(entity, labels) || Authoring.IsLinkedContent(entity);
 
     /// <summary>Why <paramref name="entity"/> is read-only (see <see cref="IsReadOnly"/>), or null.</summary>
     internal string? ReadOnlyReason(Entity entity, EntityLabels labels)
     {
         if (!entity.IsAlive) return null;
-        if (entity.HasTag<SceneLinkContent>())
-        {
-            var root = Authoring.LinkRootOf(entity);
-            var source = Authoring.SourcePath(root, _app.Resources.Get<AssetServer>()) ?? "its source scene";
-            return $"Part of a linked instance of {source}: read-only here. Open the source scene to edit it, or Make Local on the instance root.";
-        }
         return NetworkRole != null && labels.Of(entity).Replicated ? $"Replicated by the {NetworkRole}: read-only." : null;
     }
 
@@ -272,14 +297,15 @@ public sealed class EditorState
 
     /// <summary>
     /// The selected entities that no other selected entity contains, so an edit moves each subtree once; optionally only
-    /// those the editor may change. Fills <paramref name="into"/> (cleared first).
+    /// those the editor may change, or with <paramref name="move"/> those it may delete and move. Fills
+    /// <paramref name="into"/> (cleared first).
     /// </summary>
-    internal void RootMost(List<Entity> into, EntityLabels? editableOnly = null)
+    internal void RootMost(List<Entity> into, EntityLabels? editableOnly = null, bool move = false)
     {
         into.Clear();
         foreach (var e in _selection)
         {
-            if (!e.IsAlive || (editableOnly != null && IsReadOnly(e, editableOnly))) continue;
+            if (!e.IsAlive || (editableOnly != null && (move ? IsFixed(e, editableOnly) : IsReadOnly(e, editableOnly)))) continue;
             var nested = false;
             for (var p = e.Parent; p.IsAlive && !nested; p = p.Parent) nested = _selected.Contains(p);
             if (!nested) into.Add(e);
@@ -411,7 +437,7 @@ public sealed class EditorState
     {
         if (!IsPlaying) return "Only while playing.";
         if (!entity.IsAlive) return "The entity is gone.";
-        if (Authoring.IsLinkedContent(entity)) return "Linked scene content follows its source file; edit the source scene instead.";
+        if (Authoring.IsLinkedContent(entity)) return "Part of a linked prefab: change it while stopped, and the instance keeps the change.";
         if (!entity.TryGet<Authored>(out var a) || a.Id <= 0) return "Created by code while playing: it isn't part of the scene, so it has nothing to come back to.";
         return null;
     }

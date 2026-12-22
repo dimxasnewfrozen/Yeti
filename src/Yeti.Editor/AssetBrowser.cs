@@ -118,6 +118,7 @@ internal sealed class AssetBrowser
                     if (ImGui.BeginPopupContextItem("##root-menu"))
                     {
                         _currentFolder = shown;
+                        if (ImGui.MenuItem("Create Material")) CreateMaterial();
                         if (ImGui.MenuItem("Create Data Asset...")) _openDataPicker = true;
                         ImGui.EndPopup();
                     }
@@ -291,7 +292,7 @@ internal sealed class AssetBrowser
     /// <summary>A file's name without the endings its icon already tells: "campfire" for campfire.prefab.json.</summary>
     internal static string ShortNameOf(string name)
     {
-        foreach (var ending in (ReadOnlySpan<string>)[".prefab.json", ".scene.json", ".data.json"])
+        foreach (var ending in (ReadOnlySpan<string>)[".prefab.json", ".scene.json", ".data.json", ".material.json"])
             if (name.Length > ending.Length && name.EndsWith(ending, StringComparison.OrdinalIgnoreCase)) return name[..^ending.Length];
         return KindOf(name) is "Texture" or "Model" or "Audio" or "Font" ? Path.GetFileNameWithoutExtension(name) : name;
     }
@@ -332,6 +333,11 @@ internal sealed class AssetBrowser
         if (_prefs.AssetList) _currentFolder = folder.Path; // among tiles that would go into the folder
         else if (ImGui.MenuItem("Open")) _currentFolder = folder.Path;
         if (ImGui.MenuItem("Rename...")) BeginRename(folder.Path);
+        if (ImGui.MenuItem("Create Material"))
+        {
+            _currentFolder = folder.Path;
+            CreateMaterial();
+        }
         if (ImGui.MenuItem("Create Data Asset..."))
         {
             _currentFolder = folder.Path;
@@ -401,6 +407,8 @@ internal sealed class AssetBrowser
             var slash = file.Path.LastIndexOf('/');
             _currentFolder = slash < 0 ? "" : file.Path[..slash];
             if (ImGui.MenuItem("Rename...")) BeginRename(file.Path);
+            if (ImGui.MenuItem("Duplicate")) Duplicate(file.Path);
+            if (ImGui.MenuItem("Create Material")) CreateMaterial();
             if (ImGui.MenuItem("Create Data Asset...")) _openDataPicker = true;
             if (file.Kind == "Scene" && ImGui.MenuItem("Open Scene")) _state.ConfirmUnsaved("open " + file.Path, () => _openScene(file.Path));
             ImGui.EndPopup();
@@ -519,6 +527,43 @@ internal sealed class AssetBrowser
         Status($"Created {path}");
         _log.LogInformation("Editor: created data asset {Path} ({Type})", path, type.FullName);
         return true;
+    }
+
+    /// <summary>Creates a white material file in the shown folder and selects it, to edit in the inspector. Rename it from its menu.</summary>
+    internal void CreateMaterial()
+    {
+        if (_app.Resources.Get<EditorExtensions>().MaterialTools is not { } tools) return;
+        if (!tools.Create(tools.Free((_currentFolder.Length > 0 ? _currentFolder + "/" : "") + "material"), new Graphics.Material(), out var material, out var error))
+        {
+            Status(error ?? "");
+            return;
+        }
+        _state.SelectedAsset = Authoring.RelativePath(_assets, _assets.GetPath(material.Id));
+        _assets.Release(material.Id); // the inspector holds its own reference while it shows the file
+        _dirty = true;
+    }
+
+    /// <summary>Copies a file beside itself under a free name ("bark-2.material.json") and selects the copy.</summary>
+    internal string? Duplicate(string path)
+    {
+        var name = path[(path.LastIndexOf('/') + 1)..];
+        var ending = name.IndexOf('.') is > 0 and var dot ? name[dot..] : "";
+        var stem = path[..^ending.Length];
+        var copy = "";
+        for (var i = 2; copy.Length == 0 || File.Exists(Path.Combine(_assets.Root, copy)); i++) copy = $"{stem}-{i}{ending}";
+        try
+        {
+            File.Copy(Path.Combine(_assets.Root, path), Path.Combine(_assets.Root, copy));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Status($"Can't copy {path}: {e.Message}");
+            return null;
+        }
+        _dirty = true;
+        _state.SelectedAsset = copy;
+        Status($"Created {copy}");
+        return copy;
     }
 
     // ---------------------------------------------------------------- rename and move
@@ -715,6 +760,7 @@ internal sealed class AssetBrowser
         if (name.EndsWith(".prefab.json", StringComparison.Ordinal)) return "Prefab";
         if (name.EndsWith(".scene.json", StringComparison.Ordinal) || name.EndsWith(".scene", StringComparison.Ordinal)) return "Scene";
         if (name.EndsWith(".data.json", StringComparison.Ordinal)) return "Data";
+        if (name.EndsWith(".material.json", StringComparison.Ordinal)) return "Material";
         return Path.GetExtension(name) switch
         {
             ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".qoi" => "Texture",

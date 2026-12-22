@@ -22,6 +22,7 @@ internal sealed class Picking(App app)
     private readonly Query<RenderMatrix, Sprite> _sprites = app.World.Query<RenderMatrix, Sprite>();
     private readonly Query<RenderMatrix, Text2D> _texts = app.World.Query<RenderMatrix, Text2D>();
     private readonly MeshRaycast _raycast = new(app.World, app.Resources.Get<Meshes>(), app.Resources.Get<Models>());
+    private readonly Models _models = app.Resources.Get<Models>();
     private readonly Query<WorldMatrix> _all = app.World.Query<WorldMatrix>();
 
     // ---------------------------------------------------------------- 2D
@@ -127,6 +128,17 @@ internal sealed class Picking(App app)
     /// <summary>The mesh or model whose triangles the ray hits first (bounding spheres only cull), or the null entity.</summary>
     public Entity PickRay(Vector3 origin, Vector3 direction) =>
         _raycast.Raycast(origin, direction, float.PositiveInfinity, out var hit) ? hit.Entity : default;
+
+    /// <summary>The mesh or model the ray hits first and, for a model, which of its materials is there.</summary>
+    public bool PickMesh(Vector3 origin, Vector3 direction, out Entity entity, out int material)
+    {
+        material = 0;
+        var found = _raycast.Raycast(origin, direction, float.PositiveInfinity, out var hit);
+        entity = hit.Entity;
+        if (found && entity.TryGet<ModelRenderer>(out var renderer) && _models.TryGet(renderer.Model.Id, out var asset))
+            material = ModelRendererKind.MaterialIndex(asset.Native, hit.Mesh);
+        return found;
+    }
 
     /// <summary>The nearest mesh or model surface along the ray, skipping <paramref name="ignoreRoot"/>'s subtree.</summary>
     public bool Surface(Vector3 origin, Vector3 direction, float maxDistance, Entity ignoreRoot, out Vector3 point)

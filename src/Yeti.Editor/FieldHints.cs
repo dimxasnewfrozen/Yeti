@@ -24,6 +24,7 @@ internal sealed class FieldHints
     private FieldHints(FieldInfo field)
     {
         _member = field;
+        CodeName = field.Name;
         if (field.GetCustomAttribute<UnitAttribute>() is { } unit) (Unit, Scale) = (unit.Symbol, unit.Scale);
         if (field.GetCustomAttribute<RangeAttribute>() is { } range)
         {
@@ -43,6 +44,9 @@ internal sealed class FieldHints
 
     /// <summary>The hints of <paramref name="field"/> (null: a value without a field, which has none).</summary>
     public static FieldHints For(FieldInfo? field) => field == null ? None : Cache.GetOrAdd(field, static f => new FieldHints(f));
+
+    /// <summary>The field's name in code, for its tooltip (the label shows <see cref="FieldNames.Readable"/>); null for a value without a field.</summary>
+    public string? CodeName { get; }
 
     /// <summary>The hard limits; infinite where there is none.</summary>
     public double Min { get; } = double.NegativeInfinity;

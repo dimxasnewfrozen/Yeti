@@ -12,7 +12,7 @@ namespace Yeti.Editor;
 /// structs. The caller writes the box to the entity when anything changed. Field types with a drawer registered in
 /// <see cref="EditorExtensions.AddFieldDrawer{T}"/> use it instead.
 /// </summary>
-internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels labels, EditorExtensions extensions, EditorGui gui)
+internal sealed partial class FieldEditor(AssetServer assets, World world, EntityLabels labels, EditorExtensions extensions, EditorGui gui)
 {
     private readonly Dictionary<Type, (string[] Names, Array Values)> _enums = new();
     private readonly Dictionary<(int, FieldInfo, int), (Quaternion Q, Vector3 Euler)> _euler = new();
@@ -84,6 +84,34 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     private Type? _root;       // what _path starts from: the struct or class drawn, or a collection's element
     private bool _inElement;   // inside a collection, where a field has no fixed path
     private readonly List<FieldInfo> _path = [];
+
+    /// <summary>The fields that differ from the prefab, as steps from what is drawn next; they are marked and can be reverted and applied. Set before each draw.</summary>
+    public FieldInfo[][] Overridden { get; set; } = [];
+
+    private (OverrideAction Action, string Field)? _overrideAction;
+
+    /// <summary>What a field's menu asked to do with its override, once.</summary>
+    public (OverrideAction Action, string Field)? TakeOverrideAction()
+    {
+        var action = _overrideAction;
+        _overrideAction = null;
+        return action;
+    }
+
+    /// <summary>Whether the field at the current path, or something in it, differs from the prefab.</summary>
+    private bool DiffersHere()
+    {
+        if (_inElement) return false;
+        foreach (var fields in Overridden)
+        {
+            if (fields.Length < _path.Count) continue;
+            var same = true;
+            for (var i = 0; i < _path.Count && same; i++) same = fields[i] == _path[i];
+            if (same) return true;
+        }
+        return false;
+    }
+
     private MixedNode? _mixed; // what differs between the selected objects at the value being drawn
 
     /// <summary>
@@ -157,22 +185,34 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         var outer = _mixed;
         _mixed = mixed;
         _path.Add(field.Field);
-        var changed = DrawValue(field.Name, field.Value, field.Field, ref value);
-        changed |= FieldMenu(field, ref value);
+        var differs = Overridden.Length > 0 && DiffersHere();
+        var (outerDiffers, y) = (Ui.LabelDiffers, ImGui.GetCursorScreenPos().Y);
+        Ui.LabelDiffers = differs;
+        var changed = DrawValue(FieldNames.Readable(field.Name), field.Value, field.Field, ref value);
+        Ui.LabelDiffers = outerDiffers;
+        if (differs) Ui.MarkOverridden(y);
+        changed |= FieldMenu(field, differs, ref value);
         _path.RemoveAt(_path.Count - 1);
         _mixed = outer;
         return changed;
     }
 
     /// <summary>The right-click menu of a field, on its label or its widget: back to the default, or the same value for the whole selection.</summary>
-    private bool FieldMenu(FieldMeta field, ref object? value)
+    private bool FieldMenu(FieldMeta field, bool differs, ref object? value)
     {
         var changed = false;
         ImGui.PushID(field.Name);
         if (Ui.TakeLabelMenu()) ImGui.OpenPopup("##field-menu");
         if (ImGui.BeginPopup("##field-menu"))
         {
-            Ui.Dim(field.Name);
+            Ui.Dim(FieldNames.Readable(field.Name));
+            if (differs)
+            {
+                var path = string.Join('.', _path.ConvertAll(static f => f.Name));
+                if (ImGui.MenuItem("Revert to Prefab")) _overrideAction = (OverrideAction.Revert, path);
+                if (ImGui.MenuItem("Apply to Prefab")) _overrideAction = (OverrideAction.Apply, path);
+                ImGui.Separator();
+            }
             var hasDefault = TryGetDefault(field.Value, out var initial);
             var different = hasDefault && (_mixed is { Any: true } || !MultiEdit.Same(field.Value, value, initial));
             if (ImGui.MenuItem("Reset to Default", "", false, different))
@@ -249,6 +289,7 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             return custom.Draw(gui, label, ref value);
         }
         if (meta.Kind is ValueKind.Array or ValueKind.List) return DrawCollection(label, meta, field, ref value);
+        if (meta.Type == typeof(Graphics.Material)) return DrawMaterial(label, ref value);
         if (meta.Kind == ValueKind.Struct && meta.Type != typeof(Rect)) return DrawNested(label, meta, ref value);
         Ui.BeginField(label, FieldHints.For(field));
         var changed = DrawWidget(meta, field, ref value);

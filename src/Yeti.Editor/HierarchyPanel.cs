@@ -71,7 +71,7 @@ internal sealed class EntityLabels(ObjectIcons? icons = null)
         foreach (var c in components)
         {
             // Keep the summary short: no derived state, names, or the editor's own marks (the row style shows those).
-            if (c.Meta.Transient || c.Meta.Marker || c.Type == typeof(Name) || c.Type == typeof(Authored) || c.Type == typeof(SceneLink)) continue;
+            if (c.Meta.Transient || c.Meta.Marker || c.Type == typeof(Name) || c.Type == typeof(Authored) || c.Type == typeof(SceneLink) || c.Type == typeof(SceneOverrides)) continue;
             if (_builder.Length > 0) _builder.Append(", ");
             _builder.Append(c.Name);
         }
@@ -99,9 +99,9 @@ internal sealed class EntityLabels(ObjectIcons? icons = null)
 /// without it were created by code and aren't saved: they are greyed and marked with a code icon, with a tooltip saying so
 /// (once the world has any authored entity, i.e. a scene was opened in the editor).
 /// </para>
-/// <para> <b>Linked scenes:</b> an instance root shows a link icon, with its source in the tooltip; its content is
-/// read-only (dimmed). The context menu (right-click) has Make Local and Open Source Scene, and while playing "Keep
-/// entity state after Stop".
+/// <para> <b>Linked scenes:</b> an instance root shows a link icon, with its source in the tooltip; its content is dimmed,
+/// and what differs from the prefab has a bar at the left. The context menu (right-click) has Make Local and Open Source
+/// Scene, and while playing "Keep entity state after Stop".
 /// </para>
 /// </remarks>
 /// <remarks>
@@ -196,7 +196,7 @@ internal sealed class HierarchyPanel
         if (!ImGui.IsMouseDown(ImGuiMouseButton.Left) && !ImGui.IsMouseReleased(ImGuiMouseButton.Left)) DraggedEntity = default;
     }
 
-    private bool ReadOnly(Entity entity) => _state.IsReadOnly(entity, _labels);
+    private bool ReadOnly(Entity entity) => _state.IsFixed(entity, _labels);
 
     /// <summary>The search box, then Create, Create Child, Duplicate and Delete.</summary>
     private void DrawHeader()
@@ -224,7 +224,7 @@ internal sealed class HierarchyPanel
     /// <summary>Deletes the root-most selected entities with their subtrees, as one undo step. Also bound to the Delete key.</summary>
     public void DeleteSelected()
     {
-        _state.RootMost(_scratch, _labels);
+        _state.RootMost(_scratch, _labels, move: true);
         if (_scratch.Count == 0) return;
         _undo.Execute(SubtreeCommand.Delete(_scratch)); // one snapshot: references between the roots survive undo
         _state.Selected = default;
@@ -237,7 +237,7 @@ internal sealed class HierarchyPanel
     /// </summary>
     public void DuplicateSelected()
     {
-        _state.RootMost(_scratch, _labels);
+        _state.RootMost(_scratch, _labels, move: true);
         if (_scratch.Count == 0) return;
         var active = _state.Selected;
         var snapshot = WorldSnapshot.Capture(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_scratch));
@@ -487,9 +487,14 @@ internal sealed class HierarchyPanel
         var op = _op;
         _op = Op.None;
         if (op == Op.None || !_opEntity.IsAlive || ReadOnly(_opEntity)) return;
+        if (op == Op.Reparent && Authoring.IsLinkedContent(_opTarget))
+        {
+            if (_state.Ui is { } ui) ui.Context.Status = "A prefab's parts can't hold objects of the scene: drop it on the instance itself.";
+            return;
+        }
         var keepWorld = !ImGui.GetIO().KeyAlt;
         _scratch.Clear();
-        if (_state.IsSelected(_opEntity)) _state.RootMost(_scratch, _labels);
+        if (_state.IsSelected(_opEntity)) _state.RootMost(_scratch, _labels, move: true);
         else _scratch.Add(_opEntity);
         var commands = new List<EditorCommand>();
         foreach (var entity in _scratch)
@@ -511,8 +516,9 @@ internal sealed class HierarchyPanel
     private bool IsRuntime(Entity entity) => _authoring && !entity.Has<Authored>() && !Authoring.IsLinkedContent(entity);
 
     /// <summary>
-    /// The row's icon, name and state over the widget just drawn: runtime entities (not saved) and linked content (read-only)
-    /// are greyed; linked instance roots and runtime entities have an icon at the right end, and a selected row a bar at the left.
+    /// The row's icon, name and state over the widget just drawn: runtime entities (not saved) and linked content are greyed;
+    /// linked instance roots and runtime entities have an icon at the right end, and a selected row a bar at the left. Content
+    /// that differs from its prefab isn't greyed and has a mark at the right end.
     /// </summary>
     private void DrawRowContent(Entity entity, string label, float x, bool selected)
     {
@@ -521,13 +527,16 @@ internal sealed class HierarchyPanel
         var right = ImGui.GetItemRectMax().X;
         if (Authoring.IsLinkRoot(entity)) right = Ui.IconAtRight(Icons.Link, selected ? theme.Text : theme.Muted);
         else if (runtime) right = Ui.IconAtRight(Icons.Runtime, selected ? theme.Text : theme.Muted);
-        var dim = !selected && (runtime || Authoring.IsLinkedContent(entity));
+        var content = Authoring.IsLinkedContent(entity);
+        var differs = content && _state.Overrides?.IsMarked(entity) == true;
+        if (differs) right = Ui.IconAtRight(Icons.Differs, selected ? theme.Text : theme.Accent);
+        var dim = !selected && !differs && (runtime || content);
         Ui.IconText(_labels.Of(entity).Icon, label, x, right, selected ? theme.Text : theme.Muted, dim ? theme.Muted : theme.Text);
         if (selected) Ui.MarkLeft();
     }
 
     private string LinkTooltip(Entity root) =>
-        $"Linked instance of {SourceOf(root) ?? "(no source)"}.\nIt follows the source file; its content is read-only here.\nRight-click: Make Local, Open Source Scene.";
+        $"Linked instance of {SourceOf(root) ?? "(no source)"}.\nIt follows the source file, except for what you change here.\nRight-click: Make Local, Open Source Scene.";
 
     private string? SourceOf(Entity root) => _assets != null ? Authoring.SourcePath(root, _assets) : null;
 
@@ -543,7 +552,8 @@ internal sealed class HierarchyPanel
             Ui.Dim(summary.Length > 0 ? summary : "No components");
             if (Authoring.IsLinkRoot(entity)) ImGui.TextUnformatted(LinkTooltip(entity));
             else if (Authoring.IsLinkedContent(entity))
-                ImGui.TextUnformatted($"Part of a linked instance of {SourceOf(Authoring.LinkRootOf(entity)) ?? "another scene"}: read-only.\nOpen the source scene to edit it.");
+                ImGui.TextUnformatted($"Part of a linked instance of {SourceOf(Authoring.LinkRootOf(entity)) ?? "another scene"}."
+                    + (_state.Overrides?.IsMarked(entity) == true ? "\nChanged in this instance." : "\nChanges you make here are kept on this instance."));
             else if (IsRuntime(entity)) ImGui.TextUnformatted(RuntimeTip);
             ImGui.PopTextWrapPos();
             ImGui.EndTooltip();
@@ -593,7 +603,7 @@ internal sealed class HierarchyPanel
             if (why != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(why);
             ImGui.Separator();
         }
-        var readOnly = _state.IsReadOnly(e, _labels);
+        var readOnly = _state.IsFixed(e, _labels);
         if (ImGui.MenuItem("Duplicate", "", false, !readOnly)) DuplicateSelected();
         if (ImGui.MenuItem("Delete", "", false, !readOnly)) DeleteSelected();
         ImGui.Separator();

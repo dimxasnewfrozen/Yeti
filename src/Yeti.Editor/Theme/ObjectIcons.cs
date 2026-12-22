@@ -125,6 +125,7 @@ internal sealed class ObjectIcons
         "Scene" => Icons.Scene,
         "Prefab" => Icons.Prefab,
         "Data" => Icons.Data,
+        "Material" => Icons.Material,
         "Texture" => Icons.Image,
         "Map" or "Tileset" => Icons.Map,
         "Model" => Icons.Entity,

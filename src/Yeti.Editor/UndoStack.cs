@@ -41,6 +41,20 @@ internal sealed class UndoStack
     public Action? Restored { get; set; }
 
     /// <summary>
+    /// The entities whose values the edit, undo or redo that <see cref="Restored"/> is being raised for changed. The editor
+    /// records them as overrides when they belong to a prefab instance.
+    /// </summary>
+    public HashSet<Entity> Touched { get; } = [];
+
+    private void Notify(EditorCommand command)
+    {
+        Touched.Clear();
+        command.AddTouched(this, Touched);
+        Restored?.Invoke();
+        Touched.Clear();
+    }
+
+    /// <summary>
     /// Counts changes to the world through the history: every executed command (merged ones too), undo and redo. The
     /// editor compares it with the value at the last save or open to show the scene as dirty. Never reset, also not by
     /// <see cref="Clear"/>.
@@ -80,7 +94,7 @@ internal sealed class UndoStack
             command.Discard();
             return;
         }
-        if (_open) Restored?.Invoke(); // the open merged edit ends here
+        if (_open && _done.Count > 0) Notify(_done[^1]); // the open merged edit ends here
         _done.Add(command);
         if (_done.Count > Limit)
         {
@@ -88,7 +102,7 @@ internal sealed class UndoStack
             _done.RemoveAt(0);
         }
         _open = command.MergeKey != null;
-        if (!_open) Restored?.Invoke(); // a merged edit notifies when its merge closes
+        if (!_open) Notify(command); // a merged edit notifies when its merge closes
     }
 
     private static void DiscardAll(List<EditorCommand> commands)
@@ -102,7 +116,7 @@ internal sealed class UndoStack
     {
         if (!_open) return;
         _open = false;
-        Restored?.Invoke();
+        if (_done.Count > 0) Notify(_done[^1]);
     }
 
     public bool Undo()
@@ -114,7 +128,7 @@ internal sealed class UndoStack
         if (command.ChangesScene) ChangeCount++;
         _undone.Add(command);
         _open = false;
-        Restored?.Invoke();
+        Notify(command);
         return true;
     }
 
@@ -127,7 +141,7 @@ internal sealed class UndoStack
         if (command.ChangesScene) ChangeCount++;
         _done.Add(command);
         _open = false;
-        Restored?.Invoke();
+        Notify(command);
         return true;
     }
 
@@ -203,6 +217,9 @@ internal abstract class EditorCommand
     public abstract void Do(UndoStack stack);
     public abstract void Undo(UndoStack stack);
 
+    /// <summary>Adds the entities whose components, tags or scripts it changes (as they are now) to <paramref name="into"/>.</summary>
+    public virtual void AddTouched(UndoStack stack, HashSet<Entity> into) { }
+
     /// <summary>Absorbs a later command with the same key (keeping this command's "before"); false if it can't.</summary>
     public virtual bool TryMerge(EditorCommand next, UndoStack stack) => false;
 
@@ -249,6 +266,8 @@ internal sealed class SetComponentCommand(Entity entity, ComponentInfo info, obj
 
     public override object? MergeKey => assets == null ? mergeKey : null;
 
+    public override void AddTouched(UndoStack stack, HashSet<Entity> into) => into.Add(stack.Resolve(_entity));
+
     internal Entity Entity => _entity;
     internal ComponentInfo Info => _info;
     internal object After => _after;
@@ -293,6 +312,8 @@ internal sealed class AddComponentCommand(Entity entity, ComponentInfo info, obj
 {
     public override object? MergeKey => mergeKey;
 
+    public override void AddTouched(UndoStack stack, HashSet<Entity> into) => into.Add(stack.Resolve(entity));
+
     internal Entity Entity => entity;
     internal ComponentInfo Info => info;
     internal object? Value => value;
@@ -324,6 +345,8 @@ internal sealed class AddComponentCommand(Entity entity, ComponentInfo info, obj
 internal sealed class RemoveComponentCommand(Entity entity, ComponentInfo info) : EditorCommand
 {
     private object? _value;
+
+    public override void AddTouched(UndoStack stack, HashSet<Entity> into) => into.Add(stack.Resolve(entity));
 
     internal Entity Entity => entity;
     internal ComponentInfo Info => info;
@@ -537,6 +560,11 @@ internal sealed class CompositeCommand(List<EditorCommand> commands, object? mer
         return true;
     }
 
+    public override void AddTouched(UndoStack stack, HashSet<Entity> into)
+    {
+        foreach (var command in commands) command.AddTouched(stack, into);
+    }
+
     public int Count => commands.Count;
 
     internal IReadOnlyList<EditorCommand> Commands => commands;
@@ -566,6 +594,11 @@ internal sealed class MultiSetCommand(ComponentInfo info, List<(Entity Entity, o
     private readonly List<(Entity Entity, object Before, object After)> _items = items;
 
     public override object? MergeKey => mergeKey;
+
+    public override void AddTouched(UndoStack stack, HashSet<Entity> into)
+    {
+        foreach (var item in _items) into.Add(stack.Resolve(item.Entity));
+    }
 
     internal ComponentInfo Info => info;
     internal IReadOnlyList<(Entity Entity, object Before, object After)> Items => _items;

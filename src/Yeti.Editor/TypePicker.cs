@@ -106,7 +106,7 @@ internal sealed class TypePicker(string popupId, string recentKey, EditorPrefere
         foreach (var item in items)
         {
             if (hidden != null && hidden(item.Type)) continue;
-            if (_search.Length > 0 && !item.Label.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            if (_search.Length > 0 && !FieldNames.Matches(item.Label, _search) // "mesh renderer" finds MeshRenderer too
                 && !(item.Type.FullName ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)) continue;
             if (!byGroup.TryGetValue(item.Group, out var list)) byGroup[item.Group] = list = [];
             list.Add(item);

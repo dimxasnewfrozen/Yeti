@@ -265,6 +265,9 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
                     gui.Indent();
                     changed |= gui.TextField("Texture", ref l.Texture);
                     changed |= gui.TextField("Normal map", ref l.NormalMap);
+                    l.Material ??= "";
+                    changed |= gui.TextField("Material", ref l.Material);
+                    gui.Tooltip("A material file to take the texture, normal map and colour from, where the layer has none of its own.");
                     changed |= gui.FloatField("Tiling (m)", ref l.Tiling, 0.05f, 0.1f, 1000f);
                     changed |= gui.ColorField("Tint", ref l.Tint);
                     changed |= gui.Checkbox("Triplanar", ref l.Triplanar);
