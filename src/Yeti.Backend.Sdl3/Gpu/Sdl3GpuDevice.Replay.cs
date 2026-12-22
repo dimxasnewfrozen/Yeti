@@ -458,21 +458,8 @@ internal sealed partial class Sdl3GpuDevice
                 _api.ReleaseTransferBuffer(r.Transfer);
                 r.Transfer = 0;
             }
-            if (r.Window) FlipRows(pixels, rowBytes, r.Height); // the window's row 0 is its bottom (GL's layout): top-down for the contract
+            if (r.Window) TextureChecks.FlipRows(pixels, rowBytes, r.Height); // the window's row 0 is its bottom (GL's layout): top-down for the contract
             r.Done(new ImageData(r.Width, r.Height, r.Format, pixels));
-        }
-    }
-
-    private static void FlipRows(byte[] pixels, int rowBytes, int height)
-    {
-        var row = new byte[rowBytes];
-        for (int top = 0, bottom = height - 1; top < bottom; top++, bottom--)
-        {
-            var a = pixels.AsSpan(top * rowBytes, rowBytes);
-            var b = pixels.AsSpan(bottom * rowBytes, rowBytes);
-            a.CopyTo(row);
-            b.CopyTo(a);
-            row.CopyTo(b);
         }
     }
 

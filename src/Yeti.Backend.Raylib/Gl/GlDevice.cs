@@ -226,18 +226,11 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
                 else GlApi.TexImage2D(GlApi.Texture2D, level, internalFormat, w, h, 0, format, type, null);
             }
             // The texture's own sampling state (used with a default sampler) is raylib's default: nearest, repeat.
-            ApplySampler(DefaultSampler(desc));
+            ApplySampler(TextureChecks.DefaultSampler(desc));
             GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureMaxLevel, levels - 1);
             EndScratch();
         }
-        return AdoptTexture(id, desc, owned: true, DefaultSampler(desc));
-    }
-
-    /// <summary>The sampling a new texture starts with: raylib's default (nearest, repeat; nearest mip with mipmaps), depth clamped.</summary>
-    internal static SamplerDesc DefaultSampler(in TextureDesc desc)
-    {
-        var wrap = desc.Format.IsDepth() ? WrapMode.Clamp : WrapMode.Repeat;
-        return new SamplerDesc(Filter.Nearest, Filter.Nearest, desc.MipLevels > 1 ? MipFilter.Nearest : MipFilter.None, wrap, wrap);
+        return AdoptTexture(id, desc, owned: true, TextureChecks.DefaultSampler(desc));
     }
 
     /// <summary>Sets the bound 2D texture's own sampling parameters.</summary>
@@ -254,11 +247,11 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     /// <summary>
     /// Wraps an existing GL texture in a device handle (raylib's model textures, its default texture). An
     /// <paramref name="owned"/> texture is deleted when the handle is destroyed. <paramref name="sampler"/> records the
-    /// sampling the texture already has (no GL call); null means <see cref="DefaultSampler"/>.
+    /// sampling the texture already has (no GL call); null means <see cref="TextureChecks.DefaultSampler"/>.
     /// </summary>
     public GpuTexture AdoptTexture(uint id, in TextureDesc desc, bool owned, SamplerDesc? sampler = null)
     {
-        var handle = _textures.Add(new GlTexture(id, desc, owned, 0) { Sampler = sampler ?? DefaultSampler(desc) });
+        var handle = _textures.Add(new GlTexture(id, desc, owned, 0) { Sampler = sampler ?? TextureChecks.DefaultSampler(desc) });
         _textures.Get(handle).Handle = handle;
         return new GpuTexture(handle);
     }
@@ -939,7 +932,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         var pixels = new byte[width * height * format.BytesPerPixel()];
         GlApi.PixelStorei(GlApi.PackAlignment, 1);
         fixed (byte* p = pixels) GlApi.ReadPixels(0, 0, width, height, glFormat, type, p);
-        if (source.IsNull) FlipRows(pixels, width * format.BytesPerPixel(), height); // the window's row 0 is its bottom
+        if (source.IsNull) TextureChecks.FlipRows(pixels, width * format.BytesPerPixel(), height); // the window's row 0 is its bottom
         _passFboBound = false;
         // GL reads synchronously here; the contract is asynchronous, so the result is delivered at EndFrame.
         _readbacks.Add((done, new ImageData(width, height, format, pixels)));
@@ -1415,18 +1408,6 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     {
         var bytes = Encoding.UTF8.GetBytes(text + "\0");
         fixed (byte* p = bytes) use((nint)p);
-    }
-
-    private static void FlipRows(byte[] pixels, int rowBytes, int rows)
-    {
-        var temp = new byte[rowBytes];
-        for (var top = 0; top < rows / 2; top++)
-        {
-            var bottom = rows - 1 - top;
-            Buffer.BlockCopy(pixels, top * rowBytes, temp, 0, rowBytes);
-            Buffer.BlockCopy(pixels, bottom * rowBytes, pixels, top * rowBytes, rowBytes);
-            Buffer.BlockCopy(temp, 0, pixels, bottom * rowBytes, rowBytes);
-        }
     }
 
     private static void Toggle(int cap, bool on)

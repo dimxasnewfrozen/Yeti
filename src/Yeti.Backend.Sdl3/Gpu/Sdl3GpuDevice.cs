@@ -272,14 +272,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     /// <inheritdoc />
     public GpuTexture CreateTexture(in TextureDesc desc)
     {
-        if (desc.Width <= 0 || desc.Height <= 0) throw new ArgumentException("A texture needs a positive size.", nameof(desc));
-        if (desc.Width > Caps.MaxTextureSize || desc.Height > Caps.MaxTextureSize)
-            throw new ArgumentException($"A {desc.Width}×{desc.Height} texture is larger than {Caps.MaxTextureSize} pixels on a side.", nameof(desc));
-        if (TextureFormats.CompressedDescError(desc) is { } compressedError) throw new ArgumentException($"Texture '{desc.Name}': {compressedError}.", nameof(desc));
-        if (!SupportsFormat(desc.Format)) throw new NotSupportedException($"Texture '{desc.Name}': this GPU doesn't support {desc.Format} (check SupportsFormat).");
-        if (desc.Depth < 1 || desc.Depth > Caps.MaxTextureSize) throw new ArgumentException($"Texture '{desc.Name}': {desc.Depth} slices.", nameof(desc));
-        if (desc.Is3D && ((desc.Usage & TextureUsage.RenderTarget) != 0 || desc.SampleCount > 1 || desc.Format.IsDepth() || desc.Format.IsBlockCompressed()))
-            throw new ArgumentException($"Texture '{desc.Name}': a 3D texture is sampled or storage, uncompressed colour, 1 sample.", nameof(desc));
+        TextureChecks.Create(this, desc);
         var depth = desc.Format.IsDepth();
         var samples = Math.Max(1, desc.SampleCount);
         SDL.GPUTextureUsageFlags usage = 0;
@@ -314,14 +307,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         var created = ProfileNow();
         var native = Check(_api.CreateTexture(info, _debug ? desc.Name : null), $"texture '{desc.Name}' ({desc.Width}×{desc.Height} {desc.Format})");
         ProfileCreated(created);
-        return new GpuTexture(_textures.Add(new Sdl3TextureRecord(native, desc, format) { Sampler = DefaultSampler(desc) }));
-    }
-
-    /// <summary>The sampling a new texture starts with: raylib's default (nearest, repeat; nearest mip with mipmaps), depth clamped (as on GL).</summary>
-    internal static SamplerDesc DefaultSampler(in TextureDesc desc)
-    {
-        var wrap = desc.Format.IsDepth() ? WrapMode.Clamp : WrapMode.Repeat;
-        return new SamplerDesc(Filter.Nearest, Filter.Nearest, desc.MipLevels > 1 ? MipFilter.Nearest : MipFilter.None, wrap, wrap);
+        return new GpuTexture(_textures.Add(new Sdl3TextureRecord(native, desc, format) { Sampler = TextureChecks.DefaultSampler(desc) }));
     }
 
     /// <inheritdoc />
@@ -557,25 +543,17 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     private void RecordTextureUpload(Sdl3Recording into, GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
     {
         var t = _textures.Get(texture.Value);
-        var blocks = t.Desc.Format.IsBlockCompressed();
-        if (blocks && TextureFormats.CompressedRegionError(t.Desc, region) is { } error) throw new ArgumentException($"UpdateTexture '{t.Desc.Name}': {error}.", nameof(region));
+        var bytes = TextureChecks.Upload(t.Desc, region, pixels.Length, Sdl3Formats.BytesPerPixel(t.Format));
+        if (bytes == 0) return;
         var slices = Math.Max(1, region.Depth);
-        var bytes = blocks ? (int)t.Desc.Format.RegionBytes(region.Width, region.Height) : region.Width * region.Height * slices * Sdl3Formats.BytesPerPixel(t.Format);
-        if (region.Width <= 0 || region.Height <= 0) return;
-        var levelDepth = Math.Max(1, t.Desc.Depth >> region.MipLevel);
-        if (region.Z < 0 || region.Z + slices > levelDepth) throw new ArgumentOutOfRangeException(nameof(region), $"Slices {region.Z}..{region.Z + slices} of a {levelDepth}-slice level.");
-        if (pixels.Length < bytes) throw new ArgumentException($"{pixels.Length} bytes for a {region.Width}×{region.Height} {t.Desc.Format} region ({bytes} needed).", nameof(pixels));
-        var levelWidth = Math.Max(1, t.Desc.Width >> region.MipLevel);
-        var levelHeight = Math.Max(1, t.Desc.Height >> region.MipLevel);
-        if (region.X < 0 || region.Y < 0 || region.X + region.Width > levelWidth || region.Y + region.Height > levelHeight)
-            throw new ArgumentOutOfRangeException(nameof(region), $"{region} is outside the {levelWidth}×{levelHeight} level.");
         var at = into.AddUpload(pixels[..bytes]);
-        var whole = region.X == 0 && region.Y == 0 && region.Width == levelWidth && region.Height == levelHeight && t.Desc.MipLevels <= 1
-            && region.Z == 0 && slices == levelDepth;
+        // Cycling (see RecordBufferUpload) only when the whole texture is replaced; a texture with more levels keeps the others.
+        var whole = region.X == 0 && region.Y == 0 && region.Width == t.Desc.Width && region.Height == t.Desc.Height && t.Desc.MipLevels <= 1
+            && region.Z == 0 && slices == Math.Max(1, t.Desc.Depth);
         into.Add(new Sdl3Command
         {
             Op = Sdl3Op.UploadTexture, Target = t.Native, I0 = region.X, I1 = region.Y, I2 = region.Width, I3 = region.Height, Data = at, Length = bytes,
-            I4 = region.MipLevel, Cycle = whole, Blocks = blocks, Z = region.Z, Depth = slices,
+            I4 = region.MipLevel, Cycle = whole, Blocks = t.Desc.Format.IsBlockCompressed(), Z = region.Z, Depth = slices,
         });
         if (ReferenceEquals(into, _load)) LoadGrew();
     }
@@ -591,14 +569,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     {
         var source = _textures.Get(copy.Source.Value);
         var destination = _textures.Get(copy.Destination.Value);
-        if (source.Desc.Is3D || destination.Desc.Is3D) throw new ArgumentException("CopyTexture with a 3D texture: not supported.", nameof(copy));
-        if (source.Desc.Format.IsBlockCompressed() || destination.Desc.Format.IsBlockCompressed())
-            throw new ArgumentException("CopyTexture with a block-compressed texture: compressed textures are sampled only (as on GL).", nameof(copy));
-        if (source.Format != destination.Format)
-            throw new ArgumentException($"CopyTexture between {source.Desc.Format} and {destination.Desc.Format}: the formats must match.", nameof(copy));
-        if (source.Desc.SampleCount != destination.Desc.SampleCount)
-            throw new ArgumentException($"CopyTexture from a {source.Desc.SampleCount}-sample to a {destination.Desc.SampleCount}-sample texture: SDL3 copies "
-                + "can't resolve multisampling; resolve in the render pass instead (ColorAttachment with StoreOp.Resolve and a resolve texture).", nameof(copy));
+        TextureChecks.Copy(source.Desc, destination.Desc, source.Format == destination.Format);
         var r = copy.Region;
         return new Sdl3Command { Op = Sdl3Op.Copy, Source = source.Native, Target = destination.Native, I0 = r.X, I1 = r.Y, I2 = r.Width, I3 = r.Height };
     }

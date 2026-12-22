@@ -207,7 +207,7 @@ public class GpuResourceTests
     [InlineData(300, 17, 9)] // 1 + floor(log2(300)), as raylib's GenTextureMipmaps
     [InlineData(1024, 4096, 13)]
     public void Full_mip_chains_match_raylibs_count(int width, int height, int levels) =>
-        Assert.Equal(levels, GpuInterop.FullMipLevels(width, height));
+        Assert.Equal(levels, TextureChecks.FullMipLevels(width, height));
 
     // ------------------------------------------------------------------ fonts
 

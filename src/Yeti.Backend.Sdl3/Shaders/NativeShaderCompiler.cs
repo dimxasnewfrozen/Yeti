@@ -90,10 +90,10 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
         {
             program.AddShader(vs);
             program.AddShader(fs);
-            if (!program.Link(Messages)) return Fail($"{name}: link: " + Log(program.GetInfoLog(), program.GetDebugLog()));
+            if (!program.Link(Messages)) return Fail($"{name}: link: " + Sdl3ShaderCompiler.Log(program.GetInfoLog(), program.GetDebugLog()));
             using var mapper = new GL.Mapper();
             using var resolver = new GL.Resolver(program, GL.ShaderStage.Vertex);
-            if (!program.MapIO(mapper, resolver)) return Fail($"{name}: I/O mapping: " + Log(program.GetInfoLog(), program.GetDebugLog()));
+            if (!program.MapIO(mapper, resolver)) return Fail($"{name}: I/O mapping: " + Sdl3ShaderCompiler.Log(program.GetInfoLog(), program.GetDebugLog()));
             if (Generate(program, GL.ShaderStage.Vertex, validate, out vertexWords) is { } vertexError) return Fail($"{name}: vertex SPIR-V: {vertexError}");
             if (Generate(program, GL.ShaderStage.Fragment, validate, out fragmentWords) is { } fragmentError) return Fail($"{name}: fragment SPIR-V: {fragmentError}");
         }
@@ -125,7 +125,7 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
         using (var program = new GL.Program())
         {
             program.AddShader(shader);
-            if (!program.Link(Messages)) return FailCompute($"{name}: link: " + Log(program.GetInfoLog(), program.GetDebugLog()));
+            if (!program.Link(Messages)) return FailCompute($"{name}: link: " + Sdl3ShaderCompiler.Log(program.GetInfoLog(), program.GetDebugLog()));
             if (Generate(program, GL.ShaderStage.Compute, validate, out words) is { } spirvError) return FailCompute($"{name}: SPIR-V: {spirvError}");
         }
         SpirvStageInfo info;
@@ -225,10 +225,10 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
                 if (ts != null) program.AddShader(ts);
                 program.AddShader(ms);
                 program.AddShader(fs);
-                if (!program.Link(Messages)) return FailMesh($"{name}: link: " + Log(program.GetInfoLog(), program.GetDebugLog()));
+                if (!program.Link(Messages)) return FailMesh($"{name}: link: " + Sdl3ShaderCompiler.Log(program.GetInfoLog(), program.GetDebugLog()));
                 using var mapper = new GL.Mapper();
                 using var resolver = new GL.Resolver(program, GL.ShaderStage.Mesh);
-                if (!program.MapIO(mapper, resolver)) return FailMesh($"{name}: I/O mapping: " + Log(program.GetInfoLog(), program.GetDebugLog()));
+                if (!program.MapIO(mapper, resolver)) return FailMesh($"{name}: I/O mapping: " + Sdl3ShaderCompiler.Log(program.GetInfoLog(), program.GetDebugLog()));
                 if (ts != null && Generate(program, GL.ShaderStage.Task, validate, out taskWords) is { } taskSpirvError) return FailMesh($"{name}: task SPIR-V: {taskSpirvError}");
                 if (Generate(program, GL.ShaderStage.Mesh, validate, out meshWords) is { } meshError) return FailMesh($"{name}: mesh SPIR-V: {meshError}");
                 if (Generate(program, GL.ShaderStage.Fragment, validate, out fragmentWords) is { } fragmentError) return FailMesh($"{name}: fragment SPIR-V: {fragmentError}");
@@ -322,12 +322,10 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
             error = "";
             return shader;
         }
-        error = Log(shader.GetInfoLog(), shader.GetDebugLog());
+        error = Sdl3ShaderCompiler.Log(shader.GetInfoLog(), shader.GetDebugLog());
         shader.Dispose();
         return null;
     }
-
-    private static string Log(string? info, string? debug) => ((info ?? "") + (string.IsNullOrWhiteSpace(debug) ? "" : "\n" + debug)).Trim();
 
     private static Sdl3ShaderResult Fail(string log) => new(null, log, Sdl3ShaderOrigin.Failed);
 

@@ -199,21 +199,8 @@ internal sealed unsafe partial class VulkanGpuDevice
                         BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(i * 4), 1f - BinaryPrimitives.ReadSingleLittleEndian(pixels.AsSpan(i * 4)));
             }
             // The window's row 0 is its top since A6b (drawn like an off-screen target): already top-down for the contract.
-            if (r.Window && !Conventions.TopRowFirst) FlipRows(pixels, rowBytes, r.Height);
+            if (r.Window && !Conventions.TopRowFirst) TextureChecks.FlipRows(pixels, rowBytes, r.Height);
             r.Done(new ImageData(r.Width, r.Height, r.Format, pixels));
-        }
-    }
-
-    private static void FlipRows(byte[] pixels, int rowBytes, int height)
-    {
-        var row = new byte[rowBytes];
-        for (int top = 0, bottom = height - 1; top < bottom; top++, bottom--)
-        {
-            var a = pixels.AsSpan(top * rowBytes, rowBytes);
-            var b = pixels.AsSpan(bottom * rowBytes, rowBytes);
-            a.CopyTo(row);
-            b.CopyTo(a);
-            row.CopyTo(b);
         }
     }
 
@@ -416,18 +403,10 @@ internal sealed unsafe partial class VulkanGpuDevice
     private void RecordTextureUpload(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
     {
         var t = _textures.Get(texture.Value);
+        var bytes = TextureChecks.Upload(t.Desc, region, pixels.Length, NativeFormats.BytesPerTexel(t.Format));
+        if (bytes == 0) return;
         var blocks = t.Desc.Format.IsBlockCompressed();
-        if (blocks && TextureFormats.CompressedRegionError(t.Desc, region) is { } error) throw new ArgumentException($"UpdateTexture '{t.Desc.Name}': {error}.", nameof(region));
         var slices = Math.Max(1, region.Depth);
-        var bytes = blocks ? (int)t.Desc.Format.RegionBytes(region.Width, region.Height) : region.Width * region.Height * slices * NativeFormats.BytesPerTexel(t.Format);
-        if (region.Width <= 0 || region.Height <= 0) return;
-        var levelDepth = Math.Max(1, t.Desc.Depth >> region.MipLevel);
-        if (region.Z < 0 || region.Z + slices > levelDepth) throw new ArgumentOutOfRangeException(nameof(region), $"Slices {region.Z}..{region.Z + slices} of a {levelDepth}-slice level.");
-        if (pixels.Length < bytes) throw new ArgumentException($"{pixels.Length} bytes for a {region.Width}×{region.Height} {t.Desc.Format} region ({bytes} needed).", nameof(pixels));
-        var levelWidth = Math.Max(1, t.Desc.Width >> region.MipLevel);
-        var levelHeight = Math.Max(1, t.Desc.Height >> region.MipLevel);
-        if (region.X < 0 || region.Y < 0 || region.X + region.Width > levelWidth || region.Y + region.Height > levelHeight)
-            throw new ArgumentOutOfRangeException(nameof(region), $"{region} is outside the {levelWidth}×{levelHeight} level.");
         var (staging, at) = Stage(bytes, out var span);
         pixels[..bytes].CopyTo(span);
         var cmd = UploadCommands();
@@ -480,14 +459,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     {
         var source = _textures.Get(copy.Source.Value);
         var destination = _textures.Get(copy.Destination.Value);
-        if (source.Desc.Is3D || destination.Desc.Is3D) throw new ArgumentException("CopyTexture with a 3D texture: not supported.", nameof(copy));
-        if (source.Desc.Format.IsBlockCompressed() || destination.Desc.Format.IsBlockCompressed())
-            throw new ArgumentException("CopyTexture with a block-compressed texture: compressed textures are sampled only (as on GL).", nameof(copy));
-        if (source.Format != destination.Format)
-            throw new ArgumentException($"CopyTexture between {source.Desc.Format} and {destination.Desc.Format}: the formats must match.", nameof(copy));
-        if (source.Desc.SampleCount != destination.Desc.SampleCount)
-            throw new ArgumentException($"CopyTexture from a {source.Desc.SampleCount}-sample to a {destination.Desc.SampleCount}-sample texture: copies can't resolve "
-                + "multisampling; resolve in the render pass instead (ColorAttachment with StoreOp.Resolve and a resolve texture).", nameof(copy));
+        TextureChecks.Copy(source.Desc, destination.Desc, source.Format == destination.Format);
         var images = stackalloc VkImageMemoryBarrier2[2];
         if (barriers)
         {

@@ -574,7 +574,7 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
     private static DeviceTarget AtlasTarget(int width, int height, string name) =>
         GpuInterop.HasDevice
             ? GpuInterop.CreateTarget(width, height, TextureFormat.Rgba8, TextureFormat.Depth24, new SamplerDesc(Filter.Nearest, Filter.Nearest),
-                GpuInterop.FullMipLevels(width, height), name)
+                TextureChecks.FullMipLevels(width, height), name)
             : default;
 
     private static void Free(ImpostorAtlas atlas)

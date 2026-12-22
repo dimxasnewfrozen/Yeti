@@ -126,7 +126,7 @@ internal sealed class Sdl3Importers : IAssetImporters
                     model.Materials[material].Maps[map].Texture = device.White;
                     continue;
                 }
-                var levels = Mipmapped(cpu, material, map, image) ? MipLevels(image.Width, image.Height) : 1;
+                var levels = Mipmapped(cpu, material, map, image) ? TextureChecks.FullMipLevels(image.Width, image.Height) : 1;
                 if (levels > 1 && cpu.Sources.TryGetValue((material, map), out var source))
                 {
                     var top = startBytes > 0 ? MipChain.StartLevel(image.Width, image.Height, startBytes) : 0;
@@ -172,14 +172,6 @@ internal sealed class Sdl3Importers : IAssetImporters
     /// <summary>Whether a material map's image gets a mip chain: not asked for exact texels, uncompressed RGBA8, larger than 1x1.</summary>
     internal static bool Mipmapped(CpuModel cpu, int material, int map, ImageData image) =>
         !cpu.Nearest.Contains((material, map)) && image.Format == TextureFormat.Rgba8 && Math.Max(image.Width, image.Height) > 1;
-
-    /// <summary>A full mip chain's level count: 1 + floor(log2(max(width, height))).</summary>
-    internal static int MipLevels(int width, int height)
-    {
-        var levels = 1;
-        for (var size = Math.Max(width, height); size > 1; size >>= 1) levels++;
-        return levels;
-    }
 }
 
 /// <summary>Decodes an image file's bytes by its extension (with the dot), or null.</summary>

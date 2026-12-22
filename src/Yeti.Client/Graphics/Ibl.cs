@@ -236,7 +236,7 @@ internal sealed class IblRenderer
     {
         var size = IblAtlas.EnvironmentSize;
         var texture = device.CreateTexture(new TextureDesc(size, size, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget,
-            GpuInterop.FullMipLevels(size, size), Name: name));
+            TextureChecks.FullMipLevels(size, size), Name: name));
         device.SetTextureSampler(texture, new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.Linear, WrapMode.Clamp, WrapMode.Clamp));
         return texture;
     }

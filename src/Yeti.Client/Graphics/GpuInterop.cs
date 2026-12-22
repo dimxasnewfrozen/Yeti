@@ -202,14 +202,6 @@ internal static class GpuInterop
 
     // ---------------------------------------------------------------- textures
 
-    /// <summary>The mip count raylib's <c>GenTextureMipmaps</c> gives a texture: 1 + floor(log2(max(width, height))).</summary>
-    public static int FullMipLevels(int width, int height)
-    {
-        var levels = 1;
-        for (var size = Math.Max(width, height); size > 1; size >>= 1) levels++;
-        return levels;
-    }
-
     /// <summary>The sampling raylib's <c>SetTextureFilter</c> sets for <paramref name="filter"/>, keeping <paramref name="current"/>'s wrapping.</summary>
     public static SamplerDesc WithFilter(in SamplerDesc current, TextureFilter filter, int mipLevels)
     {
@@ -347,7 +339,7 @@ internal static class GpuInterop
 
     /// <summary>
     /// Generates a target's colour mipmaps and samples it trilinearly (raylib's <c>GenTextureMipmaps</c> plus a
-    /// trilinear filter): the target must have been created with <see cref="FullMipLevels"/> colour levels.
+    /// trilinear filter): the target must have been created with <see cref="TextureChecks.FullMipLevels"/> colour levels.
     /// </summary>
     public static void MipmapTrilinear(in DeviceTarget target)
     {

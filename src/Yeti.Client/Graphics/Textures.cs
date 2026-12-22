@@ -267,7 +267,7 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
     internal static GpuTexture CreateMipmapped(ImageData image, string? name)
     {
         var device = GpuInterop.Device;
-        var levels = GpuInterop.FullMipLevels(image.Width, image.Height);
+        var levels = TextureChecks.FullMipLevels(image.Width, image.Height);
         var usage = levels > 1 ? TextureUsage.Sampled | TextureUsage.RenderTarget : TextureUsage.Sampled; // the GPU writes the levels
         var texture = device.CreateTexture(new TextureDesc(image.Width, image.Height, image.Format, usage, levels, Name: name));
         device.SetTextureSampler(texture, GpuInterop.Anisotropic(GpuInterop.WithFilter(new SamplerDesc(), TextureFilter.Trilinear, levels)));
@@ -588,7 +588,7 @@ public sealed class Textures
         var desc = device.Describe(handle);
         // Compressed textures bring their mips from the file and can't be copied or mipmapped on the GPU.
         if (desc.MipLevels > 1 || (desc.Usage & TextureUsage.RenderTarget) != 0 || desc.Format.IsBlockCompressed()) return native;
-        var levels = GpuInterop.FullMipLevels(desc.Width, desc.Height);
+        var levels = TextureChecks.FullMipLevels(desc.Width, desc.Height);
         if (levels <= 1) return native;
         var copy = device.CreateTexture(desc with { MipLevels = levels, Usage = desc.Usage | TextureUsage.RenderTarget });
         device.SetTextureSampler(copy, device.TextureSampler(handle)); // as raylib: new levels, the texture's own filter unchanged

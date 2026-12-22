@@ -237,14 +237,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     /// <inheritdoc />
     public GpuTexture CreateTexture(in TextureDesc desc)
     {
-        if (desc.Width <= 0 || desc.Height <= 0) throw new ArgumentException("A texture needs a positive size.", nameof(desc));
-        if (desc.Width > Caps.MaxTextureSize || desc.Height > Caps.MaxTextureSize)
-            throw new ArgumentException($"A {desc.Width}×{desc.Height} texture is larger than {Caps.MaxTextureSize} pixels on a side.", nameof(desc));
-        if (TextureFormats.CompressedDescError(desc) is { } compressedError) throw new ArgumentException($"Texture '{desc.Name}': {compressedError}.", nameof(desc));
-        if (!SupportsFormat(desc.Format)) throw new NotSupportedException($"Texture '{desc.Name}': this GPU doesn't support {desc.Format} (check SupportsFormat).");
-        if (desc.Depth < 1 || desc.Depth > Caps.MaxTextureSize) throw new ArgumentException($"Texture '{desc.Name}': {desc.Depth} slices.", nameof(desc));
-        if (desc.Is3D && ((desc.Usage & TextureUsage.RenderTarget) != 0 || desc.SampleCount > 1 || desc.Format.IsDepth() || desc.Format.IsBlockCompressed()))
-            throw new ArgumentException($"Texture '{desc.Name}': a 3D texture is sampled or storage, uncompressed colour, 1 sample.", nameof(desc));
+        TextureChecks.Create(this, desc);
         var format = NativeFormats.Texture(desc.Format, _depth24);
         var samples = Math.Max(1, desc.SampleCount);
         if ((desc.Usage & TextureUsage.Storage) != 0
@@ -277,7 +270,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
             Format = format,
             Aspect = NativeFormats.Aspect(desc.Format),
             Resting = TextureBarriers.Resting(desc),
-            Sampler = DefaultSampler(desc),
+            Sampler = TextureChecks.DefaultSampler(desc),
         };
         record.Layout = record.Resting;
         record.View = CreateView(record, 0, mips);
@@ -310,13 +303,6 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         if (!t.Owned) return; // a swapchain image: the swapchain owns it and its view
         if (t.Attachment != t.View) _device.Destroy(t.Attachment);
         _device.Destroy(new VulkanImage(t.Image, t.Allocation, t.View, t.Format, (uint)t.Desc.Width, (uint)t.Desc.Height));
-    }
-
-    /// <summary>The sampling a new texture starts with: raylib's default (nearest, repeat; nearest mip with mipmaps), depth clamped (as on GL and SDL3).</summary>
-    internal static SamplerDesc DefaultSampler(in TextureDesc desc)
-    {
-        var wrap = desc.Format.IsDepth() ? WrapMode.Clamp : WrapMode.Repeat;
-        return new SamplerDesc(Filter.Nearest, Filter.Nearest, desc.MipLevels > 1 ? MipFilter.Nearest : MipFilter.None, wrap, wrap);
     }
 
     /// <inheritdoc />

@@ -315,7 +315,8 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
         return null;
     }
 
-    private static string Log(string? info, string? debug) => ((info ?? "") + (string.IsNullOrWhiteSpace(debug) ? "" : "\n" + debug)).Trim();
+    /// <summary>glslang's info and debug logs as one text.</summary>
+    internal static string Log(string? info, string? debug) => ((info ?? "") + (string.IsNullOrWhiteSpace(debug) ? "" : "\n" + debug)).Trim();
 
     /// <summary>Merges the two stages' reflection, applies the limits, assigns units and slots and patches the SPIR-V.</summary>
     private static Sdl3ShaderResult Assemble(string name, SpirvStageInfo vertex, SpirvStageInfo fragment, uint[] vertexWords, uint[] fragmentWords,
