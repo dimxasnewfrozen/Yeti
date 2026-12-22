@@ -78,13 +78,13 @@ public sealed class DialogueBoxStyle
 }
 
 /// <summary>
-/// A default dialogue box, built from ordinary UI entities (D-067): the speaker's name, the line in rich text with a
+/// A default dialogue box, built from ordinary UI entities: the speaker's name, the line in rich text with a
 /// typewriter effect, and the choices as buttons above it. A resource added by <see cref="DialogueUiPlugin"/>; call
 /// <see cref="Show"/> with a <see cref="DialogueSession"/>. A building block: games restyle it through
 /// <see cref="DialogueBoxStyle"/> and its entities, or leave it out and read <see cref="DialogueRunner.Events"/>.
 /// </summary>
 /// <remarks>
-/// <para><b>Input</b> goes through the game UI, so mouse, keys and gamepads all work (D-028): while a line shows, the box
+/// <para><b>Input</b> goes through the game UI, so mouse, keys and gamepads all work: while a line shows, the box
 /// itself is focused, and <c>ui.submit</c> (Enter, Space, gamepad A) or a click finishes the typewriter, then advances.
 /// When choices show, the first available one takes focus; <c>ui.navigate</c> moves between them and <c>ui.submit</c>
 /// or a click picks one. A session waiting on an event isn't advanced by the box: the game does that.</para>

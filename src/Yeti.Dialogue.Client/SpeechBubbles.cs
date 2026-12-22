@@ -62,7 +62,7 @@ public sealed class SpeechBubbleStyle
 
 /// <summary>
 /// World-space speech bubbles over entities, for barks and ambient chatter: rich text in a panel pinned above the
-/// speaker with a <see cref="UiWorldAnchor"/> (D-067), scaled and faded with distance. A resource added by
+/// speaker with a <see cref="UiWorldAnchor"/>, scaled and faded with distance. A resource added by
 /// <see cref="DialogueUiPlugin"/>. <see cref="Show"/> puts text over one entity; <see cref="Play"/> follows a whole
 /// conversation, each line over its speaker, advancing on its own.
 /// </summary>
@@ -73,6 +73,7 @@ public sealed class SpeechBubbleStyle
 /// </remarks>
 public sealed class SpeechBubbles
 {
+    /// <summary>A bubble over a speaker, reused when it closes.</summary>
     private sealed class Bubble
     {
         public Entity Root, Label;
@@ -81,6 +82,7 @@ public sealed class SpeechBubbles
         public bool Active;
     }
 
+    /// <summary>A session whose lines show in bubbles and advance on their own.</summary>
     private sealed class Playback
     {
         public DialogueSession Session = null!;
@@ -289,6 +291,7 @@ public sealed class DialogueUiPlugin(DialogueBoxStyle? box = null, SpeechBubbleS
         app.AddSystem(Phase.Update, new DialogueUiSystem(dialogueBox, speech), SystemOrder.Default - 50);
     }
 
+    /// <summary>Updates the dialogue box and the bubbles each frame.</summary>
     private sealed class DialogueUiSystem(DialogueBox box, SpeechBubbles bubbles) : GameSystem
     {
         protected override void OnUpdate()

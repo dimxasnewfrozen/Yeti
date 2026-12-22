@@ -13,7 +13,7 @@ namespace Yeti.Editor;
 /// <para>
 /// <b>Play</b> copies every root entity, with its subtree, into an in-memory snapshot and unpauses. <b>Stop</b> deletes
 /// every root entity (with <see cref="Entity.DeleteTree"/>), recreates the snapshot and pauses, so changes made while
-/// playing are thrown away (D-025), except the component values and entities marked "keep changes" while playing
+/// playing are thrown away, except the component values and entities marked "keep changes" while playing
 /// (<see cref="KeepComponent"/>, <see cref="KeepEntity"/>), which are re-applied onto the restored authored entities
 /// (matched by <see cref="Authored.Id"/>) as one undoable step. Scripts (<see cref="ScriptRunner"/>) run only while
 /// playing or in the game view: in edit mode they exist (the inspector edits them) but get no callbacks. With a <see cref="SceneManager"/>, Play also saves its loaded instances and active
@@ -615,7 +615,7 @@ public sealed class EditorState
     public void SaveScene(string path)
     {
         if (IsPlaying) throw new InvalidOperationException("Stop before saving: the played world isn't the edited scene.");
-        SceneSaving?.Invoke(path); // M18: tools that edit other files (terrains) save them with the scene
+        SceneSaving?.Invoke(path); // tools that edit other files (terrains) save them with the scene
         var scenes = _app.Resources.Get<Scenes.Scenes>();
         var authored = _app.World.Query<Authored>().Count > 0;
         if (!authored && !_warnedNoAuthored)
@@ -807,7 +807,7 @@ public sealed class EditorState
     /// <see cref="Persistent"/> roots (its camera, its UI; not persistent roots that came from a scene file, which are
     /// <see cref="Authored"/>), spawns the scene's top-level entities as roots, marked authored (<see cref="SpawnOptions.Authored"/>), and pauses.
     /// While playing, it first restores the edited world (as <see cref="Stop"/>), so nothing spawned in play is kept. The
-    /// scene stays loaded until the next open (D-022). Doesn't ask about unsaved changes; wrap it in
+    /// scene stays loaded until the next open. Doesn't ask about unsaved changes; wrap it in
     /// <see cref="ConfirmUnsaved"/> for that.
     /// </summary>
     /// <param name="path">Relative paths resolve against <see cref="Assets.AssetServer.Root"/>.</param>

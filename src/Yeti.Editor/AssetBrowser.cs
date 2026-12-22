@@ -16,7 +16,7 @@ namespace Yeti.Editor;
 /// viewport to place it (<see cref="Placement"/>). Drag a file or folder onto a folder to move it.</item>
 /// <item>Right-click: Rename, and Create Data Asset (also a toolbar button), which lists the game's
 /// <see cref="DataAssetAttribute"/> types.</item>
-/// <item><b>Safe renames and moves (D-043):</b> references in scenes, prefabs and data assets are rewritten first
+/// <item><b>Safe renames and moves:</b> references in scenes, prefabs and data assets are rewritten first
 /// (<see cref="AssetReferences.Rewrite(AssetServer, string, string, IEnumerable{string})"/>), then the file is moved.
 /// An existing file is never overwritten. Warnings (files that couldn't be checked) are shown. If the open scene
 /// changed, it is opened again from disk, so its handles use the new path (unsaved changes are asked about first).</item>
@@ -29,6 +29,7 @@ internal sealed class AssetBrowser
     /// <summary>The path (relative to the asset root) being dragged, read by the inspector's drop targets.</summary>
     public static string? DraggedPath { get; private set; }
 
+    /// <summary>A folder of the asset tree.</summary>
     private sealed class Folder(string name, string path)
     {
         public FittedText Tile;
@@ -37,6 +38,7 @@ internal sealed class AssetBrowser
         public readonly List<FileEntry> Files = [];
     }
 
+    /// <summary>An asset file with what its tile shows.</summary>
     private sealed class FileEntry(string name, string path, string kind)
     {
         public FittedText Tile;

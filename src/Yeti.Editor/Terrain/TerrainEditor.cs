@@ -11,7 +11,7 @@ namespace Yeti.Editor.TerrainTools;
 internal enum TerrainTool { Select, Raise, Lower, Smooth, Flatten, SetHeight, Paint }
 
 /// <summary>
-/// The terrain editor (M18): sculpts and paints the selected entity's <see cref="Terrain"/> with circular brushes, on the
+/// The terrain editor: sculpts and paints the selected entity's <see cref="Terrain"/> with circular brushes, on the
 /// public extension API like the tile tools: a panel (create, brushes, layers, heightmap import/export, save), a viewport
 /// gizmo (the brush on the surface; strokes), an update hook (shortcuts, viewport capture) and a menu item. Each stroke is
 /// one undo step (<see cref="TerrainEditCommand"/>). Terrain files are saved with the scene, or with the panel's Save.

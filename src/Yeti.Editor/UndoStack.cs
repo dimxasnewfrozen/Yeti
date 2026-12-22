@@ -28,7 +28,7 @@ internal sealed class UndoStack
     private bool _open;
 
     /// <summary>
-    /// False while the game plays: commands still run, but aren't recorded (Stop throws those edits away anyway, D-025).
+    /// False while the game plays: commands still run, but aren't recorded (Stop throws those edits away anyway).
     /// </summary>
     public bool Recording { get; set; } = true;
 

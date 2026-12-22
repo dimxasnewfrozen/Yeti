@@ -80,6 +80,7 @@ internal static partial class ChildProcesses
         private const uint SilentBreakawayOk = 0x1000;
         private const uint KillOnJobClose = 0x2000;
 
+        /// <summary>Win32's <c>JOBOBJECT_BASIC_LIMIT_INFORMATION</c>.</summary>
         [StructLayout(LayoutKind.Sequential)]
         private struct JobBasicLimitInformation
         {
@@ -94,12 +95,14 @@ internal static partial class ChildProcesses
             public uint SchedulingClass;
         }
 
+        /// <summary>Win32's <c>IO_COUNTERS</c>.</summary>
         [StructLayout(LayoutKind.Sequential)]
         private struct IoCounters
         {
             public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount, ReadTransferCount, WriteTransferCount, OtherTransferCount;
         }
 
+        /// <summary>Win32's <c>JOBOBJECT_EXTENDED_LIMIT_INFORMATION</c>.</summary>
         [StructLayout(LayoutKind.Sequential)]
         private struct JobExtendedLimitInformation
         {

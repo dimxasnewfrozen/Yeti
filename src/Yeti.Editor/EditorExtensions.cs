@@ -180,6 +180,7 @@ public sealed class EditorExtensions
     internal void AddToolbarIcon(string icon, string name, Action<EditorContext> onClick, string tooltip, Func<EditorContext, bool>? isOn = null) =>
         ToolbarButtons.Add(new ToolbarEntry(icon + "##" + name, onClick, tooltip, isOn) { Name = name });
 
+    /// <summary>A registered panel, where it docks and whether it is open.</summary>
     internal sealed class PanelEntry(IEditorPanel panel, EditorDock dock)
     {
         public readonly IEditorPanel Panel = panel;
@@ -190,25 +191,30 @@ public sealed class EditorExtensions
         public readonly bool LeftLabels = dock == EditorDock.Right && panel.GetType().Assembly == typeof(EditorExtensions).Assembly;
     }
 
+    /// <summary>A registered menu item.</summary>
     internal sealed record MenuEntry(string[] Path, Action<EditorContext> OnClick, EditorShortcut Shortcut, string ShortcutText, Func<EditorContext, bool>? Enabled);
 
+    /// <summary>A registered toolbar button.</summary>
     internal sealed record ToolbarEntry(string Label, Action<EditorContext> OnClick, string? Tooltip, Func<EditorContext, bool>? IsOn)
     {
         /// <summary>The button's text in a menu.</summary>
         public string Name { get; init; } = Label;
     }
 
+    /// <summary>A component drawer without its type argument, over a boxed component.</summary>
     internal interface IComponentDrawer
     {
         /// <summary>Draws the boxed component; on true the box holds the edited value.</summary>
         bool Draw(EditorContext context, Entity entity, object box);
     }
 
+    /// <summary>A field drawer without its type argument, over a boxed value.</summary>
     internal interface IFieldDrawer
     {
         bool Draw(EditorGui gui, string label, ref object? value);
     }
 
+    /// <summary>Calls a typed component drawer and writes the changed value back into the box.</summary>
     private sealed class ComponentDrawerBox<T>(ComponentDrawer<T> drawer) : IComponentDrawer where T : struct, IComponent
     {
         public bool Draw(EditorContext context, Entity entity, object box)
@@ -220,6 +226,7 @@ public sealed class EditorExtensions
         }
     }
 
+    /// <summary>Calls a typed field drawer with an unboxed value.</summary>
     private sealed class FieldDrawerBox<T>(FieldDrawer<T> drawer) : IFieldDrawer
     {
         public bool Draw(EditorGui gui, string label, ref object? value)

@@ -53,6 +53,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
     private string? _error;
     private int _layer;
 
+    /// <summary>What is selected on the canvas.</summary>
     private enum Sel { None, State, Transition, Any, Entry, Tree }
     private Sel _sel;
     private string? _selState;

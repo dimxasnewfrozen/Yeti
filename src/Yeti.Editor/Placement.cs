@@ -8,7 +8,7 @@ using Yeti.Transforms;
 namespace Yeti.Editor;
 
 /// <summary>
-/// Places prefabs by dragging a <c>.scene.json</c>/<c>.prefab.json</c> from the asset browser into the viewport (D-029),
+/// Places prefabs by dragging a <c>.scene.json</c>/<c>.prefab.json</c> from the asset browser into the viewport,
 /// and in 2D a texture as a <see cref="Sprite"/>. While the drag is over the viewport a ghost (the real instance, spawned
 /// with <see cref="Scenes.Scenes.Spawn(Scenes.SceneHandle, World, Entity)"/>) follows the cursor; leaving the viewport or cancelling deletes it, and
 /// dropping keeps it as one undo step and selects it.
@@ -20,12 +20,12 @@ namespace Yeti.Editor;
 /// when snapping is on (Ctrl inverts): in 3D on X and Z, keeping the surface height. Placement is off in a networked app.
 /// </para>
 /// <para>
-/// <b>Linked or flat (D-043):</b> a scene is placed as a <b>linked</b> instance (<see cref="SpawnOptions.Linked"/>: it
+/// <b>Linked or flat:</b> a scene is placed as a <b>linked</b> instance (<see cref="SpawnOptions.Linked"/>: it
 /// follows its source file, and its content is read-only here) when <see cref="EditorConfig.PlaceLinkedByDefault"/> is on
 /// (the default), and as a flat copy of its entities otherwise; holding Alt places the other kind. Either way the
 /// placed entities are <see cref="Authored"/>. A linked drop that would make the edited scene contain itself is refused
 /// and the chain is shown as an error. The editor keeps each placed scene loaded so its assets stay alive for the
-/// instances (D-022). A flat copy's <see cref="SceneSettings"/> is dropped, so placing a whole scene doesn't bring in a
+/// instances. A flat copy's <see cref="SceneSettings"/> is dropped, so placing a whole scene doesn't bring in a
 /// second set of settings; edit the scene's own in the Scene Settings panel.
 /// </para>
 /// </remarks>
@@ -203,7 +203,7 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
         e.TryGet<Transform3D>(out var t3) ? t3.Position.ToString() : e.TryGet<Transform2D>(out var t2) ? t2.Position.ToString() : "-";
 }
 
-/// <summary>Removes <see cref="SceneSettings"/> from placed and pasted entities (D-029: one set of settings per scene).</summary>
+/// <summary>Removes <see cref="SceneSettings"/> from placed and pasted entities (one set of settings per scene).</summary>
 internal static class SettingsStrip
 {
     /// <summary>Removes it from <paramref name="entities"/>; logs one line if any had it.</summary>

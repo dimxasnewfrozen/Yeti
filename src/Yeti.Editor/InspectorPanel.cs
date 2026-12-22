@@ -97,7 +97,7 @@ internal sealed class InspectorPanel
             {
                 if (_state.Selection.Count > 1)
                     Ui.Dim($"{_state.Selection.Count} selected; editing the active one ({_labels.Label(entity)}).");
-                // Networked (D-025 net guard) and linked content: look, don't touch.
+                // Networked and linked content: look, don't touch.
                 var readOnly = _state.IsReadOnly(entity, _labels);
                 DrawNameRow(entity, readOnly);
                 DrawAuthoringHeader(entity, readOnly);

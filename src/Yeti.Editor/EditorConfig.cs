@@ -16,7 +16,7 @@ public sealed class EditorConfig
     public string ScenePath { get; init; } = "editor.scene.json";
 
     /// <summary>
-    /// The 2D grid step and position snap, in world units (pixels). Default 8. Snapping is absolute (D-029): positions
+    /// The 2D grid step and position snap, in world units (pixels). Default 8. Snapping is absolute: positions
     /// land on multiples of the step. The arrow next to the toolbar's snap button changes it at runtime.
     /// </summary>
     public float SnapMove2D { get; init; } = 8f;
@@ -102,7 +102,7 @@ public sealed class EditorConfig
 
     /// <summary>
     /// Whether a scene dragged from the asset browser into the view is placed as a <b>linked</b> instance (true: it
-    /// follows its source file, D-043) or as a flat copy of its entities (false). Holding Alt while dropping places the
+    /// follows its source file) or as a flat copy of its entities (false). Holding Alt while dropping places the
     /// other kind. Default true.
     /// </summary>
     public bool PlaceLinkedByDefault { get; init; } = true;

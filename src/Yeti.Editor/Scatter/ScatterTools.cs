@@ -8,7 +8,7 @@ using Yeti.Transforms;
 namespace Yeti.Editor.Scatter;
 
 /// <summary>
-/// The scatter brush (M18): paints and erases the instances of the selected entity's <see cref="ScatterRenderer"/> onto
+/// The scatter brush: paints and erases the instances of the selected entity's <see cref="ScatterRenderer"/> onto
 /// any surface <see cref="EditorSurfaces"/> hits (meshes, and terrain through a raycast hook). Built on the public
 /// extension API: a panel (Window &gt; Scatter: prototypes, brush settings, Save), a viewport gizmo (the brush outline and
 /// painting) and an update hook (shortcuts from <see cref="ScatterEditorConfig"/>, viewport capture). Every stroke is

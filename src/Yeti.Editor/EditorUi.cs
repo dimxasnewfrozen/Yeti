@@ -105,7 +105,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         extensions.Panels.Insert(0, new EditorExtensions.PanelEntry(_sceneSettings, EditorDock.Right) { Open = true });
         RenderingInspectors.Register(extensions); // MaterialUniforms drawer, surface shader fields, Lighting panel
         AnimationParametersUi.Register(extensions); // AnimationParameters as a compact list
-        extensions.AddPanel(new ProfilerPanel(app), EditorDock.Bottom, open: false); // M18 phase B: Window > Profiler
+        extensions.AddPanel(new ProfilerPanel(app), EditorDock.Bottom, open: false); // Window > Profiler
         state.AnimationGraph = new AnimationGraphPanel(app);
         extensions.AddPanel(state.AnimationGraph, EditorDock.Floating, open: false);
         if (state.Navigation is { } nav)

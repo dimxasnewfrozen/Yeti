@@ -318,6 +318,7 @@ public sealed class EditorGui
         return true;
     }
 
+    /// <summary>An enum's values and names, looked up once.</summary>
     private static class EnumCache<T> where T : struct, Enum
     {
         public static readonly T[] Values = Enum.GetValues<T>();
@@ -391,6 +392,7 @@ public sealed class EditorGui
         return true;
     }
 
+    /// <summary>An asset handle type's schema, looked up once (<c>Error</c>: why it has none).</summary>
     private static class HandleCache<T> where T : struct, IAssetHandle<T>
     {
         public static readonly object Box = default(T);
@@ -404,6 +406,7 @@ public sealed class EditorGui
         }
     }
 
+    /// <summary>A struct type's schema and the boxes it is edited in, reused so drawing it doesn't allocate.</summary>
     private static class StructCache<T> where T : struct
     {
         public static object[] Boxes = [default(T)]; // by nesting depth (main thread only)

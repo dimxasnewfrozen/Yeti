@@ -51,7 +51,7 @@ internal sealed class AssetInspector
     private RenderTarget _target;
     private float _angle;
 
-    // The turntable (M19 S11): drawn on the device into the target, unlit (raylib's default shader: texture × colour).
+    // The turntable: drawn on the device into the target, unlit (raylib's default shader: texture × colour).
     private readonly MeshDraw _turntable = new();
     private GpuProgram? _unlit;
     private bool _unlitTried;
@@ -78,7 +78,7 @@ internal sealed class AssetInspector
         void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse; }
         """;
 
-    // M23b B5b: the turntable program's v2 twin on the native full tier (the mesh record: mvp, the colour and texture0 by
+    // The turntable program's v2 twin on the native full tier (the mesh record: mvp, the colour and texture0 by
     // heap slot), with v1's 0..1 depth fix-up so it depth-tests as the v1 program does.
     internal const string UnlitVertex2 = """
         #version 330
@@ -366,7 +366,7 @@ internal sealed class AssetInspector
     /// <summary>
     /// Renders the model into the offscreen target, turning it, and shows it. Only while drawn. The model draws unlit
     /// (each mesh's albedo texture times its colour, as raylib's <c>DrawModelEx</c> with its default shader drew it) in a
-    /// device pass on the target (<see cref="MeshDraw"/>, M19 S11), outside the frame's other passes.
+    /// device pass on the target (<see cref="MeshDraw"/>), outside the frame's other passes.
     /// </summary>
     private void DrawModel(float size)
     {
@@ -393,7 +393,7 @@ internal sealed class AssetInspector
         _unlitTried = true;
         _unlit = GpuProgram.Compile(UnlitVertex, UnlitFragment, "", "asset preview", out var log);
         if (_unlit == null) _log.LogWarning("Editor: the asset preview shader failed to compile; models don't preview. {Log}", log);
-        // M23b B5b: on the native full tier the turntable draws through the program's v2 twin (MeshDraw's v2 path).
+        // On the native full tier the turntable draws through the program's v2 twin (MeshDraw's v2 path).
         else LitInterface2.AttachTwinSource(_unlit, V2ProgramKind.Plain, false, UnlitVertex2, UnlitFragment2, "", "asset preview (v2)", _log);
         return _unlit;
     }

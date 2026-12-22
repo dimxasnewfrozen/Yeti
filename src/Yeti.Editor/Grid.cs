@@ -5,7 +5,7 @@ using Yeti.Graphics;
 namespace Yeti.Editor;
 
 /// <summary>
-/// The edit view's grid and snapping (D-029): the toolbar toggles and steps (seeded from <see cref="EditorConfig"/>),
+/// The edit view's grid and snapping: the toolbar toggles and steps (seeded from <see cref="EditorConfig"/>),
 /// absolute snap helpers, the 2D grid (screen-space lines at the snap step that fade with zoom) and the 3D ground grid on
 /// y = 0 (minor and major lines, depth-tested through <see cref="Draw"/>).
 /// </summary>

@@ -3,7 +3,7 @@ using Yeti.Scenes;
 namespace Yeti.Editor;
 
 /// <summary>
-/// The editor's side of the authoring model (D-044, D-043): which entities belong to the edited scene
+/// The editor's side of the authoring model: which entities belong to the edited scene
 /// (<see cref="Authored"/>), which are linked scene content (read-only, owned by their source file), and the marks the
 /// editor puts on what it creates.
 /// </summary>

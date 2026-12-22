@@ -21,6 +21,7 @@ internal sealed class EntityLabels(ObjectIcons? icons = null)
     private readonly Dictionary<FArchetype, ArchetypeInfo> _archetypes = new();
     private readonly StringBuilder _builder = new();
 
+    /// <summary>What the panel shows for every entity of one archetype.</summary>
     internal sealed class ArchetypeInfo(string summary, ComponentInfo[] components, ComponentInfo[] tags, bool replicated, string icon)
     {
         public readonly string Icon = icon;
@@ -94,14 +95,13 @@ internal sealed class EntityLabels(ObjectIcons? icons = null)
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Authoring (D-044):</b> what the editor creates, duplicates or pastes is marked <see cref="Authored"/>. Entities
+/// <b>Authoring:</b> what the editor creates, duplicates or pastes is marked <see cref="Authored"/>. Entities
 /// without it were created by code and aren't saved: they are greyed and marked with a code icon, with a tooltip saying so
 /// (once the world has any authored entity, i.e. a scene was opened in the editor).
 /// </para>
-/// <para>
-/// <b>Linked scenes (D-043):</b> an instance root shows a link icon, with its source in the tooltip; its content is read-only (dimmed).
-/// The context menu (right-click) has Make Local and Open Source Scene, and while playing "Keep entity state after
-/// Stop".
+/// <para> <b>Linked scenes:</b> an instance root shows a link icon, with its source in the tooltip; its content is
+/// read-only (dimmed). The context menu (right-click) has Make Local and Open Source Scene, and while playing "Keep
+/// entity state after Stop".
 /// </para>
 /// </remarks>
 /// <remarks>
@@ -145,6 +145,7 @@ internal sealed class HierarchyPanel
     private string _filter = "";
     private Entity _dragged;
 
+    /// <summary>A change to the hierarchy, made after the tree is drawn.</summary>
     private enum Op { None, Reparent, MakeRoot }
     private Op _op;
     private Entity _opEntity, _opTarget;

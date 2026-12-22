@@ -4,7 +4,7 @@ using Yeti.Graphics;
 namespace Yeti.Editor;
 
 /// <summary>
-/// The editor's own drawers for rendering types, registered through the public extension API (D-040) like a game's: a
+/// The editor's own drawers for rendering types, registered through the public extension API like a game's: a
 /// <see cref="MaterialUniforms"/> drawer (named slots with typed editors and texture drops) and the Lighting panel.
 /// Surface shader fields load as surface shaders (<see cref="Shaders.LoadSurface"/>). A game replaces a drawer by
 /// registering its own for the same type.

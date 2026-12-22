@@ -301,6 +301,7 @@ internal sealed class ControllerDebugDraw
 
     // ---------------------------------------------------------------- bridges
 
+    /// <summary>Draws the controllers of one physics package, whose types the editor knows only by reflection.</summary>
     private interface IBridge
     {
         int Record(ControllerDebugDraw owner, Draw draw, IReadOnlyList<Entity> selection, bool all, double now, in ControllerColors colors);
@@ -321,6 +322,7 @@ internal sealed class ControllerDebugDraw
         }
     }
 
+    /// <summary>The bridge to Yeti.Physics3D's controllers.</summary>
     private sealed class Bridge3D<TCtrl, TState, THit> : IBridge
         where TCtrl : struct, IComponent where TState : struct, IComponent where THit : struct
     {
@@ -378,6 +380,7 @@ internal sealed class ControllerDebugDraw
         }
     }
 
+    /// <summary>The bridge to Yeti.Physics2D's controllers.</summary>
     private sealed class Bridge2D<TCtrl, TState, THit> : IBridge
         where TCtrl : struct, IComponent where TState : struct, IComponent where THit : struct
     {

@@ -12,7 +12,7 @@ namespace Yeti.Editor.Tiles;
 internal enum TileTool { Select, Paint, Erase, Rect, Fill, Pick }
 
 /// <summary>
-/// The tile map editor (D-046, Godot-style): paints the layers of the selected entity's <see cref="TileMap2D"/> with a
+/// The tile map editor (Godot-style): paints the layers of the selected entity's <see cref="TileMap2D"/> with a
 /// stamp picked from the tileset palette. Built on the public extension API: a panel (<see cref="TileMapPanel"/>), a
 /// viewport gizmo (grid overlay, hover footprint, painting), an update hook (shortcuts, viewport capture) and menu
 /// items. Every stroke is one undoable <see cref="EditorContext.SetComponent{T}"/>.

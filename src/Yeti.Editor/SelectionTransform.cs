@@ -4,7 +4,7 @@ using Yeti.Transforms;
 namespace Yeti.Editor;
 
 /// <summary>
-/// Moves, rotates and scales a set of entities together around a pivot, with absolute snapping (D-029), as one
+/// Moves, rotates and scales a set of entities together around a pivot, with absolute snapping, as one
 /// <see cref="MultiSetCommand"/> (merged by key while a gizmo drag lasts). <see cref="Begin"/> records where they
 /// started; each call computes from that start, so a drag never accumulates error.
 /// </summary>
@@ -30,6 +30,7 @@ internal sealed class SelectionTransform(GridSettings grid, UndoStack undo)
     private static readonly ComponentInfo Info2D = ComponentInfo.For(typeof(Transform2D))!;
     private static readonly ComponentInfo Info3D = ComponentInfo.For(typeof(Transform3D))!;
 
+    /// <summary>A selected entity's transform when the change began.</summary>
     private struct Item
     {
         public Entity Entity;

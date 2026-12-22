@@ -6,7 +6,7 @@ using Widgets = Yeti.Editor.Ui;
 namespace Yeti.EditorApp;
 
 /// <summary>
-/// Game &gt; Publish...: the one-command publish (M13, D-048) from the editor. It runs the same YetiPublish MSBuild
+/// Game &gt; Publish...: the one-command publish from the editor. It runs the same YetiPublish MSBuild
 /// target as the project's <c>publish.ps1</c>/<c>publish.sh</c> (Yeti.Build), with the output in the Output panel.
 /// </summary>
 /// <remarks>

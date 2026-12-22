@@ -25,6 +25,7 @@ internal sealed class WorldSnapshot
     private readonly List<Entity> _entities = [];
     private readonly List<int> _rootIndices = [];
 
+    /// <summary>An entity's components as copied when the snapshot was taken.</summary>
     private sealed class Item
     {
         public int ParentIndex = -1;

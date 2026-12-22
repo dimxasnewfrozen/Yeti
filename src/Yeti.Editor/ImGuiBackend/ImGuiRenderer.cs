@@ -52,7 +52,7 @@ internal interface IImGuiDrawData
 }
 
 /// <summary>
-/// Draws Dear ImGui on Yeti's GPU device (docs/design/backend-abstraction.md 4.4, D-073; replaces rlImGui-cs's
+/// Draws Dear ImGui on Yeti's GPU device (docs/design/backend-abstraction.md 4.4; replaces rlImGui-cs's
 /// renderer): the font atlas is an RGBA8 texture; each frame every vertex and index goes into one
 /// <see cref="ICommandList.Transient"/> slice each; one pipeline (raylib's default shader, alpha blending, no depth, no
 /// culling); and each draw command gets a scissor (its clip rectangle × the framebuffer scale), its texture and a
@@ -125,7 +125,7 @@ internal sealed class ImGuiRenderer : IDisposable
     private int _samples = -1;
     private bool _pipelineV2;
 
-    // M23b B5b: the v2 path on the native full tier: the list this render draws through (null: v1), the twin's records.
+    // The v2 path on the native full tier: the list this render draws through (null: v1), the twin's records.
     private ICommandListV2? _list;
     private RecordArena? _arena;
     private byte[] _record = [];
@@ -144,7 +144,7 @@ internal sealed class ImGuiRenderer : IDisposable
     }
 
     /// <summary>
-    /// M23b B5b: on the native full tier the ImGui program draws through a v2 twin: its text is raylib's default shader,
+    /// On the native full tier the ImGui program draws through a v2 twin: its text is raylib's default shader,
     /// Batch2D's, so the twin is Batch2D's default program's (its record family, generated from the same v1 text), and
     /// each texture's draws take one record (the projection, the colour and the texture's combined heap slot). Nothing on
     /// other tiers; a twin that fails to compile leaves the program without a native form (the native device skips its draws).
@@ -212,7 +212,7 @@ internal sealed class ImGuiRenderer : IDisposable
     /// raylib's 2D projection for the display (rlOrtho, so the x and y terms are the floats raylib computed), with
     /// the depth range -1..1 so the shader's z of 0 lands mid-range.
     /// </summary>
-    /// <remarks><paramref name="flipY"/> (M23 A6b): for a window drawn like an off-screen target (the native backend's), row 0 at the top.</remarks>
+    /// <remarks><paramref name="flipY"/>: for a window drawn like an off-screen target (the native backend's), row 0 at the top.</remarks>
     public static Matrix4x4 Projection(Vector2 displayPos, Vector2 displaySize, bool flipY = false)
     {
         var ortho = flipY
@@ -288,7 +288,7 @@ internal sealed class ImGuiRenderer : IDisposable
                 if (c.ElementCount <= 0) continue;
                 var rect = Scissor(c.ClipRect, pos, size, scale);
                 if (rect.Width <= 0 || rect.Height <= 0) continue; // nothing visible (and GL rejects negative sizes)
-                if (_device.Conventions.WindowFlipY) rect = rect with { Y = viewport.Height - rect.Y - rect.Height }; // the same rows, from the top (A6b)
+                if (_device.Conventions.WindowFlipY) rect = rect with { Y = viewport.Height - rect.Y - rect.Height }; // the same rows, from the top
                 if (scissor != rect)
                 {
                     cmd.SetScissor(rect);
@@ -319,7 +319,7 @@ internal sealed class ImGuiRenderer : IDisposable
         var v2 = _list != null;
         if (_pipeline.IsNull || formats != _formats || samples != _samples || v2 != _pipelineV2)
         {
-            // M23b B5b: the twin's pipeline is the v1 one with its shader, and raylib's winding as the device's v2 front face
+            // The twin's pipeline is the v1 one with its shader, and raylib's winding as the device's v2 front face
             // sees it (as Batch2D's twin; nothing is culled either way).
             _pipeline = v2
                 ? _list!.Device2.GetPipeline2(new PipelineDesc(_program.V2!.Shader, Layout, Primitive.Triangles, BlendState.Alpha, DepthState.None,
@@ -342,7 +342,7 @@ internal sealed class ImGuiRenderer : IDisposable
     }
 
     /// <summary>
-    /// The v2 path's record for the draws of <paramref name="texture"/> (M23b B5b): the block's projection and colour, the
+    /// The v2 path's record for the draws of <paramref name="texture"/>: the block's projection and colour, the
     /// row flip, the texture's combined heap slot; declared to the graph, which orders the pass after the texture's writers
     /// (the scene view and the asset preview are drawn in the same frame).
     /// </summary>

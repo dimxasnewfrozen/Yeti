@@ -35,6 +35,7 @@ internal static class Hub
 /// <summary>The hub screen, drawn as one full-window ImGui window.</summary>
 internal sealed partial class HubLayer : IImGuiLayer
 {
+    /// <summary>A project template the hub offers.</summary>
     private sealed record Template(string Id, string Label, string Description);
 
     private static readonly Template[] Templates =

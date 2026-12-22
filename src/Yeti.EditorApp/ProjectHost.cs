@@ -413,7 +413,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 
     /// <summary>
     /// The build succeeded: stop play mode, save the world and the editor's view to <c>.yeti/</c>, stop the games started
-    /// from here, and ask the supervisor for a new editor process that restores them (D-045).
+    /// from here, and ask the supervisor for a new editor process that restores them.
     /// </summary>
     private void FinishReload()
     {

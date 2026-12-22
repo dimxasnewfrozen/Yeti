@@ -14,7 +14,7 @@ namespace Yeti.Editor.Tiles;
 /// </summary>
 internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
 {
-    private static readonly string[] ImageExtensions = [".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".qoi"];
+    private static readonly string[] ImageExtensions = [".png", ".bmp", ".gif", ".qoi"];
     private static readonly string[] TiledExtensions = [".tmx", ".tmj"];
     private static readonly (TileTool Tool, string Label)[] Tools =
     [
@@ -182,6 +182,7 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
         Ui.Dim("Objects: place entities or prefabs.");
     }
 
+    /// <summary>An edit made to a layer in place.</summary>
     private delegate void LayerEdit(ref TileMapLayer layer);
 
     /// <summary>Changes one layer's settings as one undoable edit (the grids are shared; the editor copies the component).</summary>
