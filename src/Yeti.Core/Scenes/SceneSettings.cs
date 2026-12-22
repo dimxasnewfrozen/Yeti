@@ -25,9 +25,11 @@ namespace Yeti.Scenes;
 public struct SceneSettings : IComponent
 {
     /// <summary>2D gravity in px/s², y-down (Yeti.Physics2D).</summary>
+    [Unit("px/s²")]
     public Vector2? Gravity2D;
 
     /// <summary>3D gravity in m/s², y-up (Yeti.Physics3D).</summary>
+    [Unit("m/s²")]
     public Vector3? Gravity3D;
 
     /// <summary>
@@ -40,6 +42,7 @@ public struct SceneSettings : IComponent
     public Color? AmbientColor;
 
     /// <summary>3D ambient light intensity (<c>Lighting.Ambient</c>); the color is kept unless <see cref="AmbientColor"/> is set.</summary>
+    [Range(0), Step(0.01)]
     public float? AmbientIntensity;
 
     /// <summary>
@@ -51,15 +54,19 @@ public struct SceneSettings : IComponent
     public Color? FogColor;
 
     /// <summary>Distance where fog begins.</summary>
+    [Unit(FieldUnit.Meters)]
     public float? FogStart;
 
     /// <summary>Distance where surfaces are fully fogged.</summary>
+    [Unit(FieldUnit.Meters)]
     public float? FogEnd;
 
     /// <summary>How far from the camera directional shadows reach, in meters (<c>Lighting.Shadows.Distance</c>).</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(1)]
     public float? ShadowDistance;
 
     /// <summary>How dark directional shadows are, 0..1 (<c>Lighting.Shadows.Strength</c>).</summary>
+    [Range(0, 1)]
     public float? ShadowStrength;
 
     /// <summary>

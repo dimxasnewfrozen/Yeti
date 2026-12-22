@@ -29,9 +29,11 @@ public struct CameraOccluder : IComponent
     /// The fraction of its pixels kept while it blocks the view, 0..1: 0.3 leaves a see-through ghost, 0 cuts it away
     /// completely. Default 0.3.
     /// </summary>
+    [Range(0, 1)]
     public float BlockingOpacity;
 
     /// <summary>Seconds to fade out or back in. Default 0.25; 0 switches at once.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float FadeTime;
 
     /// <summary>
@@ -39,6 +41,7 @@ public struct CameraOccluder : IComponent
     /// of this group, or the game hides the group (<see cref="CameraOccluders.SetGroupHidden"/>, e.g. from a physics
     /// trigger), the object is cut away completely.
     /// </summary>
+    [Range(0, 64)]
     public int Group;
 
     /// <summary>Whether it still casts shadows while faded or cut away. Default true.</summary>
@@ -76,6 +79,7 @@ public struct CameraOccluder : IComponent
 public struct OccluderVolume : IComponent
 {
     /// <summary>The group it hides, 1..64.</summary>
+    [Range(0, 64)]
     public int Group;
 
     /// <summary>The box's full size in local units. Default 1 m.</summary>

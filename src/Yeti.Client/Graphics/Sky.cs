@@ -8,7 +8,7 @@ public enum SkyMode
     /// <summary>A gradient from <see cref="Sky.Zenith"/> to <see cref="Sky.Horizon"/> to <see cref="Sky.Ground"/>, with a sun disk and a scattering glow around it.</summary>
     Procedural,
 
-    /// <summary>One equirectangular (latitude-longitude, 2:1) image, <see cref="Sky.Panorama"/>: an image file such as a PNG (JPEG and <c>.hdr</c> files don't load).</summary>
+    /// <summary>One equirectangular (latitude-longitude, 2:1) image, <see cref="Sky.Panorama"/>: an image file such as a PNG or JPG (<c>.hdr</c> files don't load).</summary>
     Panorama,
 
     /// <summary>Six square images, one per cube face (<see cref="Sky.Faces"/>), the classic skybox.</summary>
@@ -77,15 +77,18 @@ public struct Sky : IComponent
     public Color Ground;
 
     /// <summary>How quickly the horizon colour gives way to the zenith going up: lower is a thinner horizon band. 0.1..4, defaults to 0.5.</summary>
+    [Range(0.1, 4)]
     public float HorizonCurve;
 
     /// <summary>Whether the procedural sky shows the sun's disk. On by default.</summary>
     public bool SunDisk;
 
     /// <summary>The sun disk's angular diameter in degrees (the real sun is about 0.5; games use more). Defaults to 2.</summary>
+    [Range(0), Unit(FieldUnit.Degrees)]
     public float SunSize;
 
     /// <summary>How strong the scattering glow around the sun is, 0 (none) .. 1. Defaults to 0.4.</summary>
+    [Range(0, 1)]
     public float SunGlow;
 
     /// <summary>
@@ -107,9 +110,11 @@ public struct Sky : IComponent
     public SkyFaces Faces;
 
     /// <summary>Turns a panorama or cubemap around the vertical axis, in degrees. Defaults to 0.</summary>
+    [Unit(FieldUnit.Degrees)]
     public float Rotation;
 
     /// <summary>Multiplies the sky's colour: above 1 makes it bright enough to bloom. Defaults to 1.</summary>
+    [Range(0), Step(0.05)]
     public float Exposure;
 
     /// <summary>Multiplies the sky's colour (any mode). <see cref="Color.White"/> by default.</summary>
@@ -134,6 +139,7 @@ public struct Sky : IComponent
     public bool AmbientFromSky;
 
     /// <summary>The ambient intensity with <see cref="AmbientFromSky"/>. Defaults to 0.4.</summary>
+    [Range(0), Step(0.05)]
     public float AmbientIntensity;
 
     /// <summary>Let a <see cref="Yeti.Atmosphere.TimeOfDay"/> repaint the procedural colours. On by default.</summary>

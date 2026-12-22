@@ -64,6 +64,7 @@ public struct RagdollBone
     public RagdollJoint Joint;
 
     /// <summary>The largest swing of a swing-twist joint, degrees; 0: <see cref="RagdollProfile.MaxSwing"/>.</summary>
+    [Range(0, 180), Unit(FieldUnit.Degrees)]
     public float MaxSwing;
 
     /// <summary>The twist range of a swing-twist joint or the angle range of a hinge, degrees; both 0: the profile's twist range.</summary>
@@ -91,21 +92,26 @@ public sealed class RagdollProfile
     public RagdollBone[]? Bones;
 
     /// <summary>Automatic bodies: the shortest bone that gets one (world units). 0.05 by default.</summary>
+    [Range(0)]
     public float MinBoneLength = 0.05f;
 
     /// <summary>Automatic bodies: the most bodies. 24 by default.</summary>
     public int MaxBodies = 24;
 
     /// <summary>A body's radius as a fraction of its length when it has none. 0.2 by default.</summary>
+    [Range(0)]
     public float RadiusScale = 0.2f;
 
     /// <summary>The smallest radius (world units). 0.02 by default.</summary>
+    [Range(0)]
     public float MinRadius = 0.02f;
 
     /// <summary>The whole ragdoll's mass, shared by volume. 70 by default.</summary>
+    [Range(0), Unit(FieldUnit.Kilograms)]
     public float TotalMass = 70f;
 
     /// <summary>Swing-twist joints' largest swing, degrees. 40 by default.</summary>
+    [Range(0, 180), Unit(FieldUnit.Degrees)]
     public float MaxSwing = 40f;
 
     /// <summary>Swing-twist joints' twist range, degrees. -30..30 by default.</summary>
@@ -115,6 +121,7 @@ public sealed class RagdollProfile
     public float LinearDamping = 0.05f, AngularDamping = 0.6f;
 
     /// <summary>Friction of every body. 0.8 by default.</summary>
+    [Range(0)]
     public float Friction = 0.8f;
 
     /// <summary>The bodies' collision category and mask. 1 and all by default; leave your character controllers out of the mask.</summary>

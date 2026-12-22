@@ -22,9 +22,11 @@ namespace Yeti.Physics2D;
 public struct TileCollider2D : IComponent
 {
     /// <summary>Coulomb friction. 0.6 by default.</summary>
+    [Range(0)]
     public float Friction;
 
     /// <summary>Bounciness, 0 to 1. 0 by default.</summary>
+    [Range(0, 1)]
     public float Restitution;
 
     /// <summary>If true, the tiles are triggers: they report overlaps instead of colliding.</summary>

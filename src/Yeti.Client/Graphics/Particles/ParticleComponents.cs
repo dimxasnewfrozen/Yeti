@@ -150,6 +150,7 @@ public struct ParticleRange
 public struct CurveKey
 {
     /// <summary>Normalized lifetime, 0 (born) to 1 (dies).</summary>
+    [Range(0, 1)]
     public float Time;
 
     /// <summary>The value at <see cref="Time"/>.</summary>
@@ -222,6 +223,7 @@ public struct ParticleCurve
 public struct GradientKey
 {
     /// <summary>Normalized lifetime, 0 (born) to 1 (dies).</summary>
+    [Range(0, 1)]
     public float Time;
 
     /// <summary>The color (with alpha) at <see cref="Time"/>.</summary>
@@ -297,9 +299,11 @@ public struct ColorGradient
 public struct ParticleBurst
 {
     /// <summary>Seconds after the cycle starts.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float Time;
 
     /// <summary>How many particles; 0 disables the burst.</summary>
+    [Range(0)]
     public int Count;
 
     /// <summary>
@@ -309,6 +313,7 @@ public struct ParticleBurst
     public int Cycles;
 
     /// <summary>Seconds between repeats when <see cref="Cycles"/> isn't 0 or 1 (at least 0.01).</summary>
+    [Range(0.01), Unit(FieldUnit.Seconds)]
     public float Interval;
 
     /// <summary>A burst that fires once.</summary>
@@ -384,6 +389,7 @@ public struct ParticleEmitter : IComponent
     public bool PlayOnStart;
 
     /// <summary>Seconds per cycle. Bursts are timed within a cycle. Default 1.</summary>
+    [Unit(FieldUnit.Seconds)]
     public float Duration;
 
     /// <summary>Start a new cycle when one ends (default true); otherwise stop emitting after one cycle.</summary>
@@ -393,24 +399,29 @@ public struct ParticleEmitter : IComponent
     public bool Prewarm;
 
     /// <summary>Particles per second while playing. Default 10.</summary>
+    [Range(0)]
     public float Rate;
 
     /// <summary>Bursts fired at fixed times in each cycle.</summary>
     public ParticleBursts Bursts;
 
     /// <summary>The most particles alive at once; extra spawns are dropped. Default 200, capped by <see cref="Particles.MaxParticlesPerEmitter"/> (100 000 by default).</summary>
+    [Range(0)]
     public int MaxParticles;
 
     /// <summary>Where particles spawn. Default <see cref="ParticleShape.Point"/>.</summary>
     public ParticleShape Shape;
 
     /// <summary>Radius of <see cref="ParticleShape.Sphere"/>, and of the base of <see cref="ParticleShape.Cone"/>.</summary>
+    [ShowIf(nameof(Shape), ParticleShape.Sphere, ParticleShape.Cone), Range(0)]
     public float Radius;
 
     /// <summary>Full size of <see cref="ParticleShape.Box"/>.</summary>
+    [ShowIf(nameof(Shape), ParticleShape.Box)]
     public Vector3 BoxSize;
 
     /// <summary>Half-angle in degrees of <see cref="ParticleShape.Cone"/>: 0 is a straight line, 180 every direction. Default 25.</summary>
+    [ShowIf(nameof(Shape), ParticleShape.Cone), Range(0, 180), Unit(FieldUnit.Degrees)]
     public float ConeAngle;
 
     /// <summary>The local direction particles move in (normalized when used). Default (0, 1, 0): up in 3D, down in 2D.</summary>

@@ -60,30 +60,37 @@ public struct CharacterController2D : IComponent
     public ControllerShape2D Shape;
 
     /// <summary>Full width x height in pixels, the height along <see cref="Up"/>. 32 x 64 by default (1 x 2 m at the default 32 px per meter).</summary>
+    [Unit(FieldUnit.Pixels)]
     public Vector2 Size;
 
     /// <summary>The shape's center relative to the entity position, in world axes (pixels). Zero by default.</summary>
+    [Unit(FieldUnit.Pixels)]
     public Vector2 Offset;
 
     /// <summary>Which way is up. (0, -1) by default, because Yeti 2D is +Y down (D-015).</summary>
     public Vector2 Up;
 
     /// <summary>The steepest walkable slope in degrees (0 to 90). Steeper surfaces are walls: the controller slides down them. 45 by default.</summary>
+    [Range(0, 90), Unit(FieldUnit.Degrees)]
     public float SlopeLimit;
 
     /// <summary>The highest ledge, in pixels, the controller climbs while grounded. 0 turns stepping off. 8 by default.</summary>
+    [Range(0), Unit(FieldUnit.Pixels)]
     public float StepHeight;
 
     /// <summary>
     /// The gap, in pixels, the controller keeps from surfaces so its casts never start inside them. Values below 1 cm
     /// (0.32 px at 32 px per meter) are raised to it, Box2D's tolerance. 0.5 by default.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Pixels)]
     public float SkinWidth;
 
     /// <summary>How far down, in pixels, a grounded controller that isn't moving up looks for ground to stick to. 0 turns snapping off. 8 by default.</summary>
+    [Range(0), Unit(FieldUnit.Pixels)]
     public float SnapToGround;
 
     /// <summary>The most casts per move phase (up, sideways, down): how many surfaces one move can slide along. At least 1. 5 by default.</summary>
+    [Range(1)]
     public int MaxIterations;
 
     /// <summary>The collision categories the controller's body belongs to (bit flags). 1 by default.</summary>
@@ -99,6 +106,7 @@ public struct CharacterController2D : IComponent
     /// How hard it pushes, in kilograms: a blocked push hits like a body of this mass moving at the controller's speed.
     /// 1 by default.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Kilograms)]
     public float PushStrength;
 
     /// <summary>Whether standing on a moving body (kinematic or dynamic) carries the controller with it, turning included. True by default.</summary>
@@ -114,6 +122,7 @@ public struct CharacterController2D : IComponent
     /// platform can't push the controller through a wall. Not positive (or NaN): <see cref="DefaultMaxPlatformCarry"/>;
     /// <see cref="float.PositiveInfinity"/> never lets go.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Pixels)]
     public float MaxPlatformCarry;
 
     /// <summary>A capsule controller with the documented defaults.</summary>
@@ -249,9 +258,11 @@ public readonly struct ControllerHit2D
 public struct JumpAssist2D : IComponent
 {
     /// <summary>Seconds after leaving the ground during which a jump still counts. 0.1 by default.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float CoyoteTime;
 
     /// <summary>Seconds a jump press is remembered while it can't jump yet. 0.1 by default.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float BufferTime;
 
     /// <summary>Coyote time left, in seconds (runtime state).</summary>

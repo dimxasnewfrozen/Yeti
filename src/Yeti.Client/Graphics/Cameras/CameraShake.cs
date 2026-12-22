@@ -19,24 +19,30 @@ namespace Yeti.Graphics;
 public struct CameraShake : IComponent
 {
     /// <summary>The current trauma, 0..1. Add to it with <see cref="AddTrauma"/>; it decays by <see cref="Decay"/> per second.</summary>
+    [Range(0, 1)]
     public float Trauma;
 
     /// <summary>Trauma lost per second. Default 1 (a full shake settles in a second).</summary>
+    [Range(0)]
     public float Decay;
 
     /// <summary>Shake strength = trauma ^ exponent. Default 2.</summary>
     public float Exponent;
 
     /// <summary>The largest yaw and pitch offset in degrees, at full strength. Default 3.</summary>
+    [Range(0), Unit(FieldUnit.Degrees)]
     public float MaxAngle;
 
     /// <summary>The largest roll offset in degrees, at full strength. Default 2.</summary>
+    [Range(0), Unit(FieldUnit.Degrees)]
     public float MaxRoll;
 
     /// <summary>The largest position offset in meters along the camera's own axes (right, up, back), at full strength. Default (0.1, 0.1, 0).</summary>
+    [Unit(FieldUnit.Meters)]
     public Vector3 MaxOffset;
 
     /// <summary>How fast the noise moves, in cycles per second. Default 15.</summary>
+    [Range(0), Unit(FieldUnit.Hertz)]
     public float Frequency;
 
     /// <summary>The noise seed. 0 works like any other value.</summary>

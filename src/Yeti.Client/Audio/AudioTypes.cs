@@ -138,6 +138,7 @@ public struct AudioSource : IComponent
     public Sound Sound;
 
     /// <summary>Volume, 0..1. Default 1.</summary>
+    [Range(0, 1)]
     public float Volume;
 
     /// <summary>Pitch multiplier: 1 is normal, 2 an octave up. Default 1.</summary>
@@ -156,9 +157,11 @@ public struct AudioSource : IComponent
     public bool Spatial;
 
     /// <summary>Distance (world units) within which the sound is at full volume. Default 1.</summary>
+    [Range(0)]
     public float MinDistance;
 
     /// <summary>Distance (world units) at which linear attenuation reaches silence and the 2D pan is full. Default 30.</summary>
+    [Range(0)]
     public float MaxDistance;
 
     /// <summary>Creates a source with volume 1, pitch 1, play on spawn, the Sfx bus and distances 1..30.</summary>

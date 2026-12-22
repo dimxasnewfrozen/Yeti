@@ -66,6 +66,7 @@ public struct AnimationLayer
     public string? Name;
 
     /// <summary>The layer's weight, 0..1. Default 1. Ignored on the base layer.</summary>
+    [Range(0, 1)]
     public float Weight;
 
     /// <summary>A float parameter multiplied into <see cref="Weight"/> (clamped to 0..1), so gameplay can fade the layer. Optional.</summary>
@@ -173,6 +174,7 @@ public struct AnimationTransition
     public float? ExitTime;
 
     /// <summary>The crossfade, in seconds. Default 0.2; 0 switches at once.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float Duration;
 
     /// <summary>Where the state it goes to starts, as a normalized time. Default 0.</summary>

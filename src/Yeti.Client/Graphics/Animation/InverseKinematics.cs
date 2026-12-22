@@ -53,6 +53,7 @@ public struct TwoBoneIK : IComponent
     public Entity PoleEntity;
 
     /// <summary>How much of the solution applies, 0..1. Default 1.</summary>
+    [Range(0, 1)]
     public float Weight;
 
     /// <summary>Keep the end bone's animated orientation (a foot stays level) instead of turning it with the limb.</summary>
@@ -62,9 +63,11 @@ public struct TwoBoneIK : IComponent
     public bool PlaceOnGround;
 
     /// <summary>Foot placement: how far above the animated end bone the ray starts, in world units. Default 0.5.</summary>
+    [Range(0)]
     public float RayAbove;
 
     /// <summary>Foot placement: how far below the animated end bone the ray reaches. Default 0.75.</summary>
+    [Range(0)]
     public float RayBelow;
 
     /// <summary>A goal for <paramref name="character"/>'s <paramref name="bone"/>, with full weight.</summary>
@@ -119,9 +122,11 @@ public struct LookAtIK : IComponent
     public Entity TargetEntity;
 
     /// <summary>How much of the turn applies, 0..1. Default 1.</summary>
+    [Range(0, 1)]
     public float Weight;
 
     /// <summary>The largest turn away from the animated direction, in degrees. Default 70.</summary>
+    [Range(0, 180), Unit(FieldUnit.Degrees)]
     public float MaxAngle;
 
     /// <summary>

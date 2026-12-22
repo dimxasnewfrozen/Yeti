@@ -18,6 +18,7 @@ public struct TerrainLayer
     [AssetPath] public string NormalMap;
 
     /// <summary>Meters one repeat of the texture covers. Default 4.</summary>
+    [Unit(FieldUnit.Meters)]
     public float Tiling;
 
     /// <summary>Multiplies the texture. Default white.</summary>
@@ -43,6 +44,7 @@ public struct TerrainLayer
     /// <see cref="Triplanar"/> layers); normal maps aren't shifted. Clients on the GL backend draw without it. Defaults to
     /// <see cref="DefaultAntiTiling"/>; set 0 for textures that must line up (paths, markings).
     /// </summary>
+    [Range(0, 1)]
     public float AntiTiling;
 
     /// <summary>The default <see cref="AntiTiling"/>: 1 (on).</summary>
@@ -164,6 +166,7 @@ public struct Terrain : IComponent
     public bool ReceiveShadows;
 
     /// <summary>The render layer (0..31) tested against <c>Camera3D.LayerMask</c>. Default 0.</summary>
+    [Range(0, 31)]
     public int RenderLayer;
 
     /// <summary>Yeti.Physics3D builds static mesh colliders for it. Default true.</summary>
@@ -176,6 +179,7 @@ public struct Terrain : IComponent
     public uint Mask;
 
     /// <summary>Surface friction (like <c>Collider3D.Friction</c>). Default 0.6.</summary>
+    [Range(0)]
     public float Friction;
 
     /// <summary>Yeti.Navigation's terrain source includes it in navmesh bakes. Default true.</summary>

@@ -71,12 +71,15 @@ public struct AmbienceZone : IComponent
     public AudioZoneShape Shape;
 
     /// <summary>The box's full size, local space. Default 20 × 20 × 20 m.</summary>
+    [ShowIf(nameof(Shape), AudioZoneShape.Box), Unit(FieldUnit.Meters)]
     public Vector3 Size;
 
     /// <summary>The sphere's radius in meters. Default 10.</summary>
+    [ShowIf(nameof(Shape), AudioZoneShape.Sphere), Range(0), Unit(FieldUnit.Meters)]
     public float Radius;
 
     /// <summary>How far outside the zone its sound fades out, in meters (full volume inside, silent this far out). Default 5.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float BlendDistance;
 
     /// <summary>Higher priorities cover lower ones where they overlap. Default 0.</summary>
@@ -86,6 +89,7 @@ public struct AmbienceZone : IComponent
     public Sound Loop;
 
     /// <summary>The loop's volume at full weight. Default 1.</summary>
+    [Range(0)]
     public float Volume;
 
     /// <summary>The bus loops and sprinkles play on; <c>default</c> is <see cref="AudioBus.Sfx"/>.</summary>
@@ -95,21 +99,26 @@ public struct AmbienceZone : IComponent
     public AmbienceSounds Sprinkles;
 
     /// <summary>The shortest wait between sprinkles, in seconds. Default 3.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float SprinkleMinInterval;
 
     /// <summary>The longest wait between sprinkles, in seconds. Default 9.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float SprinkleMaxInterval;
 
     /// <summary>The quietest sprinkle (times the zone's weight). Default 0.4.</summary>
+    [Range(0)]
     public float SprinkleMinVolume;
 
     /// <summary>The loudest sprinkle (times the zone's weight). Default 0.9.</summary>
+    [Range(0)]
     public float SprinkleMaxVolume;
 
     /// <summary>Random pitch range around 1 for sprinkles (0.1 gives 0.9..1.1). Default 0.1.</summary>
     public float SprinklePitchVariation;
 
     /// <summary>How far sprinkles pan to the sides, 0 (centered) to 1 (anywhere). Default 0.8.</summary>
+    [Range(0, 1)]
     public float SprinkleSpread;
 
     /// <summary>The sprinkle generator's seed; 0 (the default) derives one from the entity id.</summary>

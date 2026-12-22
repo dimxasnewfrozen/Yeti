@@ -107,9 +107,11 @@ public struct RigidBody3D : IComponent
     public RotationLock3D LockRotation;
 
     /// <summary>Linear velocity damping, per second. 0 by default.</summary>
+    [Range(0)]
     public float LinearDamping;
 
     /// <summary>Angular velocity damping, per second. 0 by default.</summary>
+    [Range(0)]
     public float AngularDamping;
 
     /// <summary>
@@ -161,12 +163,15 @@ public struct Collider3D : IComponent
     /// The box's full size (width x height x depth) in meters; for <see cref="Shape3D.ConvexHull"/> and
     /// <see cref="Shape3D.Mesh"/>, a per-axis scale on the mesh (1, 1, 1 from the factories).
     /// </summary>
+    [ShowIf(nameof(Shape), Shape3D.Box, Shape3D.ConvexHull, Shape3D.Mesh), Unit(FieldUnit.Meters)]
     public Vector3 Size;
 
     /// <summary>The sphere's or capsule's radius in meters.</summary>
+    [ShowIf(nameof(Shape), Shape3D.Sphere, Shape3D.Capsule), Range(0), Unit(FieldUnit.Meters)]
     public float Radius;
 
     /// <summary>The capsule's total height in meters, caps included, along the collider's local Y axis.</summary>
+    [ShowIf(nameof(Shape), Shape3D.Capsule), Range(0), Unit(FieldUnit.Meters)]
     public float Height;
 
     /// <summary>
@@ -177,6 +182,7 @@ public struct Collider3D : IComponent
     public CollisionMesh Mesh;
 
     /// <summary>The shape's center relative to the body origin, in body space (meters).</summary>
+    [Unit(FieldUnit.Meters)]
     public Vector3 Offset;
 
     /// <summary>
@@ -186,9 +192,11 @@ public struct Collider3D : IComponent
     public Quaternion Rotation;
 
     /// <summary>Mass per unit volume, in kg/m³. 1 by default. A dynamic body whose mass works out to zero gets 1 kg.</summary>
+    [Range(0)]
     public float Density;
 
     /// <summary>Coulomb friction, usually 0 to 1. 0.6 by default.</summary>
+    [Range(0)]
     public float Friction;
 
     /// <summary>
@@ -196,6 +204,7 @@ public struct Collider3D : IComponent
     /// coefficient, so the pair's higher value softens the contact spring and raises its recovery speed; bounce heights
     /// are plausible but not an exact fraction of the impact speed.
     /// </summary>
+    [Range(0, 1)]
     public float Restitution;
 
     /// <summary>

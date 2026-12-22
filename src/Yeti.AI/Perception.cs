@@ -32,9 +32,11 @@ public enum PerceptionTeams
 public struct Perception : IComponent
 {
     /// <summary>How far it sees, in world units. 15 by default; 0 is blind.</summary>
+    [Range(0)]
     public float SightRange;
 
     /// <summary>The sight cone's full angle, in degrees (360: all around). 120 by default.</summary>
+    [Range(0, 360), Unit(FieldUnit.Degrees)]
     public float SightAngle;
 
     /// <summary>Where it sees from, in its own space (eye height). Zero by default.</summary>
@@ -44,6 +46,7 @@ public struct Perception : IComponent
     public Vector3 Forward;
 
     /// <summary>How far it hears a noise of loudness 1, in world units (scaled by the loudness). 10 by default; 0 is deaf.</summary>
+    [Range(0)]
     public float HearingRadius;
 
     /// <summary>Its team.</summary>
@@ -53,9 +56,11 @@ public struct Perception : IComponent
     public PerceptionTeams Teams;
 
     /// <summary>Seconds it remembers a target after last sensing it. 5 by default.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float MemorySeconds;
 
     /// <summary>Seconds between its updates (spreads the cost). 0.2 by default; 0 updates every step (within the budget).</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float UpdateInterval;
 
     /// <summary>Whether it senses. True by default.</summary>

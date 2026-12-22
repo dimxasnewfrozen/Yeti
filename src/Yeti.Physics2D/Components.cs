@@ -64,9 +64,11 @@ public struct RigidBody2D : IComponent
     public bool FixedRotation;
 
     /// <summary>Linear velocity damping, per second. 0 by default.</summary>
+    [Range(0)]
     public float LinearDamping;
 
     /// <summary>Angular velocity damping, per second. 0 by default.</summary>
+    [Range(0)]
     public float AngularDamping;
 
     /// <summary>
@@ -114,21 +116,27 @@ public struct Collider2D : IComponent
     public Shape2D Shape;
 
     /// <summary>Full size in pixels: the box's width x height, or the capsule's width x height.</summary>
+    [ShowIf(nameof(Shape), Shape2D.Box, Shape2D.Capsule), Unit(FieldUnit.Pixels)]
     public Vector2 Size;
 
     /// <summary>The circle's radius in pixels.</summary>
+    [ShowIf(nameof(Shape), Shape2D.Circle), Range(0), Unit(FieldUnit.Pixels)]
     public float Radius;
 
     /// <summary>The shape's center relative to the body origin, in pixels (body space, +Y down).</summary>
+    [Unit(FieldUnit.Pixels)]
     public Vector2 Offset;
 
     /// <summary>Mass per unit area, in kg/m² (simulation meters). 1 by default.</summary>
+    [Range(0)]
     public float Density;
 
     /// <summary>Coulomb friction, usually 0 to 1. 0.6 by default.</summary>
+    [Range(0)]
     public float Friction;
 
     /// <summary>Bounciness, 0 (none) to 1 (fully elastic). 0 by default.</summary>
+    [Range(0, 1)]
     public float Restitution;
 
     /// <summary>

@@ -25,15 +25,18 @@ public struct Decal : IComponent
     public Color Tint;
 
     /// <summary>0 (invisible) .. 1. Defaults to 1.</summary>
+    [Range(0, 1)]
     public float Opacity;
 
     /// <summary>
     /// The surface angle, in degrees from facing the decal head-on, where the decal starts fading; it is gone at
     /// <see cref="AngleFadeEnd"/>. Stops a decal from smearing down walls. Defaults to 60 and 80.
     /// </summary>
+    [Unit(FieldUnit.Degrees)]
     public float AngleFadeStart;
 
     /// <summary>Where the angle fade ends (see <see cref="AngleFadeStart"/>).</summary>
+    [Unit(FieldUnit.Degrees)]
     public float AngleFadeEnd;
 
     /// <summary>Creates an opaque white decal showing <paramref name="texture"/>.</summary>

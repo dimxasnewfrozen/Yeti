@@ -37,36 +37,45 @@ public struct CameraRig : IComponent
     public Vector3 TargetOffset;
 
     /// <summary>Meters from the focus to the camera. Default 5.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Distance;
 
     /// <summary>Degrees above the horizon (positive looks down). Clamped to −89..89. Default 15.</summary>
+    [Range(-89, 89), Unit(FieldUnit.Degrees)]
     public float Pitch;
 
     /// <summary>Degrees around world +Y; 0 puts the camera on the focus's +Z side. Default 0.</summary>
+    [Unit(FieldUnit.Degrees)]
     public float Yaw;
 
     /// <summary>Roll in degrees around the view axis. Default 0.</summary>
+    [Unit(FieldUnit.Degrees)]
     public float Roll;
 
     /// <summary>
     /// How long the focus takes to catch up with the target (and the distance with <see cref="Distance"/>): the smooth
     /// time of a critically damped spring, in seconds (it covers about 87% of a jump in 2 × this). 0 snaps. Default 0.1.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float PositionSmoothing;
 
     /// <summary>The spring smooth time for yaw, pitch and roll, in seconds. 0 snaps. Default 0.08.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float RotationSmoothing;
 
     /// <summary>
     /// How far ahead of a moving target the focus leads, in seconds of its horizontal velocity (0.3 leads a 5 m/s runner
     /// by 1.5 m). 0 (the default) turns it off.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float LookAhead;
 
     /// <summary>The spring smooth time of the look-ahead offset, in seconds, so it doesn't jitter with the velocity. Default 0.3.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float LookAheadSmoothing;
 
     /// <summary>The longest look-ahead offset in meters. Default 3.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float MaxLookAhead;
 
     /// <summary>
@@ -82,15 +91,18 @@ public struct CameraRig : IComponent
     public bool Collision;
 
     /// <summary>The radius of the cast sphere in meters: how far the camera keeps from walls. Default 0.25.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float CollisionRadius;
 
     /// <summary>The closest the camera is pulled to the focus, in meters. Default 0.5.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float MinDistance;
 
     /// <summary>
     /// The spring smooth time, in seconds, for easing back out once the obstruction is gone. Pulling in is immediate,
     /// so walls never show in front of the target. Default 0.3.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float CollisionEaseOut;
 
     /// <summary>The collision categories the cast hits (passed to <see cref="CameraRigs.Cast"/>). Default all.</summary>

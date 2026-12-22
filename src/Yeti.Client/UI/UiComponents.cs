@@ -39,6 +39,7 @@ public struct UiCanvas : IComponent
     /// With <see cref="UiScaleMode.ScaleWithScreen"/>: 0 scales by the width ratio, 1 by the height ratio, and values
     /// between blend the two logarithmically (as Unity's Canvas Scaler does).
     /// </summary>
+    [Range(0, 1)]
     public float Match;
 
     /// <summary>Draw order between canvases: higher draws later, on top, and is hit first by the pointer.</summary>

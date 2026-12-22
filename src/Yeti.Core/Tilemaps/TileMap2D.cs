@@ -25,9 +25,11 @@ public struct TileMapLayer
     public bool Collision;
 
     /// <summary>Opacity from 0 to 1. Default 1.</summary>
+    [Range(0, 1)]
     public float Opacity;
 
     /// <summary>Offset from the map entity's origin, in pixels (+Y down). Applies to drawing and collision.</summary>
+    [Unit(FieldUnit.Pixels)]
     public Vector2 Offset;
 
     /// <summary>
@@ -81,6 +83,7 @@ public struct TileMap2D : IComponent
     public DataAsset<TileSet> TileSet;
 
     /// <summary>The grid cell size in pixels; zero (the default) uses the tileset's tile size.</summary>
+    [Unit(FieldUnit.Pixels)]
     public Vector2 CellSize;
 
     /// <summary>The layers, bottom first.</summary>

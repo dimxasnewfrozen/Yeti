@@ -305,6 +305,7 @@ public struct NavOffMeshLink : IComponent
     public Vector3 End;
 
     /// <summary>How far from the navmesh the endpoints may be, in meters. Defaults to 0.5.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Radius;
 
     /// <summary>Whether agents may use it both ways. Defaults to true.</summary>
@@ -360,15 +361,19 @@ public struct NavObstacle : IComponent
     public NavObstacleShape Shape;
 
     /// <summary>The box's full size in meters. Defaults to 1×1×1.</summary>
+    [ShowIf(nameof(Shape), NavObstacleShape.Box), Unit(FieldUnit.Meters)]
     public Vector3 Size;
 
     /// <summary>The cylinder's radius in meters. Defaults to 0.5.</summary>
+    [ShowIf(nameof(Shape), NavObstacleShape.Cylinder), Range(0), Unit(FieldUnit.Meters)]
     public float Radius;
 
     /// <summary>The cylinder's height in meters. Defaults to 2.</summary>
+    [ShowIf(nameof(Shape), NavObstacleShape.Cylinder), Range(0), Unit(FieldUnit.Meters)]
     public float Height;
 
     /// <summary>The shape's center relative to the entity, in meters.</summary>
+    [Unit(FieldUnit.Meters)]
     public Vector3 Offset;
 
     /// <summary>A 1 m box obstacle.</summary>

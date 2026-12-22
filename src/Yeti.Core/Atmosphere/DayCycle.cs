@@ -8,6 +8,7 @@ namespace Yeti.Atmosphere;
 public struct ColorKey : IHourKey
 {
     /// <summary>The hour, 0..24.</summary>
+    [Range(0, 24)]
     public float Hour;
 
     /// <summary>The colour at that hour.</summary>
@@ -27,6 +28,7 @@ public struct ColorKey : IHourKey
 public struct FloatKey : IHourKey
 {
     /// <summary>The hour, 0..24.</summary>
+    [Range(0, 24)]
     public float Hour;
 
     /// <summary>The value at that hour.</summary>
@@ -149,15 +151,19 @@ internal static class DayCurve
 public sealed class DayCycleProfile
 {
     /// <summary>The hour the sun crosses the horizon going up. Defaults to 6.</summary>
+    [Range(0, 24)]
     public float SunriseHour = 6f;
 
     /// <summary>The hour the sun crosses the horizon going down. Defaults to 18.</summary>
+    [Range(0, 24)]
     public float SunsetHour = 18f;
 
     /// <summary>The compass direction of sunrise, in degrees around +Y from +X towards -Z (0: the sun rises at +X). Defaults to 0.</summary>
+    [Unit(FieldUnit.Degrees)]
     public float SunriseAzimuth;
 
     /// <summary>The sun's highest elevation above the horizon, in degrees (90: straight overhead). Defaults to 60.</summary>
+    [Range(0, 90), Unit(FieldUnit.Degrees)]
     public float NoonElevation = 60f;
 
     /// <summary>The sun light's colour over the day.</summary>
@@ -257,6 +263,7 @@ public struct DaylightState
 public struct TimeOfDay : IComponent
 {
     /// <summary>The hour of the day, 0..24 (values outside wrap; 13.5 is half past one in the afternoon).</summary>
+    [Range(0, 24)]
     public float Hours;
 
     /// <summary>How the day looks. An invalid handle uses <see cref="DayCycleProfile.CreateDefault"/>.</summary>

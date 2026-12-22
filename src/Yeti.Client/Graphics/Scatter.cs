@@ -26,6 +26,7 @@ public struct ScatterPrototype
     public Material Material;
 
     /// <summary>Beyond this distance from the camera (meters) instances aren't drawn, at any level, nor cast shadows. 0 (the default) for no limit.</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(1)]
     public float DrawDistance;
 
     /// <summary>
@@ -34,6 +35,7 @@ public struct ScatterPrototype
     /// cuts off at once; ignored without a draw distance, and capped to it. Only the built-in shaders fade (custom surface
     /// shaders cut off at the draw distance). Shadows aren't faded: they stay until the draw distance.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float FadeDistance;
 
     /// <summary>Whether the instances cast shadows. On by default.</summary>
@@ -46,6 +48,7 @@ public struct ScatterPrototype
     /// it with the LOD group's <see cref="LodGroup.Shadows"/> (shadows from a coarser level) and
     /// <see cref="LodGroup.ImpostorShadows"/>.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(1)]
     public float ShadowDistance;
 
     /// <summary>Whether shadows darken the instances. On by default.</summary>
@@ -63,6 +66,7 @@ public struct ScatterPrototype
     /// The fraction of its pixels a blocking instance keeps, 0..1 (see <see cref="CameraOccluder.BlockingOpacity"/>).
     /// Default 0.3. Within <see cref="CameraOccluders.CutawayDistance"/> of the camera it is cut away completely.
     /// </summary>
+    [Range(0, 1)]
     public float OccluderOpacity;
 
     /// <summary>Creates a prototype with the defaults (no geometry yet).</summary>
@@ -141,6 +145,7 @@ public struct ScatterRenderer : IComponent
     public ScatterPrototype[]? Prototypes;
 
     /// <summary>The layer (0..31) tested against <see cref="Camera3D.LayerMask"/>. 0 by default.</summary>
+    [Range(0, 31)]
     public int Layer;
 
     /// <summary>Creates a renderer for <paramref name="data"/> with <paramref name="prototypes"/>.</summary>

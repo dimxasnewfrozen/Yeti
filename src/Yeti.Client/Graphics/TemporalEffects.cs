@@ -52,12 +52,15 @@ public struct TemporalAntiAliasing
     /// multiplied by the square of the upscale ratio (output / render size), so every output pixel still gets samples near
     /// its centre: 8 becomes 14 at 0.77, 18 at 0.67 and 32 at 0.5.
     /// </summary>
+    [Range(1, 64)]
     public int JitterSamples;
 
     /// <summary>The history's weight where this frame disagrees with it most (more responsive, less smooth), 0..1. Defaults to <see cref="DefaultFeedbackMin"/>.</summary>
+    [Range(0, 1)]
     public float FeedbackMin;
 
     /// <summary>The history's weight where they agree (steadier, slower to react), 0..1. Defaults to <see cref="DefaultFeedbackMax"/>.</summary>
+    [Range(0, 1)]
     public float FeedbackMax;
 
     /// <summary>The default <see cref="FeedbackMin"/>: 0.82 (0.88 before).</summary>
@@ -76,6 +79,7 @@ public struct TemporalAntiAliasing
     public float VarianceClip;
 
     /// <summary>The motion, in pixels per frame, at which the history's weight is halved (moving surfaces keep less of it). Defaults to <see cref="DefaultMotionRejection"/>.</summary>
+    [Unit(FieldUnit.Pixels)]
     public float MotionRejection;
 
     /// <summary>The default <see cref="MotionRejection"/>: 16 pixels per frame (24 before).</summary>
@@ -128,9 +132,11 @@ public struct TemporalAntiAliasing
     public const float MinRenderScale = 0.25f;
 
     /// <summary>A camera that moves further than this in one frame (m) has cut: its history starts again. Defaults to 10.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float CutDistance;
 
     /// <summary>A camera that turns more than this in one frame (degrees) has cut: its history starts again. Defaults to 45.</summary>
+    [Range(0), Unit(FieldUnit.Degrees)]
     public float CutAngle;
 
     /// <summary>Creates disabled TAA with the defaults (see each field).</summary>
@@ -190,30 +196,38 @@ public struct ScreenSpaceReflections
     public SsrResolution Resolution;
 
     /// <summary>How far a ray goes, in metres. Defaults to 60.</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(1)]
     public float MaxDistance;
 
     /// <summary>The most steps a ray takes through the depth pyramid, 1..512. Defaults to 64.</summary>
+    [Range(1, 512)]
     public int MaxSteps;
 
     /// <summary>How far behind a surface's depth a ray still counts as hitting it, in metres. Defaults to 0.5.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Thickness;
 
     /// <summary>Surfaces this rough or rougher get no screen-space reflection; it fades in from 0.6 of it. Defaults to 0.6.</summary>
+    [Range(0, 1)]
     public float MaxRoughness;
 
     /// <summary>The margin of the viewport over which reflections fade out, as a fraction of its size, 0..0.5. Defaults to 0.1.</summary>
+    [Range(0, 0.5)]
     public float EdgeFade;
 
     /// <summary>Scales the reflected light. Defaults to 1.</summary>
+    [Range(0)]
     public float Intensity;
 
     /// <summary>Levels of the depth pyramid the trace climbs, 1..7 (each doubles the cells it can skip). Defaults to 7.</summary>
+    [Range(1, 7)]
     public int HiZLevels;
 
     /// <summary>
     /// How far rough surfaces scatter their rays, 0..2, times the roughness squared (with temporal anti-aliasing only:
     /// the frames average into a glossy blur; 0 keeps mirror rays). Defaults to 0.35.
     /// </summary>
+    [Range(0, 2)]
     public float Scatter;
 
     /// <summary>

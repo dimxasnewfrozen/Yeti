@@ -83,33 +83,41 @@ public struct VolumetricFog
     public VolumetricFogResolution Resolution;
 
     /// <summary>Screen tiles across at full resolution, 1..256. Defaults to 160.</summary>
+    [Range(1, 256)]
     public int TilesX;
 
     /// <summary>Screen tiles up at full resolution, 1..256. Defaults to 90.</summary>
+    [Range(1, 256)]
     public int TilesY;
 
     /// <summary>
     /// Depth slices, 1..256, logarithmic from <see cref="FirstSliceDepth"/> to <see cref="Distance"/> (the first slice
     /// also covers everything nearer). Defaults to 64.
     /// </summary>
+    [Range(1, 256)]
     public int Slices;
 
     /// <summary>
     /// Where the fog volume ends, in meters from the camera (along its forward axis), 1..10,000: surfaces beyond take the
     /// fog up to it. Defaults to 120.
     /// </summary>
+    [Range(1, 10000, SoftMax = 500), Unit(FieldUnit.Meters)]
     public float Distance;
 
     /// <summary>The depth the logarithmic slicing starts at, in meters (at least 0.05, below <see cref="Distance"/>). Defaults to 1.</summary>
+    [Range(0.05), Unit(FieldUnit.Meters)]
     public float FirstSliceDepth;
 
     /// <summary>The height fog's extinction at and below <see cref="BaseHeight"/>, per meter, 0..10 (0.02: about half the light is gone after 35 m). Defaults to 0.02.</summary>
+    [Range(0, 10, SoftMax = 0.2), Step(0.001)]
     public float Density;
 
     /// <summary>How fast the height fog thins above <see cref="BaseHeight"/>, per meter, 0..10 (0: uniform fog). Defaults to 0.1.</summary>
+    [Range(0, 10, SoftMax = 1), Step(0.01)]
     public float HeightFalloff;
 
     /// <summary>The height (world Y, meters) below which the height fog has its full <see cref="Density"/>. Defaults to 0.</summary>
+    [Unit(FieldUnit.Meters)]
     public float BaseHeight;
 
     /// <summary>The colour of the light the fog scatters (its albedo; black only absorbs). Defaults to white.</summary>
@@ -119,21 +127,27 @@ public struct VolumetricFog
     /// The Henyey-Greenstein anisotropy, -0.95..0.95: positive scatters forward (a glow around lights and the sun you look
     /// towards, the god rays), 0 evenly, negative back towards the lights. Defaults to 0.6.
     /// </summary>
+    [Range(-0.95, 0.95)]
     public float Anisotropy;
 
     /// <summary>Multiplies the light directional lights scatter into the fog, 0..100. Defaults to 1.</summary>
+    [Range(0, 100, SoftMax = 10)]
     public float DirectIntensity;
 
     /// <summary>Multiplies the light point and spot lights scatter into the fog (clustered lighting only), 0..100. Defaults to 1.</summary>
+    [Range(0, 100, SoftMax = 10)]
     public float LocalLightIntensity;
 
     /// <summary>Multiplies the sky's ambient light the fog scatters (the image-based irradiance, or <see cref="Lighting.Ambient"/>), 0..100. Defaults to 1.</summary>
+    [Range(0, 100, SoftMax = 10)]
     public float AmbientIntensity;
 
     /// <summary>The noise's spatial frequency in cells per meter, 0.001..10 (higher: smaller wisps). Defaults to 0.08.</summary>
+    [Range(0.001, 10, SoftMax = 1)]
     public float NoiseScale;
 
     /// <summary>How much the noise thins and thickens the height fog, 0 (none) ..1 (from nothing to twice as dense). Defaults to 0.6.</summary>
+    [Range(0, 1)]
     public float NoiseStrength;
 
     /// <summary>How fast the noise drifts, in meters per second (world axes; scaled time). Defaults to (0.6, 0, 0.25).</summary>
@@ -143,12 +157,14 @@ public struct VolumetricFog
     /// The share of last frame's volume kept each frame on a camera with temporal anti-aliasing, 0..0.98 (0: none; higher
     /// is smoother but lags behind moving lights). Defaults to 0.9.
     /// </summary>
+    [Range(0, 0.98)]
     public float TemporalBlend;
 
     /// <summary>Whether the directional shadow-casting light's cascades shadow the fog (the god rays). Defaults to true.</summary>
     public bool Shadows;
 
     /// <summary>The most <see cref="FogVolume"/>s used per frame, 0..1,024 (the nearest to the first camera). Defaults to 64.</summary>
+    [Range(0, 1024)]
     public int MaxVolumes;
 
     /// <summary>Creates the defaults (see each field), with <see cref="Mode"/> <see cref="VolumetricFogMode.Off"/>.</summary>
@@ -239,9 +255,11 @@ public struct FogVolume : IComponent
     public FogVolumeShape Shape;
 
     /// <summary>The extinction it adds inside, per meter, 0..100. Defaults to 0.1.</summary>
+    [Range(0, 100, SoftMax = 2), Step(0.01)]
     public float Density;
 
     /// <summary>The share of its half-size over which the density fades out towards its surface, 0 (a hard edge) ..1 (from its centre). Defaults to 0.3.</summary>
+    [Range(0, 1)]
     public float EdgeFalloff;
 
     /// <summary>The colour of the light it scatters. Defaults to white.</summary>
@@ -251,6 +269,7 @@ public struct FogVolume : IComponent
     public Color Emission;
 
     /// <summary>Multiplies <see cref="Emission"/>, 0..100. Defaults to 1.</summary>
+    [Range(0, 100, SoftMax = 10)]
     public float EmissionIntensity;
 
     /// <summary>Creates an enabled box of density 0.1 with a 30 % soft edge, white, not glowing.</summary>
