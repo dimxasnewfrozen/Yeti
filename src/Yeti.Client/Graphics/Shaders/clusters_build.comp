@@ -14,7 +14,9 @@ struct YetiLight
     vec4 extra;      // x cos(outer half-angle)
 };
 
+#ifndef YETI_V2
 layout(std430, binding = 0) readonly buffer Lights { YetiLight lights[]; };
+#endif
 struct ClusterViewHeader
 {
     mat4 viewProj;
@@ -23,6 +25,34 @@ struct ClusterViewHeader
     ivec4 shadowLights[6];
 };
 
+#ifdef YETI_V2
+// M23b B5b: the v2 kernel (KernelTwin): its values from the record, its buffers through the heap at their v1 slots. The
+// record's include names its values as macros, which would clash with the header's members of the same names, so those
+// are globals that main fills first (clustersLoadView).
+#include "yeti_v2_draw.glsl"
+#undef grid
+#undef depth
+#undef viewProj
+#undef shadowLights
+ivec4 grid;
+vec4 depth;
+mat4 viewProj;
+vec4 shadowLights[6];
+void clustersLoadView()
+{
+    grid = yetiDraw.grid;
+    depth = yetiDraw.depth;
+    viewProj = yetiDraw.viewProj;
+    for (int i = 0; i < 6; i++) shadowLights[i] = yetiDraw.shadowLights[i];
+}
+layout(set = 0, binding = 3, std430) readonly buffer YetiClusterLightsIn { YetiLight lights[]; } yetiClusterLightsIn[];
+layout(set = 0, binding = 3, std430) writeonly buffer YetiClusterCellsOut { ClusterViewHeader header; uvec2 cells[]; } yetiClusterCellsOut[];
+layout(set = 0, binding = 3, std430) writeonly buffer YetiClusterIndicesOut { uint indices[]; } yetiClusterIndicesOut[];
+#define lights (yetiClusterLightsIn[yetiDraw.yetiBuffers[0]].lights)
+#define header (yetiClusterCellsOut[yetiDraw.yetiBuffers[1]].header)
+#define cells (yetiClusterCellsOut[yetiDraw.yetiBuffers[1]].cells)
+#define indices (yetiClusterIndicesOut[yetiDraw.yetiBuffers[2]].indices)
+#else
 layout(std430, binding = 1) writeonly buffer Cells { ClusterViewHeader header; uvec2 cells[]; };
 layout(std430, binding = 2) writeonly buffer Indices { uint indices[]; };
 
@@ -32,6 +62,7 @@ uniform ivec4 grid;             // tiles across, tiles up, depth slices; w: the 
 uniform vec4 depth;             // x: the first slice's near depth, y: slices / ln(far / near), z: lights per cluster, w: heat-map scale
 uniform mat4 viewProj;          // world to clip, for the header
 uniform vec4 shadowLights[6];   // the header's shadowed-light indices (as floats)
+#endif
 
 shared vec4 lightPos[64];       // view-space position, range
 shared vec4 lightDir[64];       // view-space spot direction, cos(outer half-angle); w < -1 for a point light
@@ -57,6 +88,9 @@ float sliceNear(int z)
 
 void main()
 {
+#ifdef YETI_V2
+    clustersLoadView();
+#endif
     int cluster = int(gl_GlobalInvocationID.x);
     if (cluster == 0)
     {
