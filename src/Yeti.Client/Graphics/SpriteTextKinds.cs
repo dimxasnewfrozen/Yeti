@@ -84,6 +84,7 @@ internal static class RenderMath
 /// <summary>Gathers and draws <see cref="Sprite"/>s, batched by texture.</summary>
 internal sealed class SpriteKind : RenderableKind<SpriteKind.Item>
 {
+    /// <summary>A sprite to draw.</summary>
     internal struct Item
     {
         public TextureView Texture;
@@ -164,6 +165,7 @@ internal sealed class SpriteKind : RenderableKind<SpriteKind.Item>
 /// <summary>Gathers and draws <see cref="Text2D"/>.</summary>
 internal sealed class TextKind : RenderableKind<TextKind.Item>
 {
+    /// <summary>A text to draw.</summary>
     internal struct Item
     {
         public FontGlyphs Font;

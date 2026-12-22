@@ -78,6 +78,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
     private List<Entity>? _overlapTarget;
     private readonly List<Entity> _overlapScratch = new();
 
+    /// <summary>A body, the components it was built from, and the placement last written to its entity (a different one means the game moved it).</summary>
     private struct BodyRecord
     {
         public Entity Entity;
@@ -432,7 +433,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
         }
         AddMissingControllerStates();
 
-        // 1c: tile map bodies (D-046).
+        // 1c: tile map bodies.
         SyncTileBodies();
 
         // 1d: joints, now that their bodies exist.
@@ -677,6 +678,8 @@ public sealed partial class PhysicsWorld2D : IDisposable
         rec.SyncedRotation = rot;
     }
 
+    // Copies Box2D's events of this step into the buffers games read. A shape destroyed meanwhile has no entity any more, so
+    // its events are dropped.
     private void CollectEvents()
     {
         var contacts = b2World_GetContactEvents(_worldId);

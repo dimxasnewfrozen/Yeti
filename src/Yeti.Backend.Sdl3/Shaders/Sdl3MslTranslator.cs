@@ -1,5 +1,5 @@
 // =====================================================================================================================
-// README: SPIR-V to MSL for SDL's Metal driver (M21 MO1, D-075; docs/design/shipping-essentials.md 6.1)
+// README: SPIR-V to MSL for SDL's Metal driver (docs/design/shipping-essentials.md 6.1)
 // =====================================================================================================================
 //
 // Input: a program Sdl3ShaderCompiler compiled to SPIR-V (SDL's Vulkan layout patched in: vertex samplers set 0, vertex
@@ -11,7 +11,7 @@
 //   [[texture(i)]], [[sampler(i)]]   sampler slot i: SDL_Bind{Vertex,Fragment}Samplers binds slot i's texture at texture
 //                                    index i and its sampler at sampler index i (setFragmentTextures withRange 0..n)
 //   [[buffer(i)]]                    uniform slot i (setFragmentBuffer atIndex:i); the engine uses slot 0 only
-//   M22: storage textures follow the sampled ones in [[texture]] (index = sampler count + i), storage buffers follow the
+//   Storage textures follow the sampled ones in [[texture]] (index = sampler count + i), storage buffers follow the
 //   uniform buffers in [[buffer]] (index = uniform buffer count + i). Compute kernels: [[texture]] sampled, then
 //   read-only storage, then read-write storage textures; [[sampler]] the sampled ones; [[buffer]] uniforms, then
 //   read-only, then read-write storage buffers (SDL_gpu.h's MSL rules).
@@ -29,7 +29,7 @@
 // default language version, which is newer). Base vertex and base instance keep their Vulkan meaning
 // ([[base_vertex]]/[[base_instance]]); the device draws with first instance 0 anyway. gl_PointSize stays: SDL draws
 // point lists with it. Conventions need nothing here: SDL presents the same NDC (Y up, depth 0..1), framebuffer and
-// texture origins (top left) on Metal as on Vulkan, so D-074's GL layout (negated clip Y, inverted front face, flipped
+// texture origins (top left) on Metal as on Vulkan, so the GL layout (negated clip Y, inverted front face, flipped
 // blit) carries over as is; no flip_vert_y.
 //
 // Seed: none for MSL. The embedded seed stays SPIR-V; on Metal, a seeded program is translated here at load (about a
@@ -122,7 +122,7 @@ internal static unsafe class Sdl3MslTranslator
             problems.Add($"{name}: no {kind} function '{entryPoint}'");
     }
 
-    /// <summary>Translates a compute shader (SPIR-V in SDL's compute layout) to an MSL kernel with SDL's Metal indices (M22).</summary>
+    /// <summary>Translates a compute shader (SPIR-V in SDL's compute layout) to an MSL kernel with SDL's Metal indices.</summary>
     /// <exception cref="InvalidDataException">SPIRV-Cross rejects it, or the result breaks SDL's binding rules.</exception>
     public static Sdl3CompiledCompute TranslateCompute(Sdl3CompiledCompute shader)
     {

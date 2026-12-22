@@ -4,7 +4,7 @@ namespace Yeti.Animation;
 
 /// <summary>
 /// Clip and bone name lookup shared by the client's clips and bones and Core's <see cref="AnimationTiming"/>: exact
-/// first, then ignoring case, then (M24 A8) a name cut to <see cref="AnimationTiming.MaxNameLength"/> as before M24
+/// first, then ignoring case, then a name cut to <see cref="AnimationTiming.MaxNameLength"/> (raylib's limit)
 /// matches the first name it begins, so scenes, graphs and tables saved with cut names keep working.
 /// </summary>
 internal static class AnimationNames

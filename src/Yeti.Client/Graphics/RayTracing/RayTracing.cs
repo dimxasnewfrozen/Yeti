@@ -7,7 +7,7 @@ public enum RayTracingMode
     Off,
 
     /// <summary>
-    /// On the native Vulkan backend when the GPU has acceleration structures and ray queries (D-077): the renderer keeps a
+    /// On the native Vulkan backend when the GPU has acceleration structures and ray queries: the renderer keeps a
     /// bottom-level acceleration structure per mesh and rebuilds or refits the scene's top level every frame, for ray-traced
     /// effects to trace. Elsewhere (SDL3, raylib, GPUs without ray tracing) quietly nothing, and effects keep their
     /// fallbacks.
@@ -16,7 +16,7 @@ public enum RayTracingMode
 }
 
 /// <summary>
-/// The ray-tracing scene (M23b B1, D-077; docs/design/native-vulkan.md, step B1), a resource the client plugin adds (insert
+/// The ray-tracing scene (docs/design/native-vulkan.md), a resource the client plugin adds (insert
 /// your own before <c>ClientPlugin</c> to change the defaults). When it is on, the 3D renderer turns the frame's render
 /// queue into acceleration structures each frame, once for the world (not per camera): every mesh, model, LOD group,
 /// scatter field and terrain gets a bottom level, built when it first appears, a few per frame within
@@ -134,25 +134,25 @@ public sealed class RayTracing
     public RayTracingStats Stats { get; } = new();
 
     /// <summary>
-    /// Whether this device can trace rays (M23b B2): the native Vulkan backend on a GPU with ray queries. Known once the
+    /// Whether this device can trace rays: the native Vulkan backend on a GPU with ray queries. Known once the
     /// window is open (from the client plugin's startup on); a game can hide ray-tracing options where it is false.
     /// </summary>
     public bool Supported { get; internal set; }
 
-    /// <summary>Ray-traced shadows (M23b B2): the shadow maps' replacement in the built-in lit and terrain shaders while the scene is on.</summary>
+    /// <summary>Ray-traced shadows: the shadow maps' replacement in the built-in lit and terrain shaders while the scene is on.</summary>
     public RayTracedShadows Shadows { get; } = new();
 
-    /// <summary>Ray-traced ambient occlusion (M23b B2): GTAO's replacement for cameras with ambient occlusion while the scene is on.</summary>
+    /// <summary>Ray-traced ambient occlusion: GTAO's replacement for cameras with ambient occlusion while the scene is on.</summary>
     public RayTracedAmbientOcclusion AmbientOcclusion { get; } = new();
 
-    /// <summary>Ray-traced reflections (M23b B2): the screen-space reflections' replacement for cameras with them while the scene is on.</summary>
+    /// <summary>Ray-traced reflections: the screen-space reflections' replacement for cameras with them while the scene is on.</summary>
     public RayTracedReflections Reflections { get; } = new();
 
-    /// <summary>Ray-traced global illumination (M23b B3a): irradiance probes in place of the image-based diffuse ambient while the scene is on.</summary>
+    /// <summary>Ray-traced global illumination: irradiance probes in place of the image-based diffuse ambient while the scene is on.</summary>
     public RayTracedGlobalIllumination GlobalIllumination { get; } = new();
 
     /// <summary>
-    /// An A/B switch's environment variable (M23b B2): <c>YETI_DEBUG_RT_EFFECTS=shadows,ao,reflections,gi</c> (any subset, or
+    /// An A/B switch's environment variable: <c>YETI_DEBUG_RT_EFFECTS=shadows,ao,reflections,gi</c> (any subset, or
     /// <c>all</c>, or <c>none</c>) turns the scene on and sets those effects' modes to <see cref="RayTracedEffectMode.On"/> and
     /// the others to <see cref="RayTracedEffectMode.Off"/> at startup, for screenshots and measurements of a game that leaves them off.
     /// </summary>

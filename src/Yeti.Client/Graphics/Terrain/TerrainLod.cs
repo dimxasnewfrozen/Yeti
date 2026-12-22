@@ -167,14 +167,12 @@ internal static class TerrainLod
 /// <summary>Every (level, mask) index range of a chunk size, in one array (one GPU index buffer).</summary>
 internal sealed class TerrainIndexTable
 {
-    public readonly int ChunkSize;
     public readonly int Levels;
     public readonly ushort[] Indices;
     private readonly int[] _offsets, _counts;
 
     private TerrainIndexTable(int n, ushort[] indices, int[] offsets, int[] counts)
     {
-        ChunkSize = n;
         Levels = TerrainLod.LevelCount(n);
         Indices = indices;
         _offsets = offsets;

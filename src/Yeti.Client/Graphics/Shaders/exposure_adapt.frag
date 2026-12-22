@@ -1,12 +1,12 @@
 #version 330
 
-// Yeti auto-exposure, fragment adaptation (M22 S3): the metered mean EV (the reduction's red / green), clamped to the
+// Yeti auto-exposure, fragment adaptation: the metered mean EV (the reduction's red / green), clamped to the
 // exposure's range, moves the camera's adapted EV (the previous state, 1x1) exponentially: ExposureMath.Adapt.
 // Writes the new adapted EV100 in red.
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (BatchInterface2)
 #else
 uniform sampler2D texture0;   // the metered mean, 1x1
 uniform sampler2D previous;   // the camera's adapted EV last frame, 1x1

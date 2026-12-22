@@ -12,9 +12,6 @@ namespace Yeti.Backend;
 /// </remarks>
 internal interface IAudioBackend
 {
-    /// <summary>A short name for logs.</summary>
-    string Name { get; }
-
     /// <summary>
     /// Whether this backend drives a real audio device. False for <see cref="SilentAudio"/>, which never has one by
     /// design, so the runner doesn't warn that no device could be opened.
@@ -131,7 +128,7 @@ internal interface IAudioBackend
     /// <summary>Seconds played.</summary>
     float GetTimePlayed(AudioStream stream);
 
-    // ---------------------------------------------------------------- send bus (M21)
+    // ---------------------------------------------------------------- send bus
 
     /// <summary>
     /// Hooks <paramref name="process"/> on the send bus. Once per device block, on the audio thread, after every voice is

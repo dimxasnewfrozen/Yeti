@@ -1558,3 +1558,27 @@ The human's choices when M24 started:
   - Left out: KTX2 inside glTF, OBJ and data-URI textures.
 - **The Showcase is deleted (the human, 2026-12-22).** Wildwood's four golden shots, approved the same day, replace its goldens. No new test scenes were added for what only the Showcase covered (hundreds of clustered lights, baked reflection probes, SSR on large water): nothing uses them now. This replaces the plan above to move that coverage to Sandbox3D.
 - **Character shading is parked (the human, 2026-12-22)** until a realistic character needs it.
+
+## D-079: The editor's Graphite look (2026-12-22)
+The human finds ImGui too limited for a cutting-edge editor and chose to restyle it first, in the "Graphite" style, before deciding on another UI toolkit.
+- `EditorTheme` holds every panel colour, size and spacing; the extension facade picks it up, so extensions need no changes.
+- Inter 4.1 (SIL OFL 1.1) is embedded for the editor's text, beside Font Awesome (D-073). No packages were added.
+- Extensions can give an entity kind an icon with `EditorExtensions.AddEntityIcon<T>`.
+- Avalonia is the leading alternative (C#, MIT core, can show Vulkan images). It needs the human's approval and a spike first.
+
+## D-080: Configure in the editor, override in code (2026-12-22, M25)
+The human wants most of a game built by configuring it in the editor, with code as the override, not the starting point.
+- **`Yeti.Gameplay` is a new optional package** (approved) for ready-made behaviours. Core and the client stay free of game policy (rule 10); a game that doesn't reference the package gets none of it.
+- **Every behaviour is an ordinary component** with its own system. A game can change its values, replace one part, or disable it and write its own.
+- **Event lists instead of visual scripting:** simple cause and effect is configured; anything beyond that is C#.
+- **The measure is the Forest sample, rebuilt mostly without code** (the human, 2026-12-22), with a step-by-step guide that builds it from an empty project. It replaces both the planned new sample and the separate Forest rework.
+- **Packages are added from the editor (the human, 2026-12-22).** Yeti's own optional packages come first (M25), because `Yeti.Gameplay` must be addable without code. They stay ordinary references plus plugins, so code can do the same. Third-party packages use NuGet rather than a store of our own (M27), with consent before their code runs.
+- **Store integrations are add-ons, not engine parts (the human, 2026-12-22).** `Yeti.Steam` leaves the engine in M27, once packages can hook into publishing. Core keeps only the store-neutral interfaces. This will supersede D-075's place for Steam in the engine repository; its rules about Valve's files still hold.
+
+## D-081: Yeti is MIT licensed (2026-12-22)
+The human chose MIT, as Godot uses: free to use, change and sell, with no royalties or claims on games made with Yeti.
+- `LICENSE` covers Yeti's own code. Bundled libraries and fonts keep their own licences, in the files beside them. Sample art follows each sample's `CREDITS.md`.
+- Dependencies stay permissive (rule 8), so a game made with Yeti can always be sold and closed source.
+
+## D-082: One renderer, native Vulkan (2026-12-22, planned as M26)
+The human wants raylib removed and native Vulkan as the only renderer, to cut code and complexity. It comes after M25. Sound moves from raylib to SDL3 first. Whether SDL3's drawing goes too, and experimental macOS support with it, is still to be confirmed.

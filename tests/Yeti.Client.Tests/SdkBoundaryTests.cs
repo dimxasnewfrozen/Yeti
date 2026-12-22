@@ -2,7 +2,7 @@ using Yeti.Testing;
 
 namespace Yeti.Client.Tests;
 
-/// <summary>Yeti is an SDK (D-012, D-013): Yeti.Client's public API must not expose third-party types.</summary>
+/// <summary>Yeti is an SDK: Yeti.Client's public API must not expose third-party types.</summary>
 public class SdkBoundaryTests
 {
     [Fact]
@@ -20,7 +20,7 @@ public class SdkBoundaryTests
     }
 }
 
-/// <summary>M19: the backend packages' public API (ClientBackend, RaylibBackend) exposes no backend library either.</summary>
+/// <summary>The backend packages' public API (ClientBackend, RaylibBackend) exposes no backend library either.</summary>
 public class BackendSdkBoundaryTests
 {
     [Fact]
@@ -41,7 +41,7 @@ public class BackendSdkBoundaryTests
 }
 
 /// <summary>
-/// M19 S11 (D-073): only the raylib backend (and its parity tests) references Raylib-cs, the rule
+/// Only the raylib backend (and its parity tests) references Raylib-cs, the rule
 /// <c>tools/check-sdk-boundary.ps1</c> enforces in CI.
 /// </summary>
 public class RaylibReferenceTests
@@ -63,7 +63,7 @@ public class RaylibReferenceTests
     }
 }
 
-/// <summary>Yeti.Editor hides ImGui and raylib from games the same way (D-012).</summary>
+/// <summary>Yeti.Editor hides ImGui and raylib from games the same way.</summary>
 public class EditorSdkBoundaryTests
 {
     [Fact]

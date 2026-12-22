@@ -7,12 +7,12 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23 A6 (D-077; docs/design/native-vulkan.md D6 step 3): the frame skeleton on the render graph. A deterministic frame
+/// docs/design/native-vulkan.md D6 step 3: the frame skeleton on the render graph. A deterministic frame
 /// (the window clear, a compute pass, a shadow atlas and a 3D camera drawn by <see cref="MeshDraw"/>, a decal depth copy,
 /// a pass reading the compute pass's buffer, the scene composited on the window, then UI) is recorded by the
 /// <see cref="FrameRecorder"/> through the real renderers and run as one graph: on the portable tier as v1 islands whose
 /// stream is exactly the one the device got before; on the full tier as graph render and compute passes in v1's
-/// conventions with derived barriers, the window's passes and the work outside passes as islands. M23 A6b: on a device that
+/// conventions with derived barriers, the window's passes and the work outside passes as islands. On a device that
 /// hands the graph its back buffer (the native one), the window's passes are graph passes too, and the renderer draws the
 /// window flipped like an off-screen target, so the back buffer is top row first.
 /// </summary>
@@ -241,7 +241,7 @@ public class FrameRecorderTests
     public void On_the_portable_tier_every_pass_is_an_island_and_the_device_gets_the_same_stream()
     {
         // Two fresh scenes, so handles match: one drawn straight to its device, one through the recorder's graph.
-        // The renderer's own debug groups and timestamps included: by default the graph adds none (M23a review).
+        // The renderer's own debug groups and timestamps included: by default the graph adds none.
         var direct = Frame(Make(), null, markers: true);
         var s = Make();
         var recorder = new FrameRecorder(GpuDevice2.For(s.Device));
@@ -385,7 +385,7 @@ public class FrameRecorderTests
     [Fact]
     public void On_the_full_tier_with_the_devices_back_buffer_the_whole_chain_is_graph_passes_and_the_window_is_drawn_flipped()
     {
-        // M23 A6b (D-077 A6 answer 1): the native device's v1 conventions, and its back buffer handed to the graph.
+        // The native device's v1 conventions, and its back buffer handed to the graph.
         var s = Make(GpuConventions.Native);
         var back = s.Device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "back buffer"));
         var backDepth = s.Device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Depth24, TextureUsage.RenderTarget, Name: "back depth"));
@@ -534,7 +534,7 @@ public class FrameRecorderTests
     }
 
     /// <summary>
-    /// M23 A7: the meshlet draws record and replay through the graph: a mesh-shader draw as the encoder's DrawMeshTasks, and
+    /// The meshlet draws record and replay through the graph: a mesh-shader draw as the encoder's DrawMeshTasks, and
     /// a draw count an earlier compute pass wrote, with its commands, as indirect reads behind an indirect barrier. The
     /// portable tier (no mesh shaders, no draw counts) refuses both.
     /// </summary>

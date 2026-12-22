@@ -9,7 +9,7 @@ using Yeti.Tests.Shared;
 namespace Yeti.Import.Tests;
 
 /// <summary>
-/// D-077 A7: meshlets at import with meshoptimizer v1.3 (<c>yeti_meshopt</c>): the binding (version, counts, limits,
+/// Meshlets at import with meshoptimizer v1.3 (<c>yeti_meshopt</c>): the binding (version, counts, limits,
 /// errors), the meshlets' coverage and bounds, determinism, and the <c>YETI_meshlets</c> stream in a GLB (still valid
 /// glTF to an independent reader, SharpGLTF).
 /// </summary>
@@ -170,7 +170,7 @@ public class MeshletImportTests
         return GlbMeshlets.Write(root, bin);
     }
 
-    /// <summary>M23a review: wrong-typed JSON values are the file's fault, reported as such (no crash of yeti-import).</summary>
+    /// <summary>Wrong-typed JSON values are the file's fault, reported as such (no crash of yeti-import).</summary>
     [Theory]
     [InlineData("count")]
     [InlineData("mode")]

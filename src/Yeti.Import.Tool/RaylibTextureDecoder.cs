@@ -5,7 +5,7 @@ namespace Yeti.Import.Tool;
 
 /// <summary>
 /// Decodes the non-PNG formats the game itself can load, with raylib's CPU decoder (stb_image through
-/// <c>LoadImageFromMemory</c>): the same decoder the game uses at run time on both backends, so a product has exactly the
+/// <c>LoadImageFromMemory</c>): the same decoder the game uses at run time on every backend, so a product has exactly the
 /// pixels its source would have shown. It needs no window or GL context. PNG never comes here: Yeti.Import reads it.
 /// </summary>
 /// <remarks>
@@ -16,9 +16,6 @@ namespace Yeti.Import.Tool;
 /// </remarks>
 internal sealed class RaylibTextureDecoder : ITextureDecoder
 {
-    /// <summary>The extensions this decoder handles.</summary>
-    public static readonly string[] Extensions = [".bmp"];
-
     /// <summary>Texture extensions the texture processor knows but raylib's build can't decode: they ship as they are.</summary>
     public static readonly string[] Unsupported = [".jpg", ".jpeg", ".tga"];
 

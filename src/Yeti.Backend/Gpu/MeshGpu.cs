@@ -1,7 +1,7 @@
 namespace Yeti.Backend;
 
 /// <summary>
-/// The device side of a mesh (M19 S4): one buffer per attribute stream in raylib's non-interleaved layout and an index
+/// The device side of a mesh: one buffer per attribute stream in raylib's non-interleaved layout and an index
 /// buffer (16- or 32-bit), which the client's mesh drawing binds through <see cref="Layout"/> (or
 /// <see cref="InstancedLayout"/>) and <see cref="Bind"/>.
 /// </summary>
@@ -22,10 +22,10 @@ internal sealed class MeshGpu
     /// <summary>The index buffer, or null for a non-indexed mesh.</summary>
     public GpuBuffer Indices;
 
-    /// <summary>The index type: 16-bit for raylib's meshes, 32-bit for meshes of more than 65,535 vertices (S7a).</summary>
+    /// <summary>The index type: 16-bit for raylib's meshes, 32-bit for meshes of more than 65,535 vertices.</summary>
     public IndexFormat IndexFormat = IndexFormat.UInt16;
 
-    /// <summary>How densely the mesh's UVs pack a texture (M24 A7, texture streaming: the client measures it when it first needs it); NaN until then, 0 without usable UVs.</summary>
+    /// <summary>How densely the mesh's UVs pack a texture (texture streaming: the client measures it when it first needs it); NaN until then, 0 without usable UVs.</summary>
     public float UvDensity = float.NaN;
 
     private VertexLayout? _layout, _instanced, _skinned, _skinnedInstanced;
@@ -40,7 +40,7 @@ internal sealed class MeshGpu
         new VertexAttribute(AttributeLocations.InstanceBoneOffset, VertexFormat.Float, 68));
 
     /// <summary>
-    /// GPU skinning's per-vertex bone stream (S7c), after the mesh's streams in skinned layouts: raylib's u8×4 bone
+    /// GPU skinning's per-vertex bone stream, after the mesh's streams in skinned layouts: raylib's u8×4 bone
     /// indices at location 6 (read as floats 0..255), then its float×4 weights at location 7, interleaved.
     /// </summary>
     public static readonly VertexStream BoneStream = new(BoneStride, false,
@@ -56,10 +56,10 @@ internal sealed class MeshGpu
     /// <summary>Whether the streams are rewritten often (CPU skinning).</summary>
     public bool Dynamic;
 
-    /// <summary>The mesh's meshlet buffer on the native full tier (M23 A7, D-077), or null: it draws through the classic path only.</summary>
+    /// <summary>The mesh's meshlet buffer on the native full tier, or null: it draws through the classic path only.</summary>
     public MeshletGpu? Meshlets;
 
-    /// <summary>The mesh's geometry in the ray-tracing scene (M23b B1, D-077), made when an instance of it first enters the scene; or null.</summary>
+    /// <summary>The mesh's geometry in the ray-tracing scene, made when an instance of it first enters the scene; or null.</summary>
     public RayTracingGeometry? RayTracing;
 
     /// <summary>The attribute format of raylib slot <paramref name="slot"/>.</summary>

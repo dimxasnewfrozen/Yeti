@@ -11,7 +11,7 @@ using Yeti.Physics3D;
 using Yeti.Transforms;
 
 /// <summary>
-/// M17 on the client: the shared gameplay spawns the hero and the walkers (Sandbox3D.Shared/Hero.cs, Walkers.cs) as
+/// On the client: the shared gameplay spawns the hero and the walkers (Sandbox3D.Shared/Hero.cs, Walkers.cs) as
 /// controllers, agents and <see cref="AnimationParameters"/>; this adds what only a client has.
 /// <list type="bullet">
 /// <item>The robot model, its clips and the animation graph (<c>assets/robot.animgraph.data.json</c>): a locomotion blend
@@ -68,7 +68,7 @@ internal static class Characters
 /// <summary>The hero's input actions (client side).</summary>
 internal sealed record HeroControls(InputAction Move, InputAction Jump, InputAction Walk, InputAction Wave, InputAction Camera);
 
-/// <summary>Client state of the M17 characters: the camera mode, the hero and its IK goals, the debug view.</summary>
+/// <summary>Client state of the characters: the camera mode, the hero and its IK goals, the debug view.</summary>
 internal sealed class CharacterView
 {
     /// <summary>Whether the camera follows the hero (and the keys drive it) instead of orbiting freely.</summary>

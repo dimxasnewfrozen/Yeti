@@ -15,19 +15,19 @@ using Yeti.Transforms;
 if (args.Contains("--device-selftest")) Environment.SetEnvironmentVariable("YETI_DEBUG_DEVICE_SELFTEST", "1");
 
 var app = new App(new AppConfig { Name = "Sandbox3D" })
-    // --maximized (hidden, for checks): open the window maximized. --window WxH: that many pixels. --backend raylib|sdl3.
+    // --maximized (hidden, for checks): open the window maximized. --window WxH: that many pixels. --backend vulkan|sdl3|raylib.
     .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Maximized = args.Contains("--maximized") }, args)))
 #if DEBUG
     // F2: edit mode; --editor starts in it. F1: the stats overlay, shown from the start with --profiler (its summary is there).
     .AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig { Overlay = new Yeti.Editor.DebugOverlayConfig { StartVisible = args.Contains("--profiler") } }))
     // Editor self-checks, only with an --editor-*test flag.
     .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>()
-    // M18 phase C: Window > Dialogue; --dialogue-panel opens it on the demo's conversation.
+    // Window > Dialogue; --dialogue-panel opens it on the demo's conversation.
     .AddPlugin(new Yeti.Dialogue.Editor.DialogueEditorPlugin(open: args.Contains("--dialogue-panel"), asset: args.Contains("--dialogue-panel") ? DialogueDemo.AssetPath : null))
 #endif
-    // --prebaked-navmesh: load assets/sandbox.navmesh instead of baking at startup (M17).
-    // --terrain: the terrain around the sandbox (M18); --hero-terrain also runs the hero up a hill on it.
-    // --stream (M18): a ring of streamed cells around the hero.
+    // --prebaked-navmesh: load assets/sandbox.navmesh instead of baking at startup.
+    // --terrain: the terrain around the sandbox; --hero-terrain also runs the hero up a hill on it.
+    // --stream: a ring of streamed cells around the hero.
     .AddPlugin(new SandboxPlugin
     {
         PrebakedNavMesh = args.Contains("--prebaked-navmesh"),
@@ -74,7 +74,7 @@ app.OnStartup(a =>
     lighting.Shadows = new ShadowSettings { Distance = 60f, Cascades = 4, Resolution = 1024 };
 
     // A minimap: an overhead orthographic camera draws into a render target, shown bottom-right by the HUD. The target
-    // is an asset (M16), so a scene saving this camera keeps it by path: assets/minimap.rendertarget.data.json.
+    // is an asset, so a scene saving this camera keeps it by path: assets/minimap.rendertarget.data.json.
     var targets = a.Resources.Get<RenderTargets>();
     try
     {
@@ -101,29 +101,29 @@ app.OnStartup(a =>
 #endif
 });
 
-Effects3D.Add(app); // M9: impact sparks, goal fountain, animated robot (Effects3D.cs)
-CustomRendering.Add(app); // M11: toon surface shader, spot light, custom renderable (CustomRendering.cs)
-ShadowsAndInstancing.Add(app, args); // M16: cascades, spot/point shadows, 5,000 instanced field blocks (ShadowsAndInstancing.cs)
-Crowd.Add(app, args); // M16: a crowd of GPU-skinned robots, G toggles it, K switches GPU/CPU skinning (Crowd.cs)
-Characters.Add(app, args); // M17: the hero, the walking robots, IK, the follow camera and click-to-walk (Characters.cs)
-RagdollDemo.Add(app, args); // M18: --ragdoll, F shoots the hero into a ragdoll and gets it up again (Ragdoll.cs)
-Forest.Add(app, args); // M18: --forest, a few thousand scattered trees and rocks with LOD, impostors and cutout leaves (Forest.cs)
-WorldAndSky.Add(app, args); // M18: --sky (and the day cycle), --ssao, --decals, --stream (WorldAndSky.cs)
-UiDemo.Add(app, args); // M18: --ui-demo, nameplates, floating damage numbers, an inventory grid and a locale toggle (UiDemo.cs)
-AiDemo.Add(app, args); // M18 phase C: --ai-demo, guards with a behaviour tree, perception and MoveTo (AiDemo.cs)
-DialogueDemo.Add(app, args); // M18 phase C: --dialogue-demo, talk to a robot (E) for a short quest conversation (DialogueDemo.cs)
-CamFx.Add(app, args); // M18 phase B: --cam-rig (B: top-down), --trails, --ambience, --profiler (CamFx.cs)
-GpuParticlesDemo.Add(app, args); // M22: --gpu-particles [N], an ember fountain simulated on the GPU (SDL3); P: GPU/CPU (GpuParticlesDemo.cs)
+Effects3D.Add(app); // impact sparks, goal fountain, animated robot (Effects3D.cs)
+CustomRendering.Add(app); // toon surface shader, spot light, custom renderable (CustomRendering.cs)
+ShadowsAndInstancing.Add(app, args); // cascades, spot/point shadows, 5,000 instanced field blocks (ShadowsAndInstancing.cs)
+Crowd.Add(app, args); // a crowd of GPU-skinned robots, G toggles it, K switches GPU/CPU skinning (Crowd.cs)
+Characters.Add(app, args); // the hero, the walking robots, IK, the follow camera and click-to-walk (Characters.cs)
+RagdollDemo.Add(app, args); // --ragdoll, F shoots the hero into a ragdoll and gets it up again (Ragdoll.cs)
+Forest.Add(app, args); // --forest, a few thousand scattered trees and rocks with LOD, impostors and cutout leaves (Forest.cs)
+WorldAndSky.Add(app, args); // --sky (and the day cycle), --ssao, --decals, --stream (WorldAndSky.cs)
+UiDemo.Add(app, args); // --ui-demo, nameplates, floating damage numbers, an inventory grid and a locale toggle (UiDemo.cs)
+AiDemo.Add(app, args); // --ai-demo, guards with a behaviour tree, perception and MoveTo (AiDemo.cs)
+DialogueDemo.Add(app, args); // --dialogue-demo, talk to a robot (E) for a short quest conversation (DialogueDemo.cs)
+CamFx.Add(app, args); // --cam-rig (B: top-down), --trails, --ambience, --profiler (CamFx.cs)
+GpuParticlesDemo.Add(app, args); // --gpu-particles [N], an ember fountain simulated on the GPU (SDL3); P: GPU/CPU (GpuParticlesDemo.cs)
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>(), hideGround: args.Contains("--terrain") || args.Contains("--hero-terrain")));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan, app.Resources.Get<CharacterView>()), SystemOrder.Late);
 // Shots: aimed in Update (the cursor is a raw device), fired in the fixed step, so the ball enters the simulation on a tick.
-// Ctrl+click aims a walk order instead (M17).
+// Ctrl+click aims a walk order instead.
 var shots = new ShotQueue();
 app.AddSystem(Phase.Update, new AimSystem(shoot, devices, app.Resources.Get<Cameras>(), shots, app.Resources.Get<PhysicsWorld3D>(), app.Resources.Get<WalkOrders>()));
 app.AddSystem(Phase.FixedUpdate, new FireSystem(shots, app.Resources.Get<Scenes>(), app.Resources.Get<Prefabs>(), app.Resources.Get<PhysicsWorld3D>()));
 app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
 {
-    // World-space debug drawing is recorded in Update (D-019).
+    // World-space debug drawing is recorded in Update.
     draw.Grid(30, 1f);
     draw.BoxWire(SandboxPlugin.GoalCenter, SandboxPlugin.GoalSize, new Color(40, 200, 90));
 }));
@@ -257,7 +257,7 @@ internal sealed class AttachVisualsSystem(Meshes meshes, bool hideGround = false
 }
 
 /// <summary>
-/// Right-drag orbits, the wheel zooms, WASD/arrows pan the target; everything eases in. In follow mode (V, M17) the
+/// Right-drag orbits, the wheel zooms, WASD/arrows pan the target; everything eases in. In follow mode (V) the
 /// target is the hero instead, a few meters away, and WASD drives the hero (Characters.cs).
 /// </summary>
 internal sealed class OrbitCameraSystem(InputDevices devices, InputAction pan, CharacterView view) : QuerySystem<Transform3D, OrbitCamera>
@@ -319,7 +319,7 @@ internal sealed class ShotQueue
 
 /// <summary>
 /// Left click aims a shot from the camera through the cursor; <see cref="FireSystem"/> fires it on the next tick.
-/// Ctrl+click instead finds the ground under the cursor and queues a walk order for the walkers near it (M17).
+/// Ctrl+click instead finds the ground under the cursor and queues a walk order for the walkers near it.
 /// </summary>
 internal sealed class AimSystem(InputAction shoot, InputDevices devices, Cameras cameras, ShotQueue shots, PhysicsWorld3D physics, WalkOrders orders) : GameSystem
 {

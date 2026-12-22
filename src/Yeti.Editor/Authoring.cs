@@ -3,7 +3,7 @@ using Yeti.Scenes;
 namespace Yeti.Editor;
 
 /// <summary>
-/// The editor's side of the authoring model (D-044, D-043): which entities belong to the edited scene
+/// The editor's side of the authoring model: which entities belong to the edited scene
 /// (<see cref="Authored"/>), which are linked scene content (read-only, owned by their source file), and the marks the
 /// editor puts on what it creates.
 /// </summary>
@@ -86,12 +86,12 @@ internal static class Authoring
     /// <summary>
     /// Gives every authored entity whose <see cref="Authored.Id"/> is still 0 (created since the last save) a fresh id
     /// above the highest in the world, so Play/Stop can match it ("keep changes"). Linked content keeps its source ids.
-    /// The next save writes these ids. Returns how many were assigned.
+    /// The next save writes these ids.
     /// </summary>
-    public static int AssignMissingIds(World world)
+    public static void AssignMissingIds(World world)
     {
         var max = 0;
-        var missing = 0;
+        var missing = false;
         foreach (var chunk in world.Query<Authored>().Chunks)
         {
             var ids = chunk.Span1;
@@ -100,10 +100,10 @@ internal static class Authoring
             {
                 if (entities[i].HasTag<SceneLinkContent>()) continue;
                 if (ids[i].Id > max) max = ids[i].Id;
-                else if (ids[i].Id <= 0) missing++;
+                else if (ids[i].Id <= 0) missing = true;
             }
         }
-        if (missing == 0) return 0;
+        if (!missing) return;
         foreach (var chunk in world.Query<Authored>().Chunks)
         {
             var ids = chunk.Span1;
@@ -111,7 +111,6 @@ internal static class Authoring
             for (var i = 0; i < ids.Length; i++)
                 if (ids[i].Id <= 0 && !entities[i].HasTag<SceneLinkContent>()) ids[i].Id = ++max;
         }
-        return missing;
     }
 
     /// <summary>The authored, non-content entities by <see cref="Authored.Id"/>; ids held by several entities are left out.</summary>

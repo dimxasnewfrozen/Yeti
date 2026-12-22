@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 namespace Yeti.Diagnostics;
 
 /// <summary>
-/// Writes a dump of this process into a report folder (CR2, D-075): <c>MiniDumpWriteDump</c> from dbghelp on Windows,
+/// Writes a dump of this process into a report folder: <c>MiniDumpWriteDump</c> from dbghelp on Windows,
 /// the runtime's own <c>createdump</c> on Linux, nothing on macOS. No library: dbghelp ships with Windows and
 /// createdump with the .NET runtime (self-contained publishes include it).
 /// </summary>

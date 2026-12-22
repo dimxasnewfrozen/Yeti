@@ -269,7 +269,7 @@ public sealed partial class Models
 
     /// <summary>
     /// The index of the clip named <paramref name="name"/> (exact match first, then ignoring case, then a name cut to 31
-    /// characters as before M24 matching the clip it begins), or -1.
+    /// characters, as older versions saved them, matching the clip it begins), or -1.
     /// </summary>
     public int FindClip(ModelAnimations animations, string name) =>
         _assets.TryGet<AnimationClipsAsset>(animations.Id, out var asset) ? asset.Find(name) : -1;

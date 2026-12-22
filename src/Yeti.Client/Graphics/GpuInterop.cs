@@ -5,7 +5,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The client's GPU resources on the device (M19, D-073): textures, render targets, shadow and decal depth buffers,
+/// The client's GPU resources on the device: textures, render targets, shadow and decal depth buffers,
 /// mesh, instance and bone buffers are created, uploaded and destroyed through <see cref="IGpuDevice"/>, and the CPU
 /// importers (<see cref="IAssetImporters"/>) that decode what they are made from. Main thread only.
 /// </summary>
@@ -15,7 +15,7 @@ namespace Yeti.Graphics;
 /// raylib's by default.</para>
 /// <para><b>Uploads.</b> At load time (between frames) data goes up through the device's <c>Upload*</c> calls; during a
 /// frame (a render system creating a texture, a per-frame bone or instance upload) through the frame's command list,
-/// before any pass reads it (D-073). <see cref="Upload(GpuTexture, in TextureRegion, ReadOnlySpan{byte})"/> and its
+/// before any pass reads it. <see cref="Upload(GpuTexture, in TextureRegion, ReadOnlySpan{byte})"/> and its
 /// overloads pick the path.</para>
 /// </remarks>
 internal static class GpuInterop
@@ -38,7 +38,7 @@ internal static class GpuInterop
     public static bool HasDevice => _device != null;
 
     /// <summary>
-    /// The frame recorder (M23 A6, D-077): the runner's, which turns each frame's device work into one render graph. Set
+    /// The frame recorder: the runner's, which turns each frame's device work into one render graph. Set
     /// by the runner after <see cref="Attach"/>; null without a device.
     /// </summary>
     internal static FrameRecorder? Recorder
@@ -49,7 +49,7 @@ internal static class GpuInterop
 
     /// <summary>
     /// The open frame's command list on <paramref name="device"/>: the frame recorder while it records a frame on the
-    /// attached device (M23 A6: the frame runs as a render graph), else the device's own (<see cref="IGpuDevice.FrameCommands"/>:
+    /// attached device (the frame runs as a render graph), else the device's own (<see cref="IGpuDevice.FrameCommands"/>:
     /// tests, and devices nothing records); null without a frame. Renderers get their command list here.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -107,7 +107,7 @@ internal static class GpuInterop
         _quadIndices = default;
     }
 
-    // ---------------------------------------------------------------- the default font and shapes (S6, S11)
+    // ---------------------------------------------------------------- the default font and shapes
 
     /// <summary>The default font's atlas on the attached device (null without one, or on a backend without a default font).</summary>
     public static GpuTexture DefaultFontTexture => _defaultFont;
@@ -202,14 +202,6 @@ internal static class GpuInterop
 
     // ---------------------------------------------------------------- textures
 
-    /// <summary>The mip count raylib's <c>GenTextureMipmaps</c> gives a texture: 1 + floor(log2(max(width, height))).</summary>
-    public static int FullMipLevels(int width, int height)
-    {
-        var levels = 1;
-        for (var size = Math.Max(width, height); size > 1; size >>= 1) levels++;
-        return levels;
-    }
-
     /// <summary>The sampling raylib's <c>SetTextureFilter</c> sets for <paramref name="filter"/>, keeping <paramref name="current"/>'s wrapping.</summary>
     public static SamplerDesc WithFilter(in SamplerDesc current, TextureFilter filter, int mipLevels)
     {
@@ -242,7 +234,7 @@ internal static class GpuInterop
         && desc.WrapU != WrapMode.Clamp && desc.WrapV != WrapMode.Clamp;
 
     /// <summary>
-    /// The mip bias (M24, D-078 crisp addendum) <see cref="Anisotropic"/> gives eligible samplers: negative while a camera
+    /// The mip bias <see cref="Anisotropic"/> gives eligible samplers: negative while a camera
     /// resolves with temporal anti-aliasing (<see cref="TemporalAntiAliasing.MipBias"/>), whose jitter averages the finer
     /// levels into detail instead of shimmer; 0 without it. The <see cref="AnisotropySystem"/> applies the
     /// <see cref="TemporalMipBias"/> the post-processor asked for last frame. 0 when a device is attached.
@@ -258,7 +250,7 @@ internal static class GpuInterop
 
     /// <summary>
     /// Device textures outside <see cref="Textures"/> whose samplers follow <see cref="Anisotropy"/> and
-    /// <see cref="MipBias"/> too (imported models' material textures, M24): registered when they are made, removed when
+    /// <see cref="MipBias"/> too (imported models' material textures): registered when they are made, removed when
     /// they are destroyed. Main thread only.
     /// </summary>
     internal static HashSet<GpuTexture> DetailTextures { get; } = [];
@@ -317,7 +309,7 @@ internal static class GpuInterop
     // ---------------------------------------------------------------- render targets
 
     /// <summary>
-    /// Creates an off-screen target on the device (M19 S11: device textures only): a colour texture of
+    /// Creates an off-screen target on the device (device textures only): a colour texture of
     /// <paramref name="color"/> (none for <see cref="TextureFormat.None"/>, a depth-only target) with
     /// <paramref name="colorMips"/> levels, and a depth texture of <paramref name="depth"/> (or none). Free it with
     /// <see cref="Destroy(in DeviceTarget)"/>.
@@ -347,7 +339,7 @@ internal static class GpuInterop
 
     /// <summary>
     /// Generates a target's colour mipmaps and samples it trilinearly (raylib's <c>GenTextureMipmaps</c> plus a
-    /// trilinear filter): the target must have been created with <see cref="FullMipLevels"/> colour levels.
+    /// trilinear filter): the target must have been created with <see cref="TextureChecks.FullMipLevels"/> colour levels.
     /// </summary>
     public static void MipmapTrilinear(in DeviceTarget target)
     {
@@ -364,7 +356,7 @@ internal static class GpuInterop
     /// texcoords2 and 16-bit indices) into device buffers, one stream per attribute, and sets <see cref="MeshData.Gpu"/>.
     /// Free it with <see cref="Destroy(MeshData)"/>.
     /// </summary>
-    public static MeshGpu UploadMesh(MeshData mesh, bool dynamic)
+    public static void UploadMesh(MeshData mesh, bool dynamic)
     {
         if (mesh.Gpu != null) throw new InvalidOperationException("The mesh is already uploaded.");
         var device = Device;
@@ -385,23 +377,22 @@ internal static class GpuInterop
         }
         if (!dynamic) gpu.Meshlets = UploadMeshlets(device, mesh);
         mesh.Gpu = gpu;
-        return gpu;
     }
 
     /// <summary>
     /// The bytes of an index buffer of <paramref name="count"/> indices of <paramref name="indexSize"/> bytes, rounded up to
-    /// a whole 4-byte word (M23b B2): ray queries fetch 16-bit indices two per word, so an odd count would read past the end.
+    /// a whole 4-byte word: ray queries fetch 16-bit indices two per word, so an odd count would read past the end.
     /// </summary>
     internal static int IndexBufferBytes(int count, int indexSize) => (count * indexSize + 3) & ~3;
 
     /// <summary>
-    /// The meshlet rendering settings the uploads follow (M23 A7; the client plugin sets them): null, or a mode of Off, makes
+    /// The meshlet rendering settings the uploads follow (the client plugin sets them): null, or a mode of Off, makes
     /// no meshlet buffers.
     /// </summary>
     public static MeshletRendering? Meshlets { get; set; }
 
     /// <summary>
-    /// The meshlet buffer of a static mesh (M23 A7, D-077) on a device that draws them (the native full tier with mesh
+    /// The meshlet buffer of a static mesh on a device that draws them (the native full tier with mesh
     /// shaders), when meshlets are on and it has at least <see cref="MeshletRendering.MinTriangles"/> triangles: its
     /// imported meshlets (<see cref="MeshData.Meshlets"/>, when they fit the mesh shader's limits) or ones built now.
     /// </summary>
@@ -413,7 +404,7 @@ internal static class GpuInterop
         if (data == null || data.MaxVertices > MeshletBuilder.MaxVertices || data.MaxTriangles > MeshletBuilder.MaxTriangles)
             data = mesh.Meshlets = MeshletBuilder.Build(mesh);
         if (data == null || data.Meshlets.Length == 0) return null;
-        // M23b B0: without mesh shaders, the compute fallback draws the meshlets' triangles from the buffer's index section.
+        // Without mesh shaders, the compute fallback draws the meshlets' triangles from the buffer's index section.
         var fallback = !MeshShadersUsable(device);
         var words = MeshletBuffer.Build(mesh, data, meshIndices: fallback);
         var buffer = device.CreateBuffer(new BufferDesc(words.Length * sizeof(uint), fallback ? BufferUsage.Storage | BufferUsage.Index : BufferUsage.Storage,
@@ -429,7 +420,7 @@ internal static class GpuInterop
     }
 
     /// <summary>
-    /// Whether <paramref name="device"/> draws meshlets: contract v2's full tier with mesh shaders, or (M23b B0) with draw
+    /// Whether <paramref name="device"/> draws meshlets: contract v2's full tier with mesh shaders, or with draw
     /// counts from buffers, through the compute + <c>drawIndexedIndirectCount</c> fallback.
     /// </summary>
     public static bool MeshletsSupported(IGpuDevice device) =>
@@ -457,7 +448,7 @@ internal static class GpuInterop
     /// <see cref="MeshData.Gpu"/>. The CPU arrays of <paramref name="mesh"/> (for picking and bounds) are unindexed
     /// triangles.
     /// </summary>
-    public static MeshGpu UploadMesh32(MeshData mesh, ReadOnlySpan<System.Numerics.Vector3> positions, ReadOnlySpan<System.Numerics.Vector3> normals,
+    public static void UploadMesh32(MeshData mesh, ReadOnlySpan<System.Numerics.Vector3> positions, ReadOnlySpan<System.Numerics.Vector3> normals,
         ReadOnlySpan<System.Numerics.Vector2> uvs, ReadOnlySpan<int> indices)
     {
         if (mesh.Gpu != null) throw new InvalidOperationException("The mesh is already uploaded.");
@@ -472,7 +463,6 @@ internal static class GpuInterop
         gpu.Indices = device.CreateBuffer(new BufferDesc(indices.Length * sizeof(int), BufferUsage.Index, Name: "mesh indices (32-bit)"),
             MemoryMarshal.AsBytes(indices));
         mesh.Gpu = gpu;
-        return gpu;
     }
 
     /// <summary>Destroys a mesh's device buffers (deferred to the end of the frame) and forgets them; the CPU arrays stay.</summary>
@@ -482,7 +472,7 @@ internal static class GpuInterop
         foreach (var stream in gpu.Streams) Destroy(stream);
         Destroy(gpu.Indices);
         if (gpu.Meshlets is { } meshlets) Destroy(meshlets.Buffer);
-        if (gpu.RayTracing is { } rt) RayTracingScene.Release(rt); // M23b B1: its bottom level
+        if (gpu.RayTracing is { } rt) RayTracingScene.Release(rt); // its bottom level
         mesh.Gpu = null;
     }
 
@@ -490,14 +480,14 @@ internal static class GpuInterop
     /// Writes new vertex data into one of a mesh's streams (raylib's <c>UpdateMeshBuffer</c>), on the frame's command
     /// list or at load time.
     /// </summary>
-    public static void UpdateStream(MeshData mesh, int slot, ReadOnlySpan<byte> data, int offset = 0)
+    public static void UpdateStream(MeshData mesh, int slot, ReadOnlySpan<byte> data)
     {
-        if (mesh.Gpu is { } gpu && !gpu.Streams[slot].IsNull) Upload(gpu.Streams[slot], offset, data);
+        if (mesh.Gpu is { } gpu && !gpu.Streams[slot].IsNull) Upload(gpu.Streams[slot], 0, data);
     }
 }
 
 /// <summary>
-/// An off-screen target on the device (M19 S11): a colour texture (null for a depth-only target) and a depth texture
+/// An off-screen target on the device: a colour texture (null for a depth-only target) and a depth texture
 /// (null for none), both <see cref="Width"/>×<see cref="Height"/>. Replaces raylib's <c>RenderTexture2D</c>.
 /// </summary>
 /// <param name="Color">The colour texture, or null.</param>

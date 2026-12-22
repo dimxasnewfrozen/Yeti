@@ -73,7 +73,7 @@ Tiles are numbered from 0, row by row through the image: tile `i` is at column `
 
 **In the editor**, choose **Tiles > Create Tile Map...**, or deselect everything and use the **Create Tile Map** section of the **Tile Map** panel (docked at the bottom; it's also in the **Window** menu).
 
-1. Pick the **Image** from the images under the asset root (PNG, JPG, BMP, TGA, GIF or QOI). **Refresh** rescans the folder.
+1. Pick the **Image** from the images under the asset root (use PNG: the game can't load JPG or TGA). **Refresh** rescans the folder.
 2. Set **Tile width** and **Tile height** (`EditorConfig.Tiles.DefaultTileSize`, 16 by default).
 3. Click **Create Tile Map**.
 
@@ -341,7 +341,6 @@ On a networked game, change cells in shared simulation code on the server and th
 - **Collision is whole-cell boxes.** No slopes, one-way platforms or partial tiles.
 - **Hidden layers still collide.** Turn off `Collision` too to remove a layer's collision.
 - **Objects** aren't part of a tile map. Use entities and prefabs.
-- **Tileset edits in the Inspector** reach collision only when the tileset reloads (see [Per-tile properties](#per-tile-properties)).
 - **The tools work in a 2D view**, in edit mode, or during Play while paused.
 - **Tile shortcuts** can be letters, digits, F1 to F12, Escape, Space, Tab, Delete or Backspace. Other keys don't trigger them.
 

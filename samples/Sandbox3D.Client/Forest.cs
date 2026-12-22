@@ -10,7 +10,7 @@ using Yeti.Terrains;
 using Yeti.Transforms;
 
 /// <summary>
-/// M18 in the 3D sandbox (client only, <c>--forest</c>): a few thousand trees and rocks scattered over rolling hills
+/// In the 3D sandbox (client only, <c>--forest</c>): a few thousand trees and rocks scattered over rolling hills
 /// around the play area. Not entities: one <see cref="ScatterRenderer"/> draws a <see cref="ScatterData"/> placed by
 /// <see cref="ScatterPlacement"/> with the sample's own height function as the surface probe. The trees have three mesh
 /// levels (crossed leaf cards with an alpha-cutout, two-sided texture) and a billboard impostor; the rocks two levels and

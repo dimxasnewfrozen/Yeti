@@ -1,5 +1,5 @@
 #version 450
-// GPU foliage (M22 S7), pass "args": one thread per draw. Writes each draw's indirect arguments from its slot's
+// GPU foliage, pass "args": one thread per draw. Writes each draw's indirect arguments from its slot's
 // instance count (capped at the slot's capacity): indexed draws as indexCount, instanceCount, firstIndex, vertexOffset,
 // firstInstance (0); non-indexed ones as vertexCount, instanceCount, firstVertex, firstInstance in the same 20 bytes.
 layout(local_size_x = 64) in;
@@ -10,7 +10,7 @@ struct Slot
     uvec4 info; // x: first instance, y: capacity
 };
 #ifdef YETI_V2
-// M23b B5a: the v2 kernel (KernelTwin): its values from the record, the buffers through the heap at their v1 slots. On the
+// The v2 kernel (KernelTwin): its values from the record, the buffers through the heap at their v1 slots. On the
 // full tier the draws bind the whole instance buffer and start at their slot's first instance (firstInstance), so the
 // arguments carry it; v1 binds each slot's range instead (SDL_gpu's firstInstance is 0).
 #include "yeti_v2_draw.glsl"

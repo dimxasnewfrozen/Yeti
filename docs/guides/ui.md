@@ -2,7 +2,7 @@
 
 Yeti's game UI is **retained and built on entities**: a `UiCanvas` entity is the root, and its children are UI elements with a `UiRect` and widget components. Because it's plain data, UI saves in scenes and is edited in the editor. `ClientPlugin` adds it (`ClientFeatures.UI`), so there is nothing to install.
 
-This guide covers the basics briefly, then the building blocks added in M18: **world-space UI** (nameplates and health bars), **floating text** (damage numbers), **rich text** (inline colors, icons and links), **slot grids** (inventories with drag and drop) and **tooltips**. Localized text has its own guide: [Localization](localization.md).
+This guide covers the basics, then **world-space UI** (nameplates and health bars), **floating text** (damage numbers), **rich text** (inline colors, icons and links), **slot grids** (inventories with drag and drop) and **tooltips**. Localized text has its own guide: [Localization](localization.md). For a complete menu, see [A main menu and a pause menu](how-to/menus.md).
 
 The Sandbox3D sample shows all of it: run it with `--ui-demo` (`--locale de` starts in German).
 
@@ -189,3 +189,9 @@ A settings screen is ordinary UI. `SettingsMenuPlugin` binds one you lay out: it
 - Text is drawn left to right, one glyph per codepoint: right-to-left scripts and shaping are out of scope (see [Localization](localization.md)).
 - Links are clicked with the pointer; for gamepad players, put actions on buttons.
 - World-space elements are 2D overlays: they don't tilt with the world or get hidden by depth, only by the occlusion hook.
+
+## See also
+
+- How-to: [menus](how-to/menus.md) and [an item counter in the HUD](how-to/pick-up-items.md).
+- [Localization](localization.md) and [Settings and rebinding](settings-and-rebinding.md).
+- API: [UiCanvas](xref:Yeti.UI.UiCanvas), [UiRect](xref:Yeti.UI.UiRect), [UiEvents](xref:Yeti.UI.UiEvents), [UiTheme](xref:Yeti.UI.UiTheme).

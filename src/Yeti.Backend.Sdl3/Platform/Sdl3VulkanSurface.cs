@@ -3,8 +3,8 @@ using SDL3;
 namespace Yeti.Backend.Sdl3;
 
 /// <summary>
-/// SDL's Vulkan window-system integration for a device that brings its own <c>VkInstance</c> (M23, D-077 design D10:
-/// the native Vulkan backend). SDL picks the platform's surface extension (<c>VK_KHR_win32_surface</c>,
+/// SDL's Vulkan window-system integration for a device that brings its own <c>VkInstance</c>
+/// (the native Vulkan backend). SDL picks the platform's surface extension (<c>VK_KHR_win32_surface</c>,
 /// <c>VK_KHR_xlib_surface</c>/<c>wayland</c>, or <c>VK_EXT_headless_surface</c> on SDL's offscreen driver in CI), so
 /// the native backend never names a window system. SDL types stay inside this backend; the handles are plain numbers.
 /// </summary>

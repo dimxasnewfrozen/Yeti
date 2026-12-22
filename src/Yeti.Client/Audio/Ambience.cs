@@ -305,6 +305,7 @@ public static class AudioZoneMath
 /// </summary>
 internal sealed class AmbienceSystem(AudioPlayer audio, Ambience settings) : QuerySystem<AmbienceZone, RenderMatrix>
 {
+    /// <summary>What a zone is playing now.</summary>
     private struct ZoneState
     {
         public Entity Owner;
@@ -353,6 +354,7 @@ internal sealed class AmbienceSystem(AudioPlayer audio, Ambience settings) : Que
         }
         AudioZoneMath.Resolve(_weights.AsSpan(0, n), _priorities.AsSpan(0, n), _gains.AsSpan(0, n));
 
+        // Second pass in the same order as the first, so _gains[k] is this zone's share.
         var dt = Delta;
         var k = 0;
         foreach (var chunk in Query.Chunks)
@@ -377,7 +379,7 @@ internal sealed class AmbienceSystem(AudioPlayer audio, Ambience settings) : Que
                 if (s.Gain > settings.Threshold && dt > 0f && s.Sprinkles.Advance(z, dt, out var sprinkle))
                 {
                     var sound = z.Sprinkles[sprinkle.Index];
-                    if (sound.IsValid) audio.PlayOneShot(sound, sprinkle.Volume * s.Gain, sprinkle.Pitch, sprinkle.Pan, z.Bus);
+                    if (sound.IsValid) audio.Play(sound, sprinkle.Volume * s.Gain, sprinkle.Pitch, sprinkle.Pan, z.Bus);
                 }
             }
         }

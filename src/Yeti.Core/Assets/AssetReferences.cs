@@ -11,8 +11,8 @@ namespace Yeti.Assets;
 public sealed record AssetRewriteResult(IReadOnlyList<string> ChangedFiles, int References, IReadOnlyList<string> Warnings);
 
 /// <summary>
-/// Keeps asset references valid when an asset is renamed or moved (D-043 "renames that break references"): rewrites
-/// the paths stored in scenes, prefabs and data assets. An editor calls it after moving the file.
+/// Keeps asset references valid when an asset is renamed or moved: rewrites the paths stored in scenes, prefabs and
+/// data assets. An editor calls it after moving the file.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -89,6 +89,7 @@ public static class AssetReferences
     private static string Key(string root, string path) =>
         AssetServer.IsVirtualPath(path) ? path : AssetServer.ToKey(Path.GetFullPath(path, root));
 
+    /// <summary>One rename: rewrites the files that name the old path.</summary>
     private sealed class Job(string root, string oldKey, string newKey)
     {
         public readonly List<string> Warnings = [];

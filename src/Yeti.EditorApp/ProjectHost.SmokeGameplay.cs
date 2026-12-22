@@ -5,7 +5,7 @@ using Yeti.Editor;
 namespace Yeti.EditorApp;
 
 /// <summary>
-/// <c>--smoke-gameplay</c>: the M17 gameplay packages in a project. It makes the opened project use Physics3D,
+/// <c>--smoke-gameplay</c>: the gameplay packages in a project. It makes the opened project use Physics3D,
 /// Yeti.Navigation and its physics bridge (a wrapper game plugin; a few colliders, an agent and a
 /// character controller made after the reload), adds an animation graph asset, then Rebuild &amp; Reload. After the reload
 /// (<c>--smoke-gameplay-check</c>) it checks the editor found the packages, bakes the navmesh through the Navigation

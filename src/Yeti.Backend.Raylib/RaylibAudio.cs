@@ -25,9 +25,6 @@ internal sealed unsafe class RaylibAudio : IAudioBackend
     private readonly Dictionary<int, float> _volumes = []; // each voice's last volume, for its send
 
     /// <inheritdoc />
-    public string Name => "raylib";
-
-    /// <inheritdoc />
     public bool HasDevice => true;
 
     /// <inheritdoc />
@@ -210,6 +207,7 @@ internal sealed unsafe class RaylibAudio : IAudioBackend
     /// <inheritdoc />
     public void DetachSendProcessor(delegate* unmanaged[Cdecl]<float*, float*, uint, void> process) => RaylibSendBus.Detach(process);
 
+    /// <summary>A music stream and the native copy of its file, which raylib reads from while it plays.</summary>
     private struct StreamEntry
     {
         public RlMusic Music;

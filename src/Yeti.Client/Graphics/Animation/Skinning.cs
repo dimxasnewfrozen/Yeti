@@ -37,8 +37,6 @@ internal struct BonePose
         Scale = scale;
     }
 
-    public static BonePose Identity => new(Vector3.Zero, Quaternion.Identity, Vector3.One);
-
     /// <summary>Scale, then rotate, then translate (System.Numerics row-vector order).</summary>
     public readonly Matrix4x4 ToMatrix()
     {

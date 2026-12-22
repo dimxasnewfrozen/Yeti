@@ -126,6 +126,7 @@ public sealed class CameraOccluders
     /// <summary>Every viewer bit: what <see cref="FadeOf"/> applies before any camera began.</summary>
     internal const ushort AllViewers = 0x1FF;
 
+    /// <summary>The line from a camera to its focus, which an occluder blocks; <c>Viewers</c> has a bit per camera.</summary>
     internal struct Segment
     {
         public Vector3 Camera, Target;

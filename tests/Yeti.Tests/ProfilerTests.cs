@@ -3,7 +3,7 @@ using Yeti.Diagnostics;
 
 namespace Yeti.Tests;
 
-/// <summary>M18 phase B: the frame profiler (per-phase and per-system timings, history, Chrome trace export).</summary>
+/// <summary>The frame profiler (per-phase and per-system timings, history, Chrome trace export).</summary>
 public class ProfilerTests
 {
     private sealed class Busy(int spins) : GameSystem

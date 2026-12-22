@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 namespace Yeti.Editor;
 
 /// <summary>
-/// The editor's own preferences (the UI zoom, recently added types), kept in <see cref="EditorConfig.PreferencesFile"/> as a small JSON
+/// The editor's own preferences (the UI zoom, the asset browser's view, recently added types), kept in <see cref="EditorConfig.PreferencesFile"/> as a small JSON
 /// object, apart from game saves. Read once at startup; written when a value changes.
 /// </summary>
 internal sealed class EditorPreferences
@@ -23,6 +23,9 @@ internal sealed class EditorPreferences
 
     /// <summary>The user's zoom of the editor UI, on top of the display scale and <see cref="EditorConfig.UiScale"/>. 1 = 100%.</summary>
     public float UiZoom { get; set; } = 1f;
+
+    /// <summary>Whether the asset browser lists its files as a tree instead of tiles.</summary>
+    public bool AssetList { get; set; }
 
     private readonly Dictionary<string, List<string>> _recent = new(StringComparer.Ordinal);
 
@@ -54,11 +57,13 @@ internal sealed class EditorPreferences
             if (doc.RootElement.ValueKind == JsonValueKind.Object
                 && doc.RootElement.TryGetProperty("uiZoom", out var zoom) && zoom.TryGetSingle(out var value))
                 prefs.UiZoom = ClampZoom(value);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("assetList", out var list))
+                prefs.AssetList = list.ValueKind == JsonValueKind.True;
             if (doc.RootElement.ValueKind == JsonValueKind.Object
                 && doc.RootElement.TryGetProperty("recent", out var recent) && recent.ValueKind == JsonValueKind.Object)
-                foreach (var list in recent.EnumerateObject())
-                    if (list.Value.ValueKind == JsonValueKind.Array)
-                        prefs._recent[list.Name] = list.Value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).ToList();
+                foreach (var names in recent.EnumerateObject())
+                    if (names.Value.ValueKind == JsonValueKind.Array)
+                        prefs._recent[names.Name] = names.Value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).ToList();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -77,7 +82,7 @@ internal sealed class EditorPreferences
         {
             var dir = Path.GetDirectoryName(Path.GetFullPath(_path));
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            var json = new Dictionary<string, object> { ["uiZoom"] = MathF.Round(UiZoom * 100f) / 100f, ["recent"] = _recent };
+            var json = new Dictionary<string, object> { ["uiZoom"] = MathF.Round(UiZoom * 100f) / 100f, ["assetList"] = AssetList, ["recent"] = _recent };
             File.WriteAllText(_path, JsonSerializer.Serialize(json, IndentedJson) + "\n");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

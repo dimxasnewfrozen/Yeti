@@ -8,7 +8,7 @@ namespace Yeti.Tests.Assets;
 [DataAsset, SceneName("m14.data-ref")]
 public sealed class M14DataRef { public DataAsset<M14Data> Other; public string? Plain; public List<DataAsset<M14Data>> Many = []; }
 
-/// <summary>Safe renames: rewriting references in files (D-043, D-044) and re-keying loaded assets (D-047 review notes).</summary>
+/// <summary>Safe renames: rewriting references in files and re-keying loaded assets.</summary>
 public class RenameTests
 {
     private const string Scene = """

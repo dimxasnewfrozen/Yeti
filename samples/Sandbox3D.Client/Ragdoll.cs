@@ -7,7 +7,7 @@ using Yeti.Physics3D;
 using Yeti.Transforms;
 
 /// <summary>
-/// M18 <c>--ragdoll</c>: shoot the hero to ragdoll it. The camera follows the hero; F (or the script: a shot at 1 s, a
+/// <c>--ragdoll</c>: shoot the hero to ragdoll it. The camera follows the hero; F (or the script: a shot at 1 s, a
 /// get-up at 5 s, every 6 s) fires from the camera at its chest, which turns it into a ragdoll (<see cref="Ragdolls"/>)
 /// driving the skinned robot; F again, or the script, gets it up: the bodies go and the model blends back to its
 /// animation where the ragdoll lies. The robot's profile is below: its feet hang off the root bone (an IK-target rig),

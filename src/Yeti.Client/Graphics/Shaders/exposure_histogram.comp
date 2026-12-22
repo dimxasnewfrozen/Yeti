@@ -1,11 +1,11 @@
 #version 450
-// Yeti auto-exposure, histogram meter (M22 S3; SDL3 with compute, High tier and up): every pixel of the camera's
+// Yeti auto-exposure, histogram meter (devices with compute, High tier and up): every pixel of the camera's
 // viewport adds its metering weight (x64, in integers) to one of 256 bins over the meter's EV range, through a shared
 // histogram per group. exposure_adapt.comp reads and clears the bins. ExposureMath.Bin mirrors the binning.
 layout(local_size_x = 16, local_size_y = 16) in;
 
 #ifdef YETI_V2
-// M23 A6d: the engine's v2 kernel reads its values from its draw record and the bins through the heap (KernelTwin).
+// The engine's v2 kernel reads its values from its draw record and the bins through the heap (KernelTwin).
 #include "yeti_v2_draw.glsl"
 layout(set = 0, binding = 3, std430) buffer YetiHistogramHeap { uint bins[256]; } yetiHistogramHeap[];
 #define bins (yetiHistogramHeap[yetiDraw.yetiBuffers[0]].bins)

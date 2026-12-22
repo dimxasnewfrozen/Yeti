@@ -6,7 +6,7 @@ namespace Yeti.Graphics;
 
 /// <summary>
 /// The motion vectors behind <see cref="TemporalAntiAliasing"/> and <see cref="ScreenSpaceReflections"/>
-/// (SDL3): remembers each drawn entity's transform (and bones) from the last frame, so its surfaces can write
+/// (devices with compute): remembers each drawn entity's transform (and bones) from the last frame, so its surfaces can write
 /// where they were. A resource <see cref="Yeti.Client.ClientPlugin"/> adds. It costs nothing while no camera uses either effect.
 /// </summary>
 /// <remarks>
@@ -19,6 +19,7 @@ namespace Yeti.Graphics;
 /// </remarks>
 public sealed class MotionVectors
 {
+    /// <summary>Where an entity was drawn last frame.</summary>
     private struct Entry
     {
         public Matrix4x4 Matrix;
@@ -76,12 +77,6 @@ public sealed class MotionVectors
     /// cameras are looked at, so GPU skinning can keep last frame's bones ready.
     /// </summary>
     internal bool Supported { get; set; }
-
-    /// <summary>The frame counter of <see cref="BeginFrame"/>.</summary>
-    internal long Frame => _frame;
-
-    /// <summary>Entities remembered (tests).</summary>
-    internal int Count => _entries.Count;
 
     /// <summary>The motion data texture (default before the first upload); lit draws read it on unit <see cref="TextureUnits.MotionData"/>.</summary>
     internal GpuTexture Texture => _texture;

@@ -7,7 +7,7 @@ using Yeti.Testing;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M17 animation graphs and IK: state machine transitions (conditions, exit time, triggers, any state, interruption),
+/// Animation graphs and IK: state machine transitions (conditions, exit time, triggers, any state, interruption),
 /// blend tree weights and synced time, layers with masks, additive layers and mirroring, events from weighted clips,
 /// the graph asset (round trip and hot reload), the IK solvers, and zero allocations once warm. No GPU: clips are
 /// managed keyframes on a five-bone skeleton.

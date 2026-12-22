@@ -7,7 +7,7 @@ using Yeti.Input;
 namespace Yeti.Editor.Tests;
 
 /// <summary>
-/// The editor's own ImGui backend (M19 S10): the renderer's translation of draw lists into device commands on the
+/// The editor's own ImGui backend: the renderer's translation of draw lists into device commands on the
 /// recording device, and the platform's key mapping and input events.
 /// </summary>
 public class ImGuiBackendTests
@@ -41,7 +41,7 @@ public class ImGuiBackendTests
     [Fact]
     public void OnAWindowDrawnFlippedTheProjectionAndScissorsCountRowsFromTheTop()
     {
-        // M23 A6b: the native backend draws the window like an off-screen target (row 0 at the top).
+        // The native backend draws the window like an off-screen target (row 0 at the top).
         var p = Matrix4x4.Transpose(ImGuiRenderer.Projection(Vector2.Zero, new Vector2(1280, 720), flipY: true));
         Assert.Equal(new Vector4(-1, -1, 0, 1), Vector4.Transform(new Vector4(0, 0, 0, 1), p));
         Assert.Equal(new Vector4(1, 1, 0, 1), Vector4.Transform(new Vector4(1280, 720, 0, 1), p));
@@ -159,21 +159,150 @@ public class ImGuiBackendTests
     }
 
     [Fact]
-    public void TheEmbeddedFontAwesomeIconsAreMergedIntoTheDefaultFont()
+    public void TheTextFontCoversWhatImGuisOwnFontDidAndEveryIcon()
     {
-        Assert.Equal(394668, UiScaling.IconFont().Length); // Font Awesome 6.4.2 Free Solid, as rlImGui-cs 3.2.0 embedded it
+        Assert.Equal(394668, UiScaling.FontFile(UiScaling.IconFontResource).Length); // Font Awesome 6.4.2 Free Solid, as rlImGui-cs 3.2.0 embedded it
         var context = ImGui.CreateContext();
         try
         {
             UiScaling.Setup(null); // no GPU: the atlas is built, not uploaded
-            Assert.True(UiScaling.HasGlyph('A'));
-            Assert.True(UiScaling.HasGlyph(0xf015)); // house
-            Assert.True(UiScaling.HasGlyph(0xf0c7)); // floppy disk
-            Assert.True(UiScaling.HasGlyph(0xf04b)); // play
+            for (var c = 0x20; c <= 0xff; c++)
+                if (c is < 0x7f or (> 0x9f and not 0xad) && UiScaling.HasGlyph(UiScaling.Code, (ushort)c))
+                {
+                    Assert.True(UiScaling.HasGlyph((ushort)c), $"U+{c:X4} in the text font");
+                    Assert.True(UiScaling.HasGlyph(UiScaling.Bold, (ushort)c), $"U+{c:X4} in the SemiBold");
+                }
+            foreach (var field in typeof(Icons).GetFields())
+                foreach (var icon in (string)field.GetValue(null)!)
+                    Assert.True(UiScaling.HasGlyph(icon), $"Icons.{field.Name}");
+            foreach (var icon in Icons.Large) Assert.True(UiScaling.HasGlyph(UiScaling.Title, icon));
+            Assert.True(UiScaling.HasGlyph('…'));
         }
         finally
         {
             UiScaling.Shutdown();
+            ImGui.DestroyContext(context);
+        }
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.25f)]
+    [InlineData(1.5f)]
+    [InlineData(2f)]
+    public void TextIsRasterizedAtWholePixelsForTheScaleAndDigitsShareAWidth(float scale)
+    {
+        var context = ImGui.CreateContext();
+        try
+        {
+            EditorTheme.Apply(dark: true);
+            UiScaling.Setup(null);
+            UiScaling.CaptureBaseStyle();
+            UiScaling.Apply(2.75f); // another size first: applying a scale doesn't build on the last one
+            UiScaling.Apply(scale);
+            var regular = ImGui.GetIO().Fonts.Fonts[0];
+            Assert.Equal(MathF.Round(EditorTheme.Current.TextSize * scale), regular.FontSize);
+            Assert.Equal(MathF.Truncate(7 * scale), ImGui.GetStyle().FramePadding.X);
+            Assert.Equal(EditorTheme.Current.Panel, ImGui.GetStyle().Colors[(int)ImGuiCol.WindowBg]);
+            foreach (var font in new[] { regular, UiScaling.Bold, UiScaling.Title })
+            {
+                var width = font.FindGlyph('0').AdvanceX;
+                for (var c = '0'; c <= '9'; c++) Assert.Equal(width, font.FindGlyph(c).AdvanceX);
+                for (var c = ' '; c <= '~'; c++)
+                {
+                    var glyph = font.FindGlyph(c);
+                    Assert.Equal(MathF.Round(glyph.AdvanceX), glyph.AdvanceX);
+                    Assert.Equal(MathF.Round(glyph.X0), glyph.X0); // one texel per pixel, on the pixel grid
+                }
+            }
+        }
+        finally
+        {
+            UiScaling.Shutdown();
+            ImGui.DestroyContext(context);
+        }
+    }
+
+    /// <summary>
+    /// Ctrl+click opens a number field for typing. Closing it again without typing leaves the exact value, although the
+    /// field shows fewer digits than the value has.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0004f)]
+    [InlineData(-0.0004f)]
+    [InlineData(35.0004f)]
+    [InlineData(1234567.5f)]
+    [InlineData(4.2f)]
+    public void OpeningANumberFieldWithoutTypingKeepsItsValue(float start)
+    {
+        var context = ImGui.CreateContext();
+        try
+        {
+            UiScaling.Setup(null);
+            var io = ImGui.GetIO();
+            unsafe { io.NativePtr->IniFilename = null; }
+            io.DisplaySize = new Vector2(400, 300);
+            io.DeltaTime = 1 / 60f;
+            var value = start;
+            bool changed = false, typing = false;
+            var at = Vector2.Zero;
+            void Frame()
+            {
+                ImGui.NewFrame();
+                ImGui.SetNextWindowPos(Vector2.Zero);
+                ImGui.SetNextWindowSize(new Vector2(400, 300));
+                ImGui.Begin("w");
+                changed |= Ui.Number("##n", ref value, 0.1f);
+                at = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2;
+                ImGui.End();
+                ImGui.Render();
+                typing |= io.WantTextInput;
+            }
+            Frame();
+            Frame();
+            io.AddMousePosEvent(at.X, at.Y);
+            io.AddKeyEvent(ImGuiKey.ModCtrl, true);
+            Frame();
+            io.AddMouseButtonEvent(0, true);
+            Frame();
+            io.AddMouseButtonEvent(0, false);
+            io.AddKeyEvent(ImGuiKey.ModCtrl, false);
+            for (var i = 0; i < 4; i++) Frame();
+            Assert.True(typing, "Ctrl+click didn't open the field for typing");
+            io.AddMousePosEvent(200, 250);
+            Frame();
+            io.AddMouseButtonEvent(0, true);
+            Frame();
+            io.AddMouseButtonEvent(0, false);
+            for (var i = 0; i < 3; i++) Frame();
+            Assert.False(io.WantTextInput);
+            Assert.Equal(start, value);
+            Assert.False(changed);
+        }
+        finally
+        {
+            UiScaling.Shutdown();
+            ImGui.DestroyContext(context);
+        }
+    }
+
+    [Fact]
+    public void WithoutTheDarkThemeThePanelsUseImGuisLightColoursAndStayReadable()
+    {
+        var context = ImGui.CreateContext();
+        try
+        {
+            EditorTheme.Apply(dark: false);
+            var t = EditorTheme.Current;
+            Assert.NotSame(EditorTheme.Graphite, t);
+            Assert.Equal(new Vector4(0.94f, 0.94f, 0.94f, 1f), t.Panel); // ImGui's light window
+            foreach (var on in new[] { t.Panel, t.Field, t.Raised, t.Selection })
+                foreach (var text in new[] { t.Text, t.Muted, t.Link, t.Error, t.Warning })
+                    if (on != t.Selection || text == t.Text) Assert.True(EditorTheme.Contrast(text, on) >= 4.5f, $"{text} on {on}");
+        }
+        finally
+        {
+            EditorTheme.Apply(dark: true); // the theme is process-wide
             ImGui.DestroyContext(context);
         }
     }

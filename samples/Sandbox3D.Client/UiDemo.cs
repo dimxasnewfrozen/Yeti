@@ -8,7 +8,7 @@ using Yeti.Physics3D;
 using Yeti.UI;
 
 /// <summary>
-/// M18 phase B UI building blocks, with <c>--ui-demo</c>:
+/// UI building blocks, with <c>--ui-demo</c>:
 /// <list type="bullet">
 /// <item>A nameplate and health bar over every walking robot (<see cref="UiWorldAnchor"/>: distance scaling and fading,
 /// drawn far to near), and a goal marker that clamps to the screen edge as an off-screen indicator.</item>

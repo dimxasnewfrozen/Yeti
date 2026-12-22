@@ -163,6 +163,7 @@ internal sealed unsafe class FbxScene : IDisposable
         return message.Length > 0 ? message : fallback;
     }
 
+    /// <summary>A native call that fills a buffer with UTF-8 text and returns its full length.</summary>
     private delegate int StringReader(byte* buffer, int capacity);
 
     private static string ReadString(StringReader read)

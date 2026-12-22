@@ -39,8 +39,6 @@ internal sealed class Utf8Text
         return this;
     }
 
-    public ReadOnlySpan<byte> Span => _buffer.AsSpan(0, _length);
-
     /// <summary>Shows the line with <c>TextUnformatted</c>.</summary>
     public unsafe void Show()
     {
@@ -50,7 +48,7 @@ internal sealed class Utf8Text
     /// <summary>Shows the line greyed out.</summary>
     public void ShowDisabled()
     {
-        ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
+        ImGui.PushStyleColor(ImGuiCol.Text, EditorTheme.Current.Muted);
         Show();
         ImGui.PopStyleColor();
     }
@@ -129,9 +127,9 @@ internal sealed class ProfilerSummary(FrameProfiler profiler)
 }
 
 /// <summary>
-/// The editor's Profiler window (M18 phase B), built on the public extension API (D-040): turn the
-/// <see cref="FrameProfiler"/> on, watch the frame-time graph and a table of every phase, system and render pass (last,
-/// average, min and max over the history), and capture frames to a Chrome trace file.
+/// The editor's Profiler window, built on the public extension API: turn the <see cref="FrameProfiler"/> on, watch the
+/// frame-time graph and a table of every phase, system and render pass (last, average, min and max over the history),
+/// and capture frames to a Chrome trace file.
 /// </summary>
 internal sealed class ProfilerPanel(App app) : IEditorPanel
 {
@@ -153,20 +151,20 @@ internal sealed class ProfilerPanel(App app) : IEditorPanel
     public void Draw(EditorContext context)
     {
         var on = _profiler.Enabled;
-        if (ImGui.Checkbox("Profile", ref on)) _profiler.Enabled = on;
+        if (Ui.Checkbox("Profile", ref on)) _profiler.Enabled = on;
         ImGui.SameLine();
         var gpu = _profiler.GpuTimings;
-        if (ImGui.Checkbox("GPU timings", ref gpu)) _profiler.GpuTimings = gpu;
+        if (Ui.Checkbox("GPU timings", ref gpu)) _profiler.GpuTimings = gpu;
         ImGui.SameLine();
         if (ImGui.Button("Reset")) _profiler.Reset();
         ImGui.SameLine();
-        ImGui.Checkbox("Sort by average", ref _sortByAverage);
+        Ui.Checkbox("Sort by average", ref _sortByAverage);
 
-        ImGui.SetNextItemWidth(80);
+        ImGui.SetNextItemWidth(UiScaling.Px(80));
         ImGui.InputInt("frames", ref _captureFrames);
         _captureFrames = Math.Clamp(_captureFrames, 1, 3600);
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(220);
+        ImGui.SetNextItemWidth(UiScaling.Px(220));
         ImGui.InputText("##path", ref _capturePath, 260);
         ImGui.SameLine();
         if (_profiler.IsCapturing)
@@ -184,7 +182,7 @@ internal sealed class ProfilerPanel(App app) : IEditorPanel
 
         if (!_profiler.Enabled || _profiler.FrameCount == 0 || _profiler.FrameMarker < 0)
         {
-            ImGui.TextDisabled("Off. Profiling times every phase and system each frame; it costs nothing while off.");
+            Ui.Dim("Off. Profiling times every phase and system each frame; it costs nothing while off.");
             return;
         }
 
@@ -194,15 +192,15 @@ internal sealed class ProfilerPanel(App app) : IEditorPanel
         var stats = _profiler.GetStats(frame);
         _text.Clear().Add("Frame "u8).Add(stats.Last).Add(" ms   avg "u8).Add(stats.Average).Add("   min "u8).Add(stats.Min).Add("   max "u8).Add(stats.Max).Show();
         if (n > 0)
-            ImGui.PlotLines("##frame", ref _graph[0], n, 0, null, 0f, (float)Math.Max(stats.Max * 1.1, 1.0), new Vector2(-1, 60));
+            ImGui.PlotLines("##frame", ref _graph[0], n, 0, null, 0f, (float)Math.Max(stats.Max * 1.1, 1.0), new Vector2(-1, UiScaling.Px(60)));
 
         if (!ImGui.BeginTable("markers", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.ScrollY | ImGuiTableFlags.Resizable)) return;
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Last ms", ImGuiTableColumnFlags.WidthFixed, 70);
-        ImGui.TableSetupColumn("Avg ms", ImGuiTableColumnFlags.WidthFixed, 70);
-        ImGui.TableSetupColumn("Min ms", ImGuiTableColumnFlags.WidthFixed, 70);
-        ImGui.TableSetupColumn("Max ms", ImGuiTableColumnFlags.WidthFixed, 70);
+        ImGui.TableSetupColumn("Last ms", ImGuiTableColumnFlags.WidthFixed, UiScaling.Px(70));
+        ImGui.TableSetupColumn("Avg ms", ImGuiTableColumnFlags.WidthFixed, UiScaling.Px(70));
+        ImGui.TableSetupColumn("Min ms", ImGuiTableColumnFlags.WidthFixed, UiScaling.Px(70));
+        ImGui.TableSetupColumn("Max ms", ImGuiTableColumnFlags.WidthFixed, UiScaling.Px(70));
         ImGui.TableHeadersRow();
         for (var p = 0; p < 7; p++)
         {

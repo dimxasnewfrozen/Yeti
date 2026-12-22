@@ -35,6 +35,7 @@ internal static class Hub
 /// <summary>The hub screen, drawn as one full-window ImGui window.</summary>
 internal sealed partial class HubLayer : IImGuiLayer
 {
+    /// <summary>A project template the hub offers.</summary>
     private sealed record Template(string Id, string Label, string Description);
 
     private static readonly Template[] Templates =
@@ -115,36 +116,49 @@ internal sealed partial class HubLayer : IImGuiLayer
         ImGui.SetNextWindowSize(viewport.WorkSize);
         const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize
                                        | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoBringToFrontOnFocus | ImGuiWindowFlags.NoDocking;
-        if (ImGui.Begin("##YetiHub", flags))
+        var theme = EditorTheme.Current;
+        var gap = UiScaling.Px(theme.Gap * 2f);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, theme.Back);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(gap));
+        var open = ImGui.Begin("##YetiHub", flags);
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor();
+        if (open)
         {
             DrawHeader();
-            ImGui.Separator();
-            var busy = Busy;
-            ImGui.BeginDisabled(busy);
-            var outputHeight = UiScaling.Px(220);
-            if (ImGui.BeginTable("##hub", 2, ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.BordersInnerV,
-                    new Vector2(0, ImGui.GetContentRegionAvail().Y - outputHeight - UiScaling.Px(40))))
-            {
-                ImGui.TableNextColumn();
-                DrawNewProject();
-                ImGui.TableNextColumn();
-                DrawOpenProject();
-                ImGui.EndTable();
-            }
+            ImGui.Spacing();
+            ImGui.BeginDisabled(Busy);
+            var outputHeight = UiScaling.Px(200);
+            var size = new Vector2(MathF.Floor((ImGui.GetContentRegionAvail().X - gap) * 0.5f),
+                MathF.Max(UiScaling.Px(200), ImGui.GetContentRegionAvail().Y - outputHeight - UiScaling.Px(66)));
+            if (BeginCard("##new", size)) DrawNewProject();
+            EndCard();
+            ImGui.SameLine(0, gap);
+            if (BeginCard("##open", size)) DrawOpenProject();
+            EndCard();
             ImGui.EndDisabled();
-            ImGui.Separator();
-            if (_status.Length > 0) ImGui.TextUnformatted(_status);
-            if (_error is { } error)
-            {
-                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.45f, 0.4f, 1f));
-                ImGui.TextWrapped(error);
-                ImGui.PopStyleColor();
-            }
-            _output.Draw(outputHeight);
+            ImGui.Spacing();
+            if (_error is { } error) Ui.Error(error, wrap: 0f);
+            else if (_status.Length > 0) ImGui.TextUnformatted(_status);
+            else ImGui.NewLine(); // the output stays where it is
+            _output.Draw(ImGui.GetContentRegionAvail().Y - ImGui.GetFrameHeightWithSpacing());
             DrawTrustPrompt();
         }
         ImGui.End();
     }
+
+    /// <summary>A panel on the hub's darker background. Always pair with <see cref="EndCard"/>.</summary>
+    private static bool BeginCard(string id, Vector2 size)
+    {
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, EditorTheme.Current.Panel);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(UiScaling.Px(EditorTheme.Current.Gap * 2f)));
+        var open = ImGui.BeginChild(id, size, ImGuiChildFlags.Borders);
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor();
+        return open;
+    }
+
+    private static void EndCard() => ImGui.EndChild();
 
     /// <summary>The first open of a project path: building it runs its code, so ask first.</summary>
     private void DrawTrustPrompt()
@@ -159,9 +173,9 @@ internal sealed partial class HubLayer : IImGuiLayer
         if (!ImGui.BeginPopupModal(TrustPrompt, ImGuiWindowFlags.AlwaysAutoResize)) return;
         ImGui.TextUnformatted("Opening this project builds and runs its code. Only open projects you trust.");
         ImGui.Spacing();
-        ImGui.TextDisabled($"{project.Name}  ({project.Directory})");
+        Ui.Dim($"{project.Name}  ({project.Directory})");
         ImGui.Spacing();
-        if (ImGui.Button("Trust and Open", new Vector2(UiScaling.Px(150), 0)))
+        if (Ui.FilledButton("Trust and Open", EditorTheme.Current.AccentFill, 150f))
         {
             _trusted.Trust(project);
             Answer();
@@ -185,19 +199,12 @@ internal sealed partial class HubLayer : IImGuiLayer
 
     private void DrawHeader()
     {
-        ImGui.SetWindowFontScale(1.6f);
+        ImGui.PushFont(UiScaling.Title);
         ImGui.TextUnformatted("Yeti Editor");
-        ImGui.SetWindowFontScale(1f);
-        ImGui.SameLine();
-        ImGui.TextDisabled($"engine {EditorPaths.EngineVersion}");
-        if (!_sdkChecked) ImGui.TextDisabled("Checking for the .NET SDK...");
-        else if (SdkProblem() is { } problem)
-        {
-            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.45f, 0.4f, 1f));
-            ImGui.TextUnformatted(problem);
-            ImGui.PopStyleColor();
-        }
-        else ImGui.TextDisabled($".NET SDK {_sdkVersion}");
+        ImGui.PopFont();
+        if (!_sdkChecked) Ui.Dim($"Engine {EditorPaths.EngineVersion}   Checking for the .NET SDK...");
+        else if (SdkProblem() is { } problem) Ui.Error(problem);
+        else Ui.Dim($"Engine {EditorPaths.EngineVersion}   .NET SDK {_sdkVersion}");
     }
 
     private string? SdkProblem()
@@ -212,35 +219,33 @@ internal sealed partial class HubLayer : IImGuiLayer
 
     private void DrawNewProject()
     {
-        ImGui.SeparatorText("New project");
-        var width = UiScaling.Px(360);
-        ImGui.SetNextItemWidth(width);
-        if (ImGui.InputText("Name", ref _name, 64)) _newDirty = true;
-        ImGui.SetNextItemWidth(width);
-        if (ImGui.InputText("Location", ref _location, 1024)) _newDirty = true;
-        ImGui.TextDisabled("The project is created in Location/Name.");
+        Ui.Bold("New project");
         ImGui.Spacing();
-        ImGui.TextUnformatted("Template");
+        Ui.BeginField("Name");
+        if (ImGui.InputText("##v", ref _name, 64)) _newDirty = true;
+        Ui.EndField();
+        Ui.BeginField("Location");
+        if (ImGui.InputText("##v", ref _location, 1024)) _newDirty = true;
+        Ui.EndField();
+        Ui.Tooltip("The project is created in Location/Name.");
+        Ui.Label("Template");
         for (var i = 0; i < Templates.Length; i++)
         {
-            if (ImGui.RadioButton(Templates[i].Label, _template == i)) _template = i;
+            if (Ui.RadioButton(Templates[i].Label, _template == i)) _template = i;
             if (i < Templates.Length - 1) ImGui.SameLine();
         }
-        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + UiScaling.Px(460));
-        ImGui.TextDisabled(Templates[_template].Description);
+        ImGui.PushTextWrapPos(0f);
+        Ui.Dim(Templates[_template].Description);
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
-        ImGui.TextUnformatted("Engine");
-        if (ImGui.RadioButton("NuGet packages", !_useSource)) { _useSource = false; _newDirty = true; }
+        Ui.Label("Engine");
+        if (Ui.RadioButton("NuGet packages", !_useSource)) { _useSource = false; _newDirty = true; }
         ImGui.SameLine();
-        if (ImGui.RadioButton("Local engine source", _useSource)) { _useSource = true; _newDirty = true; }
-        ImGui.SetNextItemWidth(width);
-        if (_useSource)
-        {
-            if (ImGui.InputText("Engine src folder", ref _engineSource, 1024)) _newDirty = true;
-            ImGui.TextDisabled("Project references to a Yeti checkout (engine development).");
-        }
-        else if (ImGui.InputText("Package version", ref _engineVersion, 64)) _newDirty = true;
+        if (Ui.RadioButton("Local engine source", _useSource)) { _useSource = true; _newDirty = true; }
+        Ui.BeginField(_useSource ? "Engine src folder" : "Package version");
+        if (_useSource ? ImGui.InputText("##v", ref _engineSource, 1024) : ImGui.InputText("##v", ref _engineVersion, 64)) _newDirty = true;
+        Ui.EndField();
+        if (_useSource) Ui.Dim("Project references to a Yeti checkout (engine development).");
 
         if (_newDirty)
         {
@@ -249,14 +254,11 @@ internal sealed partial class HubLayer : IImGuiLayer
         }
         ImGui.Spacing();
         ImGui.BeginDisabled(_newProblem != null);
-        if (ImGui.Button("Create", new Vector2(UiScaling.Px(140), UiScaling.Px(32)))) Start(CreateAsync());
+        if (Ui.FilledButton("Create", EditorTheme.Current.AccentFill, 120f, 30f)) Start(CreateAsync());
         ImGui.EndDisabled();
         if (_newProblem != null)
         {
-            ImGui.SameLine();
-            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.75f, 0.35f, 1f));
-            ImGui.TextWrapped(_newProblem);
-            ImGui.PopStyleColor();
+            Ui.Warning(_newProblem, wrap: 0f);
         }
     }
 
@@ -315,34 +317,55 @@ internal sealed partial class HubLayer : IImGuiLayer
 
     private void DrawOpenProject()
     {
-        ImGui.SeparatorText("Open project");
-        ImGui.SetNextItemWidth(UiScaling.Px(360));
+        Ui.Bold("Open project");
+        ImGui.Spacing();
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - UiScaling.Px(80));
         var enter = ImGui.InputTextWithHint("##open", "Project folder or yeti.project.json", ref _openPath, 1024, ImGuiInputTextFlags.EnterReturnsTrue);
         ImGui.SameLine();
         ImGui.BeginDisabled(string.IsNullOrWhiteSpace(_openPath) || SdkProblem() != null);
-        if (ImGui.Button("Open") || (enter && !string.IsNullOrWhiteSpace(_openPath))) Start(OpenAsync(_openPath));
+        if (ImGui.Button("Open", new Vector2(Ui.Fill, 0)) || (enter && !string.IsNullOrWhiteSpace(_openPath))) Start(OpenAsync(_openPath));
         ImGui.EndDisabled();
 
         ImGui.Spacing();
-        ImGui.SeparatorText("Recent");
-        if (_recent.Entries.Count == 0) ImGui.TextDisabled("No recent projects.");
+        ImGui.Spacing();
+        Ui.Bold("Recent");
+        ImGui.Spacing();
+        if (_recent.Entries.Count == 0) Ui.Dim("No recent projects.");
         RecentProjects.Entry? remove = null;
         for (var i = 0; i < _recent.Entries.Count; i++)
         {
             var e = _recent.Entries[i];
             ImGui.PushID(i);
-            var exists = File.Exists(e.Path);
-            ImGui.BeginDisabled(!exists);
-            if (ImGui.Selectable(e.Name, false, ImGuiSelectableFlags.AllowOverlap, new Vector2(ImGui.GetContentRegionAvail().X - UiScaling.Px(30), 0)))
-                Start(OpenAsync(e.Path));
-            ImGui.EndDisabled();
-            ImGui.SameLine();
-            if (ImGui.SmallButton("x")) remove = e;
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Remove from the list");
-            ImGui.TextDisabled(exists ? e.Path : e.Path + "  (missing)");
+            if (DrawRecent(e, File.Exists(e.Path))) remove = e;
             ImGui.PopID();
         }
         if (remove != null) _recent.Remove(remove);
+    }
+
+    /// <summary>A recent project's row: its name over its path; a click opens it. True when its remove button is clicked.</summary>
+    private bool DrawRecent(RecentProjects.Entry e, bool exists)
+    {
+        var theme = EditorTheme.Current;
+        var line = ImGui.GetTextLineHeight();
+        var button = UiScaling.Px(theme.IconButton);
+        var size = new Vector2(ImGui.GetContentRegionAvail().X, line * 2f + UiScaling.Px(10f));
+        ImGui.BeginDisabled(!exists);
+        if (ImGui.Selectable("##open", false, ImGuiSelectableFlags.AllowOverlap, size)) Start(OpenAsync(e.Path));
+        var at = ImGui.GetItemRectMin() + new Vector2(UiScaling.Px(8f), UiScaling.Px(6f));
+        var end = ImGui.GetItemRectMax() - new Vector2(button + UiScaling.Px(4f), 0f);
+        var dl = ImGui.GetWindowDrawList();
+        dl.PushClipRect(ImGui.GetItemRectMin(), end, true);
+        ImGui.PushFont(UiScaling.Bold);
+        dl.AddText(at, ImGui.GetColorU32(theme.Text), e.Name);
+        ImGui.PopFont();
+        at.Y += line;
+        dl.AddText(at, ImGui.GetColorU32(theme.Muted), exists ? e.Path : e.Path + "  (missing)");
+        dl.PopClipRect();
+        ImGui.EndDisabled();
+        Ui.Tooltip(e.Path);
+        ImGui.SameLine(ImGui.GetWindowWidth() - ImGui.GetStyle().WindowPadding.X - button - UiScaling.Px(12f));
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + UiScaling.Px(9f));
+        return Ui.IconButton(Icons.Remove + "##remove", "Remove from the list");
     }
 
     /// <summary>

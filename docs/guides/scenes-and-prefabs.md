@@ -115,7 +115,7 @@ The editor and your game both create entities, so Yeti keeps track of which is w
 - **Authored** entities are the ones you placed in the editor. They carry an `Authored` component with their id in the file.
 - **Runtime** entities are the ones game code created: spawned bullets, particles, a camera made at startup.
 
-When the editor saves, it keeps **only authored entities**. So you can press Play, let your game spawn things, Stop, and save, and your scene file contains exactly what you placed. The Hierarchy greys out runtime entities with the hint "created by code, not saved".
+When the editor saves, it keeps **only authored entities**. So you can press Play, let your game spawn things, Stop, and save, and your scene file contains exactly what you placed. The Hierarchy greys out runtime entities and marks them with `</>`, with the hint "created by code, not saved".
 
 Components that game code adds to an authored entity at runtime *are* saved, unless they're `[Transient]`. Save in edit mode, where game systems don't run, and this won't surprise you.
 
@@ -124,7 +124,7 @@ Components that game code adds to an authored entity at runtime *are* saved, unl
 
 ## Linked scenes
 
-When you drag a prefab from Assets into the view, the editor places it **linked**: a new root entity with a `SceneLink` component, with the prefab's entities as its children. The Hierarchy marks it `[link]`.
+When you drag a prefab from Assets into the view, the editor places it **linked**: a new root entity with a `SceneLink` component, with the prefab's entities as its children. The Hierarchy marks it with a chain icon.
 
 A linked instance follows its source:
 

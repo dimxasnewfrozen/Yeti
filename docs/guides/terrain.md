@@ -103,12 +103,12 @@ Each layer has a **splat weight** per texel, from 0 to 255. The splat map has it
 
 ### Anti-tiling
 
-A tiling texture seen over hundreds of metres shows its repeat as a grid, a honeycomb of the same few features on every distant slope. `AntiTiling` (M24, on by default) breaks it up in two ways:
+A tiling texture seen over hundreds of metres shows its repeat as a grid, a honeycomb of the same few features on every distant slope. `AntiTiling` (on by default) breaks it up in two ways:
 
 - The texture is read twice, each read shifted by a random offset of up to `AntiTiling` of a repeat. The offsets change smoothly across the ground (a noise over eight repeats), and the two reads are blended, the brighter one winning sooner so the crossfade doesn't look like a double image.
 - From 16 repeats away (fully at 64), a third read of the texture at a rotated, about 6x larger scale is blended in, up to half, so far slopes don't show the repeat's own fine pattern.
 
-It costs two more texture reads per layer (six on a triplanar one); normal maps aren't shifted. Set `AntiTiling = 0` on a layer whose texture must line up (paths, markings, a texture with a deliberate grid). The GL backend draws without it. Terrain files from before M24 (format version 2) load with the default, 1.
+It costs two more texture reads per layer (six on a triplanar one); normal maps aren't shifted. Set `AntiTiling = 0` on a layer whose texture must line up (paths, markings, a texture with a deliberate grid). raylib draws without it.
 
 ## Brushes in code
 
@@ -133,7 +133,7 @@ The client draws terrains on its own, with nothing to set up. Each chunk is cull
 Each chunk is an ordinary item in the 3D renderer, so the rest of the outdoor features treat it like any mesh ([Sky and atmosphere](sky-and-atmosphere.md), [World streaming and scale](world-streaming.md)):
 
 - **Decals** land on terrains: their `RenderLayer` (0 by default) is one of `Decals.ReceiverLayers` (all layers by default).
-- **SSAO** reads the terrain's depth like any surface's.
+- **Ambient occlusion** reads the terrain's depth like any surface's.
 - **Hemispheric ambient** (`Lighting.GroundAmbient`, or a `Sky`'s) reaches the built-in terrain shader through `yeti_lighting.glsl`.
 - **`Camera3D.LayerCullDistances`** applies per chunk, by the chunk's bounding sphere. A limit on the terrain's layer leaves holes in the distance, so usually give terrains a layer without one, and let fog and `Camera3D.Far` end the view.
 
@@ -155,7 +155,7 @@ rendering.MaxLod = 3;
 
 **How it's drawn.** All chunks share one vertex grid and one index buffer per chunk size, which holds every level and seam variant. Heights come from a float texture, read in the vertex shader. An edit re-uploads only the changed chunks' texels, and drawing allocates nothing per frame.
 
-**A custom terrain shader.** Copy the built-in `terrain.vert` and `terrain.frag` from `src/Yeti.Client/Graphics/Shaders`, change them, and load them with `Shaders.LoadSurface("myterrain.frag")` into `TerrainRendering.Shader`. They include `yeti_vertex.glsl` and `yeti_lighting.glsl` like any surface shader ([Rendering and shadows](rendering-and-shadows.md#custom-surface-shaders)), and the engine sets the same uniforms. The texture units are: heights 0, splat planes 1–2, layer textures 3–10, and normal maps 7–10 when there are at most 4 layers.
+**A custom terrain shader.** Copy the built-in `terrain.vert` and `terrain.frag` from `src/Yeti.Client/Graphics/Shaders`, change them, and load them with `Shaders.LoadSurface("myterrain.frag")` into `TerrainRendering.Shader`. They include `yeti_vertex.glsl` and `yeti_lighting.glsl` like any surface shader ([Custom shaders](custom-shaders.md#surface-shaders)), and the engine sets the same uniforms. The texture units are: heights 0, splat planes 1–2, layer textures 3–10, and normal maps 7–10 when there are at most 4 layers.
 
 ## Scattering on a terrain
 
@@ -189,7 +189,7 @@ for (var x = -120f; x <= 120f; x += 16f)
 
 ## Collision
 
-With **Yeti.Physics3D** in the app, every `Terrain` whose `Collision` is set (the default) gets static colliders. Bepu has no heightfield shape, so each chunk becomes a static triangle mesh built from the heights.
+With **Yeti.Physics3D** in the app, every `Terrain` whose `Collision` is set (the default) gets static colliders. Each chunk becomes a static triangle mesh built from the heights.
 
 - **Ray hits, contacts and controller hits** report the terrain entity.
 - **`Category`, `Mask` and `Friction`** on `Terrain` work like a `Collider3D`'s.

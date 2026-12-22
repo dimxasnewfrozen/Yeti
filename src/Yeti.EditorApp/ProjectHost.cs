@@ -4,6 +4,7 @@ using System.Reflection;
 using ImGuiNET;
 using Yeti.Editor;
 using Yeti.Graphics;
+using Widgets = Yeti.Editor.Ui;
 
 namespace Yeti.EditorApp;
 
@@ -65,16 +66,16 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         var extensions = app.Resources.Get<EditorExtensions>();
         extensions.AddPanel(new OutputPanel(log), EditorDock.Bottom);
         extensions.AddUpdate(ctx => _context = ctx);
-        extensions.AddToolbarButton("Reload", _ => StartReload(),
+        extensions.AddToolbarIcon(Icons.Refresh, "Rebuild & Reload", _ => StartReload(),
             "Rebuild the game code and reload it (Ctrl+R). The world, scene and camera are kept.", _ => _codeChanged || _reloadBuild != null);
         if (project.ClientProjectPath != null)
-            extensions.AddToolbarButton("Run", _ => BuildAndRun(), "Build & Run: build the game's client and start it in its own window.");
+            extensions.AddToolbarIcon(Icons.Gamepad, "Build & Run", _ => BuildAndRun(), "Build & Run: build the game's client and start it in its own window.");
         if (project.ClientProjectPath != null && project.ServerProjectPath != null)
-            extensions.AddToolbarButton("Server+Clients", _ =>
+            extensions.AddToolbarIcon(Icons.Server, "Run Server + Clients...", _ =>
             {
                 if (Publishing) _context?.SetStatus("A publish is running: wait for it, or Cancel Publish.");
                 else _openRunDialog = true;
-            }, "Start the headless server and N clients connected to it on this machine.");
+            }, "Run Server + Clients: start the headless server and N clients connected to it on this machine.");
 
         // The window's close button asks about a running publish and unsaved changes, like File > Exit.
         _state.HostHandlesClose = true;
@@ -241,11 +242,11 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             if (ui.ShortcutPressed(keys.SaveScene)) SaveScene();
         }
 
-        if (_state.EditMode && ImGui.BeginMainMenuBar())
+        if (_state.EditMode && EditorUi.BeginBar())
         {
             DrawFileMenu();
             DrawGameMenu();
-            ImGui.EndMainMenuBar();
+            EditorUi.EndBar();
         }
         DrawRunDialog();
         DrawPublishDialog();
@@ -263,8 +264,8 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         }
         if (_offeredSession is not { } session || !ImGui.BeginPopupModal(RestorePrompt, ImGuiWindowFlags.AlwaysAutoResize)) return;
         ImGui.TextUnformatted("Restore unsaved changes from the last session?");
-        ImGui.TextDisabled($"{session.ScenePath} had unsaved changes when the editor last reloaded, and they were never restored");
-        ImGui.TextDisabled("(the reloaded game code may have failed to start).");
+        Widgets.Dim($"{session.ScenePath} had unsaved changes when the editor last reloaded, and they were never restored");
+        Widgets.Dim("(the reloaded game code may have failed to start).");
         if (ImGui.Button("Restore", new System.Numerics.Vector2(UiScaling.Px(120), 0)))
         {
             _offeredSession = null;
@@ -294,7 +295,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 
     private void DrawFileMenu()
     {
-        if (!ImGui.BeginMenu("File")) return;
+        if (!EditorUi.BeginBarMenu("File")) return;
         if (ImGui.MenuItem("New Project...")) SwitchTo([], "go to the project hub");
         if (ImGui.MenuItem("Open Project...")) SwitchTo([], "go to the project hub");
         if (ImGui.BeginMenu("Recent Projects", _recent.Entries.Count > 0))
@@ -317,7 +318,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 
     private void DrawGameMenu()
     {
-        if (!ImGui.BeginMenu("Game")) return;
+        if (!EditorUi.BeginBarMenu("Game")) return;
         var publishing = Publishing;
         if (ImGui.MenuItem("Rebuild && Reload", _state.Config.Keys.RebuildAndReload.ToString(), false, _reloadBuild == null && !publishing)) StartReload();
         ImGui.Separator();
@@ -347,7 +348,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         if (ImGui.InputInt("Port", ref _port)) _port = Math.Clamp(_port, 1, 65535);
         ImGui.SetNextItemWidth(UiScaling.Px(300));
         ImGui.InputText("Extra client arguments", ref _clientArgs, 512);
-        ImGui.TextDisabled("Server: --port P   Clients: --connect localhost:P");
+        Widgets.Dim("Server: --port P   Clients: --connect localhost:P");
         if (ImGui.Button("Run", new System.Numerics.Vector2(UiScaling.Px(100), 0)))
         {
             RunServerAndClients(_clientCount, _port, SplitArgs(_clientArgs));
@@ -412,7 +413,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 
     /// <summary>
     /// The build succeeded: stop play mode, save the world and the editor's view to <c>.yeti/</c>, stop the games started
-    /// from here, and ask the supervisor for a new editor process that restores them (D-045).
+    /// from here, and ask the supervisor for a new editor process that restores them.
     /// </summary>
     private void FinishReload()
     {

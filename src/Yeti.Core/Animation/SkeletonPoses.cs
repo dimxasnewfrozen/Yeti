@@ -98,6 +98,7 @@ public struct BoneDrive
 /// </remarks>
 public sealed class SkeletonPoses
 {
+    /// <summary>The bones something else (a ragdoll) poses on one entity, and how they blend with the animation.</summary>
     internal sealed class DriveState
     {
         public BoneDrive[] Bones = [];

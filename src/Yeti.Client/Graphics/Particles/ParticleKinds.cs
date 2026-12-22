@@ -17,7 +17,7 @@ internal sealed class ParticleRenderer
 
     /// <summary>
     /// Generates the built-in looks' textures (<see cref="ParticleLook.Circle"/> and <see cref="ParticleLook.Soft"/>) on
-    /// the window's device. Called at startup, outside any frame, so they go up as load-time uploads (M20 E1: SDL3
+    /// the window's device. Called at startup, outside any frame, so they go up as load-time uploads (SDL3
     /// can't upload inside the render pass that first draws a particle). A no-op without a device or when done.
     /// </summary>
     public void CreateLooks(Textures textures)
@@ -64,7 +64,7 @@ internal sealed class ParticleRenderer
     /// Draws <paramref name="pool"/>'s particles as quads spanned by <paramref name="right"/> and <paramref name="up"/>
     /// (world directions of the texture's +u and -v). With <paramref name="sortForward"/> set (alpha-blended 3D),
     /// particles are drawn back to front along it from <paramref name="eye"/>. The quads go into <paramref name="batch"/>
-    /// on the device (2D, M19 S6; 3D: <see cref="Batch3D.Core"/>, S7d).
+    /// on the device (2D; in 3D <see cref="Batch3D.Core"/>).
     /// </summary>
     public void Draw(ParticlePool pool, Vector3 right, Vector3 up, Vector3 eye, Vector3? sortForward, ParticleLights? lights, Batch2D batch)
     {
@@ -148,6 +148,7 @@ internal sealed class ParticleRenderer
 /// <summary>Gathers and draws 2D <see cref="ParticleEmitter"/>s (entities without a <c>Transform3D</c>), sorted by <see cref="DrawOrder"/>.</summary>
 internal sealed class ParticleKind2D(ParticleRenderer renderer) : RenderableKind<ParticleKind2D.Item>
 {
+    /// <summary>A 2D emitter to draw.</summary>
     internal struct Item
     {
         public ParticlePool Pool;
@@ -208,11 +209,12 @@ internal sealed class ParticleKind2D(ParticleRenderer renderer) : RenderableKind
 /// opaque items, depth-tested, without writing depth).
 /// </summary>
 /// <remarks>
-/// The camera's axes come from its view: <see cref="MeshDraw.View"/> on the device (M19 S7d), else rlgl's modelview,
+/// The camera's axes come from its view: <see cref="MeshDraw.View"/> on the device, else rlgl's modelview,
 /// which <see cref="Renderer3D"/> sets to the camera's view matrix for the whole pass.
 /// </remarks>
 internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind3D<ParticleKind3D.Item>
 {
+    /// <summary>A 3D billboard emitter to draw.</summary>
     internal struct Item
     {
         public ParticlePool Pool;
@@ -241,13 +243,7 @@ internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind
         foreach (var pool in _particles.Pools)
         {
             if (!pool.Is3D || pool.Count == 0 || pool.Config.Mesh.IsValid || pool.GpuSlot >= 0) continue; // mesh particles: MeshParticleKind3D; GPU: GpuParticleKind3D
-            var center = (pool.Min + pool.Max) * 0.5f;
-            var radius = (pool.Max - pool.Min).Length() * 0.5f;
-            if (pool.Config.Space == ParticleSpace.Local)
-            {
-                radius *= RenderQueue3D.MaxScale(pool.Matrix);
-                center = Vector3.Transform(center, pool.Matrix);
-            }
+            var (center, radius) = pool.WorldSphere();
             var payload = AddPayload(new Item { Pool = pool });
             queue.Add(Id, payload, pool.Order.Layer, 0, transparent: true, center, radius);
         }
@@ -258,7 +254,7 @@ internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
-        // M23b B4: particles shade at their own rate (VariableRateShading.ParticleRate; nothing unless the camera runs VRS).
+        // Particles shade at their own rate (VariableRateShading.ParticleRate; nothing unless the camera runs VRS).
         var draws = _shader.MeshDraw;
         draws.SetDrawShadingRate(draws.ParticleShadingRate);
         try
@@ -314,13 +310,7 @@ internal sealed class ParticleLights(Lighting lighting)
     /// <summary>Gets ready to shade <paramref name="pool"/>; false when it needs nothing (no fog to apply, say).</summary>
     public bool Prepare(ParticlePool pool, Renderer3D? source, int maxLights)
     {
-        var center = (pool.Min + pool.Max) * 0.5f;
-        var radius = (pool.Max - pool.Min).Length() * 0.5f;
-        if (pool.Config.Space == ParticleSpace.Local)
-        {
-            radius *= RenderQueue3D.MaxScale(pool.Matrix);
-            center = Vector3.Transform(center, pool.Matrix);
-        }
+        var (center, radius) = pool.WorldSphere();
         return Prepare(pool.Config.Lighting, center, radius, source, maxLights);
     }
 

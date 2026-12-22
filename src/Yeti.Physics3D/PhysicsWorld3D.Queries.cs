@@ -6,7 +6,7 @@ using Yeti.Terrains;
 
 namespace Yeti.Physics3D;
 
-// M18 phase B: a sphere cast (camera collision, thick rays) and surface-material queries (footsteps, impacts).
+// A sphere cast (camera collision, thick rays) and surface-material queries (footsteps, impacts).
 public sealed partial class PhysicsWorld3D
 {
     /// <summary>

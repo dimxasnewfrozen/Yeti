@@ -9,7 +9,7 @@ using Limits = Yeti.Graphics.StreamingPlanner.Limits;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M24 A7 (docs/design/texture-streaming.md): the planner's budget bias, pressure, holding and claims, and
+/// docs/design/texture-streaming.md: the planner's budget bias, pressure, holding and claims, and
 /// <see cref="TextureStreaming"/> on a recorded full-tier device: PNGs and model maps start small and gain mips under the
 /// same handle, uploads split at the frame's cap, demotions copied on the GPU, fades, and changes to a texture while it streams.
 /// </summary>

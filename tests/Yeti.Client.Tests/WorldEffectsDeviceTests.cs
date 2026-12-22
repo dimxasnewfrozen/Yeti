@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S7d (D-073): world and effects on the device, recorded without a GPU. <see cref="Batch3D"/> (billboards, ribbons,
+/// World and effects on the device, recorded without a GPU. <see cref="Batch3D"/> (billboards, ribbons,
 /// raylib's 3D shapes) draws inside a 3D camera's open pass with raylib's vertices and flush points; terrain chunks bind
 /// their grid once and draw each chunk's index range; the decal depth copy is recorded between the camera's sections,
 /// never inside a pass. On a real GPU the goldens check the pixels.
@@ -74,7 +74,12 @@ public class WorldEffectsDeviceTests
         public void Dispose() => Device.Dispose();
     }
 
+    private readonly record struct RibbonPoint(Vector3 Left, Vector3 Right, Color Color, float U);
+
     private static Vector3 Position(in Vertex2D v) => new(v.X, v.Y, v.Z);
+
+    private static void Billboard(Batch3D batch, GpuTexture texture, Vector3 center, Vector3 axisX, Vector3 axisY, Vector4 uv, Color color) =>
+        Batch3D.EmitBillboard(batch.Core, texture, center, axisX, axisY, uv, color.R, color.G, color.B, color.A);
 
     // ------------------------------------------------------------------ Batch3D: billboards
 
@@ -85,7 +90,7 @@ public class WorldEffectsDeviceTests
         var texture = s.Device.CreateTexture(new TextureDesc(8, 8, TextureFormat.Rgba8));
         s.Batch.Begin(Batch3DTarget.ForCamera(s.Camera), DepthState.ReadOnly);
         // The camera looks down -Z: its right is +X, its up +Y. A quarter sheet frame, half extents 2 x 1.
-        s.Batch.Billboard(texture, new Vector3(1, 2, 3), new Vector3(2, 0, 0), new Vector3(0, 1, 0), new Vector4(0.25f, 0.5f, 0.25f, 0.5f),
+        Billboard(s.Batch, texture, new Vector3(1, 2, 3), new Vector3(2, 0, 0), new Vector3(0, 1, 0), new Vector4(0.25f, 0.5f, 0.25f, 0.5f),
             new Color(10, 20, 30, 40));
         var v = s.Batch.PendingVertices.ToArray();
         Assert.Equal(4, v.Length);
@@ -120,7 +125,7 @@ public class WorldEffectsDeviceTests
     {
         using var s = new Scene(offscreen: true);
         s.Batch.Begin(Batch3DTarget.ForCamera(s.Camera), DepthState.ReadOnly);
-        s.Batch.Billboard(default, Vector3.Zero, Vector3.UnitX, Vector3.UnitY, new Vector4(0, 0, 1, 1), Color.White);
+        Billboard(s.Batch, default, Vector3.Zero, Vector3.UnitX, Vector3.UnitY, new Vector4(0, 0, 1, 1), Color.White);
         s.Batch.End();
         s.Finish();
         var pipeline = s.Pipeline(s.Of(RecordedKind.BindPipeline).Last());
@@ -142,7 +147,11 @@ public class WorldEffectsDeviceTests
             new(new Vector3(2, 0, 0), new Vector3(2, 1, 0), new Color(0, 0, 255, 0), 1f),
         ];
         s.Batch.Begin(Batch3DTarget.ForCamera(s.Camera), DepthState.ReadOnly, twoSided: true);
-        s.Batch.Ribbon(default, points);
+        for (var i = 1; i < points.Length; i++)
+        {
+            var (from, to) = (points[i - 1], points[i]);
+            s.Batch.RibbonSegment(default, from.Left, from.Right, from.Color, from.U, to.Left, to.Right, to.Color, to.U);
+        }
         var v = s.Batch.PendingVertices.ToArray();
         Assert.Equal(8, v.Length); // two segments, one quad each
         for (var segment = 0; segment < 2; segment++)
@@ -179,21 +188,21 @@ public class WorldEffectsDeviceTests
         var uv = new Vector4(0, 0, 1, 1);
 
         // A texture switch is a new draw call in the same flush (rlSetTexture).
-        batch.Billboard(a, Vector3.Zero, Vector3.UnitX, Vector3.UnitY, uv, Color.White);
-        batch.Billboard(b, Vector3.Zero, Vector3.UnitX, Vector3.UnitY, uv, Color.White);
+        Billboard(batch, a, Vector3.Zero, Vector3.UnitX, Vector3.UnitY, uv, Color.White);
+        Billboard(batch, b, Vector3.Zero, Vector3.UnitX, Vector3.UnitY, uv, Color.White);
         Assert.Equal(0, batch.Flushes);
-        // A depth-write change flushes (pipeline state), as raylib's rlDisableDepthMask after a flush did.
-        batch.SetDepth(DepthState.ReadOnly);
+        // A section with another depth state (pipeline state) draws what the last one batched.
+        batch.Begin(Batch3DTarget.ForCamera(s.Camera), DepthState.ReadOnly);
         Assert.Equal(1, batch.Flushes);
         Assert.Equal(2, batch.DrawCalls);
         // A blend change flushes (rlSetBlendMode); the same blend again doesn't.
-        batch.Billboard(a, Vector3.Zero, Vector3.UnitX, Vector3.UnitY, uv, Color.White);
+        Billboard(batch, a, Vector3.Zero, Vector3.UnitX, Vector3.UnitY, uv, Color.White);
         batch.SetBlend(Batch2D.Blend.Additive);
         batch.SetBlend(Batch2D.Blend.Additive);
         Assert.Equal(2, batch.Flushes);
-        // Turning culling off flushes and keeps the blend.
+        // A two-sided section flushes too and starts with the default blend.
         batch.Line(Vector3.Zero, Vector3.One, Color.White);
-        batch.SetTwoSided(true);
+        batch.Begin(Batch3DTarget.ForCamera(s.Camera), DepthState.ReadOnly, twoSided: true);
         Assert.Equal(3, batch.Flushes);
         batch.Cube(Vector3.Zero, Vector3.One, Color.White);
         batch.End();
@@ -202,11 +211,11 @@ public class WorldEffectsDeviceTests
 
         var pipelines = s.Of(RecordedKind.BindPipeline).Select(s.Pipeline).ToList();
         Assert.Equal(DepthState.Default, pipelines[0].Depth);
-        // The line draws as triangles (M20), with the section's state.
+        // The line draws as triangles, with the section's state.
         Assert.Contains(pipelines, p => p.Depth == DepthState.ReadOnly && p.Blend == Batch2D.Blend.Additive && p.Primitive == Primitive.Triangles);
         Assert.DoesNotContain(pipelines, p => p.Primitive == Primitive.Lines);
         Assert.Equal(CullMode.None, pipelines[^1].Cull);
-        Assert.Equal(Batch2D.Blend.Additive, pipelines[^1].Blend);
+        Assert.Equal(Batch2D.Blend.Alpha, pipelines[^1].Blend);
         Assert.Single(s.Of(RecordedKind.BeginPass)); // every flush drew in the camera's one section
     }
 

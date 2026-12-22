@@ -1,4 +1,4 @@
-// Ray-traced global illumination, the probes' rays (M23b B3a, B3b, B7a; RayTracedGlobalIllumination; native full tier, ray
+// Ray-traced global illumination, the probes' rays (RayTracedGlobalIllumination; native full tier, ray
 // queries). One invocation per ray (x) of each probe (y, the slot's linear index): the ray goes from the probe (its grid
 // point plus its relocation offset) through the scene. The first rays are fixed directions (relocation and
 // classification read them), the rest a spherical Fibonacci set rotated by this frame's rotation (the probe's light).
@@ -54,7 +54,7 @@ vec3 skyIrradiance(YetiGiParams p, vec3 n, vec3 scale)
 }
 
 // The IBL atlas's sky radiance along dir, prefiltered at roughness 0.25 (row 0's level 1 tile; yeti_lighting.glsl's
-// yetiIblTile). M23b B7a: not the irradiance tile, which is already cosine-blurred: the probes' own cosine weighting would
+// yetiIblTile). Not the irradiance tile, which is already cosine-blurred: the probes' own cosine weighting would
 // blur it twice, pulling the horizon's light onto surfaces facing up (+12 % and warmer at dawn in the Forest). Sharp
 // enough that the probes' irradiance matches the lit shaders' image-based irradiance within about 3 % in the open, soft
 // enough that 48 rays a frame don't catch the sun's disc as noise.
@@ -131,7 +131,7 @@ void main()
     }
     n = normalize(transpose(inverse(linearPart)) * n);
     // A one-sided surface seen from behind (by its shading normal, or by its winding where it has no normals, such as a
-    // terrain's height grid: M23b B7a): the probe is probably inside a wall, a rock or under the ground. It brings back no
+    // terrain's height grid): the probe is probably inside a wall, a rock or under the ground. It brings back no
     // light, and a short negative distance (DDGI's convention) for the visibility.
     if ((smoothNormal || r.normals == uvec2(0u)) && (r.flags & 8u) == 0u && dot(n, dir) > 0.0)
     {

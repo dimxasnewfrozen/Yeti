@@ -39,7 +39,7 @@ public sealed class InputNames
 
     /// <summary>
     /// The platform's name for a key in the current keyboard layout, or null to use the built-in English table. Set by
-    /// the client from its backend (SDL3 knows the layout; raylib doesn't). A game may replace it.
+    /// the client from its backend (native Vulkan and SDL3 know the layout; raylib doesn't). A game may replace it.
     /// </summary>
     public Func<Key, string?>? KeyNames { get; set; }
 

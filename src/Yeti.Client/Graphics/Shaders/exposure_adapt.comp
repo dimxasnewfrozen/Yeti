@@ -1,11 +1,11 @@
 #version 450
-// Yeti auto-exposure, histogram adaptation (M22 S3; one group): the mean EV of the histogram without its darkest and
+// Yeti auto-exposure, histogram adaptation (one group): the mean EV of the histogram without its darkest and
 // brightest parts (ExposureMath.HistogramMean), clamped to the exposure's range, moves the camera's adapted EV
 // exponentially (ExposureMath.Adapt) into the new state, and the bins are cleared for the next frame.
 layout(local_size_x = 256) in;
 
 #ifdef YETI_V2
-// M23 A6d: the engine's v2 kernel reads its values from its draw record, the bins and the state through the heap (KernelTwin).
+// The engine's v2 kernel reads its values from its draw record, the bins and the state through the heap (KernelTwin).
 #include "yeti_v2_draw.glsl"
 layout(set = 0, binding = 3, std430) buffer YetiHistogramHeap { uint bins[256]; } yetiHistogramHeap[];
 layout(set = 0, binding = 2, rgba32f) uniform writeonly image2D yetiStateHeap[];

@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Yeti.Backend;
 
 /// <summary>
-/// One meshlet (D-077 A7; the <c>YETI_meshlets</c> stream's 48-byte record, which <c>Yeti.Import</c>'s
+/// One meshlet (the <c>YETI_meshlets</c> stream's 48-byte record, which <c>Yeti.Import</c>'s
 /// <c>MeshletRecord</c> writes with the same layout): the bounding sphere, the normal cone and the meshlet's ranges in
 /// <see cref="MeshletData.Vertices"/> and <see cref="MeshletData.Triangles"/>. std430-compatible, so the GPU reads the
 /// array as it is.
@@ -45,7 +45,7 @@ internal struct MeshletRecord
 }
 
 /// <summary>
-/// A mesh's meshlets (D-077 A7): from the model's <c>YETI_meshlets</c> stream (built by meshoptimizer at import), or
+/// A mesh's meshlets: from the model's <c>YETI_meshlets</c> stream (built by meshoptimizer at import), or
 /// built at load by the renderer for a mesh without one. <see cref="Vertices"/> holds indices of the mesh's vertices
 /// (its vertex buffer, shared with the classic path); <see cref="Triangles"/> holds one <c>uint</c> per triangle, its
 /// three corners as bytes 0–2, indices into the meshlet's own vertices.
@@ -162,7 +162,7 @@ internal sealed class MeshletData
 }
 
 /// <summary>
-/// The device side of a mesh's meshlets (D-077 A7): one storage buffer (the client's meshlet buffer: the meshlets and the
+/// The device side of a mesh's meshlets: one storage buffer (the client's meshlet buffer: the meshlets and the
 /// vertex attributes the mesh shader reads), so one heap slot per mesh.
 /// </summary>
 internal sealed class MeshletGpu
@@ -184,7 +184,7 @@ internal sealed class MeshletGpu
 
     /// <summary>
     /// The byte offset of the buffer's index section (the meshlets' triangles as 32-bit mesh vertex indices), which the
-    /// compute + drawIndexedIndirectCount fallback binds as the index buffer (M23b B0); -1 without one (mesh shaders).
+    /// compute + drawIndexedIndirectCount fallback binds as the index buffer; -1 without one (mesh shaders).
     /// </summary>
     public int IndexOffset = -1;
 }

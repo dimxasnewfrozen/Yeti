@@ -93,6 +93,7 @@ public readonly struct BlackboardKeyRef : IEquatable<BlackboardKeyRef>
 /// </remarks>
 public sealed class Blackboard
 {
+    /// <summary>One key's value; the field that holds it depends on <see cref="Type"/>.</summary>
     private struct Slot
     {
         public string Name;

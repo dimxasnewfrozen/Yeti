@@ -1,4 +1,4 @@
-// Ray-traced global illumination, the probes' states (M23b B3b; RayTracedGlobalIllumination; native full tier). One
+// Ray-traced global illumination, the probes' states (RayTracedGlobalIllumination; native full tier). One
 // invocation per probe that updates this frame, between rt_gi_trace.comp and rt_gi_blend.comp: from the probe's fixed
 // rays (DDGI, Majercik et al. 2021),
 //   - relocation (ProbeVolume.Relocate): mostly back faces, it moves past the nearest one; a front face closer than the

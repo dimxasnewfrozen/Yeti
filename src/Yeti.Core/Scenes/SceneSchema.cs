@@ -524,18 +524,4 @@ internal static class SceneSchema
                 return value;
         }
     }
-
-    /// <summary>Sets the field at <paramref name="path"/>[<paramref name="index"/>..] inside a boxed struct, copying nested structs back out.</summary>
-    public static void SetPath(object box, FieldInfo[] path, int index, object? value)
-    {
-        var field = path[index];
-        if (index == path.Length - 1)
-        {
-            field.SetValue(box, value);
-            return;
-        }
-        var nested = field.GetValue(box)!; // a boxed copy of the nested struct
-        SetPath(nested, path, index + 1, value);
-        field.SetValue(box, nested);
-    }
 }

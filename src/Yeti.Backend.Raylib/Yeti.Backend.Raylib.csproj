@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- M19 (D-073): the raylib backend: window, display scale, input polling and clipboard (S1); audio (S2); the GL 3.3
-       device (S3); the CPU importers (S11). The only engine project that references Raylib-cs (S11; CI checks it). -->
+  <!-- The raylib backend: window, display scale, input polling and clipboard; audio; the GL 3.3
+       device; the CPU importers. The only engine project that references Raylib-cs (CI checks it). -->
   <PropertyGroup>
     <PackageId>Yeti.Backend.Raylib</PackageId>
     <Description>Yeti's default client backend: raylib (GLFW window, OpenGL 3.3).</Description>
@@ -14,10 +14,10 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Client.Tests" />
     <InternalsVisibleTo Include="Yeti.Backend.Raylib.Tests" />
-    <!-- M20 (D-074): the SDL3 backend reuses raylib's audio (raudio) and CPU image/font decoders. -->
+    <!-- The SDL3 backend reuses raylib's audio (raudio) and CPU image/font decoders. -->
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3" />
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
-    <!-- M21 CT3: the yeti-import tool decodes JPEG/TGA/BMP with RaylibImporters (stb_image, no window). -->
+    <!-- The yeti-import tool decodes JPEG/TGA/BMP with RaylibImporters (stb_image, no window). -->
     <InternalsVisibleTo Include="yeti-import" />
   </ItemGroup>
 </Project>

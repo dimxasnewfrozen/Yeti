@@ -49,8 +49,8 @@ public readonly struct Shader : IEquatable<Shader>, IAssetHandle<Shader>
 }
 
 /// <summary>
-/// A shader asset: its GLSL source and its compiled programs on the device, one per <see cref="ShaderVariant"/> (M19
-/// S5): the base program (a screen shader, or a surface shader's lit program), and for surface shaders the shadow and
+/// A shader asset: its GLSL source and its compiled programs on the device, one per <see cref="ShaderVariant"/>:
+/// the base program (a screen shader, or a surface shader's lit program), and for surface shaders the shadow and
 /// GPU-skinning variants.
 /// </summary>
 internal sealed class ShaderAsset
@@ -106,9 +106,9 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<GpuP
     /// full-screen vertex shader; a surface shader's lit program over its own <c>.vert</c> or the built-in lit one;
     /// with <see cref="ShaderVariant.Shadow"/> its own <c>.vert</c> with <c>SHADOW_PASS</c> and the depth fragment
     /// shader; with <see cref="ShaderVariant.Skinned"/> also <c>YETI_SKINNING</c> in the vertex stage. Null on failure,
-    /// with the GLSL log in <paramref name="log"/>. M23b B5c: the sources go to the device as v1 text
+    /// with the GLSL log in <paramref name="log"/>. The sources go to the device as v1 text
     /// (<see cref="UserShaders2.ForV1"/>: GLSL 330 unchanged), and on the native full tier the program also gets its v2
-    /// twin (<see cref="UserShaders2"/>), which it draws with. M23b B5c part 2: the native device has no v1 drawing path,
+    /// twin (<see cref="UserShaders2"/>), which it draws with. The native device has no v1 drawing path,
     /// so there a twin that can't be made (a sampler array, a non-2D sampler, a uniform block) fails the variant like any
     /// compile error: null, with <see cref="UserShaders2.NoNativeForm"/> in <paramref name="log"/>.
     /// </summary>
@@ -156,7 +156,7 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<GpuP
         var defines = asset.Surface ? lighting.FreezeDefines() : "";
         if ((UserShaders2.FormOf(asset.Source) == UserShaderForm.Glsl330 || (asset.VertexSource != null && UserShaders2.FormOf(asset.VertexSource) == UserShaderForm.Glsl330))
             && UserShaders2.WarnOnce(context.Path))
-            warn(UserShaders2.DeprecationMessage(context.Path)); // M23b B5c (D-077 Q5): once per file and process, on every backend
+            warn(UserShaders2.DeprecationMessage(context.Path)); // once per file and process, on every backend
         var program = CompileVariant(device, asset, ShaderVariant.None, defines, context.Path, out var log)
             ?? throw new InvalidDataException($"The shader '{context.Path}' failed to compile: {log}");
         asset.Variants.Set(ShaderVariant.None, program);

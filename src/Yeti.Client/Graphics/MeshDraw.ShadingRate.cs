@@ -3,7 +3,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Variable-rate shading in the camera's passes (M23b B4, <see cref="VariableRateShading"/>): the camera's rate image on
+/// Variable-rate shading in the camera's passes (<see cref="VariableRateShading"/>): the camera's rate image on
 /// every section's render pass, and draws' own rates (the sky and particles coarser, 3D debug and text at full rate),
 /// recorded on lists that draw v2 programs (the native full tier) while the camera runs it.
 /// </summary>

@@ -11,7 +11,7 @@ using Yeti.Streaming;
 using Yeti.Transforms;
 
 /// <summary>
-/// M18 world-scale features, each behind a flag so the default sandbox is unchanged:
+/// World-scale features, each behind a flag so the default sandbox is unchanged:
 /// <list type="bullet">
 /// <item><c>--sky</c>: a procedural sky behind the main camera, and a day cycle (assets/daycycle.data.json) driving the sun,
 /// ambient light, fog and sky. The clock is this sample's: one game hour per 20 s, T to speed it up 30 times;

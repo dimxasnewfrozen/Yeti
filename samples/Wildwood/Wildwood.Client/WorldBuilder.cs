@@ -114,7 +114,7 @@ internal static class WorldBuilder
         {
             Mist = new VolumetricFog
             {
-                // Clear air: a thin mist low down, so the sun's shafts show without a veil over the woods (B1c).
+                // Clear air: a thin mist low down, so the sun's shafts show without a veil over the woods.
                 Mode = VolumetricFogMode.On, Distance = 140f, BaseHeight = 2f, HeightFalloff = 0.12f, Density = 0.0025f,
                 Albedo = new Color(236, 240, 232), Anisotropy = 0.8f, DirectIntensity = 0.45f, NoiseScale = 0.07f, NoiseStrength = 0.4f,
                 Wind = new Vector3(0.5f, 0.04f, 0.3f), Shadows = true,

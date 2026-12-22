@@ -5,7 +5,7 @@
 layout(local_size_x = 256) in;
 
 #ifdef YETI_V2
-// M23b B5a: the v2 kernel (KernelTwin): its values from the record, its buffers through the heap at their v1 slots.
+// The v2 kernel (KernelTwin): its values from the record, its buffers through the heap at their v1 slots.
 #include "yeti_v2_draw.glsl"
 layout(set = 0, binding = 3, std430) readonly buffer YetiPNextList { uvec2 next[]; } yetiPNextList[];
 #define next (yetiPNextList[yetiDraw.yetiBuffers[3]].next)

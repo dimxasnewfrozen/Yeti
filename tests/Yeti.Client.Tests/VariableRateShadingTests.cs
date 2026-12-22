@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M23b B4 (D-077): variable-rate shading. The settings and their ranges, the A/B switch, the quality tiers' Auto, the
+/// Variable-rate shading. The settings and their ranges, the A/B switch, the quality tiers' Auto, the
 /// one-line fallback; the rate image's heuristics (ShadingRateMath, which vrs_rate.comp mirrors); the game's tile hook; and
 /// on a recording full-tier device with VRS: the rate pass before the camera (its image a storage write, its inputs
 /// sampled reads), the camera's sections attaching the image, the sky and particles at their own rates, the 3D debug
@@ -212,7 +212,7 @@ public class VariableRateShadingTests
     public void The_rendering_guides_vrs_examples_run()
     {
         var app = new App(new AppConfig { FixedHz = 60 });
-        // rendering-and-shadows.md: variable-rate shading.
+        // rendering-performance.md: variable-rate shading.
         app.Resources.Insert(new VariableRateShading
         {
             Mode = VariableRateShadingMode.On, // Auto: only at the Low and Medium tiers

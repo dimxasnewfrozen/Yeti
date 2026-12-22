@@ -5,7 +5,7 @@ using System.Text;
 namespace Yeti.Backend;
 
 /// <summary>
-/// Acceleration structures and ray queries on a real device (M23b B1, D-077), run after <see cref="MeshletSelfTest"/> by
+/// Acceleration structures and ray queries on a real device, run after <see cref="MeshletSelfTest"/> by
 /// the same switch (<c>YETI_DEBUG_DEVICE_SELFTEST=1</c>, Sandbox3D's <c>--device-selftest</c>) on a device with
 /// <see cref="GpuFeatures2.RayQuery"/>; skipped (passing) elsewhere. Each case is read back and checked:
 /// <list type="number">

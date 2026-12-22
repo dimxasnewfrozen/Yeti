@@ -37,7 +37,7 @@ public struct TerrainLayer
     public Surfaces.SurfaceMaterial Surface;
 
     /// <summary>
-    /// Breaks up the texture's visible repeat (M24), 0 (off) to 1: the texture is read twice, each read shifted by a
+    /// Breaks up the texture's visible repeat, 0 (off) to 1: the texture is read twice, each read shifted by a
     /// random offset of up to this share of a repeat that changes smoothly across the ground, and the two are blended,
     /// so distant slopes don't show a grid of the same pattern. Costs one more texture read for this layer (three on
     /// <see cref="Triplanar"/> layers); normal maps aren't shifted. Clients on the GL backend draw without it. Defaults to

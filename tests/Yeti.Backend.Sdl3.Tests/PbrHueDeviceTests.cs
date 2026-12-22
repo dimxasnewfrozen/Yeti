@@ -5,7 +5,7 @@ using Yeti.Graphics;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M22 S2 (D-076 D2): PBR lights in linear light and encodes the result back, so a diffuse surface facing a white light
+/// PBR lights in linear light and encodes the result back, so a diffuse surface facing a white light
 /// keeps its albedo's hue (and roughly the brightness <see cref="LightingModel.Classic"/> gives it). The built-in lit
 /// shader draws a saturated yellow quad facing a white directional light, with white ambient, on a real SDL_gpu device
 /// in both models, and the pixels are read back. Skips where SDL can't create a GPU device, as
@@ -90,7 +90,7 @@ public sealed class PbrHueDeviceTests
         w.Set(lit.Find("yetiPbrMaps"), 0);
         w.Set(lit.Find("unlit"), 0);
         w.Set(lit.Find("emissive"), 0f);
-        cmd.PushUniforms(w.Done()); // inside the pass, as the device contract wants (D-076 S1)
+        cmd.PushUniforms(w.Done()); // inside the pass, as the device contract wants
         draws.Draw(quad, lit, Matrix4x4.Identity, albedo, [new TextureBinding(0, device.White)], twoSided: true);
         draws.EndCamera();
         cmd.Readback(color, i => image = i);
@@ -125,7 +125,7 @@ public sealed class PbrHueDeviceTests
         Assert.True(lit != null, log);
         var quad = Quad(device);
         // Yellow, the Sandbox3D platform's orange, the robot's glTF base colour as a display colour (GltfExtras.ToDisplay)
-        // and the Forest hills' green. Measured on SDL3 Vulkan, RTX 4060 (M22 hue fix): yellow (255, 220, 0) is (156, 135, 4), hue 51.7°,
+        // and the Forest hills' green. Measured on SDL3 Vulkan, RTX 4060 (hue fix): yellow (255, 220, 0) is (156, 135, 4), hue 51.7°,
         // under Classic and (153, 132, 27), hue 50.0°, under PBR; the others within 1° of their albedo, brightness within 2%.
         // PBR's few degrees come from its grey specular, added in linear light and encoded with the diffuse.
         foreach (var albedo in (Color[])[new(255, 220, 0), new(230, 150, 60), new(222, 161, 64), new(96, 128, 70)])

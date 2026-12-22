@@ -7,7 +7,7 @@
     yeti_meshopt.cpp into src/Yeti.Import/runtimes/win-x64/native/yeti_meshopt.dll (or -OutDir). The static CRT (/MT)
     means the DLL needs no Visual C++ redistributable; /Brepro makes the output reproducible for the same compiler
     version. No exceptions or RTTI (meshoptimizer uses neither). Prints the DLL's SHA-256. Runs on Windows PowerShell 5.1
-    and PowerShell 7, locally and in CI (.github/workflows/build-natives.yml). Import time only (D-077 A7).
+    and PowerShell 7, locally and in CI (.github/workflows/build-natives.yml). Import time only.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File native/meshoptimizer/build.ps1

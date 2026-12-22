@@ -4,7 +4,7 @@ namespace Yeti.Backend.Sdl3;
 
 /// <summary>
 /// The rule that explicit layout decorations (<c>ArrayStride</c>, <c>MatrixStride</c>, member <c>Offset</c>) belong
-/// only to types in interface storage (M23 A7b, D-077; <c>VUID-StandaloneSpirv-None-10684</c>, which the validation
+/// only to types in interface storage (<c>VUID-StandaloneSpirv-None-10684</c>, which the validation
 /// layers' spirv-val checks at <c>vkCreateShaderModule</c>): Function and Private variables from SPIR-V 1.4, Workgroup
 /// variables in any version (without <c>WorkgroupMemoryExplicitLayoutKHR</c>).
 /// <para>

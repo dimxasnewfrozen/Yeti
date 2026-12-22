@@ -25,7 +25,7 @@ internal interface IPlatform : IDisposable
     bool HasGpu { get; }
 
     /// <summary>
-    /// Creates the GPU device on the window's context (S3, D-073). Called by the runner once, right after
+    /// Creates the GPU device on the window's context. Called by the runner once, right after
     /// <see cref="IWindowSurface.Create"/>; the runner disposes it before closing the window. Null when the platform
     /// can't make one (a GL context without the 3.3 entry points).
     /// </summary>
@@ -74,7 +74,7 @@ internal interface IPlatform : IDisposable
     /// <summary>
     /// The name of <paramref name="key"/> (a physical position) in the current keyboard layout, such as "Z" for
     /// <see cref="Key.W"/> on AZERTY, or null when the platform doesn't know the layout (raylib) or the window isn't open
-    /// yet. Feeds <c>InputNames.KeyNames</c> (M21 SR4). Main thread.
+    /// yet. Feeds <c>InputNames.KeyNames</c>. Main thread.
     /// </summary>
     string? KeyName(Key key) => null;
 }

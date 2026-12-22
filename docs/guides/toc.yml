@@ -10,6 +10,34 @@
     href: first-3d-scene.md
   - name: Coming from Unity, Godot or Unreal
     href: coming-from-unity-godot-unreal.md
+- name: How-to guides
+  items:
+  - name: Overview
+    href: how-to/index.md
+  - name: A third-person character
+    href: how-to/third-person-character.md
+  - name: An enemy that patrols and chases
+    href: how-to/patrolling-enemy.md
+  - name: Health, damage and a hit reaction
+    href: how-to/health-and-damage.md
+  - name: Pick up an item, show it in the HUD
+    href: how-to/pick-up-items.md
+  - name: A main menu and a pause menu
+    href: how-to/menus.md
+  - name: Save and load progress
+    href: how-to/save-and-load.md
+  - name: Import a model with animations
+    href: how-to/animated-model.md
+  - name: Build a small forest
+    href: how-to/small-forest.md
+  - name: A day and night cycle
+    href: how-to/day-and-night.md
+  - name: Find out why a scene is slow
+    href: how-to/slow-scene.md
+  - name: Add a second player over the network
+    href: how-to/second-player.md
+  - name: Publish for Windows and Linux
+    href: how-to/publish-a-build.md
 - name: Core concepts
   items:
   - name: ECS basics
@@ -26,6 +54,12 @@
   items:
   - name: Rendering and shadows
     href: rendering-and-shadows.md
+  - name: Post-processing
+    href: post-processing.md
+  - name: Particles and trails
+    href: particles-and-trails.md
+  - name: Foliage and wind
+    href: foliage-and-wind.md
   - name: Tile maps
     href: tile-maps.md
   - name: Large scenes (LOD, impostors, scatter)
@@ -66,15 +100,19 @@
   items:
   - name: Multiplayer
     href: multiplayer.md
+  - name: Measuring rendering cost
+    href: rendering-performance.md
+  - name: Custom shaders
+    href: custom-shaders.md
   - name: Extending Yeti
     href: extending-yeti.md
   - name: Testing your game
     href: testing.md
   - name: Crash reports
     href: crash-reports.md
-  - name: Choosing a backend (raylib or SDL3)
+  - name: Choosing a backend
     href: backends.md
-  - name: Migrating your shaders (shader interface v2)
+  - name: Migrating your shaders
     href: shader-migration.md
   - name: Textures and import
     href: textures-and-import.md

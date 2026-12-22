@@ -8,7 +8,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// Window-free M18 logic: the LOD metric, selection with hysteresis, the dither crossfade, shadow levels, batching by the
+/// Window-free logic: the LOD metric, selection with hysteresis, the dither crossfade, shadow levels, batching by the
 /// chosen level, impostor view selection and atlas UVs, per-instance scatter culling, the glTF extras, and that LOD
 /// selection and scatter culling allocate nothing.
 /// </summary>

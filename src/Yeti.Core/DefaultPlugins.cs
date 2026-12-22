@@ -61,9 +61,9 @@ public enum DefaultPlugins
     Timing = 1 << 4,
     /// <summary><see cref="Yeti.Persistence.PersistencePlugin"/>.</summary>
     Persistence = 1 << 5,
-    /// <summary><see cref="Yeti.Scripting.ScriptsPlugin"/> (entity scripts, D-037).</summary>
+    /// <summary><see cref="Yeti.Scripting.ScriptsPlugin"/> (entity scripts).</summary>
     Scripts = 1 << 6,
-    /// <summary><see cref="Yeti.Diagnostics.CrashReportPlugin"/> (crash reports, D-075).</summary>
+    /// <summary><see cref="Yeti.Diagnostics.CrashReportPlugin"/> (crash reports).</summary>
     CrashReports = 1 << 7,
     /// <summary>Every built-in plugin (the default).</summary>
     All = Transforms | Input | Assets | Scenes | Timing | Persistence | Scripts | CrashReports,

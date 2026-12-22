@@ -6,11 +6,11 @@ using Yeti.Tools.Sdl3ShaderSeed;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23b B5c (D-077 Q5): user shaders on the native device draw through v2 twins made by <see cref="UserShaders2"/>, with
+/// User shaders on the native device draw through v2 twins made by <see cref="UserShaders2"/>, with
 /// no v1 path. A GLSL 330 surface shader (Sandbox3D's toon.frag, and grass.vert/.frag with an own vertex stage and its
 /// shadow variant) and a GLSL 330 screen shader draw the pixels and depth their v1 programs draw, and the same shaders
-/// written for shader interface v2 (the migration guide's form) draw exactly the GLSL 330 twins' pixels. Since B5c part 2
-/// the v1 programs draw on SDL3's device on the same GPU (<see cref="NativeReference"/>), and a shader with no native
+/// written for shader interface v2 (the migration guide's form) draw exactly the GLSL 330 twins' pixels.
+/// The v1 programs draw on SDL3's device on the same GPU (<see cref="NativeReference"/>), and a shader with no native
 /// form fails with an error naming it and the migration guide. On a real GPU, with the validation layers when installed;
 /// skipped where no GPU meets the native baseline. In the SDL3 device collection (serial).
 /// </summary>
@@ -21,7 +21,7 @@ public class VulkanUserShaderDeviceTests
 
     private static readonly string Assets = Path.Combine(ImportSnapshot.RepoRoot(AppContext.BaseDirectory), "samples", "Sandbox3D.Client", "assets");
 
-    // The tolerances against SDL3's v1 output (measured on the RTX 4060, M23b B5c part 2).
+    // The tolerances against SDL3's v1 output (measured on the RTX 4060).
     private const int ColorTolerance = 0, ColorPixels = 0, DepthSteps = 1;
 
     /// <summary>A 2×2 quad in the XY plane facing +Z (positions, texture coordinates, normals, 16-bit indices).</summary>
@@ -397,7 +397,7 @@ public class VulkanUserShaderDeviceTests
     }
 
     /// <summary>
-    /// M23b B5c part 2: a user shader the translator can't give a native form (here a cube-map sampler) fails on the native
+    /// A user shader the translator can't give a native form (here a cube-map sampler) fails on the native
     /// device like a compile error, naming the shader and the migration guide; on SDL3 it compiles as before.
     /// </summary>
     [Fact]

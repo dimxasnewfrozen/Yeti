@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// The native device tests' references (M23b B5c part 2). The native device no longer draws v1 programs, so a v2 twin's
+/// The native device tests' references. The native device no longer draws v1 programs, so a v2 twin's
 /// output is compared with the same v1 program on SDL3's device (<see cref="Sdl3GpuDevice"/>, the portable tier, which
 /// draws it as the native device's v1 shim did: the same SDL3 toolchain, on the same GPU). A scene is written once
 /// against <see cref="IGpuDevice"/>, run on SDL3 first (the device is disposed before the native one is made: two debug

@@ -324,7 +324,7 @@ internal struct CameraView
     public float Near, Far;
 
     /// <summary>
-    /// Whether <see cref="Projection"/> is the infinite-far perspective (M23b B5c part 3): a perspective camera on the
+    /// Whether <see cref="Projection"/> is the infinite-far perspective: a perspective camera on the
     /// native full tier, whose reverse-Z depth stores <c>near / view depth</c>, so nothing is clipped beyond
     /// <see cref="Far"/>. False on SDL3 and raylib, for orthographic cameras and for views built by hand.
     /// </summary>
@@ -391,7 +391,7 @@ internal struct CameraView
 
     /// <summary>
     /// Whether perspective cameras draw with an infinite far plane on the current device: the native full tier, whose
-    /// depth targets hold reverse-Z (M23b B5c part 3). SDL3 and raylib keep standard depth and the finite far plane.
+    /// depth targets hold reverse-Z. SDL3 and raylib keep standard depth and the finite far plane.
     /// </summary>
     internal static bool DeviceInfiniteFar => GpuInterop.HasDevice && GpuInterop.Device.Conventions.ReverseZ;
 
@@ -471,7 +471,7 @@ internal struct CameraView
     /// OpenGL perspective with the far plane at infinity (clip z = w − 2·near, so NDC z = 1 − 2·near / w), row-vector
     /// order: <see cref="GlPerspective"/>'s limit as far grows. The native full tier's passes store GL depth reversed
     /// (1 − (z + 1) / 2), which here is <c>near / view depth</c>: 1 at the near plane, towards 0 at infinity, never
-    /// clipped (M23b B5c part 3).
+    /// clipped.
     /// </summary>
     internal static Matrix4x4 GlPerspectiveInfinite(float fovY, float aspect, float near)
     {

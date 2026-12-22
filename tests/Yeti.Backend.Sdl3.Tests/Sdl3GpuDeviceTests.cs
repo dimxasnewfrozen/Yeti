@@ -5,7 +5,7 @@ using SDL3;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M20 G1 (D-074 addendum; docs/design/sdl3-backend.md 2.3, 2.4): the SDL3 device's recording and replay on a fake SDL
+/// docs/design/sdl3-backend.md 2.3, 2.4: the SDL3 device's recording and replay on a fake SDL
 /// layer, with no GPU: uploads hoisted into the leading copy pass, copies and readbacks in place, readbacks delivered at
 /// EndFrame, clear folding, the stale-handle policy, the defaults stream, load batches and deferred destruction.
 /// </summary>
@@ -408,7 +408,7 @@ public class Sdl3GpuDeviceTests
     [Fact]
     public void An_empty_clear_pass_folds_into_the_next_window_pass_and_the_last_window_pass_resolves_msaa_as_it_stores()
     {
-        // M21: no clear-only window pass and no separate resolve pass (each loaded and stored every sample again).
+        // No clear-only window pass and no separate resolve pass (each loaded and stored every sample again).
         var (device, api) = Make();
         device.WindowlessMsaa = 4;
         api.Swapchain = (64, 64);
@@ -527,7 +527,7 @@ public class Sdl3GpuDeviceTests
     [Fact]
     public void A_steady_frame_allocates_nothing()
     {
-        // M21: recording, replay, staging, the MSAA resolve and the present blit reuse their memory from frame to frame.
+        // Recording, replay, staging, the MSAA resolve and the present blit reuse their memory from frame to frame.
         var (device, api) = Make();
         device.WindowlessMsaa = 4;
         api.Swapchain = (64, 64);

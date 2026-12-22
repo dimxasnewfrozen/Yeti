@@ -7,7 +7,7 @@ using Yeti.Input;
 using Yeti.Transforms;
 
 /// <summary>
-/// M22 S6: <c>--gpu-particles [count]</c> adds an ember fountain of <c>count</c> GPU-simulated particles (default
+/// <c>--gpu-particles [count]</c> adds an ember fountain of <c>count</c> GPU-simulated particles (default
 /// 1,000,000) beside the pyramid: curl-noise turbulence, gravity, and bounces off the ground through the scene's depth
 /// buffer. It needs the SDL3 backend (<c>--backend sdl3</c>); on raylib it runs on the CPU, capped at
 /// <see cref="Particles.MaxParticlesPerEmitter"/>. P switches it between the GPU and the CPU; the stats go to the log.

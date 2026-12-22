@@ -7,7 +7,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// The M22 examples from docs/guides/rendering-and-shadows.md (PBR materials, image-based lighting, probes, clustered
+/// The M22 examples from docs/guides/rendering-and-shadows.md and its sibling pages (PBR materials, image-based lighting, probes, clustered
 /// lighting, the post stack, motion vectors, the frame-time probe), sky-and-atmosphere.md (volumetric fog, ambient
 /// occlusion) and gpu-effects.md (GPU particles, foliage layers), compiled so the guides stay correct, and run headlessly
 /// (null backend) where they need no GPU.
@@ -46,7 +46,7 @@ public class AdvancedVisualsGuideExampleTests
         Assert.Equal(4f, lantern.EmissiveIntensity);
         Assert.Equal(0f, default(Material).Roughness);
 
-        // rendering-and-shadows.md: foliage shading (M24).
+        // foliage-and-wind.md: foliage shading.
         {
             Texture leafTexture = default;
             Mesh grass = default;
@@ -64,7 +64,7 @@ public class AdvancedVisualsGuideExampleTests
             Assert.True(app.Resources.Get<Lighting>().AntiAliasCutouts);
         }
 
-        // rendering-and-shadows.md: wind (M24).
+        // foliage-and-wind.md: wind.
         {
             Model oak = default;
             Texture barkTexture = default;
@@ -131,7 +131,7 @@ public class AdvancedVisualsGuideExampleTests
         Entity camera = default, player = default;
         app.OnStartup(a =>
         {
-            // rendering-and-shadows.md: a typical modern setup.
+            // post-processing.md: a typical modern setup.
             camera = a.World.CreateEntity(new Transform3D(new Vector3(0, 3, 8)), new Camera3D(), new Sky(), new PostProcess
             {
                 AmbientOcclusion = new AmbientOcclusion { Enabled = true },                          // GTAO
@@ -141,7 +141,7 @@ public class AdvancedVisualsGuideExampleTests
                 TemporalAntiAliasing = new TemporalAntiAliasing { Enabled = true },                  // SDL3
             });
 
-            // rendering-and-shadows.md: the screen shader example, with AgX.
+            // post-processing.md: the screen shader example, with AgX.
             var scanlines = new PostEffect(default(Shader));   // the guide loads "scanlines.frag"; an unloaded shader skips the effect
             scanlines.Set("strength", 0.35f);
             a.World.CreateEntity(new Transform3D(new Vector3(0, 3, 8)), new Camera3D(), new PostProcess
@@ -155,7 +155,7 @@ public class AdvancedVisualsGuideExampleTests
         app.Startup();
         app.Update(1 / 60.0);
 
-        // rendering-and-shadows.md: motion vectors and teleports.
+        // post-processing.md: motion vectors and teleports.
         {
             var a = app;
             var motion = a.Resources.Get<MotionVectors>();
@@ -203,7 +203,7 @@ public class AdvancedVisualsGuideExampleTests
         Assert.True(probe.Running);
         Assert.Equal(FrameTimeProbeMode.FrameTime, probe.Mode); // no GPU here: the frame time delta
 
-        // M23b B6: the pass timings resource (FrameTimeProbePlugin added it), unsupported without a GPU.
+        // The pass timings resource (FrameTimeProbePlugin added it), unsupported without a GPU.
         var timings = app.Resources.Get<GpuPassTimings>();
         if (timings.Supported)                                    // the native full tier
         {

@@ -5,10 +5,10 @@ using Yeti.Testing;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23 A2 (D-077): the native device on a real GPU, without a window: the caps report, VMA, an off-screen clear read
+/// The native device on a real GPU, without a window: the caps report, VMA, an off-screen clear read
 /// back, timestamps, deferred destruction and the frame loop. Skipped where there is no Vulkan driver or no GPU meets the
 /// baseline. In the SDL3 device collection, so never beside another real device (debug Vulkan devices created at once
-/// could hang the driver, M22 S9). With the validation layers installed (Debug), any validation error fails the test.
+/// could hang the driver). With the validation layers installed (Debug), any validation error fails the test.
 /// </summary>
 [Collection(Sdl3DeviceCollection.Name)]
 public class VulkanDeviceTests

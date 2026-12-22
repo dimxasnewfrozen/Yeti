@@ -3,7 +3,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The rate image's heuristics (M23b B4), pure so the tests drive them; vrs_rate.comp mirrors them per tile. Levels are
+/// The rate image's heuristics, pure so the tests drive them; vrs_rate.comp mirrors them per tile. Levels are
 /// log2 of a fragment's side on one axis: 0 (1 pixel), 1 (2), 2 (4).
 /// </summary>
 internal static class ShadingRateMath

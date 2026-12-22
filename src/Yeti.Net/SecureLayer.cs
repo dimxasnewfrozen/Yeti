@@ -20,7 +20,7 @@ namespace Yeti.Net;
 /// associated data is the 0xFF marker.
 /// </para>
 /// <para>
-/// <b>Server salt (M15).</b> The server's session keys mix in a random salt it picked at accept time
+/// <b>Server salt.</b> The server's session keys mix in a random salt it picked at accept time
 /// (<see cref="NetSessionKeys.ServerSalt"/>). Until a sealed packet from the client verifies, the server prefixes
 /// each sealed packet with it in the clear: <c>[0xFE][salt: 16][sealed packet]</c>. The client registers its
 /// unsalted keys, sends nothing sealed until a prefixed packet opens under the keys that salt gives, and only then
@@ -103,9 +103,6 @@ internal sealed class SecureLayer : PacketLayerBase
 
     /// <summary>Packets dropped for failing authentication, replay or session checks (for diagnostics and tests).</summary>
     public long Dropped { get; private set; }
-
-    /// <summary>Connect requests dropped by the per-IP rate limit.</summary>
-    public long RateLimited { get; private set; }
 
     public int SessionCount => _sessions.Count;
 
@@ -199,7 +196,6 @@ internal sealed class SecureLayer : PacketLayerBase
             else if (_limiter != null && !_limiter.Allow(EndpointKey.From(endPoint) with { Port = 0 }, _clock!()))
             {
                 length = 0;
-                RateLimited++;
             }
         }
         else if (session != null && (session.Established || property != Disconnect))

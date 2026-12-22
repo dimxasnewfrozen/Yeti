@@ -7,36 +7,36 @@
     <PackageVersion Include="Friflo.Engine.ECS" Version="3.6.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.16" />
-    <!-- Physics / maps (hidden behind Yeti APIs, D-012) -->
+    <!-- Physics / maps (hidden behind Yeti APIs) -->
     <PackageVersion Include="Box2D.NET" Version="3.1.654" />
     <PackageVersion Include="DotTiled" Version="1.0.0" />
     <PackageVersion Include="LiteNetLib" Version="2.1.5" />
     <PackageVersion Include="BepuPhysics" Version="2.5.0-beta.33" />
     <PackageVersion Include="BepuUtilities" Version="2.5.0-beta.33" />
-    <!-- Navigation (D-057; zlib) -->
+    <!-- Navigation (zlib) -->
     <PackageVersion Include="DotRecast.Core" Version="2026.3.1" />
     <PackageVersion Include="DotRecast.Recast" Version="2026.3.1" />
     <PackageVersion Include="DotRecast.Detour" Version="2026.3.1" />
     <PackageVersion Include="DotRecast.Detour.Crowd" Version="2026.3.1" />
     <!-- Client -->
     <PackageVersion Include="Raylib-cs" Version="8.1.0" />
-    <!-- SDL3 GPU backend (D-074; Yeti.Backend.Sdl3 only): SDL3 + bindings (zlib), glslang (BSD-3/Apache-2.0, MIT wrapper),
+    <!-- SDL3 GPU backend (Yeti.Backend.Sdl3 only): SDL3 + bindings (zlib), glslang (BSD-3/Apache-2.0, MIT wrapper),
          SPIRV-Cross (Apache-2.0, MIT bindings; Vortice.SPIRV is its managed dependency), SharpGLTF (MIT) -->
     <PackageVersion Include="SDL3-CS" Version="3.4.20" />
     <PackageVersion Include="SDL3-CS.Windows" Version="3.4.20" />
     <PackageVersion Include="SDL3-CS.Linux" Version="3.4.20" />
-    <!-- macOS (M21 MO1, D-075 A6, approved 2026-12-20): SDL3's osx-arm64/osx-x64 natives, zlib -->
+    <!-- macOS (approved 2026-12-20): SDL3's osx-arm64/osx-x64 natives, zlib -->
     <PackageVersion Include="SDL3-CS.MacOS" Version="3.4.20" />
     <PackageVersion Include="Glslang.NET" Version="1.2.0" />
     <PackageVersion Include="Vortice.SpirvCross" Version="1.7.0" />
     <PackageVersion Include="Vortice.SPIRV" Version="1.0.7" />
     <PackageVersion Include="SharpGLTF.Core" Version="1.0.7" />
-    <!-- Native Vulkan backend (D-077, approved 2026-12-20; Yeti.Backend.Vulkan only): the Vulkan binding (MIT, managed
+    <!-- Native Vulkan backend (approved 2026-12-20; Yeti.Backend.Vulkan only): the Vulkan binding (MIT, managed
          only; the loader comes with the GPU driver) and the memory allocator (MIT binding over VMA 3.4.0, MIT; small
          natives, pruned to win-x64 and linux-x64 by the backend's buildTransitive target) -->
     <PackageVersion Include="Vortice.Vulkan" Version="3.4.0" />
     <PackageVersion Include="Vortice.VulkanMemoryAllocator" Version="1.9.0" />
-    <!-- Build-time import (D-075 A1; Yeti.Import only, never in a published game): BC1-BC7 encoding (MIT OR Unlicense)
+    <!-- Build-time import (Yeti.Import only, never in a published game): BC1-BC7 encoding (MIT OR Unlicense)
          and its dependency (MIT) -->
     <PackageVersion Include="BCnEncoder.Net" Version="2.3.0" />
     <PackageVersion Include="CommunityToolkit.HighPerformance" Version="8.4.0" />

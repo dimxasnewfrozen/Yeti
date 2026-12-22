@@ -3,7 +3,7 @@ using Yeti.Systems;
 namespace Yeti.Net;
 
 /// <summary>
-/// Makes the app an authoritative game server (D-023): adds the <see cref="NetServer"/>, <see cref="NetEndpoint"/>
+/// Makes the app an authoritative game server: adds the <see cref="NetServer"/>, <see cref="NetEndpoint"/>
 /// and <see cref="NetEvents"/> resources, a receive system in <see cref="Phase.First"/> at
 /// <see cref="SystemOrder.Engine"/> and a flush system at the end of <see cref="Phase.PostUpdate"/>
 /// (<see cref="SystemOrder.Final"/>). Headless. A dedicated server is <see cref="HeadlessRunner"/> + this plugin.
@@ -60,7 +60,7 @@ public sealed class NetServerPlugin : IPlugin
 }
 
 /// <summary>
-/// Makes the app a network client (D-023): adds the <see cref="NetClient"/>, <see cref="NetEndpoint"/> and
+/// Makes the app a network client: adds the <see cref="NetClient"/>, <see cref="NetEndpoint"/> and
 /// <see cref="NetEvents"/> resources, a receive system in <see cref="Phase.First"/> at
 /// <see cref="SystemOrder.Engine"/> and a flush system at the end of <see cref="Phase.PostUpdate"/>
 /// (<see cref="SystemOrder.Final"/>). Headless; works in tools and bots as well as rendered clients.

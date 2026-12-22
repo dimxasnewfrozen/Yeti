@@ -36,7 +36,7 @@ var actions = app.Resources.Get<InputActions>();
 actions.Button(UiPlugin.Submit).Bind(Key.Enter).Bind(Key.KeypadEnter).Bind(GamepadButton.RightFaceDown);
 var pause = actions.Button("pause").Bind(Key.Escape).Bind(GamepadButton.MiddleRight);
 
-app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720 }, args))) // --window WxH, --backend raylib|sdl3
+app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720 }, args))) // --window WxH, --backend vulkan|sdl3|raylib
 #if DEBUG
     .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
     .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
@@ -72,7 +72,7 @@ app.OnStartup(a =>
     art.Sheet = sheet;
     art.Idle = clips.Add(sheet, first: 0, count: 2, fps: 2);
     art.Run = clips.Add(sheet, first: 2, count: 4, fps: 12);
-    // M16 frame events: the run cycle's two contact frames are footsteps (GameAudio plays a soft step on each).
+    // Frame events: the run cycle's two contact frames are footsteps (GameAudio plays a soft step on each).
     clips.AddEvent(art.Run, 0, "footstep");
     clips.AddEvent(art.Run, 2, "footstep");
     art.Jump = clips.Add(sheet, first: 6, count: 1, fps: 1);

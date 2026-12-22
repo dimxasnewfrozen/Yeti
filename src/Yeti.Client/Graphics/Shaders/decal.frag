@@ -5,7 +5,7 @@
 // The surface normal comes from the depth's slope, bent by an optional normal map.
 #include "yeti_lighting.glsl"
 
-#ifndef YETI_V2 // M23b B5b: the engine's v2 program reads these from its draw record (LitInterface2.Decal)
+#ifndef YETI_V2 // the engine's v2 program reads these from its draw record (LitInterface2.Decal)
 uniform sampler2D texture0;   // the image (unit 0)
 uniform sampler2D normalMap;  // unit 1
 uniform sampler2D depthCopy;  // unit 2: the scene depth, copied to its lower-left corner
@@ -21,7 +21,7 @@ uniform vec4 viewportPx;      // the camera's GL viewport in framebuffer pixels:
 #endif
 
 #ifdef YETI_V2
-// M23b B5b: the v2 program declares what the v1 toolchain injects: zero G-buffer-lite outputs, which the decal's blending
+// The v2 program declares what the v1 toolchain injects: zero G-buffer-lite outputs, which the decal's blending
 // leaves as they are (zero alpha), in camera passes with motion-vector and surface targets.
 layout(location = 0) out vec4 finalColor;
 #ifdef YETI_GBUFFER

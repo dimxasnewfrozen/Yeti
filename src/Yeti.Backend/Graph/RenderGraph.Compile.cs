@@ -125,7 +125,7 @@ internal sealed partial class RenderGraph
                     Error(GraphRule.WriteToReadOnly, p.Name, $"'{NameOf(use.Resource)}' is imported read-only.");
                 if (use.Usage == GraphUsage.ShadingRateAttachment)
                 {
-                    // M23b B4: one R8Uint image per pass, on a device with VRS.
+                    // One R8Uint image per pass, on a device with VRS.
                     if (!_caps.Has(GpuFeatures2.VariableRateShading))
                         Error(GraphRule.UnsupportedOnTier, p.Name, $"the shading-rate attachment '{NameOf(use.Resource)}': the device has no variable-rate shading (GpuFeatures2.VariableRateShading).");
                     if (++rateUses > 1) Error(GraphRule.InvalidDeclaration, p.Name, "more than one shading-rate attachment.");
@@ -167,7 +167,7 @@ internal sealed partial class RenderGraph
     private static bool IsBufferUsage(GraphUsage usage) => usage is GraphUsage.Vertex or GraphUsage.Index or GraphUsage.Indirect or GraphUsage.Uniform
         || IsAccelerationStructureUsage(usage);
 
-    /// <summary>Whether <paramref name="usage"/> is one of M23b B1's acceleration-structure usages (buffers, compute passes; reads in render passes too).</summary>
+    /// <summary>Whether <paramref name="usage"/> is one of the acceleration-structure usages (buffers, compute passes; reads in render passes too).</summary>
     internal static bool IsAccelerationStructureUsage(GraphUsage usage) =>
         usage is GraphUsage.AccelerationStructureInput or GraphUsage.AccelerationStructureWrite or GraphUsage.AccelerationStructureRead;
 
@@ -175,9 +175,9 @@ internal sealed partial class RenderGraph
     {
         GraphUsage.ColorAttachment or GraphUsage.DepthAttachment => kind is GraphPassKind.Render or GraphPassKind.Clear,
         GraphUsage.DepthRead or GraphUsage.Resolve or GraphUsage.Vertex or GraphUsage.Index or GraphUsage.ShadingRateAttachment => kind == GraphPassKind.Render,
-        GraphUsage.Indirect => kind is GraphPassKind.Render or GraphPassKind.Compute, // draw or dispatch arguments (M23 A6: recorded DispatchIndirect)
+        GraphUsage.Indirect => kind is GraphPassKind.Render or GraphPassKind.Compute, // draw or dispatch arguments (recorded DispatchIndirect)
         GraphUsage.StorageWrite => kind == GraphPassKind.Compute,
-        // M23b B1: builds run outside render passes (compute passes); ray queries trace in either.
+        // Builds run outside render passes (compute passes); ray queries trace in either.
         GraphUsage.AccelerationStructureInput or GraphUsage.AccelerationStructureWrite => kind == GraphPassKind.Compute,
         GraphUsage.CopySource or GraphUsage.CopyDestination => kind == GraphPassKind.Copy,
         GraphUsage.IslandRead or GraphUsage.IslandWrite => kind == GraphPassKind.Island,
@@ -189,7 +189,7 @@ internal sealed partial class RenderGraph
     {
         depthSampled = (a == GraphUsage.DepthRead && b == GraphUsage.Sampled) || (b == GraphUsage.DepthRead && a == GraphUsage.Sampled);
         if (depthSampled) return false;
-        if (a == GraphUsage.ShadingRateAttachment || b == GraphUsage.ShadingRateAttachment) return true; // M23b B4: its own layout, nothing else in the pass
+        if (a == GraphUsage.ShadingRateAttachment || b == GraphUsage.ShadingRateAttachment) return true; // its own layout, nothing else in the pass
         if (a is GraphUsage.StorageWrite && b is GraphUsage.StorageRead or GraphUsage.StorageWrite) return false; // read-write storage
         if (b is GraphUsage.StorageWrite && a is GraphUsage.StorageRead) return false;
         var aw = GraphLayouts.Writes(a);
@@ -365,7 +365,7 @@ internal sealed partial class RenderGraph
                 var desc = r.IsBuffer ? default : r.TextureDesc with { Usage = r.TextureDesc.Usage | r.TextureUsage, Name = null };
                 var bufferDesc = r.IsBuffer ? new BufferDesc(r.BufferDesc.Size, r.BufferUsage) : default;
                 if (!r.IsBuffer && desc.Usage == TextureUsage.None) desc = desc with { Usage = TextureUsage.Sampled };
-                // v1's write-once rule (D-073) forbids a copy into a texture something touched earlier in the frame, so on the
+                // v1's write-once rule forbids a copy into a texture something touched earlier in the frame, so on the
                 // portable tier a transient a copy writes first gets a texture of its own this frame.
                 var fresh = _caps.Tier == GpuTier.Portable && _uses[u].Usage == GraphUsage.CopyDestination;
                 var slotIndex = -1;
@@ -424,7 +424,7 @@ internal sealed partial class RenderGraph
                 }
         }
         if (_caps.Tier != GpuTier.Portable) return;
-        // SDL_gpu orders a buffer's write before one later kind of use in graphics (D-076 S1).
+        // SDL_gpu orders a buffer's write before one later kind of use in graphics.
         for (var ri = 0; ri < _resources.Count; ri++)
         {
             if (!_resources[ri].IsBuffer || _resources[ri].First < 0) continue;

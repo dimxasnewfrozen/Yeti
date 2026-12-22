@@ -31,6 +31,12 @@ Writes `dist/YetiGame-<version>-<rid>/` (a self-contained client, no .NET instal
 `Yeti.Build` package does the work; every setting is in
 [docs/PUBLISHING.md](https://github.com/dimxasnewfrozen/Yeti/blob/main/docs/PUBLISHING.md).
 
+## Learn more
+- [How-to guides](https://dimxasnewfrozen.github.io/Yeti/guides/how-to/index.html): a character, enemies, menus, saving, a
+  forest, multiplayer, with the full code.
+- [All guides](https://dimxasnewfrozen.github.io/Yeti/guides/index.html) and the
+  [API reference](https://dimxasnewfrozen.github.io/Yeti/api/index.html).
+
 ## Engine packages
 `Directory.Build.props` sets the Yeti package version (`YetiVersion`, also used for `Yeti.Build`). To work against a
 Yeti checkout instead, set `YetiSource` to its `src` folder; every `<YetiReference>` then becomes a project reference,

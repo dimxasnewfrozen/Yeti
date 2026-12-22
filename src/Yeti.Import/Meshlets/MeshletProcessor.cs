@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Yeti.Import.Meshlets;
 
 /// <summary>
-/// The import processor that adds the meshlet stream to GLB models (D-077 A7): <c>tree.glb</c> becomes
+/// The import processor that adds the meshlet stream to GLB models: <c>tree.glb</c> becomes
 /// <c>tree.glb.glb</c>, the same model plus the <c>YETI_meshlets</c> extension (<see cref="GlbMeshlets"/>), which the
 /// native Vulkan backend draws with mesh shaders or GPU-culled indirect draws. Every other backend ignores the extension.
 /// Register it with <c>pipeline.Add(new MeshletProcessor())</c>; <c>yeti-import</c> does unless given <c>--no-meshlets</c>.
@@ -12,7 +12,7 @@ namespace Yeti.Import.Meshlets;
 /// meshoptimizer v1.3 (MIT) builds the meshlets through Yeti's native wrapper (<c>yeti_meshopt</c>), at import time only.
 /// A model whose primitives are all smaller than <see cref="MeshletOptions.MinTriangles"/>, or whose buffer is external,
 /// ships as it is. Models without the stream still load everywhere; on the native full tier the renderer builds simpler
-/// meshlets for them at load (D-077 A7 addendum).
+/// meshlets for them at load.
 /// </remarks>
 public sealed class MeshletProcessor : IAssetProcessor
 {

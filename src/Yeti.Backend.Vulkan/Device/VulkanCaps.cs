@@ -4,7 +4,7 @@ using System.Text;
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// The native backend's baseline (D-077 defaults; design D7): what a device must have for the native backend to run on
+/// The native backend's baseline (docs/design/native-vulkan.md D7): what a device must have for the native backend to run on
 /// it at all. Below it the backend reports the device unsupported, and the app falls back to SDL3.
 /// </summary>
 internal static class VulkanBaseline
@@ -76,7 +76,7 @@ internal enum NativeCaps
     /// <summary><c>VK_EXT_memory_budget</c>, through VMA's budget queries.</summary>
     MemoryBudget = 1 << 8,
 
-    /// <summary><c>drawIndirectFirstInstance</c> (M23b B5a).</summary>
+    /// <summary><c>drawIndirectFirstInstance</c>.</summary>
     IndirectFirstInstance = 1 << 9,
 }
 
@@ -95,11 +95,11 @@ internal enum NativeCaps
 /// <param name="MaxMeshOutputPrimitives">Per mesh workgroup (0 without mesh shaders).</param>
 /// <param name="RayTracingHandleSize">The shader group handle size (0 without RT pipelines).</param>
 /// <param name="ShadingRateTexelSize">
-/// The shading-rate attachment texel edge the device uses (M23b B4: 16 clamped to the device's range; 0 without VRS).
+/// The shading-rate attachment texel edge the device uses (16 clamped to the device's range; 0 without VRS).
 /// </param>
 /// <param name="DeviceLocalBytes">The largest device-local heap.</param>
-/// <param name="ShadingRates">The fragment sizes supported at one sample (M23b B4).</param>
-/// <param name="ShadingRateMinMax">MIN and MAX shading-rate combiners (M23b B4).</param>
+/// <param name="ShadingRates">The fragment sizes supported at one sample.</param>
+/// <param name="ShadingRateMinMax">MIN and MAX shading-rate combiners.</param>
 internal readonly record struct VulkanCaps(
     NativeCaps Flags, int MaxTextureSize, int MaxMsaa, float TimestampPeriod, int TimestampValidBits, int MaxPushConstantBytes,
     int MaxBindlessTextures, int MaxMeshOutputVertices, int MaxMeshOutputPrimitives, int RayTracingHandleSize, int ShadingRateTexelSize,
@@ -136,7 +136,7 @@ internal readonly record struct VulkanCaps(
     }
 
     /// <summary>
-    /// M23b B4: the shading-rate texel edge to use with a device's range [<paramref name="minimum"/>, <paramref name="maximum"/>]
+    /// The shading-rate texel edge to use with a device's range [<paramref name="minimum"/>, <paramref name="maximum"/>]
     /// (minimum 0: unknown, the maximum alone): 16, clamped to the range, as a power of two; 0 when the range is below 8 (the
     /// rate kernel's workgroup covers 8×8 pixels at least).
     /// </summary>
@@ -149,7 +149,7 @@ internal readonly record struct VulkanCaps(
     }
 
     /// <summary>
-    /// Descriptor indexing at the design D4 level (the bindless heap, M23 A5): the <c>descriptorIndexing</c> umbrella
+    /// Descriptor indexing at the design D4 level (the bindless heap): the <c>descriptorIndexing</c> umbrella
     /// feature the device enables, runtime arrays, partially bound,
     /// update-after-bind for sampled images (and samplers), storage images and storage buffers, updates of unused
     /// descriptors while earlier frames are pending, and non-uniform indexing of sampled images, storage images and

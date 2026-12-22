@@ -3,7 +3,7 @@ using static Yeti.Dialogue.Tests.Kit;
 
 namespace Yeti.Dialogue.Tests;
 
-/// <summary>M18 review: events raised late in a frame reach readers, and parameters survive a growing buffer.</summary>
+/// <summary>Events raised late in a frame reach readers, and parameters survive a growing buffer.</summary>
 public class EventReadingTests
 {
     private static DialogueAsset Lines() => Asset(

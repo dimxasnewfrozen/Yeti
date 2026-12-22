@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 namespace Yeti.Import.Meshlets;
 
 /// <summary>
-/// Limits of the meshlets <see cref="MeshletProcessor"/> builds (D-077 A7). The defaults suit every mesh-shader GPU
+/// Limits of the meshlets <see cref="MeshletProcessor"/> builds. The defaults suit every mesh-shader GPU
 /// (NVIDIA's recommended 64 vertices and 124 triangles; AMD, Intel and lavapipe allow 256 of each).
 /// </summary>
 public sealed record MeshletOptions
@@ -53,9 +53,6 @@ internal struct MeshletRecord
     public uint TriangleOffset;
     public uint VertexCount;
     public uint TriangleCount;
-
-    /// <summary>The record's size in bytes.</summary>
-    public const int Size = 48;
 }
 
 /// <summary>
@@ -69,7 +66,7 @@ internal sealed record MeshletSet(MeshletRecord[] Meshlets, uint[] Vertices, uin
 }
 
 /// <summary>
-/// Builds meshlets with meshoptimizer v1.3 (D-077 A7): the triangles are reordered for the vertex cache
+/// Builds meshlets with meshoptimizer v1.3: the triangles are reordered for the vertex cache
 /// (<c>meshopt_optimizeVertexCache</c>), split into meshlets (<c>meshopt_buildMeshlets</c>, then
 /// <c>meshopt_optimizeMeshlet</c> on each), and each gets its bounds (<c>meshopt_computeMeshletBounds</c>). The mesh's
 /// vertex order is kept (meshlets index the vertex buffer the classic path draws), so vertex-fetch locality comes from

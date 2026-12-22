@@ -10,18 +10,18 @@ using Yeti.Transforms;
 namespace Yeti.Editor;
 
 /// <summary>
-/// Copy, cut and paste of the selection's subtrees as scene JSON on the system clipboard (D-029), through the scene
+/// Copy, cut and paste of the selection's subtrees as scene JSON on the system clipboard, through the scene
 /// writer and reader, so copies work between scenes and editor sessions.
 /// </summary>
 /// <remarks>
 /// A copied child is written at its world placement, because it pastes as a root. Paste puts the copies at their
 /// original positions offset by one grid step, or with their centre at a given point (Ctrl+Shift+V: the cursor); it is
 /// one undo step and selects the result. Text that isn't a scene is ignored (and logged), as is text over
-/// <see cref="MaxTextBytes"/> or a scene over <see cref="MaxEntities"/>. The editor keeps one reference to each distinct
-/// asset a paste named, so the instances' assets stay loaded (D-022) without holding every pasted scene. A pasted
+/// <see cref="MaxTextBytes"/> or a scene over <see cref="MaxEntities"/>. The editor keeps one reference to each
+/// distinct asset a paste named, so the instances' assets stay loaded without holding every pasted scene. A pasted
 /// <see cref="SceneSettings"/> is dropped (the scene's own settings stay in effect; edit them in the Scene Settings
-/// panel). Pasted entities are marked <see cref="Authored"/> with fresh ids (D-044). Paste is off in a networked app. If the system clipboard can't be read at all (another process holds it
-/// open), the editor's own last copy is pasted.
+/// panel). Pasted entities are marked <see cref="Authored"/> with fresh ids. Paste is off in a networked app. If the
+/// system clipboard can't be read at all (another process holds it open), the editor's own last copy is pasted.
 /// </remarks>
 internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo, EntityLabels labels, GridSettings grid, ILogger log)
 {

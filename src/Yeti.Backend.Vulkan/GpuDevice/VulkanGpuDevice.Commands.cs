@@ -18,7 +18,6 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     private readonly VkAttachmentStoreOp[] _passStore = new VkAttachmentStoreOp[4];
     private readonly VkClearValue[] _passClear = new VkClearValue[4];
     private NativeTexture? _passDepth;
-    private bool _passOnWindow; // the pass draws on the back buffer (a v1 window pass, or a graph pass on it: A6b)
     private VkAttachmentLoadOp _depthLoad;
     private VkAttachmentStoreOp _depthStore;
     private float _depthClear;
@@ -104,7 +103,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     public BufferSlice Transient(int bytes, BufferUsage usage, out Span<byte> data)
     {
         if (!_inFrame) throw new InvalidOperationException("Transient outside a frame.");
-        // A uniform slice (M23b B0a: draw records) starts on the uniform alignment, with the uniform set's range after it.
+        // A uniform slice (draw records) starts on the uniform alignment, with the uniform set's range after it.
         var (chunk, offset) = (usage & BufferUsage.Uniform) != 0
             ? RingAllocate(bytes, _uniformAlignment, bytes + UniformRange, out data)
             : RingAllocate(bytes, 16, 0, out data);
@@ -123,7 +122,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         Array.Clear(_passColor);
         Array.Clear(_passResolve);
         _passDepth = null;
-        _passRates = null; // M23b B4: a v1 render pass ignores RenderPassDesc.ShadingRate (graph passes take it)
+        _passRates = null; // a v1 render pass ignores RenderPassDesc.ShadingRate (graph passes take it)
         (_rate, _rateCombiner) = (ShadingRate.Rate1x1, ShadingRateCombiner.Max);
         _passWindow = pass.IsSwapchain;
         if (_passWindow)
@@ -156,13 +155,12 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         }
         _inPass = true;
         _begun = false;
-        _passOnWindow = _passWindow;
         _viewport = new RectI(0, 0, _passWidth, _passHeight);
         (_minDepth, _maxDepth) = (0, 1);
         _scissor = null;
         _pipeline = null;
         ForgetBindings();
-        ResetV2(); // M23 A6c: v2 draws in a v1 render pass (a frame drawn straight) start with zero push constants
+        ResetV2(); // v2 draws in a v1 render pass (a frame drawn straight) start with zero push constants
     }
 
     private void SetColor(int i, NativeTexture texture, in ColorAttachment c, NativeTexture? resolve)
@@ -179,7 +177,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         _passDepth = texture;
         _depthLoad = NativeFormats.Load(d.Load);
         _depthStore = d.Store == StoreOp.DontCare ? VkAttachmentStoreOp.DontCare : VkAttachmentStoreOp.Store;
-        _depthClear = Conventions.StoredDepth(d.ClearDepth); // v1's standard depth, stored reversed (A6b)
+        _depthClear = Conventions.StoredDepth(d.ClearDepth); // v1's standard depth, stored reversed
     }
 
     /// <summary>Begins the pass on the GPU: the attachments' barriers, <c>vkCmdBeginRendering</c>, the viewport and scissor.</summary>
@@ -234,7 +232,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         };
         _api.vkCmdBeginRendering(_cmd, &rendering);
         _begun = true;
-        ApplyShadingRate(); // M23b B4: a v1 render pass has no shading-rate image; the draws' own rates still apply
+        ApplyShadingRate(); // a v1 render pass has no shading-rate image; the draws' own rates still apply
         if (_passWindow) _windowResolved = false;
         ApplyViewport();
         ApplyScissor();
@@ -287,10 +285,10 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     }
 
     /// <summary>
-    /// The viewport, upright (v2 programs' clip space is Y-down, D-077 A4). In a v2 graph pass they write the full tier's
-    /// depth themselves; in a pass with v1's conventions (a v1 render pass, or the frame recorder's v1-convention passes,
-    /// M23 A6c) the depth range is inverted, so the standard depth they write there is stored reversed, as v1 code in the
-    /// same frame expects (the finite-far mapping, D-077 A6b decision 1).
+    /// The viewport, upright (v2 programs' clip space is Y-down). In a v2 graph pass they write the full tier's
+    /// depth themselves; in a pass with v1's conventions (a v1 render pass, or the frame recorder's v1-convention passes)
+    /// the depth range is inverted, so the standard depth they write there is stored reversed, as v1 code in the
+    /// same frame expects (the finite-far mapping).
     /// </summary>
     private void ApplyViewport()
     {
@@ -310,7 +308,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     /// <remarks>
     /// Before anything was drawn, a clear of the whole target becomes the pass's load operation; otherwise
     /// <c>vkCmdClearAttachments</c> clears the rectangle (clipped to the target) with the exact values: colour target 0 to
-    /// <paramref name="color"/>, the others (M22 S4's G-buffer) to zero.
+    /// <paramref name="color"/>, the others (the G-buffer) to zero.
     /// </remarks>
     public void ClearRect(in RectI rect, Color? color, float? depth)
     {
@@ -318,7 +316,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         var clearColor = color.HasValue && _passColors > 0;
         var clearDepth = depth.HasValue && _passDepth != null;
         if (!clearColor && !clearDepth) return;
-        // A v1 pass's depth values are v1's standard depth, stored reversed (A6b); a v2 pass's are already the full tier's.
+        // A v1 pass's depth values are v1's standard depth, stored reversed; a v2 pass's are already the full tier's.
         if (clearDepth && !_upright) depth = Conventions.StoredDepth(depth!.Value);
         if (!_begun && rect.X <= 0 && rect.Y <= 0 && rect.X + rect.Width >= _passWidth && rect.Y + rect.Height >= _passHeight)
         {
@@ -380,7 +378,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
 
     /// <inheritdoc />
     /// <remarks>
-    /// Checked, then ignored (M23b B5c part 2): v2 programs read their textures through the bindless heap, by the indices
+    /// Checked, then ignored: v2 programs read their textures through the bindless heap, by the indices
     /// their records and push constants carry; texture units fed only the v1 programs' descriptor sets.
     /// </remarks>
     public void BindTextures(ReadOnlySpan<TextureBinding> textures)
@@ -391,7 +389,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
 
     /// <inheritdoc />
     /// <remarks>
-    /// Ignored (M23b B5c part 2): only v1 programs read a uniform block, and they don't draw natively; the engine's twins
+    /// Ignored: only v1 programs read a uniform block, and they don't draw natively; the engine's twins
     /// copy their records from the program's own CPU block.
     /// </remarks>
     public void PushUniforms(UniformBlock block)
@@ -418,7 +416,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     /// Records what the draw needs that the command buffer doesn't have yet: the pass, the pipeline, vertex streams
     /// (per-instance ones offset by <paramref name="firstInstance"/> × stride, with first instance 0, so
     /// <c>gl_InstanceID</c> matches GL as on SDL3), the defaults stream, the index buffer, and v2's heap, frame
-    /// constants and push constants. False, with nothing recorded, for a v1 program's pipeline (M23b B5c part 2: no v1
+    /// constants and push constants. False, with nothing recorded, for a v1 program's pipeline (no v1
     /// drawing path; reported once per program).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -439,7 +437,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
             _api.vkCmdBindPipeline(_cmd, VkPipelineBindPoint.Graphics, native);
             _pipelineBound = native;
         }
-        var streams = program.MeshProgram ? VertexLayout.Empty.Streams : pipeline.Desc.Layout.Streams; // M23 A7: mesh programs have no vertex input
+        var streams = program.MeshProgram ? VertexLayout.Empty.Streams : pipeline.Desc.Layout.Streams; // mesh programs have no vertex input
         for (var s = 0; s < streams.Count; s++)
         {
             var (buffer, offset) = _vertexWanted[s];
@@ -470,14 +468,14 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
                 _indexBound = _indexWanted;
             }
         }
-        BindV2(VkPipelineBindPoint.Graphics); // M23 A5: the heap, the frame constants and the push constants
+        BindV2(VkPipelineBindPoint.Graphics); // the heap, the frame constants and the push constants
         return true;
     }
 
     // ------------------------------------------------------------------ storage, indirect draws, compute
 
     /// <inheritdoc />
-    /// <remarks>Checked, then ignored (M23b B5c part 2): v2 programs read storage through the heap; storage slots fed only v1 programs' descriptor sets.</remarks>
+    /// <remarks>Checked, then ignored: v2 programs read storage through the heap; storage slots fed only v1 programs' descriptor sets.</remarks>
     public void BindStorage(ReadOnlySpan<StorageBinding> storage)
     {
         if (!_inPass && !_inCompute) throw new InvalidOperationException("BindStorage outside a render or compute pass.");
@@ -582,7 +580,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         CloseCompute();
     }
 
-    /// <summary>Closes the compute pass (no barrier but its acceleration-structure work's, M23b B1).</summary>
+    /// <summary>Closes the compute pass (no barrier but its acceleration-structure work's).</summary>
     private void CloseCompute()
     {
         FinishStructureWork();
@@ -618,7 +616,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     /// <summary>
     /// Records what the dispatch needs: a barrier after the pass's previous dispatch when they depend on each other, the
     /// pipeline, and v2's heap, frame constants and push constants. False, with nothing recorded, for a v1 compute
-    /// shader's pipeline (M23b B5c part 2: no v1 dispatch path; reported once per shader).
+    /// shader's pipeline (no v1 dispatch path; reported once per shader).
     /// </summary>
     private bool PrepareDispatch(string what)
     {

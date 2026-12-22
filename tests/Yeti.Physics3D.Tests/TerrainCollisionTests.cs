@@ -6,7 +6,7 @@ using static Yeti.Physics3D.Tests.Kit3D;
 
 namespace Yeti.Physics3D.Tests;
 
-/// <summary>M18: terrain collision (static mesh chunks from the heightmap), rebuilds after edits, controllers on slopes.</summary>
+/// <summary>Terrain collision (static mesh chunks from the heightmap), rebuilds after edits, controllers on slopes.</summary>
 public class TerrainCollisionTests
 {
     /// <summary>A 64 m flat terrain (65 x 65 samples, 16-cell chunks: 4 x 4 chunks) with its corner at the origin, shaped by <paramref name="shape"/>.</summary>

@@ -5,7 +5,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M21 CT2: the KTX2 reader against hand-written files that follow the product spec (docs/design/shipping-essentials.md
+/// The KTX2 reader against hand-written files that follow the product spec (docs/design/shipping-essentials.md
 /// 3.3), malformed files (each rejected with <see cref="InvalidDataException"/>, never an out-of-range read or a huge
 /// allocation), and the texture loader's choice between uploading blocks and decoding them on the CPU.
 /// </summary>
@@ -62,7 +62,6 @@ public class Ktx2Tests
         Assert.Equal([128, 32, 16, 16, 16], header.Levels.Select(l => l.Length));
         Assert.True(header.Levels[4].Offset < header.Levels[0].Offset); // smallest first
         Assert.Equal((byte)2, header.LevelData(file, 2)[0]);
-        Assert.Equal(16 * 3, header.BytesFrom(2));
         using var stream = new MemoryStream(file);
         Assert.Equal(header.LevelData(file, 1).ToArray(), header.ReadLevel(stream, 1));
     }

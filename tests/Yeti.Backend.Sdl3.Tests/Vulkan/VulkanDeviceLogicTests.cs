@@ -4,8 +4,8 @@ using Yeti.Backend.Vulkan;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23 A3 (D-077; docs/design/native-vulkan.md D6): the native device's decisions, without a GPU: the frame ring, the
-/// resting-layout barriers, the viewports and depth conventions v2 programs draw with (M23b B5c part 2: the v1 shim's
+/// docs/design/native-vulkan.md D6: the native device's decisions, without a GPU: the frame ring, the
+/// resting-layout barriers, the viewports and depth conventions v2 programs draw with (the v1 shim's
 /// descriptor layouts and flipped viewports are gone), the formats and the pipeline cache header.
 /// </summary>
 public class VulkanDeviceLogicTests
@@ -110,7 +110,7 @@ public class VulkanDeviceLogicTests
     [Fact]
     public void V2_viewports_are_upright_and_rectangles_clip_to_the_target()
     {
-        // D-077 A4: v2 passes are Y-down, so the rectangle passes straight through.
+        // V2 passes are Y-down, so the rectangle passes straight through.
         var v = NativeFormats.UprightViewport(new RectI(10, 20, 300, 200), 0.25f, 1f);
         Assert.Equal((10f, 20f, 300f, 200f, 0.25f, 1f), (v.x, v.y, v.width, v.height, v.minDepth, v.maxDepth));
 
@@ -123,8 +123,8 @@ public class VulkanDeviceLogicTests
     [Fact]
     public void V2_programs_in_v1_convention_passes_store_standard_depth_reverse_z()
     {
-        // M23 A6c: an upright viewport with the depth range inverted, so the standard depth v1 code expects is stored
-        // reversed (the finite-far mapping, D-077 A6b decision 1); v2 passes' programs compare in the full tier's terms.
+        // An upright viewport with the depth range inverted, so the standard depth v1 code expects is stored
+        // reversed (the finite-far mapping); v2 passes' programs compare in the full tier's terms.
         var v = NativeFormats.ReverseZViewport(new RectI(10, 20, 300, 200), 0f, 1f);
         Assert.Equal((10f, 20f, 300f, 200f, 1f, 0f), (v.x, v.y, v.width, v.height, v.minDepth, v.maxDepth));
         var partial = NativeFormats.ReverseZViewport(new RectI(0, 0, 8, 8), 0.25f, 0.75f);
@@ -205,7 +205,7 @@ public class VulkanDeviceLogicTests
         var indirect = VulkanGpuDevice.BufferUsageOf(BufferUsage.Storage | BufferUsage.Indirect);
         Assert.True((indirect & (VkBufferUsageFlags.StorageBuffer | VkBufferUsageFlags.IndirectBuffer)) == (VkBufferUsageFlags.StorageBuffer | VkBufferUsageFlags.IndirectBuffer));
         Assert.True((indirect & VkBufferUsageFlags.VertexBuffer) == 0);
-        Assert.True((indirect & VkBufferUsageFlags.ShaderDeviceAddress) != 0); // M23 A5: storage buffers have GPU addresses
+        Assert.True((indirect & VkBufferUsageFlags.ShaderDeviceAddress) != 0); // storage buffers have GPU addresses
         Assert.True((VulkanGpuDevice.BufferUsageOf(BufferUsage.Vertex) & VkBufferUsageFlags.ShaderDeviceAddress) == 0);
         Assert.True((VulkanGpuDevice.BufferUsageOf(BufferUsage.Vertex) & VkBufferUsageFlags.IndexBuffer) != 0); // a plain buffer is vertices and indices
     }

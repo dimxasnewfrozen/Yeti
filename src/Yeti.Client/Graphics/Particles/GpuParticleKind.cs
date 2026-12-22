@@ -3,13 +3,14 @@ using System.Numerics;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Simulates and draws the GPU particle emitters (M22 S6, <see cref="GpuParticles"/>): the simulation is recorded once
+/// Simulates and draws the GPU particle emitters (<see cref="GpuParticles"/>): the simulation is recorded once
 /// per frame when the 3D renderables are gathered (outside any pass), the alpha sort once per camera before its passes
 /// (<see cref="PrepareView"/>), and each emitter draws as an item of the transparent pass, like
 /// <see cref="ParticleKind3D"/>'s billboards: depth-tested, not writing depth, lit and fogged the same way.
 /// </summary>
 internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableKind3D<GpuParticleKind3D.Item>
 {
+    /// <summary>A GPU-simulated emitter to draw.</summary>
     internal struct Item
     {
         public ParticlePool Pool;
@@ -43,13 +44,7 @@ internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableK
         foreach (var pool in _particles.Pools)
         {
             if (pool.GpuSlot < 0 || pool.Count == 0) continue;
-            var center = (pool.Min + pool.Max) * 0.5f;
-            var radius = (pool.Max - pool.Min).Length() * 0.5f;
-            if (pool.Config.Space == ParticleSpace.Local)
-            {
-                radius *= RenderQueue3D.MaxScale(pool.Matrix);
-                center = Vector3.Transform(center, pool.Matrix);
-            }
+            var (center, radius) = pool.WorldSphere();
             var payload = AddPayload(new Item { Pool = pool });
             queue.Add(Id, payload, pool.Order.Layer, 0, transparent: true, center, radius);
         }
@@ -66,7 +61,7 @@ internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableK
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
-        // M23b B4: particles shade at their own rate (VariableRateShading.ParticleRate; nothing unless the camera runs VRS).
+        // Particles shade at their own rate (VariableRateShading.ParticleRate; nothing unless the camera runs VRS).
         var draws = _shader.MeshDraw;
         draws.SetDrawShadingRate(draws.ParticleShadingRate);
         try
@@ -108,7 +103,7 @@ internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableK
         var result = new GpuParticles.DrawLighting
         {
             Lit = (mode & ParticleLighting.Lit) != 0,
-            // M22 S8: the camera's volumetric fog (read in the shader), else the distance fog.
+            // The camera's volumetric fog (read in the shader), else the distance fog.
             Fogged = (mode & ParticleLighting.Fog) != 0 && (_lighting.Fog.HasValue || Lights is { ViewFogged: true }),
         };
         if (result.Fogged && _lighting.Fog.HasValue)
@@ -122,13 +117,7 @@ internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableK
         result.Ambient = LitShader.ToVector(_lighting.Ambient.Color, _lighting.Ambient.Intensity);
         var max = Math.Min(_particles.MaxLightsPerEmitter, GpuParticleSettings.MaxLightsPerEmitter);
         if (Lights == null || max <= 0) return result;
-        var center = (pool.Min + pool.Max) * 0.5f;
-        var radius = (pool.Max - pool.Min).Length() * 0.5f;
-        if (pool.Config.Space == ParticleSpace.Local)
-        {
-            radius *= RenderQueue3D.MaxScale(pool.Matrix);
-            center = Vector3.Transform(center, pool.Matrix);
-        }
+        var (center, radius) = pool.WorldSphere();
         points = ParticleShading.Select(Lights.GatheredPointLights, center, radius, _points.AsSpan(0, max), _scores);
         spots = ParticleShading.Select(Lights.GatheredSpotLights, center, radius, _spots.AsSpan(0, max), _scores);
         return result;

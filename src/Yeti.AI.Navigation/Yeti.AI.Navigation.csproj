@@ -4,7 +4,7 @@
     <Description>Optional bridge between Yeti.AI and Yeti.Navigation: an IMover that drives NavAgent, so the AI MoveTo action walks navmesh and grid agents. Headless; runs on servers.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Neither package knows the other (as Yeti.Navigation.Physics3D, D-060); games that want both add this bridge. Public APIs only. -->
+    <!-- Neither package knows the other (as Yeti.Navigation.Physics3D); games that want both add this bridge. Public APIs only. -->
     <ProjectReference Include="../Yeti.AI/Yeti.AI.csproj" />
     <ProjectReference Include="../Yeti.Navigation/Yeti.Navigation.csproj" />
   </ItemGroup>

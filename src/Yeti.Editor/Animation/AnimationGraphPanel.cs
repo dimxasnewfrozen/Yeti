@@ -19,20 +19,20 @@ internal sealed class AnimationGraphPanel : IEditorPanel
     public const string WindowTitle = "Animation Graph";
 
     private static readonly Vector2 NodeSize = new(150, 38);
-    private static readonly Color CanvasBack = new(30, 32, 38, 255);
-    private static readonly Color GridLine = new(44, 47, 55, 255);
-    private static readonly Color NodeFill = new(58, 64, 78, 255);
-    private static readonly Color NodeTree = new(52, 74, 84, 255);
-    private static readonly Color NodeBorder = new(110, 118, 135, 255);
-    private static readonly Color Selected = new(255, 196, 64, 255);
-    private static readonly Color Active = new(214, 120, 40, 255);
-    private static readonly Color Next = new(250, 220, 90, 255);
-    private static readonly Color AnyFill = new(70, 92, 140, 255);
-    private static readonly Color EntryFill = new(60, 120, 70, 255);
-    private static readonly Color Edge = new(170, 176, 190, 255);
-    private static readonly Color Text = new(235, 235, 240, 255);
-    private static readonly Color Dim = new(150, 150, 160, 255);
-    private static readonly Color Warn = new(255, 120, 100, 255);
+    private static Color CanvasBack => EditorTheme.Current.Graph.Back;
+    private static Color GridLine => EditorTheme.Current.Graph.Grid;
+    private static Color NodeFill => EditorTheme.Current.Graph.Node;
+    private static Color NodeTree => EditorTheme.Current.Graph.TreeNode;
+    private static Color NodeBorder => EditorTheme.Current.Graph.Border;
+    private static Color Selected => EditorTheme.Current.Graph.Selected;
+    private static Color Active => EditorTheme.Current.Graph.Active;
+    private static Color Next => EditorTheme.Current.Graph.Next;
+    private static Color AnyFill => EditorTheme.Current.Graph.AnyState;
+    private static Color EntryFill => EditorTheme.Current.Graph.Entry;
+    private static Color Edge => EditorTheme.Current.Graph.Edge;
+    private static Color Text => EditorTheme.Current.Graph.Text;
+    private static Color Dim => EditorTheme.Current.Graph.Dim;
+    private static Color Warn => EditorTheme.Current.Graph.Warning;
     private static readonly string[] MotionKinds = ["Clip", "Blend tree"];
 
     private readonly Dictionary<string, AnimationGraphDocument> _docs = new(StringComparer.OrdinalIgnoreCase);
@@ -53,6 +53,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
     private string? _error;
     private int _layer;
 
+    /// <summary>What is selected on the canvas.</summary>
     private enum Sel { None, State, Transition, Any, Entry, Tree }
     private Sel _sel;
     private string? _selState;
@@ -113,12 +114,6 @@ internal sealed class AnimationGraphPanel : IEditorPanel
 
     /// <summary>The open document (for the editor checks), or null.</summary>
     internal AnimationGraphDocument? Document => _doc;
-
-    /// <summary>The character the panel previews, or the null entity.</summary>
-    internal Entity Character => _entity;
-
-    /// <summary>The layer shown on the canvas.</summary>
-    internal int Layer { get => _layer; set => _layer = value; }
 
     /// <summary>Test support (editor checks): selects a state, a transition by index, a blend tree, or the Any State node.</summary>
     internal void SelectForCheck(string? state = null, int transition = -1, string? tree = null, bool any = false)
@@ -207,7 +202,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         _layer = Math.Clamp(_layer, 0, graph.Layers.Length - 1);
         RebuildCaches(graph);
 
-        _gui.BeginChild("##left", new Vector2(240, 0), border: true);
+        _gui.BeginChild("##left", new Vector2(270, 0), border: true);
         DrawLayers(graph);
         DrawTreeList(graph);
         DrawParameters();
@@ -654,7 +649,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
                 _gui.OpenPopup("canvas-menu");
             }
         }
-        DrawCanvasMenu(graph, layerKey, isLive);
+        DrawCanvasMenu(layerKey, isLive);
 
         _gui.CanvasText(new Vector2(6, size.Y - 20 * s), Dim,
             _linkFrom != null ? "Click a state to connect; right-click to cancel." : "Right-click: add states and transitions. Middle-drag: pan.");
@@ -751,7 +746,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         if (isState && isLive && _gui.IsItemHovered && _gui.IsMouseDoubleClicked()) _animators!.PlayState(_entity, key, _layer, 0.1f);
     }
 
-    private void DrawCanvasMenu(AnimationGraph graph, string layerKey, bool isLive)
+    private void DrawCanvasMenu(string layerKey, bool isLive)
     {
         if (!_gui.BeginPopup("canvas-menu")) return;
         var layer = _layer;
@@ -910,7 +905,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
                 DrawState(graph, layer, s);
                 break;
             case Sel.Transition when layer.Transitions is { } ts && (uint)_selTransition < (uint)ts.Length:
-                DrawTransition(graph, layer, _selTransition);
+                DrawTransition(layer, _selTransition);
                 break;
             case Sel.Any:
                 _gui.Label("Any State");
@@ -1035,7 +1030,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         return n == 0 ? t.ExitTime.HasValue ? "  (exit time)" : "" : n == 1 ? "  (" + t.Conditions![0].Parameter + ")" : $"  ({n} conditions)";
     }
 
-    private void DrawTransition(AnimationGraph graph, in AnimationLayer layer, int index)
+    private void DrawTransition(in AnimationLayer layer, int index)
     {
         var layerIndex = _layer;
         var t = layer.Transitions![index];

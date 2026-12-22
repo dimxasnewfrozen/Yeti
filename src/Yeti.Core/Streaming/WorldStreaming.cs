@@ -242,6 +242,7 @@ public readonly record struct StreamingEvent(StreamingEventKind Kind, StreamingC
 /// </remarks>
 public sealed class WorldStreamer
 {
+    /// <summary>A cell of the streamed world and its scene's state.</summary>
     private struct Cell
     {
         public StreamingChunk Chunk;
@@ -260,6 +261,7 @@ public sealed class WorldStreamer
     private readonly Dictionary<StreamingCell, int> _byCell = new();
     private readonly List<Entity> _roots = [];
     private Cell[] _cells = [];
+    private readonly Comparison<int> _loadOrder; // CompareLoadOrder, cached: sorting with it allocates nothing
     private int _cellCount;
     private int[] _order = [];
     private Vector3[] _sources = new Vector3[8];
@@ -285,6 +287,7 @@ public sealed class WorldStreamer
         _manager = manager;
         _assets = assets;
         _log = log ?? NullLogger.Instance;
+        _loadOrder = CompareLoadOrder;
     }
 
     /// <summary>The world being streamed, or null before <see cref="Use"/>.</summary>
@@ -526,7 +529,7 @@ public sealed class WorldStreamer
                 _order[count++] = i;
         }
         if (count == 0) return;
-        _order.AsSpan(0, count).Sort(new Better(_cells));
+        _order.AsSpan(0, count).Sort(_loadOrder);
 
         var started = 0;
         for (var k = 0; k < count && started < MaxLoadsPerFrame && PendingCount < MaxPendingLoads; k++)
@@ -536,7 +539,7 @@ public sealed class WorldStreamer
             {
                 // At the cap: evict the worst loaded cell that is out of load range, if this one is better.
                 var worst = Worst(load);
-                if (worst < 0 || unloads >= MaxUnloadsPerFrame || !new Better(_cells).IsBetter(i, worst)) break;
+                if (worst < 0 || unloads >= MaxUnloadsPerFrame || CompareLoadOrder(i, worst) >= 0) break;
                 UnloadCell(worst);
                 unloads++;
             }
@@ -549,12 +552,11 @@ public sealed class WorldStreamer
     private int Worst(float load)
     {
         var worst = -1;
-        var better = new Better(_cells);
         for (var i = 0; i < _cellCount; i++)
         {
             ref readonly var cell = ref _cells[i];
             if (cell.State != StreamingCellState.Loaded || cell.Distance <= load) continue;
-            if (worst < 0 || better.IsBetter(worst, i)) worst = i;
+            if (worst < 0 || CompareLoadOrder(worst, i) < 0) worst = i;
         }
         return worst;
     }
@@ -614,20 +616,15 @@ public sealed class WorldStreamer
 
     private void Raise(StreamingEvent e) => (_inUpdate ? _events : _nextEvents).Add(e);
 
-    /// <summary>Load order: higher priority, then nearer, then lower index (stable).</summary>
-    private readonly struct Better(Cell[] cells) : IComparer<int>
+    /// <summary>Load order of two cells: higher priority, then nearer, then lower index (stable). Negative when <paramref name="a"/> loads first.</summary>
+    private int CompareLoadOrder(int a, int b)
     {
-        public int Compare(int a, int b)
-        {
-            ref readonly var x = ref cells[a];
-            ref readonly var y = ref cells[b];
-            var c = y.Chunk.Priority.CompareTo(x.Chunk.Priority);
-            if (c != 0) return c;
-            c = x.Distance.CompareTo(y.Distance);
-            return c != 0 ? c : a.CompareTo(b);
-        }
-
-        public bool IsBetter(int a, int b) => Compare(a, b) < 0;
+        ref readonly var x = ref _cells[a];
+        ref readonly var y = ref _cells[b];
+        var c = y.Chunk.Priority.CompareTo(x.Chunk.Priority);
+        if (c != 0) return c;
+        c = x.Distance.CompareTo(y.Distance);
+        return c != 0 ? c : a.CompareTo(b);
     }
 }
 
@@ -663,6 +660,7 @@ public sealed class WorldStreamingPlugin : IPlugin
         app.AddSystem(Phase.First, new WorldStreamerSystem(streamer), SystemOrderInFirst);
     }
 
+    /// <summary>Steps the streamer with this frame's streaming sources.</summary>
     private sealed class WorldStreamerSystem(WorldStreamer streamer) : GameSystem
     {
         private Query<WorldMatrix> _sources = null!;

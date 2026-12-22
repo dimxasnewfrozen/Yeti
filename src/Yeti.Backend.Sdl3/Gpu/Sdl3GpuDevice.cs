@@ -5,10 +5,10 @@ using SDL3;
 namespace Yeti.Backend.Sdl3;
 
 /// <summary>
-/// The SDL_gpu device over Vulkan (M20 G1, D-074; docs/design/sdl3-backend.md 2). Resources are created at once;
+/// The SDL_gpu device over Vulkan (docs/design/sdl3-backend.md 2). Resources are created at once;
 /// frame commands are recorded as compact structs with their native handles resolved, then replayed at
 /// <see cref="EndFrame"/> into one command buffer: a leading copy pass with the transient ring and every in-frame
-/// upload (legal because a region is written at most once per frame, before it is read: D-073), then the stream in
+/// upload (legal because a region is written at most once per frame, before it is read), then the stream in
 /// order (passes; mipmaps, copies and readbacks in place), the MSAA resolve and the flipped blit to the swapchain.
 /// Load-time uploads (<c>Upload*</c>) are batched into their own command buffer, submitted at the next frame, past a
 /// size threshold, or at <see cref="Dispose"/>.
@@ -20,13 +20,13 @@ namespace Yeti.Backend.Sdl3;
 /// they mean on GL, and pass straight through.</para>
 /// <para><b>Binding:</b> textures bind to logical units 0..15 (<see cref="TextureUnits"/>); at each draw the stage's
 /// sampler slots get the units its program reads (<see cref="Sdl3CompiledStage.SamplerUnits"/>). An unbound unit reads
-/// a 1×1 (0,0,0,1) texture, as an unbound GL unit does. A stale texture handle binds white, with a warning (M19's
-/// policy). Shader inputs no stream feeds read a constant buffer with pitch 0: white for <c>vertexColor</c> (raylib's
+/// a 1×1 (0,0,0,1) texture, as an unbound GL unit does. A stale texture handle binds white, with a
+/// warning. Shader inputs no stream feeds read a constant buffer with pitch 0: white for <c>vertexColor</c> (raylib's
 /// <c>DrawMesh</c> default, which the GL device's output matches), zeros for the <c>uvec4</c> bone indices, and
 /// (0,0,0,1) for any other float input (GL's initial current attribute value).</para>
 /// <para><b>Uniforms:</b> one block per program, shared by both stages: pushes merge into the program's CPU copy,
 /// which is pushed (each stage up to the bytes it reads) at the next draw with that program, once per pass.</para>
-/// <para><b>Compute (M22, D-076):</b> compute shaders are programs in the same pool (their uniforms push the same way); a
+/// <para><b>Compute:</b> compute shaders are programs in the same pool (their uniforms push the same way); a
 /// compute pass records its declared writes, and at each dispatch an SDL compute pass is (re)begun whose read-write
 /// bindings are ordered as the bound shader declares them (a pass whose pipelines write different slots becomes several
 /// SDL compute passes). Storage buffers and textures bind to logical slots (<see cref="StorageBinding"/>), mapped per
@@ -90,7 +90,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             "" => null,
             var path => path,
         };
-        // SPIR-V for Vulkan; MSL for Metal (M21 MO1), as the device says it takes.
+        // SPIR-V for Vulkan; MSL for Metal, as the device says it takes.
         var target = (api.ShaderFormats & SDL.GPUShaderFormat.SPIRV) != 0 ? Sdl3ShaderTarget.Spirv
             : (api.ShaderFormats & SDL.GPUShaderFormat.MSL) != 0 ? Sdl3ShaderTarget.Msl
             : throw new InvalidOperationException($"The SDL3 GPU device ({api.DriverName}) takes neither SPIR-V nor MSL shaders.");
@@ -119,13 +119,13 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             if (api.SupportsSampleCount(SDL.GPUTextureFormat.R8G8B8A8Unorm, Sdl3Formats.Samples(n)) && api.SupportsSampleCount(_depth24, Sdl3Formats.Samples(n)))
                 maxMsaa = n;
         // SDL 3.4 has no texture-size limit query (design 2.2, open item): 8192 is what every Vulkan desktop GPU allows.
-        // Block-compressed formats (M21 CT1): asked once (Vulkan's textureCompressionBC covers all of them on desktop GPUs;
+        // Block-compressed formats: asked once (Vulkan's textureCompressionBC covers all of them on desktop GPUs;
         // Metal answers supportsBCTextureCompression, true on Apple silicon with macOS 11+). Missing ones decode on the CPU.
         foreach (var format in (ReadOnlySpan<TextureFormat>)[TextureFormat.Bc1, TextureFormat.Bc4, TextureFormat.Bc5, TextureFormat.Bc7])
             if (api.SupportsFormat(Sdl3Formats.Texture(format, _depth24), SDL.GPUTextureUsageFlags.Sampler))
                 _compressedSupport |= 1 << (int)format;
-        // M22 (D-076): SDL_gpu has compute, storage buffers and textures, indirect draws and 3D textures on every driver.
-        // M22 S8: 3D storage textures (volumetric fog) are asked for: Metal lacks 3D storage writes on some older GPUs.
+        // SDL_gpu has compute, storage buffers and textures, indirect draws and 3D textures on every driver.
+        // 3D storage textures (volumetric fog) are asked for: Metal lacks 3D storage writes on some older GPUs.
         const SDL.GPUTextureUsageFlags computeStorage = SDL.GPUTextureUsageFlags.ComputeStorageRead | SDL.GPUTextureUsageFlags.ComputeStorageWrite;
         var storage3D = api.SupportsFormat(SDL.GPUTextureFormat.R16G16B16A16Float, computeStorage | SDL.GPUTextureUsageFlags.GraphicsStorageRead, SDL.GPUTextureType.TextureType3D)
             && api.SupportsFormat(SDL.GPUTextureFormat.R16G16B16A16Float, computeStorage | SDL.GPUTextureUsageFlags.Sampler, SDL.GPUTextureType.TextureType3D);
@@ -174,7 +174,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
 
     /// <summary>
     /// Creates the device for <paramref name="window"/> (already created): an SDL_gpu device that claims the window, on
-    /// Vulkan, or on Metal on macOS (M21 MO1). Debug devices ask SDL for Vulkan's validation layers (used when installed).
+    /// Vulkan, or on Metal on macOS. Debug devices ask SDL for Vulkan's validation layers (used when installed).
     /// </summary>
     /// <exception cref="InvalidOperationException">The window doesn't exist yet, or SDL has no Vulkan (or Metal) device.</exception>
     public static Sdl3GpuDevice Create(Sdl3WindowSurface window, in DeviceOptions options)
@@ -231,9 +231,6 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     /// <summary>The SDL buffer behind a live handle, for tests.</summary>
     internal nint NativeOf(GpuBuffer buffer) => _buffers.Get(buffer.Value).Native;
 
-    /// <summary>Pipelines created (distinct descriptions), for tests and stats.</summary>
-    internal int PipelineCount => _pipelines.Count;
-
     // ------------------------------------------------------------------ resources
 
     /// <inheritdoc />
@@ -256,7 +253,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
 
     /// <summary>
     /// SDL's usage flags for a buffer. Uniforms are pushed, not buffers (design 2.7), and a plain buffer is usable as
-    /// vertices and indices. M22: a storage or indirect buffer gets only what it asks for, because SDL synchronizes a
+    /// vertices and indices. A storage or indirect buffer gets only what it asks for, because SDL synchronizes a
     /// buffer written by a compute pass (or an upload) for one "default usage", the first of vertex, index, indirect,
     /// graphics storage read: a vertex flag it didn't ask for would leave its indirect or storage readers unsynchronized.
     /// </summary>
@@ -275,14 +272,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     /// <inheritdoc />
     public GpuTexture CreateTexture(in TextureDesc desc)
     {
-        if (desc.Width <= 0 || desc.Height <= 0) throw new ArgumentException("A texture needs a positive size.", nameof(desc));
-        if (desc.Width > Caps.MaxTextureSize || desc.Height > Caps.MaxTextureSize)
-            throw new ArgumentException($"A {desc.Width}×{desc.Height} texture is larger than {Caps.MaxTextureSize} pixels on a side.", nameof(desc));
-        if (TextureFormats.CompressedDescError(desc) is { } compressedError) throw new ArgumentException($"Texture '{desc.Name}': {compressedError}.", nameof(desc));
-        if (!SupportsFormat(desc.Format)) throw new NotSupportedException($"Texture '{desc.Name}': this GPU doesn't support {desc.Format} (check SupportsFormat).");
-        if (desc.Depth < 1 || desc.Depth > Caps.MaxTextureSize) throw new ArgumentException($"Texture '{desc.Name}': {desc.Depth} slices.", nameof(desc));
-        if (desc.Is3D && ((desc.Usage & TextureUsage.RenderTarget) != 0 || desc.SampleCount > 1 || desc.Format.IsDepth() || desc.Format.IsBlockCompressed()))
-            throw new ArgumentException($"Texture '{desc.Name}': a 3D texture is sampled or storage, uncompressed colour, 1 sample.", nameof(desc));
+        TextureChecks.Create(this, desc);
         var depth = desc.Format.IsDepth();
         var samples = Math.Max(1, desc.SampleCount);
         SDL.GPUTextureUsageFlags usage = 0;
@@ -317,14 +307,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         var created = ProfileNow();
         var native = Check(_api.CreateTexture(info, _debug ? desc.Name : null), $"texture '{desc.Name}' ({desc.Width}×{desc.Height} {desc.Format})");
         ProfileCreated(created);
-        return new GpuTexture(_textures.Add(new Sdl3TextureRecord(native, desc, format) { Sampler = DefaultSampler(desc) }));
-    }
-
-    /// <summary>The sampling a new texture starts with: raylib's default (nearest, repeat; nearest mip with mipmaps), depth clamped (as on GL).</summary>
-    internal static SamplerDesc DefaultSampler(in TextureDesc desc)
-    {
-        var wrap = desc.Format.IsDepth() ? WrapMode.Clamp : WrapMode.Repeat;
-        return new SamplerDesc(Filter.Nearest, Filter.Nearest, desc.MipLevels > 1 ? MipFilter.Nearest : MipFilter.None, wrap, wrap);
+        return new GpuTexture(_textures.Add(new Sdl3TextureRecord(native, desc, format) { Sampler = TextureChecks.DefaultSampler(desc) }));
     }
 
     /// <inheritdoc />
@@ -560,25 +543,17 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     private void RecordTextureUpload(Sdl3Recording into, GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
     {
         var t = _textures.Get(texture.Value);
-        var blocks = t.Desc.Format.IsBlockCompressed();
-        if (blocks && TextureFormats.CompressedRegionError(t.Desc, region) is { } error) throw new ArgumentException($"UpdateTexture '{t.Desc.Name}': {error}.", nameof(region));
+        var bytes = TextureChecks.Upload(t.Desc, region, pixels.Length, Sdl3Formats.BytesPerPixel(t.Format));
+        if (bytes == 0) return;
         var slices = Math.Max(1, region.Depth);
-        var bytes = blocks ? (int)t.Desc.Format.RegionBytes(region.Width, region.Height) : region.Width * region.Height * slices * Sdl3Formats.BytesPerPixel(t.Format);
-        if (region.Width <= 0 || region.Height <= 0) return;
-        var levelDepth = Math.Max(1, t.Desc.Depth >> region.MipLevel);
-        if (region.Z < 0 || region.Z + slices > levelDepth) throw new ArgumentOutOfRangeException(nameof(region), $"Slices {region.Z}..{region.Z + slices} of a {levelDepth}-slice level.");
-        if (pixels.Length < bytes) throw new ArgumentException($"{pixels.Length} bytes for a {region.Width}×{region.Height} {t.Desc.Format} region ({bytes} needed).", nameof(pixels));
-        var levelWidth = Math.Max(1, t.Desc.Width >> region.MipLevel);
-        var levelHeight = Math.Max(1, t.Desc.Height >> region.MipLevel);
-        if (region.X < 0 || region.Y < 0 || region.X + region.Width > levelWidth || region.Y + region.Height > levelHeight)
-            throw new ArgumentOutOfRangeException(nameof(region), $"{region} is outside the {levelWidth}×{levelHeight} level.");
         var at = into.AddUpload(pixels[..bytes]);
-        var whole = region.X == 0 && region.Y == 0 && region.Width == levelWidth && region.Height == levelHeight && t.Desc.MipLevels <= 1
-            && region.Z == 0 && slices == levelDepth;
+        // Cycling (see RecordBufferUpload) only when the whole texture is replaced; a texture with more levels keeps the others.
+        var whole = region.X == 0 && region.Y == 0 && region.Width == t.Desc.Width && region.Height == t.Desc.Height && t.Desc.MipLevels <= 1
+            && region.Z == 0 && slices == Math.Max(1, t.Desc.Depth);
         into.Add(new Sdl3Command
         {
             Op = Sdl3Op.UploadTexture, Target = t.Native, I0 = region.X, I1 = region.Y, I2 = region.Width, I3 = region.Height, Data = at, Length = bytes,
-            I4 = region.MipLevel, Cycle = whole, Blocks = blocks, Z = region.Z, Depth = slices,
+            I4 = region.MipLevel, Cycle = whole, Blocks = t.Desc.Format.IsBlockCompressed(), Z = region.Z, Depth = slices,
         });
         if (ReferenceEquals(into, _load)) LoadGrew();
     }
@@ -594,14 +569,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     {
         var source = _textures.Get(copy.Source.Value);
         var destination = _textures.Get(copy.Destination.Value);
-        if (source.Desc.Is3D || destination.Desc.Is3D) throw new ArgumentException("CopyTexture with a 3D texture: not supported.", nameof(copy));
-        if (source.Desc.Format.IsBlockCompressed() || destination.Desc.Format.IsBlockCompressed())
-            throw new ArgumentException("CopyTexture with a block-compressed texture: compressed textures are sampled only (as on GL).", nameof(copy));
-        if (source.Format != destination.Format)
-            throw new ArgumentException($"CopyTexture between {source.Desc.Format} and {destination.Desc.Format}: the formats must match.", nameof(copy));
-        if (source.Desc.SampleCount != destination.Desc.SampleCount)
-            throw new ArgumentException($"CopyTexture from a {source.Desc.SampleCount}-sample to a {destination.Desc.SampleCount}-sample texture: SDL3 copies "
-                + "can't resolve multisampling; resolve in the render pass instead (ColorAttachment with StoreOp.Resolve and a resolve texture).", nameof(copy));
+        TextureChecks.Copy(source.Desc, destination.Desc, source.Format == destination.Format);
         var r = copy.Region;
         return new Sdl3Command { Op = Sdl3Op.Copy, Source = source.Native, Target = destination.Native, I0 = r.X, I1 = r.Y, I2 = r.Width, I3 = r.Height };
     }
@@ -690,7 +658,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
 
     /// <inheritdoc />
     /// <remarks>
-    /// SDL3 (M21, D-075): with no frames being submitted, SDL never runs the cleanup that really frees released objects,
+    /// SDL3: with no frames being submitted, SDL never runs the cleanup that really frees released objects,
     /// so this does it while minimized, without waiting:
     /// <list type="number">
     /// <item>If the previous idle submission hasn't completed (<c>SDL_QueryGPUFence</c>), nothing happens: earlier work
@@ -740,7 +708,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         _idleFence = 0;
     }
 
-    /// <summary>The texture to sample for <paramref name="texture"/>: white for a stale handle (M19), reported once per handle.</summary>
+    /// <summary>The texture to sample for <paramref name="texture"/>: white for a stale handle, reported once per handle.</summary>
     private Sdl3TextureRecord SampledTexture(GpuTexture texture)
     {
         if (_textures.TryGet(texture.Value, out var t)) return t;
@@ -764,7 +732,7 @@ internal sealed record Sdl3TextureRecord(nint Native, TextureDesc Desc, SDL.GPUT
 }
 
 /// <summary>
-/// A device program: both SDL shaders and the compiled program, or (M22) a compute shader; and the CPU copy of its
+/// A device program: both SDL shaders and the compiled program, or a compute shader; and the CPU copy of its
 /// uniform block.
 /// </summary>
 internal sealed class Sdl3ProgramRecord
@@ -830,5 +798,5 @@ internal sealed class Sdl3PipelineRecord(PipelineDesc desc, Sdl3ProgramRecord pr
     public int DefaultsSlot { get; set; } = -1;
 }
 
-/// <summary>A compute pipeline (M22): its description, compute shader record and SDL pipeline.</summary>
+/// <summary>A compute pipeline: its description, compute shader record and SDL pipeline.</summary>
 internal sealed record Sdl3ComputePipelineRecord(ComputePipelineDesc Desc, Sdl3ProgramRecord Program, nint Native);

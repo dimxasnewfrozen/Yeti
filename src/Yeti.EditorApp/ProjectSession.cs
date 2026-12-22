@@ -9,7 +9,7 @@ using Yeti.Editor;
 namespace Yeti.EditorApp;
 
 /// <summary>
-/// What survives a reload (D-045): the world (saved as a scene next to this file, SceneSaveOptions.Session, so authored
+/// What survives a reload: the world (saved as a scene next to this file, SceneSaveOptions.Session, so authored
 /// marks and ids survive), the scene path in the toolbar, whether it had unsaved changes, the editor camera and the
 /// window size. Kept in <c>.yeti/session.json</c> in the project.
 /// </summary>
@@ -123,7 +123,7 @@ internal static class ProjectSession
                 Width = session is { Width: > 0 } ? session.Width : 1600,
                 Height = session is { Height: > 0 } ? session.Height : 900,
                 ScaleWithDpi = session is not { Width: > 0 }, // a restored size is already in physical pixels
-                Backend = options.CreateBackend(), // --backend (M20)
+                Backend = options.CreateBackend(), // --backend
             }));
             app.AddPlugin(plugin);
             app.AddPlugin(new EditorPlugin(new EditorConfig

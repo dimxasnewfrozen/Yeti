@@ -51,7 +51,7 @@ internal sealed class AssetInspector
     private RenderTarget _target;
     private float _angle;
 
-    // The turntable (M19 S11): drawn on the device into the target, unlit (raylib's default shader: texture × colour).
+    // The turntable: drawn on the device into the target, unlit (raylib's default shader: texture × colour).
     private readonly MeshDraw _turntable = new();
     private GpuProgram? _unlit;
     private bool _unlitTried;
@@ -78,7 +78,7 @@ internal sealed class AssetInspector
         void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse; }
         """;
 
-    // M23b B5b: the turntable program's v2 twin on the native full tier (the mesh record: mvp, the colour and texture0 by
+    // The turntable program's v2 twin on the native full tier (the mesh record: mvp, the colour and texture0 by
     // heap slot), with v1's 0..1 depth fix-up so it depth-tests as the v1 program does.
     internal const string UnlitVertex2 = """
         #version 330
@@ -121,25 +121,25 @@ internal sealed class AssetInspector
         _turnSpeed = state.Config.AssetPreviewTurntableSpeed;
     }
 
-    /// <summary>Whether the selected data asset has unsaved edits.</summary>
-    public bool IsDataDirty => _dataDirty;
-
     /// <summary>Draws the inspector for <paramref name="path"/> (relative to the asset root).</summary>
     public void Draw(string path)
     {
         if (!string.Equals(path, _path, StringComparison.Ordinal)) Select(path);
-        ImGui.TextUnformatted(path);
+        Ui.Colored(EditorTheme.Current.Accent, ObjectIcons.ForAsset(_kind));
+        ImGui.SameLine();
+        ImGui.PushTextWrapPos(0);
+        Ui.Bold(path);
+        ImGui.PopTextWrapPos();
         Ui.Dim(_kind + (_dataDirty ? "  (unsaved changes)" : ""));
         if (_error != null)
         {
-            ImGui.PushTextWrapPos(0);
-            ImGui.TextColored(new Vector4(1f, 0.45f, 0.4f, 1f), _error);
-            ImGui.PopTextWrapPos();
+            Ui.Error(_error, wrap: 0f);
         }
         ImGui.Separator();
         if (_dataType != null) DrawDataAsset();
         ImGui.SetNextItemOpen(_previewOpen, ImGuiCond.Once);
-        _previewOpen = ImGui.CollapsingHeader("Preview", ImGuiTreeNodeFlags.DefaultOpen);
+        var keep = true;
+        _previewOpen = Ui.Section(Icons.Eye, "Preview", null, closable: false, ref keep);
         if (_previewOpen) DrawPreview();
     }
 
@@ -247,7 +247,7 @@ internal sealed class AssetInspector
             AfterEdit(target);
             _dataDirty = true;
         }
-        if (_fields.Error is { } error) ImGui.TextColored(new Vector4(1, 0.4f, 0.4f, 1), error);
+        if (_fields.Error is { } error) Ui.Error(error, wrap: 0f);
     }
 
     /// <summary>Announces an in-place edit to a data asset that tracks changes (<see cref="IChangeTracked"/>, e.g. a tileset's revision).</summary>
@@ -309,7 +309,11 @@ internal sealed class AssetInspector
         {
             Ui.Dim($"First lines (up to {_textLines}):");
             if (ImGui.BeginChild("text", new Vector2(-1, Math.Min(size * 1.5f, ImGui.GetTextLineHeightWithSpacing() * (_textLines + 1))), ImGuiChildFlags.Borders))
+            {
+                ImGui.PushFont(UiScaling.Code);
                 ImGui.TextUnformatted(_text);
+                ImGui.PopFont();
+            }
             ImGui.EndChild();
         }
         if (!_texture.IsValid && !_model.IsValid && !_sound.IsValid && _text == null && _sceneSummary == null && _dataType == null)
@@ -337,7 +341,7 @@ internal sealed class AssetInspector
         if (ImGui.InputInt("Rows", ref _rows)) _rows = Math.Clamp(_rows, 1, 256);
         if (_columns * _rows <= 1) return;
         var dl = ImGui.GetWindowDrawList();
-        var col = ImGui.GetColorU32(new Vector4(1f, 0.85f, 0.3f, 0.6f));
+        var col = ImGui.GetColorU32(EditorTheme.Current.OverlayLine);
         for (var c = 1; c < _columns; c++)
         {
             var x = origin.X + shown.X * c / _columns;
@@ -362,7 +366,7 @@ internal sealed class AssetInspector
     /// <summary>
     /// Renders the model into the offscreen target, turning it, and shows it. Only while drawn. The model draws unlit
     /// (each mesh's albedo texture times its colour, as raylib's <c>DrawModelEx</c> with its default shader drew it) in a
-    /// device pass on the target (<see cref="MeshDraw"/>, M19 S11), outside the frame's other passes.
+    /// device pass on the target (<see cref="MeshDraw"/>), outside the frame's other passes.
     /// </summary>
     private void DrawModel(float size)
     {
@@ -389,7 +393,7 @@ internal sealed class AssetInspector
         _unlitTried = true;
         _unlit = GpuProgram.Compile(UnlitVertex, UnlitFragment, "", "asset preview", out var log);
         if (_unlit == null) _log.LogWarning("Editor: the asset preview shader failed to compile; models don't preview. {Log}", log);
-        // M23b B5b: on the native full tier the turntable draws through the program's v2 twin (MeshDraw's v2 path).
+        // On the native full tier the turntable draws through the program's v2 twin (MeshDraw's v2 path).
         else LitInterface2.AttachTwinSource(_unlit, V2ProgramKind.Plain, false, UnlitVertex2, UnlitFragment2, "", "asset preview (v2)", _log);
         return _unlit;
     }

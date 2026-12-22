@@ -54,14 +54,14 @@ internal ref struct FogLightInputs
 }
 
 /// <summary>
-/// The GPU side of volumetric fog (M22 S8, D-076; docs/design/advanced-visuals.md 3.7): the froxel volumes and per camera
+/// The GPU side of volumetric fog (docs/design/advanced-visuals.md 3.7): the froxel volumes and per camera
 /// three compute passes (inject, scatter, integrate) whose result every lit surface, the sky and GPU particles read
 /// (<c>yeti_fog.glsl</c>). Main thread only; nothing is read back in the frame.
 /// </summary>
 /// <remarks>
 /// <para><b>Per frame</b> (<see cref="Upload"/>, outside passes, once): the <see cref="FogVolume"/> records, 112 bytes each.</para>
 /// <para><b>Per camera</b> (<see cref="Build"/>, outside passes), each dependent dispatch in its own compute pass (SDL
-/// doesn't order dispatches within one, D-076 S1):</para>
+/// doesn't order dispatches within one):</para>
 /// <list type="number">
 /// <item><c>fog_inject.comp</c>: height fog, noise and volumes into the shared material and emissive volumes;</item>
 /// <item><c>fog_scatter.comp</c>: lights, shadows, ambient and clustered lights, phase, then the temporal blend with
@@ -72,7 +72,7 @@ internal ref struct FogLightInputs
 /// integrated volume (storage texture <see cref="SlotVolume"/>, read with <c>imageLoad</c>: SDL_gpu can't sample a texture
 /// graphics stages also read as storage, and every texture unit is taken) are bound in every camera section; a view
 /// without fog gets placeholders whose header says "off". Storage-only volumes have no sampled usage.</para>
-/// <para><b>Limits (D-076 S1).</b> 3D textures can't be read back or copied (the device test reads a slice through a
+/// <para><b>Limits.</b> 3D textures can't be read back or copied (the device test reads a slice through a
 /// compute pass); the scattering volumes are sampled in compute only (the history), never in graphics.</para>
 /// </remarks>
 internal sealed class FroxelFog
@@ -98,18 +98,7 @@ internal sealed class FroxelFog
     /// <summary>Frames a camera's history is kept without being used.</summary>
     private const int StaleFrames = 120;
 
-    private sealed class Kernel(GpuShader shader, ShaderReflection reflection, GpuComputePipeline pipeline)
-    {
-        public readonly GpuShader Shader = shader;
-        public readonly ShaderReflection Reflection = reflection;
-        public readonly GpuComputePipeline Pipeline = pipeline;
-        public readonly byte[] Block = new byte[Math.Max(16, reflection.BlockSize)];
-        public UniformWriter Begin() => new(Shader, Reflection, Block);
-
-        /// <summary>The kernel's v2 twin on the full tier (M23b B5a), or null.</summary>
-        public KernelTwin? V2;
-    }
-
+    /// <summary>A camera's scattering volume, this frame's and last frame's (<c>A</c> and <c>B</c> swap roles each frame).</summary>
     private sealed class CameraState
     {
         public GpuTexture A, B;
@@ -121,7 +110,7 @@ internal sealed class FroxelFog
 
     private IGpuDevice? _device;
     private bool _failed;
-    private Kernel? _inject, _scatter, _integrate;
+    private GpuKernel? _inject, _scatter, _integrate;
     private GpuTexture _material, _emissive, _integrated, _placeholderVolume;
     private GpuBuffer _volumes, _header, _placeholderHeader;
     private (int X, int Y, int Z) _sharedGrid;
@@ -148,7 +137,7 @@ internal sealed class FroxelFog
     /// <summary>The scaled time the noise drifts with (seconds); the client sets it to <see cref="Time.Elapsed"/>.</summary>
     public Func<double> Clock { get; set; } = static () => 0;
 
-    /// <summary>Whether the device can run the fog: compute, storage buffers and 3D storage textures (SDL3; not GL 3.3).</summary>
+    /// <summary>Whether the device can run the fog: compute, storage buffers and 3D storage textures (not GL 3.3).</summary>
     public bool HasCompute => DeviceSource() is { } d && Supported(d.Caps);
 
     /// <summary>Whether <paramref name="caps"/> can run the fog.</summary>
@@ -179,7 +168,7 @@ internal sealed class FroxelFog
     internal (GpuTexture Material, GpuTexture Emissive, GpuTexture Integrated, GpuBuffer Header, GpuBuffer Volumes) Resources =>
         (_material, _emissive, _integrated, _header, _volumes);
 
-    /// <summary>The dispatches the kernels' v2 twins made (M23b B5a; tests and stats).</summary>
+    /// <summary>The dispatches the kernels' v2 twins made (tests and stats).</summary>
     internal int V2Dispatches => (_inject?.V2?.Dispatches ?? 0) + (_scatter?.V2?.Dispatches ?? 0) + (_integrate?.V2?.Dispatches ?? 0);
 
     /// <summary>The cameras with a scattering history (tests).</summary>
@@ -321,7 +310,7 @@ internal sealed class FroxelFog
         var previous = state.Flip ? state.A : state.B;
         int gx = grid.X, gy = grid.Y, gz = grid.Z;
 
-        // M23b B5a: on the full tier the three kernels dispatch through their v2 twins (one record each, the volumes, buffers
+        // On the full tier the three kernels dispatch through their v2 twins (one record each, the volumes, buffers
         // and atlases through the heap). Each dependent dispatch keeps its own compute pass: there they are graph passes,
         // and the graph's barriers order them.
         var v2 = cmd is ICommandListV2 { DrawsV2: true } list && _inject.V2 != null && _scatter.V2 != null && _integrate.V2 != null ? list : null;
@@ -556,7 +545,7 @@ internal sealed class FroxelFog
 
     private bool Compile(IGpuDevice device)
     {
-        var kernels = new Kernel[KernelFiles.Length];
+        var kernels = new GpuKernel[KernelFiles.Length];
         for (var i = 0; i < KernelFiles.Length; i++)
         {
             var result = device.CreateComputeShader(new ComputeShaderDesc(PrepareKernel(KernelFiles[i], device.Conventions), KernelFiles[i]));
@@ -567,9 +556,9 @@ internal sealed class FroxelFog
                 Warning?.Invoke($"The volumetric fog kernel {KernelFiles[i]} failed to compile; surfaces keep the distance fog. {result.Log}");
                 return false;
             }
-            kernels[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
+            kernels[i] = new GpuKernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
-        // M23b B5a: on the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
+        // On the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
         foreach (var (k, file) in kernels.Zip(KernelFiles))
             k.V2 = KernelTwin.Create(device, file, k.Reflection, null, KernelInclude);
         (_inject, _scatter, _integrate) = (kernels[0], kernels[1], kernels[2]);
@@ -594,12 +583,8 @@ internal sealed class FroxelFog
             foreach (var b in (ReadOnlySpan<GpuBuffer>)[_volumes, _header, _placeholderHeader])
                 if (!b.IsNull) _device.Destroy(b);
             foreach (var state in _cameras.Values) FreeCamera(state);
-            foreach (var k in (ReadOnlySpan<Kernel?>)[_inject, _scatter, _integrate])
-                if (k != null)
-                {
-                    _device.Destroy(k.Shader);
-                    k.V2?.Release(_device);
-                }
+            foreach (var k in (ReadOnlySpan<GpuKernel?>)[_inject, _scatter, _integrate])
+                k?.Release(_device);
         }
         _cameras.Clear();
         _material = _emissive = _integrated = _placeholderVolume = default;

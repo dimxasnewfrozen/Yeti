@@ -12,6 +12,7 @@ namespace Yeti.Graphics;
 /// </summary>
 internal sealed class DecalRenderer(Decals decals, Lighting lighting, LitShader lit)
 {
+    /// <summary>A decal in this camera's view.</summary>
     private struct Visible
     {
         public Matrix4x4 World;
@@ -60,7 +61,7 @@ internal sealed class DecalRenderer(Decals decals, Lighting lighting, LitShader 
         _locTexel = shader.Find("depthTexel");
         // normalMap and depthCopy read units 1 and 2 from the device's table (TextureUnits): raylib's maps 1 and 2.
         _cube = Meshes.Generated(GpuInterop.Importers.GenerateMesh(MeshPrimitive.Cube, 1f, 1f, 1f, 0, 0));
-        // M23b B5b: on the native device's full tier the decals draw through their v2 twin (LitInterface2.Decal: the mesh
+        // On the native device's full tier the decals draw through their v2 twin (LitInterface2.Decal: the mesh
         // record plus the box). It has no ray-traced variant: decals keep the shadow maps and image-based ambient, as on v1.
         if (LitInterface2.AttachTwin(shader, V2ProgramKind.Lit, false, "decal.vert", "decal.frag", defines, "decal (v2)", log, LitInterface2.Decal))
             shader.V2!.Source = null;
@@ -134,7 +135,7 @@ internal sealed class DecalRenderer(Decals decals, Lighting lighting, LitShader 
     }
 
     /// <summary>
-    /// The decals on the device (M19 S7d), in the camera's pass: the open section ends, the target's depth is copied
+    /// The decals on the device, in the camera's pass: the open section ends, the target's depth is copied
     /// between sections (<see cref="ICommandList.CopyTexture"/>, an upload: never inside a pass), and each decal's box then
     /// draws in a new section with no depth test or write and its inner faces (front faces culled on the window, back
     /// faces off-screen, where the image is flipped), sampling the copy on unit 2.
@@ -150,7 +151,7 @@ internal sealed class DecalRenderer(Decals decals, Lighting lighting, LitShader 
 
         var program = lit.Use(_shader); // the scene's lights, shadows and fog for this camera
         program.SetSurface(0f, false, true);
-        // M23b B5b: the v2 twin copies the values from the block into each draw's record (nothing is pushed), and reads the
+        // The v2 twin copies the values from the block into each draw's record (nothing is pushed), and reads the
         // copy through the heap: declared, so the graph orders the decals after the copy.
         var v2 = _shader.V2 != null && meshes.DrawsV2;
         if (v2) meshes.UseHeapV2([HeapUse.Sampled(copy)]);

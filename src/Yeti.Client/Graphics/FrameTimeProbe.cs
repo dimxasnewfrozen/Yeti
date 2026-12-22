@@ -26,13 +26,13 @@ public enum FrameTimeProbeStage
 public enum FrameTimeProbeMode
 {
     /// <summary>
-    /// The <b>frame time delta</b> (D-076 D4): each frame's whole time, CPU and GPU together. Every backend; the only mode
+    /// The <b>frame time delta</b>: each frame's whole time, CPU and GPU together. Every backend; the only mode
     /// without GPU pass timings (SDL3, OpenGL).
     /// </summary>
     FrameTime,
 
     /// <summary>
-    /// The <b>GPU time</b> (M23b B6, D-077 D9): each completed frame's summed GPU time of the passes the probe names
+    /// The <b>GPU time</b>: each completed frame's summed GPU time of the passes the probe names
     /// (<see cref="FrameTimeProbe.Passes"/>), from <see cref="GpuPassTimings"/>. The native full tier only.
     /// </summary>
     GpuTime,
@@ -149,7 +149,7 @@ public readonly record struct FrameTimeProbeResult(string Feature, double DeltaM
 }
 
 /// <summary>
-/// An A/B probe (D-076 D4, D-077 D9): measures what one feature costs per frame by switching it off and on over
+/// An A/B probe: measures what one feature costs per frame by switching it off and on over
 /// alternating windows of frames and comparing their median times. Where the GPU times graph passes (the native full
 /// tier, <see cref="GpuPassTimings"/>) and the probe names the feature's <see cref="Passes"/>, it compares their summed
 /// <b>GPU time</b>; elsewhere (SDL_gpu has no timestamps) the whole frame's time, a <b>frame time delta</b>.
@@ -427,9 +427,9 @@ public sealed class FrameTimeProbes
 }
 
 /// <summary>
-/// Adds <see cref="FrameTimeProbes"/> (the A/B probe runner, D-076 D4) and the system that steps it in
+/// Adds <see cref="FrameTimeProbes"/> (the A/B probe runner) and the system that steps it in
 /// <see cref="Phase.First"/>, and <see cref="GpuPassTimingsPlugin"/> when <see cref="GpuPassTimings"/> isn't there yet
-/// (the probe's GPU mode, D-077 D9). Optional: a game that measures nothing leaves it out. Add it after the client
+/// (the probe's GPU mode). Optional: a game that measures nothing leaves it out. Add it after the client
 /// plugin, so it finds the <see cref="Window"/>.
 /// </summary>
 public sealed class FrameTimeProbePlugin : IPlugin

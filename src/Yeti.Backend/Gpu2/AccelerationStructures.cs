@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Yeti.Backend;
 
 /// <summary>
-/// An acceleration structure (M23b B1, D-077; docs/design/native-vulkan.md D4, New operations): a bottom level over a
+/// An acceleration structure (docs/design/native-vulkan.md D4, New operations): a bottom level over a
 /// mesh's triangles or a top level over instances of bottom levels, which ray queries trace. Default = none. Made by
 /// <see cref="IGpuDevice2.CreateAccelerationStructure"/>, built by <see cref="ICommandEncoder.BuildBottomLevel"/> and
 /// <see cref="ICommandEncoder.BuildTopLevel"/>, destroyed by <see cref="IGpuDevice2.Destroy(GpuAccelerationStructure)"/>

@@ -8,12 +8,12 @@ namespace Yeti.Backend;
 /// A smoke test for a real device (the debug switch <c>YETI_DEBUG_DEVICE_SELFTEST=1</c>, or Sandbox3D's hidden
 /// <c>--device-selftest</c> flag): renders into a 64×64 off-screen target and reads it back. It covers buffer creation
 /// and upload, a shader with uniforms pushed per draw, a pipeline, a cleared pass, a scissored <c>ClearRect</c>, an
-/// indexed draw from the transient ring, readback, and deferred destruction. M22: with <see cref="GpuCaps.Compute"/>,
+/// indexed draw from the transient ring, readback, and deferred destruction. With <see cref="GpuCaps.Compute"/>,
 /// compute passes that fill a storage buffer and indirect arguments, then a storage texture and a 3D texture from it
 /// (read back as read-only storage textures by a third),
 /// read by an indirect draw (storage buffer and both textures in its fragment shader); without, they are reported
 /// skipped. Needs a GPU: on the <see cref="RecordingDevice"/> the pixels are zeros and it fails.
-/// <para>M23b B5c part 2: a device that draws v2 programs in its own passes (<see cref="ICommandListV2.DrawsV2"/>: the
+/// <para>A device that draws v2 programs in its own passes (<see cref="ICommandListV2.DrawsV2"/>: the
 /// native device, which has no v1 drawing path) runs the same passes, clears, uploads, readbacks, MRT, block-compressed
 /// textures and unfed inputs with v2 twins of the programs (<see cref="Program"/>: values in push constants, textures by
 /// heap index). Its compute case is the render graph's and the bindless heap's self-tests (v2 kernels dispatch in graph
@@ -23,7 +23,7 @@ internal static class DeviceSelfTest
 {
     /// <summary>
     /// The debug switch that asks for the self-test (<c>YETI_DEBUG_DEVICE_SELFTEST=1</c>): read by the client runner, and
-    /// by a backend that has a self-test of its own to run when it makes its device (the native Vulkan backend, M23).
+    /// by a backend that has a self-test of its own to run when it makes its device (the native Vulkan backend).
     /// </summary>
     internal const string Variable = "YETI_DEBUG_DEVICE_SELFTEST";
 
@@ -60,7 +60,7 @@ internal static class DeviceSelfTest
         void main() { finalColor = texture(texture0, vec2(0.5)); }
         """;
 
-    // M22 S4: two colour outputs at explicit locations (the G-buffer passes' MRT).
+    // Two colour outputs at explicit locations (the G-buffer passes' MRT).
     private const string TwoTargetsSource = """
         #version 330
         layout(location = 0) out vec4 first;
@@ -95,7 +95,7 @@ internal static class DeviceSelfTest
         void main() { finalColor = input0; }
         """;
 
-    // M22 (D-076): compute. Pass 1 fills values[i] = i * scale + bias and the indirect draw's arguments.
+    // Compute. Pass 1 fills values[i] = i * scale + bias and the indirect draw's arguments.
     internal const string ComputeFillSource = """
         #version 450
         layout(local_size_x = 64) in;
@@ -182,7 +182,7 @@ internal static class DeviceSelfTest
     /// <param name="Report">One line per check.</param>
     public readonly record struct Result(bool Passed, string Report);
 
-    // M23b B5c part 2: the programs' v2 twins (shader interface v2) for a device that draws v2 programs in its own passes.
+    // The programs' v2 twins (shader interface v2) for a device that draws v2 programs in its own passes.
     // Push constants: words 0..1 the offset, word 2 coordMode / which, word 3 the texture's heap index, words 4..7 the
     // colour. In a v1 pass a v2 program's Y-down clip space lands on the rows a v1 program's GL clip space does.
     private const string VertexSource2 = """
@@ -315,7 +315,7 @@ internal static class DeviceSelfTest
         }
 
         var v2 = Program.V2Of(device) != null;
-        if (v2) report.AppendLine("  INFO the device draws v2 programs only (the native full tier): the programs are their v2 twins (M23b B5c part 2)");
+        if (v2) report.AppendLine("  INFO the device draws v2 programs only (the native full tier): the programs are their v2 twins");
         var program = Program.Create(device, VertexSource, FragmentSource, VertexSource2, FragmentSource2, "device self-test", out var shaderLog);
         Check(program != null, "shader compiles and links" + (program != null ? "" : ": " + shaderLog));
         if (program == null) return new Result(false, report.ToString());
@@ -407,7 +407,7 @@ internal static class DeviceSelfTest
     }
 
     /// <summary>
-    /// M22 S4: a pass with two colour targets (the G-buffer passes' MRT): <c>ClearRect</c> clears the first to its colour
+    /// A pass with two colour targets (the G-buffer passes' MRT): <c>ClearRect</c> clears the first to its colour
     /// and the second to transparent black (both as the pass's load operation and as a scissored clear quad), and one
     /// draw writes both outputs.
     /// </summary>
@@ -453,7 +453,7 @@ internal static class DeviceSelfTest
     }
 
     /// <summary>
-    /// One solid 4×4 block per block-compressed format (M21 CT1), with the colour it decodes to on any conforming GPU.
+    /// One solid 4×4 block per block-compressed format, with the colour it decodes to on any conforming GPU.
     /// The BC7 block is mode 6 with equal endpoints, P-bits 1 and every index 0.
     /// </summary>
     internal static (TextureFormat Format, byte[] Block, Color Color)[] CompressedBlocks()
@@ -627,7 +627,7 @@ internal static class DeviceSelfTest
     }
 
     /// <summary>
-    /// M22: two compute passes and an indirect draw (see the class remarks), checked by the drawn pixels and by reading
+    /// Two compute passes and an indirect draw (see the class remarks), checked by the drawn pixels and by reading
     /// the storage buffer back. Reported skipped without <see cref="GpuCaps.Compute"/>.
     /// </summary>
     private static void Compute(IGpuDevice device, VertexLayout layout, GpuBuffer vertices, int width, int height,

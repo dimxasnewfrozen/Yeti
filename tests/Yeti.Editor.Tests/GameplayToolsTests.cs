@@ -11,7 +11,7 @@ using Yeti.Transforms;
 
 namespace Yeti.Editor.Tests;
 
-/// <summary>The M17 editor tools behind the UI: controller gizmo geometry and bridges, and the navmesh bake command.</summary>
+/// <summary>The editor tools behind the UI: controller gizmo geometry and bridges, and the navmesh bake command.</summary>
 public class GameplayToolsTests
 {
     /// <summary>A Draw from a client app that is built but never started (starting it needs a GPU).</summary>

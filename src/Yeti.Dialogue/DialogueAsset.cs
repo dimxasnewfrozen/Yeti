@@ -154,7 +154,7 @@ public struct DialogueNode
 
 /// <summary>
 /// A dialogue graph: nodes (lines, choices, branches, events, variable sets, jumps, ends) and the variables they
-/// declare. A data asset (D-044), stored as <c>&lt;name&gt;.dialogue.data.json</c> and loaded with
+/// declare. A data asset, stored as <c>&lt;name&gt;.dialogue.data.json</c> and loaded with
 /// <c>DataAssets.Load&lt;DialogueAsset&gt;</c>; hot reloads apply to running sessions (see <see cref="DialogueRunner"/>).
 /// </summary>
 /// <remarks>

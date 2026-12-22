@@ -193,7 +193,7 @@ public sealed class NetClient : NetEndpoint
     }
 
     /// <summary>
-    /// Starts connecting with a connect token from the game's login service (D-024): tries the token's servers in
+    /// Starts connecting with a connect token from the game's login service: tries the token's servers in
     /// order until one accepts, and encrypts the session with the token's keys. The outcome arrives in
     /// <see cref="NetEvents"/>; if every server fails, the last failure is reported. A server that rejects the token
     /// says only "Invalid or expired connect token." (its log has the precise reason).

@@ -8,7 +8,7 @@ using Yeti.Transforms;
 namespace Yeti.EditorApp;
 
 /// <summary>
-/// <c>--smoke-authoring</c> (hidden test flag): drives the M12 authoring flows through the editor's own tools, one step
+/// <c>--smoke-authoring</c> (hidden test flag): drives the authoring flows through the editor's own tools, one step
 /// per frame, logs <c>SMOKE ...</c> lines and screenshots, and fails on the first check that doesn't hold.
 /// </summary>
 /// <remarks>

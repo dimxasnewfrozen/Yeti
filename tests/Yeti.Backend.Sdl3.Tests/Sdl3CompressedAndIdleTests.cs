@@ -3,8 +3,8 @@ using SDL3;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M21 on the fake SDL layer: block-compressed textures (CT1: support from <c>SDL_GPUTextureSupportsFormat</c>,
-/// sampled-only creation, block-row pitches) and <see cref="Sdl3GpuDevice.CollectIdle"/> while minimized (D-075).
+/// On the fake SDL layer: block-compressed textures (support from <c>SDL_GPUTextureSupportsFormat</c>,
+/// sampled-only creation, block-row pitches) and <see cref="Sdl3GpuDevice.CollectIdle"/> while minimized.
 /// </summary>
 public class Sdl3CompressedAndIdleTests
 {

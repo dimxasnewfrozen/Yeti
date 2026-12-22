@@ -62,15 +62,15 @@ graphics.NotifyChanged();      // a preview: applied now, saved later
 
 - **Applied live:** `Width`/`Height` (physical pixels), `Mode`, `Monitor`, `VSync`, `TargetFps`, `Quality`, `Anisotropy`, `RenderScale`, `TextureStreaming` and `TextureBudgetMegabytes`.
 - **`Anisotropy`** (1 off, 2, 4, 8 or 16; `null` = the tier's) sets anisotropic texture filtering, which keeps textures seen at a grazing angle sharp: distant terrain, floors, roads. The player's value wins over the tier's `QualityTier.Anisotropy` (see [Anisotropic filtering](textures-and-import.md#anisotropic-filtering)).
-- **`TextureStreaming`** and **`TextureBudgetMegabytes`** (`null` = the game's or the tier's) turn [texture streaming](textures-and-import.md#streaming) on or off and set its memory budget (M24). They win over what the game sets. Applied live on native Vulkan; on SDL3 and OpenGL, turning it on or off affects textures loaded afterwards.
-- **`RenderScale`** (1 native, down to 0.25; `null` = the tier's) renders 3D at that fraction of the window's width and height and rebuilds the full image with temporal upscaling (M24; cameras with temporal anti-aliasing on native Vulkan and SDL3). A menu can offer the presets `TemporalAntiAliasing.QualityScale` (0.77), `BalancedScale` (0.67) and `PerformanceScale` (0.5). The player's value wins over `QualityTier.RenderScale` (see [Temporal upscaling](rendering-and-shadows.md#temporal-upscaling)).
+- **`TextureStreaming`** and **`TextureBudgetMegabytes`** (`null` = the game's or the tier's) turn [texture streaming](textures-and-import.md#streaming) on or off and set its memory budget. They win over what the game sets. Applied live on native Vulkan; on SDL3 and raylib, turning it on or off affects textures loaded afterwards.
+- **`RenderScale`** (1 native, down to 0.25; `null` = the tier's) renders 3D at that fraction of the window's width and height and rebuilds the full image with temporal upscaling (cameras with temporal anti-aliasing on native Vulkan and SDL3). A menu can offer the presets `TemporalAntiAliasing.QualityScale` (0.77), `BalancedScale` (0.67) and `PerformanceScale` (0.5). The player's value wins over `QualityTier.RenderScale` (see [Temporal upscaling](post-processing.md#temporal-upscaling)).
 - **Applied at the next launch:** `MsaaSamples` and `Backend`. `GraphicsSettingsState.PendingRestart()` lists those that differ from what the app launched with, so your menu can say "applies after restart".
 
 If you build your own `WindowConfig` from the settings without the plugin, use `config.With(settings)`.
 
 ### Choosing the backend
 
-Yeti's three backends are registered by name (since M23b): `"vulkan"` (native), `"sdl3"` and `"raylib"`. The game's
+Yeti's three backends are registered by name: `"vulkan"` (native), `"sdl3"` and `"raylib"`. The game's
 default, when neither the game nor the settings name one, is the first of them this machine runs
 (`ClientBackends.Default`; [the fallback chain](backends.md#the-defaults-fallback-chain)). A game registers its own, or replaces one, the same way:
 
@@ -94,9 +94,9 @@ var tiers = new QualityTiers(
 app.AddPlugin(new GraphicsSettingsPlugin { Tiers = tiers });
 ```
 
-The current tier writes `RenderQuality`, which the renderers read: shadow resolution, cascades and distance, SSAO, bloom, LOD bias, scatter density, cull distances and the particle limit, and since M22 the advanced visuals below. Caps never raise your own settings (a 4096 cap leaves a 2048 shadow map alone), and scene data is never rewritten. `QualityTier.Apply` runs your own knobs, and `TextureBudgetBytes` (256 MiB Low, 512 MiB Medium, 1 GiB High, 2 GiB Ultra) is the budget [texture streaming](textures-and-import.md#streaming) follows unless the game sets `TextureStreaming.BudgetBytes`.
+The current tier writes `RenderQuality`, which the renderers read: shadow resolution, cascades and distance, SSAO, bloom, LOD bias, scatter density, cull distances and the particle limit and the features below. Caps never raise your own settings (a 4096 cap leaves a 2048 shadow map alone), and scene data is never rewritten. `QualityTier.Apply` runs your own knobs, and `TextureBudgetBytes` (256 MiB Low, 512 MiB Medium, 1 GiB High, 2 GiB Ultra) is the budget [texture streaming](textures-and-import.md#streaming) follows unless the game sets `TextureStreaming.BudgetBytes`.
 
-The M22 flags of the default tiers. A flag only **allows** a feature: it still runs only where your camera or `Lighting` turns it on and, for the SDL3-only ones, where the backend can ([What runs where](gpu-effects.md#what-runs-where)). A `QualityTier` you create yourself starts with every flag allowed (the High column, with `DepthOfField` allowed too).
+The flags of the default tiers. A flag only **allows** a feature: it still runs only where your camera or `Lighting` turns it on and, where the backend can ([What runs where](gpu-effects.md#what-runs-where)). A `QualityTier` you create yourself starts with every flag allowed (the High column, with `DepthOfField` allowed too).
 
 | `QualityTier` field | Low | Medium | High | Ultra | Gates |
 |---|---|---|---|---|---|
@@ -105,8 +105,8 @@ The M22 flags of the default tiers. A flag only **allows** a feature: it still r
 | `ReflectionProbes` | off | on | on | on | [reflection probes](rendering-and-shadows.md#reflection-probes) |
 | `Gtao` | off | on | on | on | GTAO ([ambient occlusion](sky-and-atmosphere.md#ambient-occlusion)); `Ssao` is off on Low and Medium |
 | `ExposureHistogram` | off | off | on | on | the compute histogram meter (lower tiers average with fragment passes) |
-| `DepthOfField` | off | off | off | on | [depth of field](rendering-and-shadows.md#depth-of-field) |
-| `Taa` | off | on | on | on | [temporal anti-aliasing](rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections) |
+| `DepthOfField` | off | off | off | on | [depth of field](post-processing.md#depth-of-field) |
+| `Taa` | off | on | on | on | [temporal anti-aliasing](post-processing.md#temporal-anti-aliasing-and-screen-space-reflections) |
 | `Ssr` | off | off | on | on | screen-space reflections |
 | `SsrFullResolution` | off | off | off | on | reflections in `SsrResolution.Auto` trace at full resolution, else half |
 | `ClusteredLighting` | off | off | on | on | [clustered lighting](rendering-and-shadows.md#clustered-lighting) in `ClusteredLightingMode.Auto` |
@@ -117,7 +117,10 @@ The M22 flags of the default tiers. A flag only **allows** a feature: it still r
 | `FoliageDensity` | 0.4 | 0.7 | 1 | 1.25 | multiplies every foliage layer's density |
 | `FoliageDistance` | 0.6 | 0.8 | 1 | 1.25 | multiplies foliage rings and draw distances |
 | `Anisotropy` | 2 | 4 | 8 | 16 | [anisotropic filtering](textures-and-import.md#anisotropic-filtering) of tiling, mipmapped textures; `GraphicsSettings.Anisotropy` overrides it |
-| `RenderScale` | 1 | 1 | 1 | 1 | [temporal upscaling](rendering-and-shadows.md#temporal-upscaling) for TAA cameras that leave theirs at 0; `GraphicsSettings.RenderScale` overrides it |
+| `ContactShadows` | off | on | on | on | [contact shadows](rendering-and-shadows.md#contact-shadows) |
+| `RayTracedShadows`, `RayTracedAmbientOcclusion` | off | off | on | on | [ray tracing](ray-tracing.md) effects in `RayTracedEffectMode.Auto` |
+| `RayTracedReflections`, `RayTracedGlobalIllumination` | off | off | off | on | the same |
+| `RenderScale` | 1 | 1 | 1 | 1 | [temporal upscaling](post-processing.md#temporal-upscaling) for TAA cameras that leave theirs at 0; `GraphicsSettings.RenderScale` overrides it |
 | `TextureStreaming` | off | off | off | off | [texture streaming](textures-and-import.md#streaming), within `TextureBudgetBytes`; `GraphicsSettings.TextureStreaming` overrides it |
 
 PBR lighting itself is on at every tier; `Lighting.Model` is your choice, not the tier's. `ClusteredLightingMode.On` and `VolumetricFogMode.On` ignore their tier flags, so a game that wants a feature at every tier can say so.
@@ -235,7 +238,7 @@ Its texts are localization keys with English fallbacks: `settings.title`, `setti
 | Anisotropic filtering 8× (the tier's: 2/4/8/16; 8 without tiers) | `GraphicsSettings.Anisotropy`, `QualityTier.Anisotropy`, `RenderQuality.Anisotropy` |
 | Render scale 1 (native; every default tier) | `GraphicsSettings.RenderScale`, `QualityTier.RenderScale`, `RenderQuality.RenderScale`, per camera `TemporalAntiAliasing.RenderScale` |
 | Texture streaming off; budget 256 MiB / 512 MiB / 1 GiB / 2 GiB (512 MiB without tiers) | `GraphicsSettings.TextureStreaming` and `TextureBudgetMegabytes`, `TextureStreaming.Enabled` and `BudgetBytes`, `QualityTier.TextureStreaming` and `TextureBudgetBytes` |
-| Backends: `"raylib"` | `GraphicsSettingsPlugin.Backends` |
+| Backends: `"vulkan"`, `"sdl3"`, `"raylib"` | `GraphicsSettingsPlugin.Backends` |
 | Rebinding: all devices, Escape/Start cancel, axis threshold 0.6 | `RebindOptions` |
 | Conflicts: within a `ConflictGroup` (`""`; the UI's `"ui"`), the menu swaps | `InputAction.ConflictGroup`, `SettingsMenuOptions.ResolveConflict` |
 | Menu rows: rebindable actions outside `"ui"` | `InputAction.Rebindable`, `SettingsMenuOptions.ShowAction` |
@@ -246,8 +249,8 @@ Its texts are localization keys with English fallbacks: `settings.title`, `setti
 
 ## Limits
 
-- MSAA and the backend apply at the next launch on both backends.
-- The resolution list is common 16:9 and 16:10 sizes that fit the current monitor; neither backend lists display modes yet.
+- MSAA and the backend apply at the next launch.
+- The resolution list is common 16:9 and 16:10 sizes that fit the current monitor; no backend lists display modes yet.
 - Yeti's UI has no scrolling, so a binding list longer than its container is clipped. Lay it out with room for your actions, or filter them with `ShowAction`.
 - The default layout's choices are buttons, not a dedicated choice widget.
 
@@ -255,5 +258,5 @@ Its texts are localization keys with English fallbacks: `settings.title`, `setti
 
 - [Game UI](ui.md) for the widgets the menu is made of.
 - [Localization](localization.md) for the string tables.
-- [Choosing a backend](backends.md) for raylib and SDL3.
+- [Choosing a backend](backends.md).
 - API: [InputAction](xref:Yeti.Input.InputAction), [InputRebinder](xref:Yeti.Input.InputRebinder), [InputNames](xref:Yeti.Input.InputNames), [GraphicsSettings](xref:Yeti.Graphics.GraphicsSettings), [SettingsMenuBinder](xref:Yeti.UI.Settings.SettingsMenuBinder).

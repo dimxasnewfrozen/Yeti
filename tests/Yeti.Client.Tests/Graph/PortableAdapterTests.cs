@@ -5,7 +5,7 @@ using static Yeti.Client.Tests.Graph.GraphTestKit;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23 A4 (D-077; docs/design/native-vulkan.md D3): the generic portable adapter on the <see cref="RecordingDevice"/>:
+/// docs/design/native-vulkan.md D3: the generic portable adapter on the <see cref="RecordingDevice"/>:
 /// v2 graphs become v1 command streams that pass <see cref="RecordingDevice.Validate"/> (the SDL3 rules), with folded
 /// clears as load operations, v2 rectangles flipped into GL window coordinates, dependent dispatches split into one v1
 /// compute pass each with their bindings replayed, islands on the v1 list, timestamps where the v1 device has them, and
@@ -268,7 +268,7 @@ public class PortableAdapterTests
         var gl = GpuCaps2.Portable(new GpuCaps(4096, 4, TimestampQueries: true, SamplerObjects: true, FramesInFlight: 1, DebugGroups: true));
         Assert.Equal(GpuTier.Portable, gl.Tier);
         Assert.Equal(GpuFeatures2.Timestamps, gl.Features);
-        // M23 A5: the portable tier has contract v2's 128 B of push constants too (members of the v1 block) and 8 heap units per draw.
+        // The portable tier has contract v2's 128 B of push constants too (members of the v1 block) and 8 heap units per draw.
         Assert.Equal((4096, 4, PushConstants.Bytes, ShaderInterface2.PortableTextures), (gl.MaxTextureSize, gl.MaxMsaa, gl.MaxPushConstantBytes, gl.HeapTextures));
 
         var sdl3 = GpuCaps2.Portable(Sdl3Caps);

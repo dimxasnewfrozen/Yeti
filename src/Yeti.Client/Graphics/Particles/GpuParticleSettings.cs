@@ -78,7 +78,7 @@ public sealed class GpuParticleSettings
 
 /// <summary>
 /// What the GPU particle simulation did in the last frame (<see cref="Particles.GpuStats"/>). Nothing is read back from
-/// the GPU (D-076: no readback in the frame), so the live count is the CPU's estimate: every particle spawned within its
+/// the GPU (no readback in the frame), so the live count is the CPU's estimate: every particle spawned within its
 /// emitter's longest lifetime, an upper bound (particles killed by collisions or a full pool still count).
 /// </summary>
 /// <param name="Active">Whether GPU simulation is available (compute on the device and a non-zero capacity).</param>

@@ -1,7 +1,7 @@
 namespace Yeti.Backend;
 
 /// <summary>
-/// raylib's built-in default font, ported to C# so every backend gets the same glyphs without a GPU (D-074): the
+/// raylib's built-in default font, ported to C# so every backend gets the same glyphs without a GPU: the
 /// bit-packed 128×128 atlas and the glyph widths from raylib 6.0's <c>rtext.c</c> (<c>LoadFontDefault</c>), and the
 /// shapes rectangle <c>InitWindow</c> picks in it (<c>rcore.c</c>). Byte for byte what raylib uploads.
 /// </summary>

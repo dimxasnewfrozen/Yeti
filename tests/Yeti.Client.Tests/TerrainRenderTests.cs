@@ -4,7 +4,7 @@ using Yeti.Testing;
 
 namespace Yeti.Client.Tests;
 
-/// <summary>M18 terrain rendering logic without a window: level selection, seam stitching, and allocation-free culling.</summary>
+/// <summary>Terrain rendering logic without a window: level selection, seam stitching, and allocation-free culling.</summary>
 public class TerrainRenderTests
 {
     private static List<ushort> Build(int n, int level, int mask)

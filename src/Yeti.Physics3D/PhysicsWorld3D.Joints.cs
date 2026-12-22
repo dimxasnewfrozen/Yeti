@@ -27,6 +27,7 @@ public sealed partial class PhysicsWorld3D
         private ConstraintHandle _element;
     }
 
+    /// <summary>A joint entity and the Bepu constraints made for it.</summary>
     private struct JointRecord
     {
         public Entity Entity;

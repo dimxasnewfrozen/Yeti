@@ -213,6 +213,8 @@ public sealed class NavMeshData
         return Read(ms.ToArray());
     }
 
+    // The file may come from anywhere: every count is checked against the bytes left before anything is allocated for it,
+    // and every number that indexes or sizes something is checked before Detour sees it.
     private static NavMeshData ReadCore(byte[] bytes)
     {
         using var r = new BinaryReader(new MemoryStream(bytes, writable: false));

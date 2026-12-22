@@ -1,6 +1,6 @@
 #version 330
 
-// Yeti image-based lighting bake (fragment, M22 S2): one tile of the IBL atlas per draw, drawn with sky.vert's clip-space
+// Yeti image-based lighting bake (fragment): one tile of the IBL atlas per draw, drawn with sky.vert's clip-space
 // quad over the tile's viewport, so fragNdc spans the tile. The source (texture0) is an octahedral environment in linear
 // light with mips (or, for mode 3, the six face views of a reflection probe).
 //   mode 0: the specular level for `roughness` (GGX importance sampling, filtered by the source's mips)
@@ -13,7 +13,7 @@
 in vec2 fragNdc;
 
 #ifdef YETI_V2
-// M23 A6d: the engine's v2 program reads these from the draw's record (yeti_v2_draw.glsl: texture0 is its unit 0).
+// The engine's v2 program reads these from the draw's record (yeti_v2_draw.glsl: texture0 is its unit 0).
 #include "yeti_v2_draw.glsl"
 #else
 uniform sampler2D texture0;

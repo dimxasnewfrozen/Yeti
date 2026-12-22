@@ -1,6 +1,6 @@
 # Platformer sample
 
-A small complete side-scroller. It started as the showcase for M2 (a Tiled map, 2D physics, sprites and animation, a following camera) and M4 (assets, prefabs, hot reload), and now shows M7's game essentials: a main menu, two levels switched with scene fades, music and sound effects on audio buses, a spatial sound, a pause menu, settings, save/continue, and tweens, timers and coroutines for polish. Since M12 its levels are **editor-authored** (D-043): each level is a scene holding a `TileMap2D` and linked prefab instances, edited in the Yeti editor, with no level-building code.
+A small complete side-scroller: a main menu, two levels switched with scene fades, music and sound effects on audio buses, a spatial sound, a pause menu, settings, save and continue, and tweens, timers and coroutines for polish. Its levels are **made in the editor**: each is a scene holding a `TileMap2D` and linked prefab instances, with no level-building code.
 
 ## Run
 
@@ -19,6 +19,8 @@ Hidden checks, run from `samples/Platformer.Client` (they keep saves and setting
 | `--smoke-menu` | screenshot of the main menu (`platformer-menu.png`) |
 | `--smoke-pause` | starts a game, pauses, and screenshots the pause menu and the settings over the level (`platformer-pause.png`, `platformer-settings.png`) |
 | `--smoke-flow` | plays new game → coin → goal → level 2 → Save & Quit → Continue → win, logging a check per step (`smoke: ok ...`) and a screenshot mid-fade (`platformer-fade.png`); exit code 1 if a check fails |
+
+`--backend vulkan|sdl3|raylib` picks the rendering backend, `--window WxH` the size, and `--steam` adds Steam achievements ([Steam](../../docs/guides/steam.md#testing)).
 
 ## Controls
 
@@ -45,7 +47,7 @@ Music crossfades between the menu track and the level track. Gameplay sounds pla
 
 ## Saves and settings
 
-Both live in the per-user data folder, `%APPDATA%\Platformer` on Windows and `~/.config/Platformer` on Linux (`AppConfig.DataDirectory`, D-028):
+Both live in the per-user data folder, `%APPDATA%\Platformer` on Windows and `~/.config/Platformer` on Linux (`AppConfig.DataDirectory`):
 
 - `saves/autosave.json`: the `SaveGames` slot `autosave` with the level scene, the player's name and the coins collected *before* that level. It is written when a level starts and on Save & Quit; Continue restarts that level from its beginning. Winning deletes it.
 - `settings.json`: `GameSettings` through `Settings<T>`: master, music and effects volume, fullscreen and VSync. Plain JSON, so you can edit it by hand. Sliders and toggles apply at once (to the `AudioPlayer` buses and the `Window`) and are written when you leave the settings panel.
@@ -60,7 +62,7 @@ Both live in the per-user data folder, `%APPDATA%\Platformer` on Windows and `~/
 - **Scripts** (`LevelScripts.cs`, in the shared project) carry the per-entity behaviour inside the prefabs. Physics raises trigger events on an entity's scripts right after each step (`IScriptHandler<TriggerEnter2D>`):
   - `CoinPickup` counts the coin and removes its instance;
   - `GoalTrigger` completes the level once;
-  - `PlankHinge` pins the plank's world hinge (a `Joint2D` with no body B) under the board, wherever the instance was placed.
+- **The plank** is only data: a `Joint2D` to the world with a local anchor (`AnchorSpace2D.Local`), so the hinge sits under the board wherever the instance was placed.
 - **Systems** stay where they fit better: player movement (`PlayerMovementSystem`, fixed step, deterministic for prediction) and the fall respawn. `LevelStartSystem` only reads a level when `SceneManager` switches it in: it fills `Level` (bounds from the tile map, the player and its spawn point) and `Score` (the coin count) and raises `LevelStarted`. The player is the content of its linked instance, so code that needs its world position or teleports it uses Core's `WorldTransforms` helpers (`WorldPosition2D`, `TeleportToWorld`).
 - **Switching:** every root of a level scene carries `SceneMember`, so the next Single load deletes the whole level. The camera and the UI canvases are tagged `Persistent` and survive every switch; the score, player name and current level live in resources and in `GameFlow`.
 - **Server:** `Platformer.Server` adds only `PlatformerPlugin` and loads `level1.scene.json` at startup. It has no UI, audio or menus, and runs the same scripts and physics.
@@ -68,14 +70,14 @@ Both live in the per-user data folder, `%APPDATA%\Platformer` on Windows and `~/
 
 ## Editor (Debug builds)
 
-Press F2, or start with `--editor`, to open the in-game editor (`EditorPlugin`). The game pauses and shows the hierarchy and stats (left), the inspector and asset browser (right; the player is selected once a level starts) and a toolbar.
+Press F2, or start with `--editor`, to open the in-game editor (`EditorPlugin`). The game pauses and shows the hierarchy (left), the assets and the Tile Map panel (bottom), the inspector (right; the player is selected once a level starts) and a toolbar.
 
-**Editing a level.** Start with `dotnet run -- --editor --open level1.scene.json` from this folder (or type the path in the toolbar's Open box). The hierarchy lists the level's map and its linked instances (`[link]`). Move a coin with the gizmo, drag `coin.prefab.json` from the Assets panel into the view to place another, paint tiles with the Tiles panel, edit the `LevelDef` in the inspector, then Save: only the changed lines of the scene file change. Opening a prefab (`coin.prefab.json`) edits it, and every instance follows when it is saved. The editor works on the copies in `bin/Debug/net10.0/assets`; copy the files you changed back into this folder's `assets/` to keep them.
+**Editing a level.** Start with `dotnet run -- --editor --open level1.scene.json` from this folder (or click the scene's name in the toolbar and type the path). The hierarchy lists the level's map and its linked instances (a chain icon). Move a coin with the gizmo, drag `coin.prefab.json` from the Assets panel into the view to place another, paint tiles with the Tile Map panel, edit the `LevelDef` in the inspector, then Save: only the changed lines of the scene file change. Opening a prefab (`coin.prefab.json`) edits it, and every instance follows when it is saved. The editor works on the copies in `bin/Debug/net10.0/assets`; copy the files you changed back into this folder's `assets/` to keep them.
 
 - **View:** the scene is drawn through an editor camera. Middle- or right-drag pans, the wheel zooms, F frames the selection. Game input is off while editing.
 - **Select and edit:** left-click an entity in the scene or the hierarchy. W/E/R switch the move/rotate/scale gizmo; hold Ctrl to snap. Edit any component in the inspector; drag a file from the Assets panel onto an asset field. Drag entities in the hierarchy to reparent them (hold Alt to keep the local transform instead of the world one).
 - **Undo:** Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z to redo. Delete and Ctrl+D delete and duplicate the selection.
-- **Play/Stop:** Play runs the game with its own cameras and input; Stop returns to the world as it was before Play. The toolbar's Open/Save box reads and writes `*.scene.json` files under the asset root (double-click a scene in Assets to open it). F2 returns to the game view.
+- **Play/Stop:** Play runs the game with its own cameras and input; Stop returns to the world as it was before Play. The scene's name in the toolbar opens and saves `*.scene.json` files under the asset root (double-click a scene in Assets to open it). F2 returns to the game view.
 
 Stop recreates every entity, so the camera finds the player by query rather than through `Level.Player`; the coin counter (a resource) isn't reset by Stop. The editor is a debugging aid here: the game flow (menus, the level's `GameEvents`) isn't designed around Play/Stop.
 
@@ -83,7 +85,7 @@ Stop recreates every entity, so the camera finds the player by query rather than
 
 | Path | What |
 |---|---|
-| `../Platformer.Shared/` | Gameplay, which runs on both client and server: starting a level when its scene loads, player movement and respawn (systems), the coin, goal and plank scripts, `GameEvents` |
+| `../Platformer.Shared/` | Gameplay, which runs on both client and server: starting a level when its scene loads, player movement and respawn (systems), the coin and goal scripts, `GameEvents` |
 | `Program.cs` | Client setup: input bindings, plugins, settings, the persistent camera |
 | `GameFlow.cs`, `Ui.cs` | Menus, HUD, pause, levels, saves; UI built from entities |
 | `GameAudio.cs`, `GameSettings.cs` | Sounds, music and buses; the settings and how they are applied |
@@ -106,7 +108,7 @@ The levels started as Tiled maps, and the `.tmj` files are kept as the import so
 dotnet run -- --import-tiled
 ```
 
-It regenerates `assets/level1.scene.json` and `level2.scene.json` (through `TiledImport`, the same converter as the editor's Tiles panel "Import Tiled Map") and exits. **It overwrites the scenes**, so editor changes to them are lost; it reuses `tiles.tileset.data.json` as it is. What it expects in the map:
+It regenerates `assets/level1.scene.json` and `level2.scene.json` (through `TiledImport`, the same converter as **Tiles > Import Tiled Map...** in the editor) and exits. **It overwrites the scenes**, so editor changes to them are lost; it reuses `tiles.tileset.data.json` as it is. What it expects in the map:
 
 - **decor**: tiles drawn behind everything, with no collision.
 - **solid**: the collision layer; every tile on it collides, merged into a few static boxes.

@@ -354,6 +354,7 @@ internal enum AtomKind : byte
     Angle,
 }
 
+/// <summary>One field's encoding, enough to skip over it without knowing its type.</summary>
 internal readonly record struct Atom(AtomKind Kind, int Size = 0, int Bits = 0)
 {
     /// <summary>The byte length of this atom's encoding starting at <paramref name="pos"/>.</summary>
@@ -390,6 +391,7 @@ internal readonly record struct Atom(AtomKind Kind, int Size = 0, int Bits = 0)
 /// </summary>
 internal static class AtomDelta
 {
+    /// <summary>Writes the delta from <paramref name="before"/> to <paramref name="now"/>, both canonical encodings of the same component type.</summary>
     public static void Write(Atom[] atoms, ReadOnlySpan<byte> before, ReadOnlySpan<byte> now, ByteBuffer output)
     {
         ulong mask = 0;
@@ -424,7 +426,7 @@ internal static class AtomDelta
                     {
                         var full = 1L << a.Bits;
                         var diff = (long)(Quantize.ReadBits(now.Slice(pn, ln)) - Quantize.ReadBits(before.Slice(pb, lb))) & (full - 1);
-                        if (diff >= full / 2) diff -= full;
+                        if (diff >= full / 2) diff -= full; // the short way round the circle
                         Varint.WriteZigZag(output, diff);
                         break;
                     }
@@ -438,6 +440,7 @@ internal static class AtomDelta
         }
     }
 
+    /// <summary>Rebuilds the new encoding from <paramref name="before"/> and a delta. The delta comes off the wire: a malformed one throws <see cref="InvalidDataException"/>.</summary>
     public static void Apply(Atom[] atoms, ReadOnlySpan<byte> before, ReadOnlySpan<byte> delta, ByteBuffer output)
     {
         var pd = 0;
@@ -485,8 +488,10 @@ internal static class AtomDelta
     }
 }
 
+/// <summary>Writes a component's networked fields.</summary>
 internal delegate void WriteFn<T>(ref T value, FieldWriter writer);
 
+/// <summary>Reads a component's networked fields into an existing value.</summary>
 internal delegate void ReadFn<T>(ref T target, FieldReader reader);
 
 /// <summary>Whether two values agree within a tolerance (prediction checks); quantized fields add their step.</summary>
@@ -610,6 +615,9 @@ internal sealed class ComponentCodec<T> where T : struct
     private static MethodInfo WriterMethod(string name, params Type[] args) =>
         typeof(FieldWriter).GetMethod(name, args) ?? throw new NotSupportedException($"No FieldWriter.{name}");
 
+    // The code that writes one value, and the atoms (separately comparable pieces) its bytes consist of. An optional value
+    // clears flat: its length depends on the data, so the component has no fixed atom list and is never sent as a delta.
+    // ReadValue must consume exactly these bytes, case for case.
     private static Expression WriteValue(ValueMeta meta, Quant q, Expression value, ParameterExpression w, List<Atom> atoms, ref bool flat)
     {
         switch (meta.Kind)
@@ -677,6 +685,7 @@ internal sealed class ComponentCodec<T> where T : struct
         }
     }
 
+    // The code that reads back what WriteValue wrote, case for case.
     private static Expression ReadValue(ValueMeta meta, Quant q, ParameterExpression r)
     {
         switch (meta.Kind)

@@ -259,6 +259,7 @@ public sealed class BehaviourTreeInstance
         catch (Exception e) { LogThrew(Context.Log, node.Id, node.Name ?? "", e); }
     }
 
+    // Stops a running subtree, children first, so actions exit from the leaf up. An aborted cooldown still starts its wait.
     private void Abort(int n)
     {
         if (_state[n] != BtNodeState.Running) return;
@@ -269,6 +270,7 @@ public sealed class BehaviourTreeInstance
         else if (node.Kind == BtNodeKind.Cooldown) _time[n] = Context.Time + node.Seconds;
     }
 
+    // One tick of a node by kind. A composite's cursor is the child that was running, so the tick resumes there.
     private BtStatus Run(int n, bool entering)
     {
         ref readonly var node = ref _tree.Nodes[n];
@@ -302,7 +304,7 @@ public sealed class BehaviourTreeInstance
                 return BtStatus.Failure;
 
             case BtNodeKind.Parallel:
-                return RunParallel(n, node);
+                return RunParallel(node);
 
             case BtNodeKind.Inverter:
             {
@@ -340,6 +342,7 @@ public sealed class BehaviourTreeInstance
             case BtNodeKind.BlackboardCondition:
             case BtNodeKind.Condition:
             {
+                // Without a self-abort the condition only guards the way in; once the child runs it isn't tested again.
                 var ok = entering ? Evaluate(n, fresh: true) : !node.AbortsSelf || Evaluate(n, fresh: false);
                 if (node.Count == 0) return ok ? BtStatus.Success : BtStatus.Failure;
                 if (!ok)
@@ -374,7 +377,9 @@ public sealed class BehaviourTreeInstance
         }
     }
 
-    private BtStatus RunParallel(int n, in CompiledNode node)
+    // Ticks every child that hasn't finished: _result per child slot is 0 (running), 1 (succeeded) or 2 (failed). Under
+    // FirstChild the others are background work: their result stays 0, so a finished one starts again next tick.
+    private BtStatus RunParallel(in CompiledNode node)
     {
         int succeeded = 0, failed = 0;
         for (var i = 0; i < node.Count; i++)

@@ -7,7 +7,7 @@ using Yeti.Tools.Sdl3ShaderSeed;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23 A7 (D-077): GPU-driven meshlets on the native device. The meshlet self-test (task-shader culling through the
+/// GPU-driven meshlets on the native device. The meshlet self-test (task-shader culling through the
 /// payload, a GPU-written draw count) passes; and the lit twin's mesh-shader variant, drawn through the frame recorder as
 /// the renderer draws it, gives exactly the classic v2 draw's pixels and depth (an Equal depth test over the classic
 /// draw's depth covers every pixel), single and instanced, with part of the mesh outside the frustum (frustum culling) and
@@ -192,7 +192,7 @@ public class VulkanMeshletDeviceTests
     }
 
     /// <summary>
-    /// M23b B0: two-pass Hi-Z occlusion. A sphere of meshlets behind a wall (a classic draw), the camera sliding sideways
+    /// Two-pass Hi-Z occlusion. A sphere of meshlets behind a wall (a classic draw), the camera sliding sideways
     /// over five frames (the wall low and to the left, so a flipped pyramid would show): every frame's meshlet image is exactly the classic draw's (no holes, nothing pops in late), the
     /// first frame (no history) draws everything early, later frames cull the meshlets behind the wall (the GPU's
     /// counters), and every meshlet is accounted for exactly once. Two more spheres are drawn instanced. Through the mesh

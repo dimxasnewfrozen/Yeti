@@ -9,20 +9,21 @@ namespace Yeti.Graphics;
 /// by size (reused across cameras and frames; buffers unused for a few seconds are freed).
 /// </summary>
 /// <remarks>
-/// <para>M19 S8: every pass is a render pass on the GPU device, drawn with <see cref="Batch2D"/> (raylib's rlgl batch, so
+/// <para>Every pass is a render pass on the GPU device, drawn with <see cref="Batch2D"/> (raylib's rlgl batch, so
 /// the quads, matrices and blending are the ones raylib drew): the occlusion and blur passes, the bloom chain, the
 /// composite and the user effects, each into a buffer or the camera's output named explicitly. Uploads never happen
 /// inside them, no buffer is sampled while attached, and each sampled buffer was written earlier in the chain (or by the
-/// camera). The scene buffer is two device textures (colour and a sampled depth, S11), like every other buffer.</para>
-/// <para>M22 S3 (D-076): the order is ambient occlusion (GTAO or SSAO, then the bilateral blur), auto-exposure metering
+/// camera). The scene buffer is two device textures (colour and a sampled depth), like every other buffer.</para>
+/// <para>The order is ambient occlusion (GTAO or SSAO, then the bilateral blur), auto-exposure metering
 /// and adaptation (two compute passes on devices with compute at the High tier and up, else five small fragment passes),
 /// depth of field (two half-resolution passes), bloom, then the composite. 3D cameras with PBR lighting work in linear
 /// light: the scene's display values are decoded where the stack reads them (bloom's first pass, the meter, the depth of
 /// field and the composite), and the composite encodes after the tone-mapping curve.</para>
-/// <para>M22 S4 (SDL3): temporal anti-aliasing and screen-space reflections run first (PostProcessor.Temporal.cs); the
-/// passes after them read the anti-aliased image in place of the scene colour. M24 A6b: the occlusion runs before TAA,
-/// which resolves the occluded scene, so its edges are anti-aliased too; without TAA the composite applies it.</para>
-/// <para>M24 temporal upscaling: a TAA camera with a render scale below 1 draws into a smaller scene buffer set (the
+/// <para>On devices with compute, temporal anti-aliasing and screen-space reflections run first
+/// (PostProcessor.Temporal.cs); the passes after them read the anti-aliased image in place of the scene colour. The
+/// occlusion runs before TAA, which resolves the occluded scene, so its edges are anti-aliased too; without TAA the
+/// composite applies it.</para>
+/// <para>Temporal upscaling: a TAA camera with a render scale below 1 draws into a smaller scene buffer set (the
 /// camera's <c>render</c> buffers: scene colour and depth, motion vectors, surface, occlusion, reflections), and TAA
 /// resolves into a second set at the output size (the <c>output</c> buffers: history, the anti-aliased scene, exposure,
 /// depth of field, bloom, ping-pong), which the rest of the stack reads. Without upscaling both are the same set.</para>
@@ -63,6 +64,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         public readonly RenderSurface Surface => RenderSurface.Target(Texture, default, Width, Height, Width, Height);
     }
 
+    /// <summary>One view size's intermediate images, freed when no camera has used them for a while.</summary>
     private sealed class Buffers
     {
         public int Width, Height, LastUsed;
@@ -71,19 +73,19 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         public readonly Buffer[] Mips = new Buffer[MaxMips];
         public int MipCount;
 
-        // Ambient occlusion (M18; GTAO M22): the occlusion and the blur's other half, made on first use, at full or half size.
+        // Ambient occlusion (GTAO): the occlusion and the blur's other half, made on first use, at full or half size.
         public Buffer AoA, AoB;
         public bool AoHalf;
 
-        // Depth of field (M22): the prepared half-resolution scene and the gathered bokeh, made on first use.
+        // Depth of field: the prepared half-resolution scene and the gathered bokeh, made on first use.
         public Buffer DofA, DofB;
 
-        // M22 S4: the G-buffer-lite (motion vectors, surface) and the anti-aliased scene, made on first use.
+        // The G-buffer-lite (motion vectors, surface) and the anti-aliased scene, made on first use.
         public GpuTexture Velocity, Surface;
         public Buffer TaaOut;
     }
 
-    /// <summary>A camera's adapted exposure (M22): two 1x1 EV states, swapped every frame.</summary>
+    /// <summary>A camera's adapted exposure: two 1x1 EV states, swapped every frame.</summary>
     private sealed class ExposureState
     {
         public GpuTexture A, B;
@@ -93,26 +95,6 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         public GpuTexture Previous => Flip ? B : A;
 
         public GpuTexture Next => Flip ? A : B;
-    }
-
-    /// <summary>A compute kernel and its uniform block.</summary>
-    private sealed class Kernel(GpuShader shader, ShaderReflection reflection, GpuComputePipeline pipeline)
-    {
-        private readonly byte[] _block = new byte[Math.Max(16, reflection.BlockSize)];
-
-        public GpuShader Shader { get; } = shader;
-        public ShaderReflection Reflection { get; } = reflection;
-        public GpuComputePipeline Pipeline { get; } = pipeline;
-
-        public int Find(string name) => Reflection.Find(name);
-
-        public UniformWriter Begin() => new(Shader, Reflection, _block);
-
-        /// <summary>The uniform values as last written (M23 A6d: what the v2 twin's record copies).</summary>
-        public ReadOnlySpan<byte> Block => _block;
-
-        /// <summary>The kernel's v2 twin on the full tier (M23 A6d), or null.</summary>
-        public KernelTwin? V2 { get; set; }
     }
 
     /// <summary>The ambient occlusion a camera asks for, from <see cref="AmbientOcclusion"/> or the deprecated <c>PostProcess.Ssao</c>.</summary>
@@ -129,7 +111,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     private readonly List<int> _evict = [];
     private readonly Buffer[] _meter = new Buffer[MeterLevels];
     private Buffers? _current;
-    private Buffers? _output; // M24: the output-size buffers while the camera upscales (TAAU), else null
+    private Buffers? _output; // the output-size buffers while the camera upscales (TAAU), else null
     private int _frame;
     private bool _loaded, _failed;
     // The last buffer size the GPU refused; retried once the size changes (a resize, another camera's viewport).
@@ -137,7 +119,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     private GpuProgram _down = null!, _up = null!, _final = null!, _ssao = null!, _ssaoBlur = null!, _gtao = null!,
         _meterLum = null!, _meterReduce = null!, _meterAdapt = null!, _dofPrepare = null!, _dofBokeh = null!;
     private bool _ssaoOk, _gtaoOk, _meterOk, _dofOk;
-    private Kernel? _histogramKernel, _adaptKernel;
+    private GpuKernel? _histogramKernel, _adaptKernel;
     private GpuBuffer _histogram;
     private GpuSampler _linearClamp, _pointClamp;
     private GpuTexture _noise;
@@ -148,7 +130,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         _locBlurDirection, _locBlurInvProjection, _locBlurViewRect, _locBlurSharpness, _locBlurDepthTexel;
     private int _unitBloom, _unitAo, _unitNoise, _unitBlurDepth, _unitExposure, _unitDof, _unitDepth, _unitDirt, _unitGtaoNoise;
     private RenderSurface _sceneSurface;
-    private GpuTexture _sceneColor; // M22 S4: what the passes read as the scene: the scene buffer, or the anti-aliased image
+    private GpuTexture _sceneColor; // what the passes read as the scene: the scene buffer, or the anti-aliased image
     private int _locDownTexel, _locDownPrefilter, _locDownThreshold, _locDownKnee, _locDownDecode, _locUpTexel, _locUpRadius;
     private int _locBloomEnabled, _locBloomIntensity, _locExposure, _locToneMapper, _locGrading, _locContrast,
         _locSaturation, _locBrightness, _locTint, _locVignette, _locVignetteSmoothness, _locViewRect;
@@ -210,14 +192,14 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         _dofOk = prepareOk && bokehOk;
         if (!_dofOk) log.LogWarning("The built-in depth-of-field shaders failed to compile; DepthOfField is ignored.");
         LoadHistogram(device, log);
-        LoadTemporal(device, log); // M22 S4
+        LoadTemporal(device, log);
         if (Motion != null) Motion.Supported = _taaOk || _ssrKernel != null; // GPU skinning keeps last frame's bones only then
         _loaded = true;
     }
 
     /// <summary>
     /// A built-in screen shader over <paramref name="vert"/> (post.vert); a fallback (and <paramref name="ok"/> false) if it
-    /// fails. M23 A6d: on the native device's full tier it also gets its v2 twin (<see cref="BatchInterface2"/>), which
+    /// fails. On the native device's full tier it also gets its v2 twin (<see cref="BatchInterface2"/>), which
     /// <see cref="Batch2D"/> draws instead.
     /// </summary>
     private static GpuProgram Compile(string vert, string fragment, out bool ok, ILogger log)
@@ -225,14 +207,14 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         var program = GpuProgram.Compile(vert, LitShader.ReadResource(fragment), "", fragment, out _);
         ok = program != null;
         if (program != null) BatchInterface2.AttachTwin(program, BatchInterface2.PostVertex, fragment, fragment + " (v2)", log);
-        return program ?? GpuProgram.Fallback(fragment);
+        return program ?? GpuProgram.Fallback();
     }
 
-    /// <summary>The histogram meter's kernels and bins, on devices with compute and storage buffers (D-076 D1).</summary>
+    /// <summary>The histogram meter's kernels and bins, on devices with compute and storage buffers.</summary>
     private void LoadHistogram(IGpuDevice device, ILogger log)
     {
         if (!device.Caps.Compute || !device.Caps.StorageBuffers) return;
-        var kernels = new Kernel[KernelFiles.Length];
+        var kernels = new GpuKernel[KernelFiles.Length];
         for (var i = 0; i < KernelFiles.Length; i++)
         {
             var result = device.CreateComputeShader(new ComputeShaderDesc(PrepareKernel(KernelFiles[i], device.Conventions), KernelFiles[i]));
@@ -243,10 +225,10 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
                 log.LogWarning("The auto-exposure kernel {Kernel} failed to compile; auto-exposure meters with fragment passes. {Log}", KernelFiles[i], result.Log);
                 return;
             }
-            kernels[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
+            kernels[i] = new GpuKernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
         (_histogramKernel, _adaptKernel) = (kernels[0], kernels[1]);
-        // M23 A6d: on the native device's full tier both kernels dispatch through their v2 twins (KernelTwin).
+        // On the native device's full tier both kernels dispatch through their v2 twins (KernelTwin).
         for (var i = 0; i < kernels.Length; i++) kernels[i].V2 = KernelTwin.Create(device, KernelFiles[i], kernels[i].Reflection, log);
         // The bins start at zero (a load-time upload); the adaptation pass clears them after reading every frame.
         _histogram = device.CreateBuffer(new BufferDesc(HistogramBins * sizeof(uint), BufferUsage.Storage, Name: "exposure histogram"),
@@ -324,14 +306,12 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         _meterAdapt.Release();
         _dofPrepare.Release();
         _dofBokeh.Release();
-        UnloadTemporal(); // M22 S4
+        UnloadTemporal();
         if (GpuInterop.HasDevice)
         {
             var device = GpuInterop.Device;
-            if (_histogramKernel != null) device.Destroy(_histogramKernel.Shader);
-            if (_adaptKernel != null) device.Destroy(_adaptKernel.Shader);
-            _histogramKernel?.V2?.Release(device);
-            _adaptKernel?.V2?.Release(device);
+            _histogramKernel?.Release(device);
+            _adaptKernel?.Release(device);
             if (!_histogram.IsNull) device.Destroy(_histogram);
         }
         _histogramKernel = _adaptKernel = null;
@@ -388,7 +368,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             FreeExposure(_exposure[key]);
             _exposure.Remove(key);
         }
-        EvictTemporal(); // M22 S4
+        EvictTemporal();
     }
 
     /// <summary>
@@ -399,7 +379,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     public bool Begin(in RenderSurface output, Color background, out RenderSurface scene) => Begin(output, background, 1f, out scene);
 
     /// <summary>
-    /// <see cref="Begin(in RenderSurface, Color, out RenderSurface)"/> at <paramref name="renderScale"/> (M24 temporal
+    /// <see cref="Begin(in RenderSurface, Color, out RenderSurface)"/> at <paramref name="renderScale"/> (temporal
     /// upscaling): below 1 the scene buffer is that fraction of the output's size (<see cref="TemporalMath.RenderSize"/>),
     /// addressed in the output's logical size (each axis with its own scale, <see cref="RenderSurface.Scaled"/>), and an
     /// output-size buffer set is taken for TAA and the passes after it.
@@ -429,7 +409,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     }
 
     /// <summary>
-    /// The render scale a camera with <paramref name="p"/> draws at this frame (M24): its TAA's
+    /// The render scale a camera with <paramref name="p"/> draws at this frame: its TAA's
     /// <see cref="TemporalAntiAliasing.RenderScale"/> or the quality's, when TAA runs for it (a 3D camera prepared by
     /// <see cref="PrepareTemporal"/>); otherwise 1.
     /// </summary>
@@ -442,7 +422,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     }
 
     /// <summary>
-    /// <see cref="Begin(in RenderSurface, Color, out RenderSurface)"/> for a camera with its settings (M22 S4): when the
+    /// <see cref="Begin(in RenderSurface, Color, out RenderSurface)"/> for a camera with its settings: when the
     /// camera runs temporal anti-aliasing or screen-space reflections, also prepares its G-buffer-lite and temporal state,
     /// jitters <paramref name="view"/>'s projection for this frame (TAA), and returns what the camera's lit pass needs
     /// in <paramref name="temporal"/> (default otherwise).
@@ -477,14 +457,14 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     }
 
     /// <summary>
-    /// Whether the stack works in linear light for this camera (M22 S3): 3D cameras with <see cref="LightingModel.Pbr"/>
+    /// Whether the stack works in linear light for this camera: 3D cameras with <see cref="LightingModel.Pbr"/>
     /// lighting, whose lit shader encodes linear light for the display. Classic lighting and 2D keep display values.
     /// </summary>
     private bool Linear(in CameraView view) => view.Is3D && (lighting?.Model ?? LightingModel.Pbr) == LightingModel.Pbr;
 
     /// <summary>
     /// The camera's post stack. <paramref name="b"/> holds the scene as drawn (render size) and <paramref name="o"/> the
-    /// buffers at the output size, the same set unless the camera upscales (M24): the passes that read the scene's depth,
+    /// buffers at the output size, the same set unless the camera upscales: the passes that read the scene's depth,
     /// motion or surface (TAA's input, occlusion, reflections) work on <paramref name="b"/>, and TAA's output and every
     /// pass after it on <paramref name="o"/>.
     /// </summary>
@@ -504,14 +484,14 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         _sceneColor = b.SceneColor;
         var temporal = _temporalNow; // the camera's motion vectors and history this frame, or null (RunTemporal ends it)
         var ao = view.Is3D && ResolveAo(p, out var aoParams) ? RunAo(cmd, aoParams, b, inverse, projection, viewRect, view, src, temporal) : default;
-        // M24 A6b: TAA resolves the occluded scene. The occlusion comes from this frame's jittered depth, often at half size:
+        // TAA resolves the occluded scene. The occlusion comes from this frame's jittered depth, often at half size:
         // multiplied into the resolved image it would put the frame's stair-steps back on every silhouette it darkens.
         var occluded = temporal is { Taa: true } && !ao.IsNull;
-        if (temporal != null) RunTemporal(cmd, p, b, o, view, src, viewRect, srcOut, viewRectOut, projection, inverse, linear, occluded ? ao : default); // M22 S4: may replace _sceneColor
+        if (temporal != null) RunTemporal(cmd, p, b, o, view, src, viewRect, srcOut, viewRectOut, projection, inverse, linear, occluded ? ao : default); // may replace _sceneColor
         if (occluded) ao = default; // in the image already
         if (_sceneColor == b.SceneColor && !ReferenceEquals(o, b))
         {
-            // M24: TAA didn't resolve into the output size after all: the stack runs at the render size, and the
+            // TAA didn't resolve into the output size after all: the stack runs at the render size, and the
             // composite stretches it onto the output (a bilinear upscale).
             (o, srcOut, viewRectOut) = (b, src, viewRect);
         }
@@ -674,7 +654,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
 
     /// <summary>
     /// One step of 24-bit depth in the 0..1 range: the finest depth difference the occlusion passes rely on. 32-bit float
-    /// depth (SDL3 on GPUs without D24) has the same step near the far end, so both backends fade the occlusion alike.
+    /// depth (SDL3 on GPUs without D24) has the same step near the far end, so every backend fades the occlusion alike.
     /// </summary>
     internal const float DepthStep = 1f / ((1 << 24) - 1);
 
@@ -685,13 +665,13 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     private bool DofActive(in DepthOfField d) =>
         _dofOk && d.Enabled && d.Aperture > 0 && d.MaxBlur > 0 && float.IsFinite(d.Aperture) && (Quality?.DepthOfField ?? true);
 
-    /// <summary>The quality caps (M21): occlusion, bloom, the exposure histogram and depth of field run only where they allow.</summary>
+    /// <summary>The quality caps: occlusion, bloom, the exposure histogram and depth of field run only where they allow.</summary>
     internal RenderQuality? Quality { get; set; }
 
-    /// <summary>The frame's ray-traced effects (M23b B2): occlusion and reflections in place of GTAO/SSAO and SSR; null for none.</summary>
+    /// <summary>The frame's ray-traced effects: occlusion and reflections in place of GTAO/SSAO and SSR; null for none.</summary>
     internal RayTracedFrame? RayTraced { get; set; }
 
-    /// <summary>What a ray-traced reflection's hit is lit by (M23b B2; the renderer's lights); null: no directional light, a grey ambient.</summary>
+    /// <summary>What a ray-traced reflection's hit is lit by (the renderer's lights); null: no directional light, a grey ambient.</summary>
     internal Func<RayTracedFrame.HitLighting>? HitLighting { get; set; }
 
     /// <summary>
@@ -737,7 +717,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     private GpuTexture RunAo(ICommandList cmd, in AoParams ao, Buffers b, in Matrix4x4 inverse, in Matrix4x4 projection, Vector4 viewRect, in CameraView view, Rect src,
         TemporalState? temporal)
     {
-        // M23b B2: ray-traced occlusion in place of GTAO and SSAO, at its own resolution, then the same blur.
+        // Ray-traced occlusion in place of GTAO and SSAO, at its own resolution, then the same blur.
         var traced = RayTraced is { Occlusion: true } rt;
         var half = traced ? !RayTracedEffectPolicy.FullResolution(RayTraced!.Settings.AmbientOcclusion.Resolution, Quality?.RayTracingFullResolution ?? false) : ao.Half;
         if (b.SceneDepth.IsNull || !EnsureAo(b, half)) return default;
@@ -825,7 +805,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     internal const string AoPass = "ambient occlusion", AoBlurPass = "ambient occlusion blur", AoHistoryPass = "ambient occlusion history";
 
     /// <summary>
-    /// The other post passes' names in the render graph (M23b B6: each feature's GPU time, <see cref="GpuPassTimings"/>):
+    /// The other post passes' names in the render graph (each feature's GPU time, <see cref="GpuPassTimings"/>):
     /// TAA's resolve and sharpen, bloom's mip chain, depth of field's prepare and bokeh, the portable tier's exposure
     /// meter, the composite (tone mapping), and user effects.
     /// </summary>
@@ -852,7 +832,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         b.AoA = b.AoB = default;
     }
 
-    // ------------------------------------------------------------------ auto-exposure (M22 S3)
+    // ------------------------------------------------------------------ auto-exposure
 
     /// <summary>
     /// Meters the camera's viewport of <paramref name="scene"/> and adapts its exposure state; returns the new state (a 1x1 texture whose red is the
@@ -882,7 +862,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         {
             var pixels = RenderSurface.WholePixels(src);
             var rect = new Vector4(pixels.X, pixels.Y, pixels.Width, pixels.Height);
-            // M23 A6d: on the full tier the kernels' v2 twins dispatch (one record each, everything through the heap). Each
+            // On the full tier the kernels' v2 twins dispatch (one record each, everything through the heap). Each
             // dependent dispatch keeps its own compute pass on both tiers: there they are graph passes, and the graph's
             // barrier between them is the ordering.
             var v2 = cmd is ICommandListV2 { DrawsV2: true } list && _histogramKernel!.V2 != null && _adaptKernel!.V2 != null ? list : null;
@@ -1025,14 +1005,14 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         }
     }
 
-    // ------------------------------------------------------------------ depth of field (M22 S3)
+    // ------------------------------------------------------------------ depth of field
 
     /// <summary>
     /// The half-resolution bokeh: the prepared scene with each pixel's blur radius, then the gather. Returns the bokeh
     /// for the composite, and the lens uniform both share in <paramref name="lens"/>.
     /// </summary>
     /// <remarks>
-    /// M24: <paramref name="b"/> gives the depth (render size) and <paramref name="o"/> the scene and the half-resolution
+    /// <paramref name="b"/> gives the depth (render size) and <paramref name="o"/> the scene and the half-resolution
     /// buffers (output size); <paramref name="src"/> is the viewport in <paramref name="o"/> and <paramref name="viewRect"/>
     /// in <paramref name="b"/> (the same uv).
     /// </remarks>
@@ -1121,7 +1101,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
 
     /// <summary>
     /// The pooled buffer set of <paramref name="width"/>×<paramref name="height"/>, made on first use. Without
-    /// <paramref name="depth"/> (M24: the output-size set of an upscaling camera, which never draws the scene) a new set
+    /// <paramref name="depth"/> (the output-size set of an upscaling camera, which never draws the scene) a new set
     /// gets no depth; a set without depth gets one when a camera draws into it later.
     /// </summary>
     private Buffers? Acquire(int width, int height, bool depth = true)
@@ -1141,7 +1121,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         }
         var created = new Buffers { Width = width, Height = height, LastUsed = _frame };
         // The scene: half-float colour (HDR: values above 1 survive for exposure, tone mapping and bloom) and a depth
-        // texture the occlusion, the depth of field and decals sample (M19 S11: device textures, no framebuffer).
+        // texture the occlusion, the depth of field and decals sample (device textures, no framebuffer).
         created.SceneColor = CreateBuffer(width, height, hdr: true, "post scene").Texture;
         if (depth) created.SceneDepth = CreateDepth(width, height);
         created.Ping = CreateBuffer(width, height, hdr: true, "post ping");

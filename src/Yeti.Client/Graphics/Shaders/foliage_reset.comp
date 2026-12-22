@@ -1,9 +1,9 @@
 #version 450
-// GPU foliage (M22 S7), pass "reset": zeroes the per-slot instance counters before a camera's placement.
+// GPU foliage, pass "reset": zeroes the per-slot instance counters before a camera's placement.
 layout(local_size_x = 64) in;
 
 #ifdef YETI_V2
-// M23b B5a: the v2 kernel (KernelTwin): its values from the record, the counters through the heap at their v1 slot.
+// The v2 kernel (KernelTwin): its values from the record, the counters through the heap at their v1 slot.
 #include "yeti_v2_draw.glsl"
 layout(set = 0, binding = 3, std430) buffer YetiFoliageCounters { uint counters[]; } yetiFoliageCounters[];
 #define counters (yetiFoliageCounters[yetiDraw.yetiBuffers[4]].counters)

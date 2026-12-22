@@ -4,7 +4,7 @@ using Yeti.Transforms;
 
 namespace Yeti.Client.Tests;
 
-/// <summary>M18 phase B: camera rigs (springs, look-ahead, dead zone, collision), occluder selection and shake, headless.</summary>
+/// <summary>Camera rigs (springs, look-ahead, dead zone, collision), occluder selection and shake, headless.</summary>
 public class CameraFxTests
 {
     private const float Dt = 1f / 60f;

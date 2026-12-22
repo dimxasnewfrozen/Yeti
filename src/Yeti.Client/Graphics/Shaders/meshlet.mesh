@@ -1,4 +1,4 @@
-// Yeti GPU-driven meshlets (M23 A7, D-077), mesh stage: one workgroup emits one meshlet the task stage kept. Each
+// Yeti GPU-driven meshlets, mesh stage: one workgroup emits one meshlet the task stage kept. Each
 // vertex is lit.vert's (or, with YETI_MESHLET_DEPTH, shadow.vert's) for a static mesh: the same attributes (fetched from the
 // mesh's meshlet buffer, with the values a missing stream reads on the classic path), the same matrices from the draw
 // record, the same clip position with v1's 0..1 depth fix-up (yeti_vertex.glsl's yetiClipPosition), so the lit and depth
@@ -86,7 +86,7 @@ void main()
         fade = tint.a;
         tint.a = 1.0;
     }
-    // As the vertex path's yetiNormalMatrix (M23b B0: cofactors, no inverse), once per workgroup.
+    // As the vertex path's yetiNormalMatrix (cofactors, no inverse), once per workgroup.
     mat3 normalMatrix = instanced ? yetiMeshletNormalMatrix(mat3(model)) : mat3(matNormal);
 #endif
 

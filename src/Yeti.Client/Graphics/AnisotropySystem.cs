@@ -5,7 +5,7 @@ namespace Yeti.Graphics;
 /// either changes (or a device is attached), <see cref="GpuInterop.Anisotropy"/> and <see cref="GpuInterop.MipBias"/>
 /// follow and every loaded texture file's eligible sampler is updated (<see cref="Textures.ApplyAnisotropy"/>), and the
 /// imported models' material textures with them (<see cref="GpuInterop.DetailTextures"/>). The bias is the one the
-/// post-processor asked for last frame (<see cref="GpuInterop.TemporalMipBias"/>, M24). Terrain layers read
+/// post-processor asked for last frame (<see cref="GpuInterop.TemporalMipBias"/>). Terrain layers read
 /// <see cref="GpuInterop.TiledTrilinear"/> each draw.
 /// </summary>
 internal sealed class AnisotropySystem(RenderQuality quality, Textures textures) : GameSystem

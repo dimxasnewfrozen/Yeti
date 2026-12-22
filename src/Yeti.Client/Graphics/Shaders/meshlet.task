@@ -1,6 +1,6 @@
-// Yeti GPU-driven meshlets (M23 A7, D-077), task stage: one workgroup culls 32 meshlets of one object (workgroup y is
+// Yeti GPU-driven meshlets, task stage: one workgroup culls 32 meshlets of one object (workgroup y is
 // the instance of an instanced draw) against the frustum and, where back faces are culled, the normal cone, and
-// launches a mesh workgroup per meshlet that survives. M23b B0: with two-pass Hi-Z occlusion the draw runs twice, an
+// launches a mesh workgroup per meshlet that survives. With two-pass Hi-Z occlusion the draw runs twice, an
 // early pass (last frame's visible meshlets) and a late pass (the Hi-Z test, the visibility for next frame, and the
 // newly visible meshlets). Full tier only; see yeti_meshlet.glsl.
 #include "yeti_v2_draw.glsl"

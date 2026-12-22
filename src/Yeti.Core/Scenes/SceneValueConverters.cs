@@ -89,7 +89,7 @@ public static class SceneValueConverters
 {
     private static readonly ConcurrentDictionary<Type, ISceneValueConverter> Converters = new()
     {
-        // Built-in: tile map layers save as run-length rows (Yeti.Tilemaps, D-046).
+        // Built-in: tile map layers save as run-length rows (Yeti.Tilemaps).
         [typeof(Tilemaps.TileGrid)] = new Tilemaps.TileGridConverter(),
     };
 

@@ -25,6 +25,7 @@ public sealed partial class PhysicsWorld2D
     /// <summary>The side of a tile collision chunk, in cells: the unit that is rebuilt when tiles change.</summary>
     internal const int TileChunkSize = 16;
 
+    /// <summary>16×16 cells' solid mask and the shapes merged from it.</summary>
     private sealed class TileChunk
     {
         public ulong M0, M1, M2, M3; // solid cells, bit (y * 16 + x)
@@ -32,6 +33,7 @@ public sealed partial class PhysicsWorld2D
         public int Stamp;
     }
 
+    /// <summary>A tile map's static body and its chunks.</summary>
     private sealed class TileBody
     {
         public Entity Entity;
@@ -257,6 +259,8 @@ public sealed partial class PhysicsWorld2D
         }
     }
 
+    // Rebuilds one chunk's shapes: its four 64-bit masks (one bit per solid tile) are unpacked and merged into as few boxes
+    // as possible, which costs less than a box per tile and leaves fewer seams to catch on.
     private void BuildChunk(TileBody body, TileChunk chunk, Vector2 layerOffset, int cx, int cy, Vector2 cell, in TileCollider2D collider)
     {
         DestroyChunkShapes(chunk);

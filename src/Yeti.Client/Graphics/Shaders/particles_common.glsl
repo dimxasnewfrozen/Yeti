@@ -1,4 +1,4 @@
-// particles_common.glsl: GPU particles (M22 S6, D-076): the structs every particle kernel and the draw share, the
+// particles_common.glsl: GPU particles: the structs every particle kernel and the draw share, the
 // random numbers, the curves and the curl noise. Buffers are declared by each kernel (GpuParticles.cs keeps the slots).
 // The layouts match GpuParticles.cs: change both together.
 

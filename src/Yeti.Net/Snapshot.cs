@@ -163,6 +163,7 @@ internal abstract class PredictionRing
     public abstract bool Matches(int index, FieldReader? server, float tolerance);
 }
 
+/// <summary>A replicated component type with its compiled codec.</summary>
 internal sealed class ReplicatedType<T> : ReplicatedType where T : struct, IComponent
 {
     private readonly WriteFn<T> _write;
@@ -242,6 +243,7 @@ internal sealed class ReplicatedType<T> : ReplicatedType where T : struct, IComp
 
     public override PredictionRing CreateRing(int size) => new Ring(_read, _near, size);
 
+    /// <summary>A predicted entity's recent values of the component, one per remembered tick.</summary>
     private sealed class Ring(ReadFn<T> read, NearFn<T> near, int size) : PredictionRing
     {
         private readonly T[] _values = new T[size];

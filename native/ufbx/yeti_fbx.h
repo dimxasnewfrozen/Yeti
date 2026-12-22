@@ -1,5 +1,5 @@
 /*
- * yeti_fbx: Yeti's flat C wrapper over ufbx (docs/design/shipping-essentials.md 4.1, D-075 A3).
+ * yeti_fbx: Yeti's flat C wrapper over ufbx (docs/design/shipping-essentials.md 4.1).
  * MIT licence, Yeti contributors. ufbx itself (ufbx.c, ufbx.h) is MIT or Unlicense, see LICENSE-ufbx.
  *
  * The C# side (src/Yeti.Import.Fbx/Native/YetiFbxNative.cs) mirrors every struct here byte for byte: all fields are

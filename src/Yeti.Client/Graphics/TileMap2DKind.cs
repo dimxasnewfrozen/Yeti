@@ -20,6 +20,7 @@ namespace Yeti.Graphics;
 /// </remarks>
 internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
 {
+    /// <summary>A tile map layer to draw.</summary>
     internal struct Item
     {
         public TileGrid Grid;

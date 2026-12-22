@@ -4,7 +4,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// The M23 native Vulkan examples from docs/guides/backends.md, compiled so the guide stays correct. Nothing opens a
+/// The native Vulkan examples from docs/guides/backends.md, compiled so the guide stays correct. Nothing opens a
 /// window: the configs are only built and checked.
 /// </summary>
 public class BackendsGuideExampleTests

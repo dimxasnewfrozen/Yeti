@@ -1,7 +1,7 @@
 namespace Yeti.Diagnostics;
 
 /// <summary>
-/// Settings for crash reporting (<see cref="CrashReportPlugin"/>, D-075), set through
+/// Settings for crash reporting (<see cref="CrashReportPlugin"/>), set through
 /// <see cref="AppConfig.CrashReports"/>. Every value has a default; turn the whole feature off by leaving
 /// <see cref="DefaultPlugins.CrashReports"/> out of <see cref="AppConfig.DefaultPlugins"/>.
 /// </summary>

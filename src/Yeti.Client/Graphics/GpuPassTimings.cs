@@ -5,7 +5,7 @@ using Yeti.Systems;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The GPU time of each render-graph pass over the last frames (M23b B6, D-077 D9), a resource that
+/// The GPU time of each render-graph pass over the last frames, a resource that
 /// <see cref="GpuPassTimingsPlugin"/> adds and fills. On the native Vulkan backend's full tier every graph pass is timed
 /// with two timestamps, read the frame after it finished with no wait; this keeps the last
 /// <see cref="WindowFrames"/> completed frames' pass times, so a panel, a profiler or <see cref="FrameTimeProbe"/>'s GPU
@@ -34,6 +34,7 @@ public sealed class GpuPassTimings
     private readonly double[] _scratch;
     private int _next, _count;
 
+    /// <summary>One frame's passes with their GPU times.</summary>
     private sealed class Frame
     {
         public string[] Names = new string[64];

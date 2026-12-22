@@ -38,7 +38,7 @@ public enum TrailAlignment
 /// head itself is always drawn at the current position, so the ribbon never lags.</para>
 /// <para><b>Looks.</b> <see cref="Width"/> × <see cref="WidthOverLength"/> and <see cref="Tint"/> × <see cref="ColorOverLength"/>,
 /// evaluated from the head (0) to the tail (1) by each point's age, so the tail thins and fades as it dies. Blending,
-/// lighting and fog work as for particles (D-055): <see cref="ParticleLighting.Lit"/> shades each vertex on the CPU with the scene's
+/// lighting and fog work as for particles: <see cref="ParticleLighting.Lit"/> shades each vertex on the CPU with the scene's
 /// lights, no shadows.</para>
 /// <para><b>Memory.</b> Point buffers are pooled per entity by <see cref="Trails"/> and reused when a trail goes away;
 /// sampling and drawing allocate nothing once a buffer has grown to <see cref="MaxPoints"/>.</para>
@@ -367,10 +367,11 @@ internal sealed class TrailSystem(Trails trails) : QuerySystem<Trail>
 
 /// <summary>
 /// Draws <see cref="Trail"/>s as ribbons in the transparent pass (depth-tested, not writing depth, both faces), through
-/// <see cref="Batch3D"/> on the device (M19 S7d) like 3D particles.
+/// <see cref="Batch3D"/> on the device like 3D particles.
 /// </summary>
 internal sealed class TrailKind3D : RenderableKind3D<TrailKind3D.Item>
 {
+    /// <summary>A trail to draw.</summary>
     internal struct Item
     {
         public TrailBuffer Buffer;

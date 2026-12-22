@@ -6,7 +6,7 @@ using static Yeti.Physics3D.Tests.Kit3D;
 
 namespace Yeti.Physics3D.Tests;
 
-/// <summary>Kinematic character controllers (M17): movement, slopes, steps, platforms, pushing, prediction.</summary>
+/// <summary>Kinematic character controllers: movement, slopes, steps, platforms, pushing, prediction.</summary>
 public class CharacterController3DTests
 {
     private const float G = 9.81f;

@@ -2,7 +2,7 @@
 
 When a Yeti game crashes, it leaves a **crash report** on the player's machine: what threw, which system it was in, the last log lines, the machine, and a dump where the platform allows. At the next launch the game can show the report to the player or upload it. Crash reporting is **on by default**, writes **local files only**, and never sends anything unless your game does.
 
-It lives in Core (`Yeti.Diagnostics`), uses only the .NET base library plus OS calls, and runs the same on clients and headless servers (D-075).
+It lives in Core (`Yeti.Diagnostics`), uses only the .NET base library plus OS calls, and runs the same on clients and headless servers.
 
 ## What a crash leaves
 
@@ -25,8 +25,8 @@ Each report is a folder under `<DataDirectory>/crashes`, named by the UTC time a
 - `app`: your game's name and version (the entry assembly's informational version, which `-p:YetiAppVersion` sets when you publish), the Yeti and .NET versions.
 - `os`, `machine` (CPU name, core count, memory), `process` (uptime, working set), `frame` (frame, fixed tick, loaded scenes).
 - `dump`: the dump file, or why there is none.
-- `context`: your breadcrumbs (below) and, on clients, the backend, the GPU device (`client.device`: the GL version,
-  renderer and vendor, or SDL3's GPU name, read once at startup), the window, and `client.backendTrial` while a
+- `context`: your breadcrumbs (below) and, on clients, the backend, the GPU device (`client.device`: the GPU's name and
+  driver, read once at startup), the window, and `client.backendTrial` while a
   backend the settings chose hasn't presented its first frame yet.
 
 Reports never contain the user name, the machine name, the command line or environment variables. Paths under the user's home folder are shortened to `~`.

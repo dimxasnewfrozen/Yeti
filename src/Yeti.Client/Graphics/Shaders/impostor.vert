@@ -8,7 +8,7 @@
 
 in vec3 vertexPosition;
 
-#ifndef YETI_V2 // M23b B5b: the engine's v2 programs read these from their draw record (LitInterface2.Impostor)
+#ifndef YETI_V2 // the engine's v2 programs read these from their draw record (LitInterface2.Impostor)
 uniform vec3 impostorCenter;   // the baked model's bounds center, model space
 uniform float impostorRadius;  // its bounds radius
 uniform int impostorViews;     // N views around +Y, view i seen from angle 2*pi*i/N (sin, 0, cos)
@@ -57,7 +57,7 @@ void main()
     fragFade = lodFade != 0 && instancing != 0 ? instanceColor.a : -1.0;
     gl_Position = matProjection * (matView * vec4(world, 1.0));
 #ifdef YETI_V2
-    // M23b B5b: v1's 0..1 depth fix-up (yetiClipPosition's), so the twin stores exactly what the v1 program stores.
+    // v1's 0..1 depth fix-up (yetiClipPosition's), so the twin stores exactly what the v1 program stores.
     gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
 #endif
 }

@@ -6,12 +6,12 @@ using Yeti.Graphics;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23b B2 (D-077): the ray-traced effects' shared GLSL (yeti_rt.glsl) on the native device, on a tiny scene: a 20 m
+/// The ray-traced effects' shared GLSL (yeti_rt.glsl) on the native device, on a tiny scene: a 20 m
 /// ground plane, a 2 m box floating 2 m above it and a 2 m box resting on it. A kernel traces the effects' queries with
 /// stratified samples: the shadow term under the floating box matches the analytic visibility of a sun of known cone
 /// (fully shadowed in the middle, half at the edge, the disc segment's share just outside, lit far away); a reflection
 /// ray's closest hit returns the hit instance's base colour through its record; cosine-weighted occlusion rays are darker
-/// in the corner by the resting box than on open ground, and pass through the inside of a one-sided surface (M24). On a GPU with ray queries (lavapipe too), with the validation
+/// in the corner by the resting box than on open ground, and pass through the inside of a one-sided surface. On a GPU with ray queries (lavapipe too), with the validation
 /// layers and synchronization validation when installed; skipped elsewhere. In the SDL3 device collection (serial).
 /// </summary>
 [Collection(Sdl3DeviceCollection.Name)]
@@ -167,7 +167,7 @@ public class VulkanRayTracedEffectsDeviceTests
             InstanceFlags.ForceOpaque);
         instances[2] = AccelerationStructureInstance.Create(Matrix4x4.CreateScale(2) * Matrix4x4.CreateTranslation(5, 1, 0), device.DeviceAddressOf(cubeBlas), 2, solid,
             InstanceFlags.ForceOpaque);
-        // M24: the floating box again, two-sided.
+        // The floating box again, two-sided.
         instances[3] = AccelerationStructureInstance.Create(Matrix4x4.CreateScale(2) * Matrix4x4.CreateTranslation(0, 3, 8), device.DeviceAddressOf(cubeBlas), 1, solid,
             InstanceFlags.ForceOpaque | InstanceFlags.TriangleCullDisable);
         recorder.BeginComputePass([], "build");
@@ -198,7 +198,7 @@ public class VulkanRayTracedEffectsDeviceTests
         Assert.Equal((0f, 1f), (read[6], read[7]));   // and the ground, green
         Assert.True(read[8] < read[9] - 0.1f, $"corner {read[8]} vs open {read[9]}");
         Assert.Equal(1f, read[9]);                    // nothing within a meter of open ground
-        Assert.Equal(0f, read[10]);                   // 5 cm under a one-sided box's top: its inside doesn't occlude (M24, the black patches)
+        Assert.Equal(0f, read[10]);                   // 5 cm under a one-sided box's top: its inside doesn't occlude (the black patches)
         Assert.Equal(1f, read[11]);                   // a two-sided one's does
         Assert.True(read[12] > 0.1f, $"{read[12]}");  // and front faces still occlude: the corner by the resting box
         foreach (var structure in (ReadOnlySpan<GpuAccelerationStructure>)[tlas, cubeBlas, quadBlas]) device.Destroy(structure);

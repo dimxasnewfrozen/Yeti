@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Yeti.Tests.Shared;
 
 /// <summary>
-/// Test meshes for the meshlet builder and stream (D-077 A7): a wavy grid as positions and indices, and the same grid
+/// Test meshes for the meshlet builder and stream: a wavy grid as positions and indices, and the same grid
 /// as a minimal GLB (one mesh, one indexed primitive, one node with an optional translation and uniform scale).
 /// Deterministic; no randomness.
 /// </summary>

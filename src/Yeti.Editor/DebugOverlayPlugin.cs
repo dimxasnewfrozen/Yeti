@@ -46,8 +46,7 @@ public sealed class DebugOverlayPlugin : IPlugin
         app.OnStartup(a =>
         {
             ImGui.CreateContext();
-            if (Config.DarkTheme) ImGui.StyleColorsDark();
-            else ImGui.StyleColorsLight();
+            EditorTheme.Apply(Config.DarkTheme);
             ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.DockingEnable;
             // Without a GPU (the null platform) the frame system never runs: fonts are built, nothing is uploaded.
             renderer = GpuInterop.HasDevice ? new ImGuiRenderer(GpuInterop.Device) : null;
@@ -84,6 +83,7 @@ public sealed class DebugOverlayPlugin : IPlugin
         return native;
     }
 
+    /// <summary>Builds the ImGui frame from the registered layers and draws it over the game.</summary>
     private sealed class ImGuiFrameSystem(App app, ImGuiLayers layers, DebugOverlayConfig config, ImGuiPlatform platform, ImGuiRenderer? renderer)
         : GameSystem
     {
@@ -92,7 +92,7 @@ public sealed class DebugOverlayPlugin : IPlugin
         private readonly InputDevices _devices = app.Resources.Get<InputDevices>();
         private readonly Window _window = app.Resources.Get<Window>();
         private readonly StatsView _stats = new(app);
-        private readonly ProfilerSummary _profiler = new(app.Profiler); // M18 phase B: while the profiler is on
+        private readonly ProfilerSummary _profiler = new(app.Profiler); // while the profiler is on
         private readonly string _hint = config.ToggleKey == Key.None ? "" : config.ToggleKey + " to hide";
         private bool _visible = config.StartVisible;
 
@@ -143,7 +143,7 @@ public sealed class DebugOverlayPlugin : IPlugin
             {
                 _stats.Draw();
                 _profiler.Draw();
-                if (_hint.Length > 0) ImGui.TextDisabled(_hint);
+                if (_hint.Length > 0) Ui.Dim(_hint);
             }
             ImGui.End();
         }
@@ -189,9 +189,17 @@ internal sealed class StatsView(App app)
         for (var i = 0; i < StatsText.LineCount; i++)
         {
             if (i == StatsText.Line3D && !_cameras.Has3D) continue; // 3D draw counts only where there is a 3D camera
+            // UTF-8 straight from the buffer: no per-frame string. The label's padding is cut; the values share a column.
             var line = _text.Line(i);
-            fixed (byte* p = line)
-                ImGuiNative.igTextUnformatted(p, p + line.Length); // UTF-8 straight from the buffer: no per-frame string
+            if (line.Length <= StatsText.LabelLength) continue;
+            var label = line[..StatsText.LabelLength].TrimEnd((byte)' ');
+            var value = line[StatsText.LabelLength..];
+            var start = ImGui.GetCursorPosX();
+            ImGui.PushStyleColor(ImGuiCol.Text, EditorTheme.Current.Muted);
+            fixed (byte* p = label) ImGuiNative.igTextUnformatted(p, p + label.Length);
+            ImGui.PopStyleColor();
+            ImGui.SameLine(start + UiScaling.Px(80));
+            fixed (byte* p = value) ImGuiNative.igTextUnformatted(p, p + value.Length);
         }
     }
 }
@@ -212,6 +220,9 @@ internal sealed class StatsText
 
     /// <summary>The line with the 3D draw counts (<see cref="RenderStats"/>).</summary>
     public const int Line3D = 6;
+
+    /// <summary>The bytes of a line its padded label takes; the value follows.</summary>
+    public const int LabelLength = 11;
     private const int LineCapacity = 96;
     private readonly byte[] _buffer = new byte[LineCount * LineCapacity];
     private readonly int[] _lengths = new int[LineCount];

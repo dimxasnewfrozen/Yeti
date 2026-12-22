@@ -98,10 +98,10 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
 
     public bool SupportsSampleCount(SDL.GPUTextureFormat format, SDL.GPUSampleCount count) => count <= SDL.GPUSampleCount.SampleCount4;
 
-    /// <summary>Buffers created, by id: their creation info (M22: usage flags).</summary>
+    /// <summary>Buffers created, by id: their creation info (usage flags).</summary>
     public Dictionary<nint, SDL.GPUBufferCreateInfo> Buffers { get; } = [];
 
-    /// <summary>Textures created, by id: their creation info (M22: type, depth, usage).</summary>
+    /// <summary>Textures created, by id: their creation info (type, depth, usage).</summary>
     public Dictionary<nint, SDL.GPUTextureCreateInfo> Textures { get; } = [];
 
     public nint CreateBuffer(in SDL.GPUBufferCreateInfo info, string? name)
@@ -136,7 +136,7 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
             + (info.NumStorageTextures + info.NumStorageBuffers > 0 ? $" storage={info.NumStorageTextures}/{info.NumStorageBuffers}" : ""));
     }
 
-    /// <summary>Compute pipelines created (M22): their info (pointers not kept), entry point and code.</summary>
+    /// <summary>Compute pipelines created: their info (pointers not kept), entry point and code.</summary>
     public List<(SDL.GPUComputePipelineCreateInfo Info, string EntryPoint, byte[] Code)> ComputePipelines { get; } = [];
 
     /// <summary>How many more compute pipeline creations fail.</summary>

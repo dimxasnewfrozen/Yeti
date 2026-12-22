@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -6,7 +5,7 @@ namespace Yeti.Import.Meshlets;
 
 /// <summary>
 /// The P/Invoke surface of <c>yeti_meshopt</c> (native/meshoptimizer/yeti_meshopt.h): meshoptimizer v1.3 behind Yeti's
-/// flat C wrapper (D-077 A7). Every struct mirrors the C header field for field; all fields are 4-byte scalars, so the
+/// flat C wrapper. Every struct mirrors the C header field for field; all fields are 4-byte scalars, so the
 /// layout is the same everywhere. Import time only: the library ships in the Yeti.Import package and its tool, never in a
 /// game.
 /// </summary>
@@ -32,12 +31,14 @@ internal static unsafe partial class YetiMeshoptNative
     /// <summary>An output array smaller than the bound.</summary>
     public const long ErrorCapacity = -4;
 
+    /// <summary>A meshlet's ranges in the shared vertex and triangle lists.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Meshlet
     {
         public uint VertexOffset, TriangleOffset, VertexCount, TriangleCount;
     }
 
+    /// <summary>A meshlet's bounding sphere and normal cone.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Bounds
     {
@@ -66,33 +67,10 @@ internal static unsafe partial class YetiMeshoptNative
     public static partial int MeshletBounds(Bounds* bounds, uint* meshletVertices, int meshletVertexCount, byte* meshletTriangles,
         int triangleCount, float* positions, long vertexCount, long strideBytes);
 
-    /// <summary>
-    /// Finds the native library in <c>runtimes/&lt;rid&gt;/native/</c> next to this assembly (a project reference or a
-    /// RID-less build copies it there) before the default probing (the app folder, the tool's deps.json).
-    /// </summary>
+    /// <summary>Makes the P/Invokes above look next to this assembly first (<see cref="NativeLibraries.Load"/>).</summary>
     [ModuleInitializer]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2255:The 'ModuleInitializer' attribute should not be used in libraries",
         Justification = "Registers the resolver before any P/Invoke in this assembly; it has no other effect.")]
     internal static void RegisterResolver() =>
-        NativeLibrary.SetDllImportResolver(typeof(YetiMeshoptNative).Assembly, Resolve);
-
-    private static nint Resolve(string name, Assembly assembly, DllImportSearchPath? searchPath)
-    {
-        if (name != Library) return 0;
-        var file = OperatingSystem.IsWindows() ? "yeti_meshopt.dll" : OperatingSystem.IsMacOS() ? "libyeti_meshopt.dylib" : "libyeti_meshopt.so";
-        var arch = RuntimeInformation.ProcessArchitecture switch
-        {
-            Architecture.Arm64 => "arm64",
-            Architecture.X86 => "x86",
-            _ => "x64",
-        };
-        var rid = (OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux") + "-" + arch;
-        foreach (var dir in new[] { Path.GetDirectoryName(assembly.Location), AppContext.BaseDirectory })
-        {
-            if (string.IsNullOrEmpty(dir)) continue;
-            foreach (var candidate in new[] { Path.Combine(dir, "runtimes", rid, "native", file), Path.Combine(dir, file) })
-                if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out var handle)) return handle;
-        }
-        return 0;
-    }
+        NativeLibrary.SetDllImportResolver(typeof(YetiMeshoptNative).Assembly, static (name, assembly, _) => name == Library ? NativeLibraries.Load(Library, assembly) : 0);
 }

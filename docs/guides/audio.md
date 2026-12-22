@@ -1,8 +1,31 @@
 # Audio
 
-The client plays sounds and music through the `AudioPlayer` resource. It has voices with a voice limit, a tree of buses, and music on two decks with crossfades. `AudioSource` components play positioned sounds. This guide covers what M18 adds on top: **ambience zones** (background beds and random one-shots), **reverb areas**, and **surface materials** for footsteps and impacts.
+The client plays sounds and music. This guide starts with the basics (sounds, music, buses, sounds in the world), then covers **ambience zones** (background beds and random one-shots), **reverb areas**, and **surface materials** for footsteps and impacts.
 
-All of it is client-only, except surface materials. Those are headless, so servers and shared gameplay can use them too.
+Audio is client-only, except surface materials. Those are headless, so servers and shared gameplay can use them too.
+
+## Sounds and music
+
+`Sounds` and `Musics` load files (`.wav`, `.ogg`, `.mp3`, `.flac` or `.qoa`; music also `.xm` and `.mod`), and `AudioPlayer` plays them:
+
+```csharp
+using Yeti;
+using Yeti.Audio;
+
+app.OnStartup(a =>
+{
+    var audio = a.Resources.Get<AudioPlayer>();
+    var coin = a.Resources.Get<Sounds>().Load("coin.wav");
+    audio.Play(coin, volume: 0.8f, pitch: 1.1f);                          // a sound effect, on the Sfx bus
+    audio.PlayMusic(a.Resources.Get<Musics>().Load("theme.ogg"), fadeIn: 1f);
+    audio.SetBusVolume(AudioBus.Music, 0.6f);                             // a volume slider
+});
+```
+
+- **Voices.** `Play` returns a `Voice` to stop or change later. At most `AudioPlayer.MaxVoices` play at once; `Stealing` says what happens then.
+- **Buses.** `AudioBus.Master`, `Sfx`, `Music` and `UI`, plus your own with `CreateBus`. Each has a volume, a mute and whether it pauses with the game (`SetBusPausesWithGame`).
+- **Music.** One track at a time, with `CrossfadeTo`, `PauseMusic` and `StopMusic(fadeOut)`.
+- **Sounds in the world.** Put an `AudioSource` on an entity with a transform. With `Spatial` on it pans, and fades out between `MinDistance` and `MaxDistance` from the listener: the entity tagged `AudioListener`, or else the main camera. `Loop` and `PlayOnSpawn` suit a torch or a waterfall.
 
 ## Ambience zones
 

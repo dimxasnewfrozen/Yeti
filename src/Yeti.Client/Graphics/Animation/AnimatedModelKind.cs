@@ -11,15 +11,16 @@ namespace Yeti.Graphics;
 /// its bind pose until its first pose exists. <see cref="ModelRendererKind"/> skips them.
 /// </summary>
 /// <remarks>
-/// M19 S7c (D-073): the lit pass draws through <see cref="MeshDraw"/>: skinned meshes with their bone stream (locations
+/// The lit pass draws through <see cref="MeshDraw"/>: skinned meshes with their bone stream (locations
 /// 6/7) and the bone texture (unit <see cref="GpuSkinning.BoneSlot"/>), batches as one instanced draw whose per-instance
-/// stream carries each entity's bone offset (location 15). The shadow passes draw the same way in the atlas (S7d).
+/// stream carries each entity's bone offset (location 15). The shadow passes draw the same way in the atlas.
 /// </remarks>
 internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Item>
 {
     /// <summary>Animated limbs leave the bind pose's bounds; cull with a looser sphere.</summary>
     private const float BoundsSlack = 1.5f;
 
+    /// <summary>A model to draw and where its bones are.</summary>
     internal struct Item
     {
         public Matrix4x4 Transform;
@@ -36,7 +37,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         public SkinInstance? Cpu;
 
         /// <summary>
-        /// M22 S4: last frame's transform in this frame's motion data (-1: it didn't move) and first bone in last frame's
+        /// Last frame's transform in this frame's motion data (-1: it didn't move) and first bone in last frame's
         /// bone texture (-1: none), for motion vectors; <see cref="Moving"/> when either applies.
         /// </summary>
         public int PreviousSlot, PreviousBoneOffset;
@@ -89,7 +90,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         var motion = _shader?.Motion; // null when gathered without a renderer (tests)
         var slot = -1;
         var previousOffset = -1;
-        if (motion is { Active: true }) slot = motion.Track(entity.Id, world, offset, out previousOffset); // M22 S4: last frame's transform and bones
+        if (motion is { Active: true }) slot = motion.Track(entity.Id, world, offset, out previousOffset); // last frame's transform and bones
         var payload = AddPayload(new Item
         {
             Transform = Matrix4x4.Transpose(world), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
@@ -116,7 +117,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
-        _shader.MeshDraw.PreviousBones = _gpu?.PreviousHandle ?? default; // M22 S4: last frame's palette for the motion vectors
+        _shader.MeshDraw.PreviousBones = _gpu?.PreviousHandle ?? default; // last frame's palette for the motion vectors
         DrawRun(run, false);
     }
 
@@ -143,7 +144,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                 if (depth) ModelRendererKind.DrawModelDepth(_shader, asset.Native, meshes, p.Transform, p.Shader, p.Uniforms);
                 else
                 {
-                    if (p.Moving) _shader.MeshDraw.BeginMotion(p.PreviousSlot); // M22 S4
+                    if (p.Moving) _shader.MeshDraw.BeginMotion(p.PreviousSlot);
                     ModelRendererKind.DrawModel(_shader, asset.Native, meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms);
                     if (p.Moving) _shader.MeshDraw.EndMotion();
                 }
@@ -161,7 +162,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                             bones: bones);
                     else
                     {
-                        if (q.Moving) _shader.MeshDraw.BeginMotion(q.PreviousSlot, q.PreviousBoneOffset); // M22 S4
+                        if (q.Moving) _shader.MeshDraw.BeginMotion(q.PreviousSlot, q.PreviousBoneOffset);
                         ModelRendererKind.DrawModel(_shader, asset.Native, asset.Native.Meshes, q.Transform, q.Tint, q.ReceiveShadows, q.Shader, q.Uniforms, asset.Bones, q.BoneOffset,
                             bones: bones);
                         if (q.Moving) _shader.MeshDraw.EndMotion();
@@ -216,7 +217,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                 var material = ModelRendererKind.MeshMaterial(model, m);
                 var program = ModelRendererKind.LitProgramFor(_shader, first.Shader, skinned);
                 var canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
-                program.SetSurface(0f, false, first.ReceiveShadows, PbrSurface.Of(material, ModelRendererKind.White)); // M22 S2
+                program.SetSurface(0f, false, first.ReceiveShadows, PbrSurface.Of(material, ModelRendererKind.White));
                 if (!first.Uniforms.IsEmpty) _shader.ApplyUniforms(program, first.Uniforms, ref material);
                 var count = MeshDraw.MaterialBindings(material, canInstance ? MeshDraw.InstancedMaps : MeshDraw.MaterialMaps, textures);
                 if (skinned) textures[count++] = new TextureBinding(GpuSkinning.BoneSlot, bones);
@@ -226,7 +227,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
     }
 
     /// <summary>
-    /// A batch's shadow-caster draws of one mesh in a device atlas (M19 S7d): one instanced draw when the depth program
+    /// A batch's shadow-caster draws of one mesh in a device atlas: one instanced draw when the depth program
     /// instances, else one draw per entity with its bone offset. Untinted (the depth shaders ignore the tint).
     /// </summary>
     private void DrawDepthOnDevice(MeshGpu mesh, DepthProgram program, bool instanced, Color albedo, ReadOnlySpan<TextureBinding> textures,
@@ -274,7 +275,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         {
             ref readonly var q = ref payloads[item.Payload];
             program.SetBoneOffset(q.BoneOffset);
-            if (q.Moving) draws.BeginMotion(q.PreviousSlot, q.PreviousBoneOffset); // M22 S4
+            if (q.Moving) draws.BeginMotion(q.PreviousSlot, q.PreviousBoneOffset);
             draws.Draw(mesh, program.Program, q.Transform, ModelRendererKind.Multiply(albedo, q.Tint), textures, false, skinned);
             if (q.Moving) draws.EndMotion();
         }

@@ -7,7 +7,7 @@ in vec4 fragColor;
 in vec3 fragNormal;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23b B5b: the engine's v2 program reads these from its draw record (LitInterface2.ImpostorBake)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (LitInterface2.ImpostorBake)
 #else
 uniform sampler2D texture0;
 uniform vec4 colDiffuse;

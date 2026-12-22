@@ -41,7 +41,7 @@ internal sealed class ClientReplication
     private uint[] _runStart = [];
     private uint[] _lastSent = [];
 
-    /// <summary>Entries tracked per string; grows with the server's string table only.</summary>
+    /// <summary>Entries tracked per string; grows with the server's string table only. Read by reflection in the hostile-client tests.</summary>
     public int TrackedStrings => _confirmed.Length;
 
     public void Ack(uint seq)
@@ -177,7 +177,7 @@ internal sealed class ServerReplicator
         client.FirstSeq != 0 && _seq - Math.Max(client.AckedSeq, client.FirstSeq) >= HistorySize;
 
     /// <summary>Assigns NetIds to newly replicated entities and records the current state as a new snapshot.</summary>
-    public SnapshotState Gather(uint tick)
+    public void Gather(uint tick)
     {
         _scratch.Clear();
         foreach (var e in _unassigned.Entities)
@@ -259,7 +259,6 @@ internal sealed class ServerReplicator
         }
         if (_oversized.Count != 0) ForgetDeletedOversized();
         state.Sort();
-        return state;
     }
 
     private readonly List<uint> _forget = [];

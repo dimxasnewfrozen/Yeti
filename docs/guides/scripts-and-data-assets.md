@@ -208,7 +208,7 @@ Add `[SceneName("game.enemy-stats")]` too if you want the file to keep working w
 
 ### Making and editing one
 
-In the editor's Assets panel, click **Create Data Asset...** and pick the type. Select the new file to edit it in the Inspector, then click **Save**. The file is plain JSON, one field per line, so it diffs and merges well:
+In the editor's Assets panel, click **+** (Create Data Asset) and pick the type. Select the new file to edit it in the Inspector, then click **Save**. The file is plain JSON, one field per line, so it diffs and merges well:
 
 ```json
 {
@@ -248,5 +248,5 @@ The tile map's `TileSet` is a data asset too (`*.tileset.data.json`), which is h
 ## See also
 
 - The templates' `Bob.cs` has an example script (`Bob`) and data asset (`GameSettings`).
-- The Platformer's `LevelScripts.cs` has `CoinPickup`, `GoalTrigger` and `PlankHinge`.
+- The Platformer's `LevelScripts.cs` has `CoinPickup` and `GoalTrigger`.
 - API: [Script](xref:Yeti.Scripting.Script), [ScriptRunner](xref:Yeti.Scripting.ScriptRunner), [DataAssets](xref:Yeti.Assets.DataAssets).

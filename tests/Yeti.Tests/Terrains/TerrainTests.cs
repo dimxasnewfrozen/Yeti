@@ -5,7 +5,7 @@ using Yeti.Transforms;
 
 namespace Yeti.Tests.Terrains;
 
-/// <summary>M18 terrain data: sampling, raycasts, the .terrain format, heightmap PNGs, brushes and world queries.</summary>
+/// <summary>Terrain data: sampling, raycasts, the .terrain format, heightmap PNGs, brushes and world queries.</summary>
 public class TerrainTests
 {
     /// <summary>A 64 m square terrain of 65 x 65 samples (1 m cells, 16-cell chunks) with heights from <paramref name="height"/>.</summary>

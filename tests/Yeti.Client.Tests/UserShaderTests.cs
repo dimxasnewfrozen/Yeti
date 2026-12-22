@@ -4,7 +4,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M23b B5c (D-077 Q5): <see cref="UserShaders2"/>, which gives user shaders their native (v2) form: the two source forms
+/// <see cref="UserShaders2"/>, which gives user shaders their native (v2) form: the two source forms
 /// (GLSL 330, deprecated; shader interface v2), the declarations both are read from, the v1 text SDL3 and raylib compile
 /// (GLSL 330 unchanged), the v2 text and the draw records. The device tests (Yeti.Backend.Sdl3.Tests, VulkanUserShaderDeviceTests)
 /// draw them on the native device against the v1 path.
@@ -65,7 +65,7 @@ public class UserShaderTests
             out vec4 finalColor;
             void main() { finalColor = texture(texture0, fragTexCoord) * tint + vec4(offsets[0], 0.0); }
             """;
-        Assert.Same(Toon, UserShaders2.ForV1(Toon)); // SDL3 and raylib compile exactly what they did before B5c
+        Assert.Same(Toon, UserShaders2.ForV1(Toon)); // SDL3 and raylib compile it as written
         var v1 = UserShaders2.ForV1(source);
         Assert.StartsWith("#version 330\n", v1, StringComparison.Ordinal);
         Assert.Contains("uniform sampler2D texture0;", v1, StringComparison.Ordinal);
@@ -162,7 +162,7 @@ public class UserShaderTests
     {
         var message = UserShaders2.DeprecationMessage("toon.frag?surface");
         Assert.Contains("toon.frag?surface", message, StringComparison.Ordinal);
-        Assert.Contains("M24", message, StringComparison.Ordinal);
+        Assert.Contains("a later version of Yeti will remove it", message, StringComparison.Ordinal);
         Assert.Contains(UserShaders2.GuidePath, message, StringComparison.Ordinal);
         var path = "warn-once-" + Guid.NewGuid().ToString("N");
         Assert.True(UserShaders2.WarnOnce(path));

@@ -10,7 +10,7 @@ using Yeti.Surfaces;
 using Yeti.Transforms;
 
 /// <summary>
-/// M18 phase B in the 3D sandbox, each behind a flag so the default scene stays as it was.
+/// In the 3D sandbox, each behind a flag so the default scene stays as it was.
 /// <list type="bullet">
 /// <item><c>--cam-rig</c>: the main camera becomes a <see cref="CameraRig"/> on the hero, who starts inside a small hut.
 /// The hut's walls fade (<see cref="CameraOccluder"/>) when they come between the camera and the hero, and its roof is

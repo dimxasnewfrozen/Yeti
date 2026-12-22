@@ -7,7 +7,7 @@ using Yeti.Testing;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// Anisotropic texture filtering (M24): the quality tiers' levels, the player's override, which samplers get it, and
+/// Anisotropic texture filtering: the quality tiers' levels, the player's override, which samplers get it, and
 /// the level following the settings live.
 /// </summary>
 [Collection(GpuInteropCollection.Name)]

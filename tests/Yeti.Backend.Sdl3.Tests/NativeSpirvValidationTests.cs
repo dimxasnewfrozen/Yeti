@@ -3,7 +3,7 @@ using Yeti.Tools.Sdl3ShaderSeed;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M23 A7b (D-077): every program the native full tier creates passes SPIRV-Tools' validator for Vulkan 1.3 / SPIR-V 1.6
+/// Every program the native full tier creates passes SPIRV-Tools' validator for Vulkan 1.3 / SPIR-V 1.6
 /// (glslang's own copy, run on the optimized output, as the validation layers run spirv-val at <c>vkCreateShaderModule</c>).
 /// CI's lavapipe job found <c>VUID-StandaloneSpirv-None-10684</c> (an explicit layout on a Function-storage array) only at
 /// run time; this checks the whole native seed list, the post kernels' v2 twins and the self-tests' v2 programs with no GPU.
@@ -66,7 +66,7 @@ public class NativeSpirvValidationTests
             var source = ShaderInterface2.PrepareCompute(Yeti.Graphics.LitShader.ReadResourceRaw(file), "", family.Include, ShaderTarget2.Full);
             Compute(source, file);
         }
-        // M23b B5a: the fog's, foliage's and GPU particles' kernels.
+        // The fog's, foliage's and GPU particles' kernels.
         foreach (var (file, include) in Yeti.Graphics.BatchInterface2.FeatureKernels())
         {
             var family = Yeti.Graphics.BatchInterface2.KernelFamily(file, include);
@@ -75,7 +75,7 @@ public class NativeSpirvValidationTests
         Compute(ShaderInterface2.PrepareCompute(BindlessSelfTest.KernelSource, "#define YETI_HEAP_BUFFERS 1\n", null, ShaderTarget2.Full), "bindless kernel");
         Compute(ShaderInterface2.PrepareCompute(BindlessSelfTest.AddressSource, "", null, ShaderTarget2.Full), "bindless address");
         Compute(ShaderInterface2.PrepareCompute(MeshletSelfTest.CountKernel, "#define YETI_HEAP_BUFFERS 1\n", null, ShaderTarget2.Full), "meshlet count");
-        // M23b B0: the meshlet fallback's cull kernel, at the engine's light limits (compiled at run time, not seeded).
+        // The meshlet fallback's cull kernel, at the engine's light limits (compiled at run time, not seeded).
         Compute(ShaderInterface2.PrepareCompute(Yeti.Graphics.LitShader.ReadResourceRaw(Yeti.Graphics.LitInterface2.MeshletCullFile),
             Yeti.Graphics.LitInterface2.Defines(EnginePrograms.LightDefines(), false), Yeti.Graphics.LitInterface2.Include, ShaderTarget2.Full), "meshlet cull");
         var columns = NativeShaderCompiler.CompileUncached(new ShaderDesc(
@@ -98,7 +98,7 @@ public class NativeSpirvValidationTests
     /// <summary>
     /// <see cref="SpirvLayout.Fix(uint[])"/> on real glslang output that needs it: the engine's programs and kernels through
     /// the SDL3 toolchain (SPIR-V 1.0) in the native conventions. The native device's v1 shim that created these modules is
-    /// gone (M23b B5c part 2), but the native compiler still applies the repair to its own output
+    /// gone, but the native compiler still applies the repair to its own output
     /// (<c>NativeShaderCompiler</c>), and this toolchain is the one that still produces the case: shared arrays such as
     /// <c>particles_prefix.comp</c>'s <c>sums[256]</c> carry a storage block's ArrayStride until repaired. After the repair
     /// none breaks the rule.
@@ -173,7 +173,7 @@ public class NativeSpirvValidationTests
     }
 
     /// <summary>
-    /// M23a review: from SPIR-V 1.4 an entry point lists every global variable it uses, shared memory included. A Workgroup
+    /// From SPIR-V 1.4 an entry point lists every global variable it uses, shared memory included. A Workgroup
     /// array that glslang gave a storage block's <c>ArrayStride</c> (<c>shared uint sums[256]</c> next to a block's
     /// <c>uint[256]</c>) is moved and stays in the interface list, and the module validates at SPIR-V 1.6.
     /// </summary>

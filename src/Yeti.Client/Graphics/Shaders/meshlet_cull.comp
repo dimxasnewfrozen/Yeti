@@ -1,4 +1,4 @@
-// Yeti GPU-driven meshlets (M23b B0, D-077), the compute + drawIndexedIndirectCount fallback for full-tier GPUs without
+// Yeti GPU-driven meshlets, the compute + drawIndexedIndirectCount fallback for full-tier GPUs without
 // mesh shaders: one invocation per meshlet (workgroup y is the instance of an instanced draw) makes meshlet.task's
 // decision (yeti_meshlet.glsl: frustum, cone, and the two-pass Hi-Z occlusion) and appends a draw of the meshlet's
 // triangles to the draw's indirect commands: its triangles as mesh vertex indices in the meshlet buffer's index section

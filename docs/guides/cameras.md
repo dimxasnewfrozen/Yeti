@@ -58,13 +58,13 @@ Yeti.Client doesn't reference physics, so your game supplies the cast, the same 
 var physics = app.Resources.Get<PhysicsWorld3D>();
 app.Resources.Get<CameraRigs>().Cast = (Vector3 origin, Vector3 direction, float distance, float radius, uint mask, out float hit) =>
 {
-    var found = physics.SphereCast(origin, direction, distance, radius, mask & ~(SandboxPlugin.CharacterCategory | HutCategory), out var info);
+    var found = physics.SphereCast(origin, direction, distance, radius, mask & ~(CharacterCategory | HutCategory), out var info);
     hit = info.Distance;
     return found;
 };
 ```
 
-That's the wiring in `samples/Sandbox3D.Client/CamFx.cs`. It also leaves out the hut, whose walls fade instead (see below).
+`CharacterCategory` and `HutCategory` are Sandbox3D's own collision categories (this is its `CamFx.cs`): it leaves out the hut too, whose walls fade instead (see below).
 
 - The cast runs from the focus towards the camera with `CollisionRadius` (0.25 m), against `CollisionMask`.
 - When something is in the way, the camera moves in **at once**, but never closer than `MinDistance` (0.5 m). Walls never show in front of the character.
@@ -99,7 +99,7 @@ world.CreateEntity(new Transform3D(house + new Vector3(0, 1.5f, 0), Quaternion.I
 
 The fade is a screen-door dither in the built-in lit shader, not transparency, so there's no sorting and no depth trouble. It works for instanced renderers (faded ones draw in their own batch) and for LOD renderers (the fade folds into the LOD crossfade code). The dither is interleaved gradient noise, which has no repeating grid, and the occluder fade samples it apart from the LOD crossfade, so the two patterns don't line up.
 
-A custom surface shader can honour the fade: declare `uniform float occluderFade;` and discard that fraction of the pixels. Otherwise the object draws unfaded. Animated (skinned) models don't fade.
+A custom surface shader can honour the fade: declare `uniform float occluderFade;` and discard that fraction of the pixels. Otherwise the object draws unfaded. Animated (skinned) models and terrains don't fade.
 
 ## Camera shake
 

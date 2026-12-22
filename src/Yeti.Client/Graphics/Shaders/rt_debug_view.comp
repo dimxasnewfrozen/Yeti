@@ -1,4 +1,4 @@
-// The ray-tracing scene's debug view (M23b B1, YETI_DEBUG_RT_VIEW=1): one primary ray per pixel of a camera's viewport,
+// The ray-tracing scene's debug view (YETI_DEBUG_RT_VIEW=1): one primary ray per pixel of a camera's viewport,
 // traced through the frame's top level with a ray query. A hit is coloured by its instance (a hash of the custom index)
 // and shaded by its face normal, fetched from the instance's record (positions and indices by device address); alpha-tested
 // surfaces are tested against their base colour texture through the record's combined heap slot. Misses are the sky.

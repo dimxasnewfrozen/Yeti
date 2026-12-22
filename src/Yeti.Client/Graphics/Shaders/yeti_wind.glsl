@@ -1,4 +1,4 @@
-// Yeti hierarchical wind (M24, D-078): trunk sway, branch bend and leaf flutter with gusts that travel across the world,
+// Yeti hierarchical wind: trunk sway, branch bend and leaf flutter with gusts that travel across the world,
 // for the v2 programs (lit.vert, shadow.vert, foliage.vert), from the draw record's yetiWind* members. WindMath.Offset is
 // the same math in C#. Include it after yeti_vertex.glsl (which declares the draw record, its members as macros) in a
 // YETI_V2 compile. Its parameters and locals are all yw-prefixed: a program's record members are macros (a user shader's

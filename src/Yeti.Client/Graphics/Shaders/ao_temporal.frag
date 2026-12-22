@@ -1,7 +1,7 @@
 #version 330
-#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (M23 A6b: reverse-Z on the native backend)
+#include "yeti_platform.glsl" // yetiDepth: the scene depth as standard depth (reverse-Z on the native backend)
 
-// Yeti screen-space occlusion's temporal accumulation (D-076 addendum, the GTAO flicker fix; cameras with motion vectors:
+// Yeti screen-space occlusion's temporal accumulation (the GTAO flicker fix; cameras with motion vectors:
 // TAA or SSR on). GTAO and SSAO turn their samples with a fixed per-pixel noise and run on this frame's depth only, so
 // on thin moving geometry (grass blades in the wind, a slow pan) the blurred occlusion changes from frame to frame. Each
 // texel of the occlusion blends this frame's value with the camera's history, reprojected to where its surface was last
@@ -17,7 +17,7 @@
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6d: the engine's v2 program reads these from its draw record (BatchInterface2)
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from its draw record (BatchInterface2)
 #else
 uniform sampler2D texture0;     // this frame's occlusion (visibility in red), blurred
 uniform sampler2D historyTex;   // last frame's output of this pass

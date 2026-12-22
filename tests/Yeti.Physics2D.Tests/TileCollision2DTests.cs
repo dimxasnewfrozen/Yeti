@@ -6,7 +6,7 @@ using static Yeti.Physics2D.Tests.Kit2D;
 
 namespace Yeti.Physics2D.Tests;
 
-/// <summary>Tile collision (D-046/D-047): merged static boxes per map, chunked rebuilds, settings and scene behaviour.</summary>
+/// <summary>Tile collision: merged static boxes per map, chunked rebuilds, settings and scene behaviour.</summary>
 public class TileCollision2DTests
 {
     private static readonly Vector2 Cell = new(16, 16);

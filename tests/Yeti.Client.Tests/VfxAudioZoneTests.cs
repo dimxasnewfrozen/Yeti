@@ -8,7 +8,7 @@ using Yeti.Transforms;
 
 namespace Yeti.Client.Tests;
 
-/// <summary>M18 phase B: trail sampling and pooling, mesh-particle instances, ambience zones, sprinkles and reverb blending.</summary>
+/// <summary>Trail sampling and pooling, mesh-particle instances, ambience zones, sprinkles and reverb blending.</summary>
 public class VfxAudioZoneTests
 {
     private const float Dt = 0.1f;

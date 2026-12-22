@@ -4,7 +4,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Yeti.Diagnostics;
 
-/// <summary>The few OS calls crash reporting makes. Only the BCL and libraries that are part of the OS (D-075).</summary>
+/// <summary>The few OS calls crash reporting makes. Only the BCL and libraries that are part of the OS.</summary>
 internal static unsafe partial class NativeMethods
 {
     /// <summary>macOS: <c>sysctlbyname("machdep.cpu.brand_string")</c>.</summary>
@@ -42,6 +42,7 @@ internal static unsafe partial class NativeMethods
     }
 
     // MINIDUMP_EXCEPTION_INFORMATION is declared under pshpack4.h: 4-byte packing, 16 bytes on 64-bit.
+    /// <summary>dbghelp's <c>MINIDUMP_EXCEPTION_INFORMATION</c>.</summary>
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     private struct MiniDumpExceptionInformation
     {

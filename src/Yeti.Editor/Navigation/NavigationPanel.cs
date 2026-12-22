@@ -86,7 +86,7 @@ internal sealed class NavigationTools : IEditorPanel
             gui.Tooltip("Loads " + target + " into the navmesh and follows changes to it. Games load it with NavMeshAsset.Load and NavMesh3D.Use.");
             if (Baker.Message is { } message)
             {
-                if (Baker.State == NavBakeState.Failed) gui.LabelColored(new Color(255, 120, 100, 255), message);
+                if (Baker.State == NavBakeState.Failed) Ui.Error(message, wrap: 0f);
                 else gui.LabelWrapped(message);
             }
         }

@@ -10,7 +10,7 @@ namespace Yeti.Client.Tests;
 /// </summary>
 public class ClientHostTests
 {
-    // ---------------------------------------------------------------- feature opt-outs (D-041)
+    // ---------------------------------------------------------------- feature opt-outs
 
     public static TheoryData<ClientFeatures> FeatureSets()
     {
@@ -65,7 +65,7 @@ public class ClientHostTests
         Assert.Contains("AssetsPlugin", e.Message);
     }
 
-    // ---------------------------------------------------------------- UI layout (M7, M8)
+    // ---------------------------------------------------------------- UI layout
 
     private static App UiApp(Vector2 window, out UiFrame frame)
     {
@@ -206,7 +206,7 @@ public class ClientHostTests
         Assert.Equal(new Rect(1, 2, 3, 4), UiLayoutSystem.Intersect(UiFrame.NoClip, new Rect(1, 2, 3, 4))); // no clip: unchanged
     }
 
-    // ---------------------------------------------------------------- render-target bookkeeping (D-030)
+    // ---------------------------------------------------------------- render-target bookkeeping
 
     private sealed class FakeGpu
     {

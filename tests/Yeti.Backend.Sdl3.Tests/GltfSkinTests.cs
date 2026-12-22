@@ -6,7 +6,7 @@ using Yeti.Assets;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M24 A8: glTF skins as the file means them. The bind pose comes from the inverse bind matrices (not the rest pose),
+/// GlTF skins as the file means them. The bind pose comes from the inverse bind matrices (not the rest pose),
 /// meshes bound rigidly to a joint still follow it, and the shared <see cref="GltfSkins"/> pass the raylib backend uses
 /// gives the same bind pose.
 /// </summary>
@@ -104,6 +104,28 @@ public sealed class GltfSkinTests : IDisposable
         Assert.Equal(61, frames.Length);
         Assert.Equal(1f, MathF.Abs(Quaternion.Dot(frames[59][0].Rotation, eighth)), 4); // key 1 holds until the last key
         Assert.Equal(1f, MathF.Abs(Quaternion.Dot(frames[60][0].Rotation, quarter)), 4);
+    }
+
+    [Fact]
+    public void Each_channel_of_a_bone_keeps_its_own_interpolation()
+    {
+        // The root's rotation is LINEAR; a STEP scale on the same bone, listed after it, must not make the rotation step.
+        var doc = Gltf(d =>
+        {
+            var animation = d["animations"]![0]!;
+            var root = (int)animation["channels"]![0]!["target"]!["node"]!;
+            animation["samplers"]!.AsArray().Add(new JsonObject { ["input"] = 7, ["output"] = 8, ["interpolation"] = "STEP" });
+            animation["channels"]!.AsArray().Add(new JsonObject { ["sampler"] = 1, ["target"] = new JsonObject { ["node"] = root, ["path"] = "scale" } });
+            d["accessors"]!.AsArray().Add(new JsonObject { ["bufferView"] = 7, ["componentType"] = 5126, ["count"] = 2, ["type"] = "SCALAR" });
+            d["accessors"]!.AsArray().Add(new JsonObject { ["bufferView"] = 8, ["componentType"] = 5126, ["count"] = 2, ["type"] = "VEC3" });
+            d["bufferViews"]!.AsArray().Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = 384, ["byteLength"] = 8 });
+            d["bufferViews"]!.AsArray().Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = 392, ["byteLength"] = 24 });
+        }, extra: [0, 1, 1, 1, 1, 2, 2, 2]);
+        var frames = LoadAnimations(doc)[0].Frames;
+        var between = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI * 3 / 8); // 67.5 degrees, between keys 1 and 2
+        Assert.Equal(1f, MathF.Abs(Quaternion.Dot(frames[45][0].Rotation, between)), 4);
+        Assert.Equal(Vector3.One, frames[45][0].Scale, Near); // the scale steps
+        Assert.Equal(new Vector3(2), frames[60][0].Scale, Near);
     }
 
     [Theory]

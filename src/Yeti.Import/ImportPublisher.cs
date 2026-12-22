@@ -85,7 +85,6 @@ internal sealed class ImportPublisher(ImportPipeline pipeline)
         // Sidecars are build input: they never ship.
         foreach (var rel in sidecars) File.Delete(Path.Combine(root, rel));
         WriteManifest(root, redirects);
-        summary.Redirects = redirects;
         return summary;
     }
 
@@ -207,6 +206,7 @@ internal sealed class ImportPublisher(ImportPipeline pipeline)
 
     private static string Relative(string root, string file) => Path.GetRelativePath(root, file).Replace('\\', '/');
 
+    /// <summary>What importing one file came to: a result, a reason to skip it, or an error.</summary>
     private sealed record Outcome(ImportResult? Result, string? Skipped, string? Error, List<string> Warnings);
 }
 
@@ -227,9 +227,6 @@ internal sealed class PublishSummary
 
     /// <summary>Sources that couldn't be imported; the publish should fail.</summary>
     public List<string> Errors { get; } = [];
-
-    /// <summary>The manifest's entries.</summary>
-    public IReadOnlyDictionary<string, string> Redirects { get; set; } = new Dictionary<string, string>();
 
     /// <summary>A one-line summary.</summary>
     public override string ToString()

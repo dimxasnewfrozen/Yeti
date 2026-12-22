@@ -68,7 +68,7 @@ public sealed class Physics2DPlugin : IPlugin
         var events = app.Resources.Insert(new CollisionEvents2D());
         var physics = app.Resources.Insert(new PhysicsWorld2D(app.World, app.Time, _config, events));
         physics.ConfigureResources(app.Resources);
-        // Tile maps (D-046): tilesets are data assets; without Core's DataAssets, maps collide with every tile solid.
+        // Tile maps: tilesets are data assets; without Core's DataAssets, maps collide with every tile solid.
         physics.ConfigureTiles(_config.TileCollision, app.Resources.TryGet<Assets.DataAssets>(out var dataAssets) ? dataAssets : null);
         app.AddSystem(Phase.FixedUpdate, new Physics2DSystem(physics, events, app.Resources), SystemOrder.Physics);
         app.WorldRestored += _ =>

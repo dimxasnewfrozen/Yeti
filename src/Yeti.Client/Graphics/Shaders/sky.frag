@@ -2,15 +2,15 @@
 
 // Yeti sky (fragment): procedural (gradient, sun disk, a scattering glow), an equirectangular panorama, or six cube
 // faces as 2D textures. Output is linear colour; with post-processing it is HDR, so the sun disk can bloom.
-// With YETI_SKY_CAPTURE defined (M22 S2, the image-based lighting bake) it draws the whole sphere of directions into an
+// With YETI_SKY_CAPTURE defined (the image-based lighting bake) it draws the whole sphere of directions into an
 // octahedral map instead (fragNdc spans the target), in linear light (yetiToLinear of what the camera would show).
 #include "yeti_brdf.glsl"
 #ifdef YETI_V2
-// M23 A6d: the engine's v2 program reads its uniforms (and the camera's fog) from the draw's record.
+// The engine's v2 program reads its uniforms (and the camera's fog) from the draw's record.
 #include "yeti_v2_draw.glsl"
 #endif
 #ifndef YETI_SKY_CAPTURE
-// M22 S8: the camera's volumetric fog over the sky at the volume's far end (yeti_fog.glsl; empty without 3D storage).
+// The camera's volumetric fog over the sky at the volume's far end (yeti_fog.glsl; empty without 3D storage).
 #include "yeti_fog.glsl"
 #endif
 in vec2 fragNdc;
@@ -34,7 +34,7 @@ uniform sampler2D faces[6];  // units 5..10: +X -X +Y -Y +Z -Z
 #endif
 
 #ifdef YETI_V2
-// M23 A6d: the v2 program declares what the v1 toolchain injects: zero G-buffer-lite outputs for camera passes with
+// The v2 program declares what the v1 toolchain injects: zero G-buffer-lite outputs for camera passes with
 // motion-vector and surface targets (a blended pipeline leaves them as they are).
 layout(location = 0) out vec4 finalColor;
 #ifdef YETI_GBUFFER
@@ -55,7 +55,7 @@ vec3 worldDir()
     vec4 nearPoint = invViewProj * vec4(fragNdc, -1.0, 1.0);
     vec4 farPoint = invViewProj * vec4(fragNdc, 1.0, 1.0);
 #ifdef YETI_V2
-    // M23b B5c part 3: the native full tier's far plane is at infinity, where farPoint.w is 0: the direction in
+    // The native full tier's far plane is at infinity, where farPoint.w is 0: the direction in
     // homogeneous form (both points scaled by the other's w, which is positive in front of the camera).
     return normalize(farPoint.xyz * nearPoint.w - nearPoint.xyz * farPoint.w);
 #else
@@ -142,7 +142,7 @@ void main()
     }
     color *= tint;
     // Below the horizon the sky stands for ground infinitely far away, which fog covers completely: with fog on it is
-    // the fog colour, so it meets fogged terrain without a seam (M20: an elevated camera saw the darker ground colour
+    // the fog colour, so it meets fogged terrain without a seam (an elevated camera saw the darker ground colour
     // as "bowls" between distant, fogged mountains). Blended over the first degree below the horizon.
     if (fog.a > 0.5) color = mix(color, fog.rgb, smoothstep(0.0, 0.02, -d.y));
 #ifdef YETI_SKY_CAPTURE

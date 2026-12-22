@@ -4,7 +4,7 @@ using static Yeti.Physics2D.Tests.Kit2D;
 
 namespace Yeti.Physics2D.Tests;
 
-/// <summary><see cref="Physics2DConfig"/>: defaults equal the values that were hard-coded before M11, and bad values are rejected.</summary>
+/// <summary><see cref="Physics2DConfig"/>: the defaults, and bad values are rejected.</summary>
 public class Config2DTests
 {
     [Fact]

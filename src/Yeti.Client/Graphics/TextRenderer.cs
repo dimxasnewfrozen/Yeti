@@ -1,6 +1,6 @@
 // Text drawing and measuring ported line for line from raylib 6.0's rtext.c (GetGlyphIndex, GetCodepointNext,
 // DrawTextEx, DrawTextPro, DrawTextCodepoint, MeasureTextEx), with the same glyph-quad, padding and spacing math, so text
-// draws and measures exactly as before (D-073, M19 S6). Altered from the original: translated to C#, reading UTF-16
+// draws and measures exactly as before. Altered from the original: translated to C#, reading UTF-16
 // strings directly (what raylib reads from their UTF-8 form), drawing into Yeti's Batch2D.
 //
 // Copyright (c) 2013-2026 Ramon Santamaria (@raysan5). zlib/libpng license:

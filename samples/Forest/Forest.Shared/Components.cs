@@ -109,7 +109,7 @@ public struct Woods : ITag;
 
 /// <summary>
 /// On an enemy's linked prefab instance (its link root, in <c>forest.scene.json</c>): which of
-/// <see cref="ForestLayout.PatrolRoutes"/> that enemy walks. Linked prefabs have no per-instance overrides (D-043), so a
+/// <see cref="ForestLayout.PatrolRoutes"/> that enemy walks. Linked prefabs have no per-instance overrides, so a
 /// per-instance value lives in a small component on the link root, which the scene saves per instance, and the
 /// prefab's code reads it from there (<see cref="Placement.InstanceOf{T}"/>).
 /// </summary>

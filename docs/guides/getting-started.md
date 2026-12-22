@@ -78,7 +78,7 @@ The editor opens `main.scene.json` in **edit mode**: the game is paused and you 
 
 ### Hierarchy (left)
 
-Every entity in the world, as a tree. **Create** adds an entity and **Child** adds one under the selection. Drag an entity onto another to reparent it; hold Alt to keep its local transform instead of its world position. Right-click an entity for Duplicate, Delete and more.
+Every entity in the world, as a tree, with an icon for what it is. The **+** button adds an entity, and the boxed **+** adds one under the selection. Drag an entity onto another to reparent it; hold Alt to keep its local transform instead of its world position. Right-click an entity for Duplicate, Delete and more.
 
 Entities shown greyed out were made by code, not by you. They're "runtime" entities, and Save leaves them out ([Scenes and prefabs](scenes-and-prefabs.md) explains why).
 
@@ -91,15 +91,16 @@ Shows the selected entity's components. Every field is editable, and every edit 
 
 Try it now: select the **Ball**, find `Jumper`, and change `Speed` from 600 to 900.
 
-### Assets (bottom right)
+### Assets (bottom)
 
 The files in your project's `assets/` folder. The editor works on these source files directly, so Save writes into your project, not into `bin/`.
 
+- Double-click a folder to open it; the path above the tiles goes back.
 - Click a file to preview it: textures, models, sounds and scenes all have previews.
 - Drag a texture onto a texture field in the Inspector.
 - Drag a `.scene.json` or `.prefab.json` into the view to place it.
 - Right-click a file to **Rename** it. Every scene, prefab and data asset that refers to it is updated too.
-- **Create Data Asset...** makes a typed data file, such as the template's `GameSettings`.
+- The **+** button (**Create Data Asset**) makes a typed data file, such as the template's `GameSettings`.
 
 The **Output** panel sits in a tab next to Assets. It shows the log and build output; double-click an error to open the file.
 
@@ -110,15 +111,15 @@ Paints tile maps. With no tile map selected, it offers **Create Tile Map** from 
 ### The toolbar
 
 - **Play / Stop / Pause / Step** run the game inside the editor. Stop puts the world back the way it was before Play.
-- **Undo / Redo**, then the gizmo mode, World/Local axes and the pivot.
-- The **Scene** box shows the open scene. **Open** loads another and **Save** (Ctrl+S) writes it.
-- **Reload**, **Run** and **Server+Clients** are YetiEditor's own buttons, covered below.
+- To their left: the gizmo tools, World/Local axes, the pivot, and snapping. **Undo** and **Redo** are in the **Edit** menu.
+- At the right, the open scene: click its name to open another; the disk (Ctrl+S) saves it.
+- **Rebuild & Reload**, **Build & Run** and **Run Server + Clients** are YetiEditor's own buttons, covered below. Hover a button to see its name.
 
 ## 5. Run the game
 
 Press **Play** in the toolbar, then Space: the ball jumps. Press **Stop** and the ball is back where it started.
 
-Play runs inside the editor. To run the real game in its own window, use **Run** in the toolbar (or **Game > Build & Run**). It builds `MyGame.Client` and starts it.
+Play runs inside the editor. To run the real game in its own window, use **Build & Run** (the gamepad in the toolbar, or in the **Game** menu). It builds `MyGame.Client` and starts it.
 
 ### Change some code
 

@@ -194,6 +194,7 @@ public sealed class TestInput
             _later[i] = (_later[i].Frames - 1, _later[i].Write);
     }
 
+    /// <summary>The value a test set for an action.</summary>
     private sealed class ActionSource : IInputSource
     {
         public Vector2 Value;

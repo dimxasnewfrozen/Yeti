@@ -1,5 +1,5 @@
-// yeti_clusters.glsl: clustered forward lighting (M22 S5, D-076), included by yeti_lighting.glsl. The engine expands it
-// only on devices with storage buffers (SDL3: GpuCaps.StorageBuffers); elsewhere (GL 3.3) it is empty and
+// yeti_clusters.glsl: clustered forward lighting, included by yeti_lighting.glsl. The engine expands it
+// only on devices with storage buffers (GpuCaps.StorageBuffers); elsewhere (GL 3.3) it is empty and
 // YETI_CLUSTERS stays undefined, so the lit shaders keep the uniform light arrays. The layouts match ClusteredLights.cs
 // (the storage slots and the light record): change both together.
 //
@@ -21,7 +21,7 @@ struct YetiLight
     vec4 posRange;   // xyz world position, w range (m)
     vec4 colorType;  // rgb colour * intensity (display values, as pointColor), w: 0 point, 1 spot
     vec4 dirInner;   // xyz the direction a spot light shines (normalized), w cos(inner half-angle)
-    vec4 extra;      // x cos(outer half-angle), y 1 when it casts shadows (M23b B2: ray-traced shadows), zw unused
+    vec4 extra;      // x cos(outer half-angle), y 1 when it casts shadows (ray-traced shadows), zw unused
 };
 
 // The view the clusters were built for, written by the build pass at the start of the cells buffer (192 bytes), so the
@@ -35,7 +35,7 @@ struct YetiClusterView
 };
 
 #ifdef YETI_V2
-// M23 A6c: the engine's v2 programs reach the same buffers through the heap; the draw's record names them.
+// The engine's v2 programs reach the same buffers through the heap; the draw's record names them.
 layout(set = 0, binding = 3, std430) readonly buffer YetiLightsHeap { YetiLight lights[]; } yetiLightsHeap[];
 layout(set = 0, binding = 3, std430) readonly buffer YetiClusterCellsHeap { YetiClusterView view; uvec2 cells[]; } yetiClusterCellsHeap[];
 layout(set = 0, binding = 3, std430) readonly buffer YetiClusterIndicesHeap { uint indices[]; } yetiClusterIndicesHeap[];

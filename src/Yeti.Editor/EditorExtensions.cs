@@ -60,7 +60,7 @@ public enum EditorDock
     Right,
     /// <summary>A tab next to the Hierarchy (left).</summary>
     Left,
-    /// <summary>A tab next to the Assets browser (bottom right).</summary>
+    /// <summary>A tab next to the Assets browser (along the bottom).</summary>
     Bottom,
     /// <summary>A floating window.</summary>
     Floating,
@@ -94,6 +94,7 @@ public sealed class EditorExtensions
     internal readonly List<Action<EditorContext>> Updates = [];
     internal readonly Dictionary<Type, IComponentDrawer> Inspectors = new();
     internal readonly Dictionary<Type, IFieldDrawer> FieldDrawers = new();
+    internal readonly ObjectIcons EntityIcons = new();
 
     internal EditorExtensions() { }
 
@@ -114,7 +115,8 @@ public sealed class EditorExtensions
 
     /// <summary>
     /// Adds a menu item to the toolbar. <paramref name="path"/> is the menu, any submenus and the item, separated by
-    /// <c>/</c> ("Tools/Bake/Lighting"); a top-level menu is created the first time it is named. A
+    /// <c>/</c> ("Tools/Bake/Lighting"); a top-level menu is created the first time it is named,
+    /// and items under Edit, View or Window (and File, where the editor has one) join the editor's own menu. A
     /// <paramref name="shortcut"/> also runs the item from the keyboard in edit mode (and is shown next to it).
     /// <paramref name="enabled"/>, if given, greys the item out while it returns false.
     /// </summary>
@@ -127,7 +129,8 @@ public sealed class EditorExtensions
     }
 
     /// <summary>
-    /// Adds a toolbar button after the built-in ones. <paramref name="isOn"/>, if given, shows it pressed while it
+    /// Adds a toolbar button, left of the scene's. In a window too narrow for the whole toolbar it is an item of the folded menu.
+    /// <paramref name="isOn"/>, if given, shows it pressed while it
     /// returns true (a toggle).
     /// </summary>
     public void AddToolbarButton(string label, Action<EditorContext> onClick, string? tooltip = null, Func<EditorContext, bool>? isOn = null)
@@ -156,28 +159,62 @@ public sealed class EditorExtensions
     public void AddFieldDrawer<T>(FieldDrawer<T> drawer) =>
         FieldDrawers[typeof(T)] = new FieldDrawerBox<T>(drawer ?? throw new ArgumentNullException(nameof(drawer)));
 
+    /// <summary>
+    /// Shows <paramref name="icon"/> in the hierarchy and the inspector for entities with a <typeparamref name="T"/>, and on
+    /// that component's section. It wins over the built-in icons (lights, cameras, terrain, ...) and over those added
+    /// earlier, so add the most telling kind last.
+    /// </summary>
+    /// <param name="icon">One Font Awesome 6 Free Solid character, such as <c>"\uf091"</c> (a trophy).</param>
+    public void AddEntityIcon<T>(string icon) where T : struct, IComponent
+    {
+        ArgumentException.ThrowIfNullOrEmpty(icon);
+        if (icon.Length != 1 || icon[0] < UiScaling.IconMin || icon[0] > UiScaling.IconMax)
+            throw new ArgumentException("An icon is one Font Awesome 6 Free Solid character (U+E005 to U+F8FF).", nameof(icon));
+        EntityIcons.Add(typeof(T), icon);
+    }
+
+    /// <summary>
+    /// A toolbar button that shows an icon, with <paramref name="name"/> for the menu a narrow window folds it into and
+    /// <paramref name="tooltip"/> saying what it does (YetiEditor's own buttons).
+    /// </summary>
+    internal void AddToolbarIcon(string icon, string name, Action<EditorContext> onClick, string tooltip, Func<EditorContext, bool>? isOn = null) =>
+        ToolbarButtons.Add(new ToolbarEntry(icon + "##" + name, onClick, tooltip, isOn) { Name = name });
+
+    /// <summary>A registered panel, where it docks and whether it is open.</summary>
     internal sealed class PanelEntry(IEditorPanel panel, EditorDock dock)
     {
         public readonly IEditorPanel Panel = panel;
         public readonly EditorDock Dock = dock;
         public bool Open;
+
+        /// <summary>A settings panel of the editor's own beside the inspector: its fields are laid out like the inspector's.</summary>
+        public readonly bool LeftLabels = dock == EditorDock.Right && panel.GetType().Assembly == typeof(EditorExtensions).Assembly;
     }
 
+    /// <summary>A registered menu item.</summary>
     internal sealed record MenuEntry(string[] Path, Action<EditorContext> OnClick, EditorShortcut Shortcut, string ShortcutText, Func<EditorContext, bool>? Enabled);
 
-    internal sealed record ToolbarEntry(string Label, Action<EditorContext> OnClick, string? Tooltip, Func<EditorContext, bool>? IsOn);
+    /// <summary>A registered toolbar button.</summary>
+    internal sealed record ToolbarEntry(string Label, Action<EditorContext> OnClick, string? Tooltip, Func<EditorContext, bool>? IsOn)
+    {
+        /// <summary>The button's text in a menu.</summary>
+        public string Name { get; init; } = Label;
+    }
 
+    /// <summary>A component drawer without its type argument, over a boxed component.</summary>
     internal interface IComponentDrawer
     {
         /// <summary>Draws the boxed component; on true the box holds the edited value.</summary>
         bool Draw(EditorContext context, Entity entity, object box);
     }
 
+    /// <summary>A field drawer without its type argument, over a boxed value.</summary>
     internal interface IFieldDrawer
     {
         bool Draw(EditorGui gui, string label, ref object? value);
     }
 
+    /// <summary>Calls a typed component drawer and writes the changed value back into the box.</summary>
     private sealed class ComponentDrawerBox<T>(ComponentDrawer<T> drawer) : IComponentDrawer where T : struct, IComponent
     {
         public bool Draw(EditorContext context, Entity entity, object box)
@@ -189,6 +226,7 @@ public sealed class EditorExtensions
         }
     }
 
+    /// <summary>Calls a typed field drawer with an unboxed value.</summary>
     private sealed class FieldDrawerBox<T>(FieldDrawer<T> drawer) : IFieldDrawer
     {
         public bool Draw(EditorGui gui, string label, ref object? value)

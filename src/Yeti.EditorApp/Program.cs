@@ -4,7 +4,7 @@ using Yeti.EditorApp;
 
 // YetiEditor [path]                 the hub; with a project path (folder or yeti.project.json), build and open it
 // YetiEditor --open <path>          same
-// YetiEditor --backend raylib|sdl3|vulkan  the editor's own window on that client backend (default: the engine's, native Vulkan > SDL3 > raylib as the machine allows; M20, D-074; M23, D-077)
+// YetiEditor --backend raylib|sdl3|vulkan  the editor's own window on that client backend (default: the engine's, native Vulkan > SDL3 > raylib as the machine allows)
 //
 // The process the user starts is a small supervisor. It runs the editor itself as a child process and starts a fresh
 // one whenever the editor asks: opening a project, and every Rebuild & Reload. Friflo (the ECS) registers component
@@ -20,7 +20,7 @@ using Yeti.EditorApp;
 //                                     asks first (Cancel keeps the editor open), then exits through Don't Save
 //   --smoke-reload-fail               after the project screenshot: add a .cs file that doesn't compile, Rebuild & Reload,
 //                                     check that nothing restarted and the world is intact
-//   --smoke-authoring                 after the project screenshot: the M12 authoring flows (add component and script,
+//   --smoke-authoring                 after the project screenshot: the authoring flows (add component and script,
 //                                     linked prefab + refresh + Make Local, data asset, rename, keep changes, unsaved prompt)
 //   --smoke-multiplayer <clients>     after the project screenshot: Run Server + N Clients, wait for them to connect, stop
 //   --smoke-publish <rid>             after the project screenshot: Game > Publish for one RID (asset pack, server), check dist/
@@ -62,10 +62,9 @@ namespace Yeti.EditorApp
         /// <summary>Hub smoke: create a project from this template (in the working folder) instead of opening one.</summary>
         public string? SmokeNew;
         /// <summary>
-        /// The editor window's client backend, <c>raylib</c>, <c>sdl3</c> or <c>vulkan</c> (<c>--backend</c>); null is the engine's
-        /// default (M23b B0a: native Vulkan on Windows and Linux, SDL3 on macOS). The
-        /// supervisor passes it to every editor process it starts through <see cref="Supervisor.BackendVariable"/>, so it
-        /// survives relaunches.
+        /// The editor window's client backend, <c>raylib</c>, <c>sdl3</c> or <c>vulkan</c> (<c>--backend</c>); null is
+        /// the engine's default (native Vulkan on Windows and Linux, SDL3 on macOS). The supervisor passes it to every
+        /// editor process it starts through <see cref="Supervisor.BackendVariable"/>, so it survives relaunches.
         /// </summary>
         public string? Backend;
 

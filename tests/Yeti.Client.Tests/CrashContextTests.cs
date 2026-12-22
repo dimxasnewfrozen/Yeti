@@ -4,7 +4,7 @@ using Yeti.Diagnostics;
 
 namespace Yeti.Client.Tests;
 
-/// <summary>D-075 CR3: the client runner adds its backend, device and window to crash reports, cached at startup.</summary>
+/// <summary>The client runner adds its backend, device and window to crash reports, cached at startup.</summary>
 public sealed class CrashContextTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "yeti-crash-tests", Guid.NewGuid().ToString("N"));

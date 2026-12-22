@@ -4,7 +4,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// The M23 A7 example from docs/guides/large-scenes.md (GPU-driven meshlets), compiled so the guide stays correct and
+/// The example from docs/guides/large-scenes.md (GPU-driven meshlets), compiled so the guide stays correct and
 /// run headlessly (null backend: the classic path, no meshlet draws).
 /// </summary>
 public class MeshletGuideExampleTests

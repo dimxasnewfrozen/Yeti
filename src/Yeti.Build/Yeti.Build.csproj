@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Yeti.Build: MSBuild props/targets for publishing Yeti games (M13, D-048). Build time only: no assembly, no runtime
+    Yeti.Build: MSBuild props/targets for publishing Yeti games. Build time only: no assembly, no runtime
     code. A game references it with PrivateAssets="all" (the templates do, through YetiReference), and NuGet imports
     build/Yeti.Build.props and build/Yeti.Build.targets into each project. In engine-source mode the templates and the
     samples import the same two files straight from src/Yeti.Build/build/.

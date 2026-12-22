@@ -79,6 +79,7 @@ public struct ScatterCollider : IComponent
 /// <summary>Streams scatter colliders around the focus entities (see <see cref="ScatterColliders"/>).</summary>
 internal sealed class ScatterColliderSystem(AssetServer assets, int spawnBudget) : GameSystem
 {
+    /// <summary>A chunk whose instances have bodies, made a few per step.</summary>
     private sealed class ActiveChunk
     {
         public int Version;
@@ -86,6 +87,7 @@ internal sealed class ScatterColliderSystem(AssetServer assets, int spawnBudget)
         public readonly List<Entity> Bodies = [];
     }
 
+    /// <summary>A scatter field's chunks with bodies, and where it was when they were made.</summary>
     private sealed class FieldState
     {
         public ScatterData? Data;

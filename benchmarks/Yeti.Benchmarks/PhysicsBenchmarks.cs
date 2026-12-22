@@ -18,7 +18,7 @@ public enum FollowScene
 
 /// <summary>
 /// One <see cref="Phase.FixedUpdate"/> of the 2D physics world, measuring what static and kinematic children
-/// following their parents costs (<c>PhysicsWorld2D.FollowParents</c> and <c>ParentMoved</c>, M15).
+/// following their parents costs (<c>PhysicsWorld2D.FollowParents</c> and <c>ParentMoved</c>).
 /// </summary>
 [MemoryDiagnoser]
 public class PhysicsFollowBenchmarks

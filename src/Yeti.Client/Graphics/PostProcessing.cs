@@ -306,10 +306,10 @@ public struct PostProcess : IComponent
     /// <summary>Depth of field (3D cameras). Off by default.</summary>
     public DepthOfField DepthOfField;
 
-    /// <summary>Temporal anti-aliasing (3D cameras, SDL3). Off by default; it runs first, in linear light.</summary>
+    /// <summary>Temporal anti-aliasing (3D cameras; native Vulkan and SDL3). Off by default; it runs first, in linear light.</summary>
     public TemporalAntiAliasing TemporalAntiAliasing;
 
-    /// <summary>Screen-space reflections (3D cameras with PBR lighting, SDL3). Off by default.</summary>
+    /// <summary>Screen-space reflections (3D cameras with PBR lighting; native Vulkan and SDL3). Off by default.</summary>
     public ScreenSpaceReflections ScreenSpaceReflections;
 
     /// <summary>Exposure and tone-mapping curve.</summary>

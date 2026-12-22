@@ -1,13 +1,14 @@
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 using Yeti.Assets;
 using Yeti.Backend.Raylib;
 
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M20 I1 (D-074; docs/design/sdl3-backend.md 5): the SDL3 importers against raylib, with no GPU (they run on Linux CI).
+/// docs/design/sdl3-backend.md 5: the SDL3 importers against raylib, with no GPU (they run on Linux CI).
 /// The default font, <c>GenMesh*</c> ports and model imports are compared byte for byte with the snapshot raylib wrote
 /// (<c>RaylibImportSnapshotTests</c> in <c>Yeti.Backend.Raylib.Tests</c>, which also checks it against raylib live);
 /// animations are compared with raylib's own CPU loader (<c>LoadModelAnimations</c>) directly.
@@ -122,7 +123,7 @@ public class ImporterTests
         var albedo = model.Materials[1].Maps[0].Texture;
         Assert.False(albedo.IsNull);
         Assert.NotEqual(device.White, albedo);
-        // M24: a full mip chain (the GPU writes the levels) and trilinear sampling, not raylib's one point-sampled level.
+        // A full mip chain (the GPU writes the levels) and trilinear sampling, not raylib's one point-sampled level.
         Assert.Equal(new TextureDesc(4, 4, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, 3, Name: "model"), device.Describe(albedo));
         Assert.Equal(SamplerDesc.TiledTrilinear, device.TextureSampler(albedo));
         Assert.NotEqual(albedo, model.Materials[1].Maps[4].Texture); // occlusion: the same image, its own texture (as raylib)
@@ -193,10 +194,48 @@ public class ImporterTests
 
     // ------------------------------------------------------------------ animations
 
+    [Fact]
+    public void Animations_match_raylibs_LoadModelAnimations() => AssertAnimationsMatchRaylib("samples/Forest/assets/robot.glb");
+
+    /// <summary>
+    /// raylib plays all of a bone's channels with the last one's interpolation; Yeti keeps each channel's own. So the
+    /// fixture, whose bones mix them, is compared in two parts that each leave every bone with one interpolation: the
+    /// channels that share the bone's last one, and the others.
+    /// </summary>
     [Theory]
-    [InlineData("samples/Forest/assets/robot.glb")]
-    [InlineData("tests/Yeti.Backend.Sdl3.Tests/Fixtures/fixture.gltf")]
-    public void Animations_match_raylibs_LoadModelAnimations(string relative)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Animations_match_raylibs_for_every_interpolation(bool lastOfEachBone)
+    {
+        var dir = Directory.CreateTempSubdirectory("yeti-anim-").FullName;
+        try
+        {
+            var fixtures = Path.Combine(Root, "tests/Yeti.Backend.Sdl3.Tests/Fixtures");
+            foreach (var f in Directory.GetFiles(fixtures)) File.Copy(f, Path.Combine(dir, Path.GetFileName(f)));
+            var path = Path.Combine(dir, "fixture.gltf");
+            var doc = JsonNode.Parse(File.ReadAllText(path))!;
+            foreach (var animation in doc["animations"]!.AsArray())
+            {
+                var channels = animation!["channels"]!.AsArray();
+                int Bone(JsonNode? c) => (int)c!["target"]!["node"]!;
+                string Interpolation(JsonNode? c) => (string)animation["samplers"]![(int)c!["sampler"]!]!["interpolation"]!;
+                var last = channels.GroupBy(Bone).ToDictionary(g => g.Key, g => Interpolation(g.Last()));
+                foreach (var c in channels.Where(c => Interpolation(c) == last[Bone(c)] != lastOfEachBone).ToList()) channels.Remove(c);
+            }
+            var animations = doc["animations"]!.AsArray();
+            foreach (var empty in animations.Where(a => a!["channels"]!.AsArray().Count == 0).ToList()) animations.Remove(empty);
+            Assert.NotEmpty(animations);
+            // Relaxed escaping: raylib's parser reads a data URI's '+' as written, not as an escape.
+            File.WriteAllText(path, doc.ToJsonString(new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+            AssertAnimationsMatchRaylib(path);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static void AssertAnimationsMatchRaylib(string relative)
     {
         var expected = RaylibImporters.Instance.ImportAnimations(Context(relative)); // raylib's CPU loader: no window needed
         var actual = Sdl3Importers.Instance.ImportAnimations(Context(relative));
@@ -209,7 +248,7 @@ public class ImporterTests
             Assert.Equal(expected[a].Name, actual[a].Name);
             Assert.Equal(expected[a].BoneCount, actual[a].BoneCount);
             Assert.Equal(expected[a].Frames.Length, actual[a].Frames.Length);
-            for (var f = 0; f < expected[a].Frames.Length && f / 60f < ends[a]; f++) // from a channel's last key on, M24 A8 differs
+            for (var f = 0; f < expected[a].Frames.Length && f / 60f < ends[a]; f++) // from a channel's last key on, differs
             {
                 for (var b = 0; b < expected[a].BoneCount; b++)
                 {
@@ -276,7 +315,7 @@ public class ImporterTests
             }
         }
         lines.Add($"bones={model.Bones.Length}");
-        // raylib's snapshot holds names as its 32-byte fields keep them; the importer keeps them whole (M24 A8, GltfSkinTests).
+        // raylib's snapshot holds names as its 32-byte fields keep them; the importer keeps them whole (GltfSkinTests).
         for (var b = 0; b < model.Bones.Length; b++)
             lines.Add(ImportSnapshot.Bone(b, model.Bones[b] with { Name = RaylibName(model.Bones[b].Name) }, model.BindPose[b]));
         lines.Add($"bounds {ImportSnapshot.Bits(model.BoundsMin)} {ImportSnapshot.Bits(model.BoundsMax)}");
@@ -292,7 +331,7 @@ public class ImporterTests
 
     /// <summary>
     /// Per animation of the file, the earliest time one of its channels ends (its sampler input's last key). From there
-    /// on the importer holds each channel's last key, where raylib showed key 1 (M24 A8), so only earlier frames match.
+    /// on the importer holds each channel's last key, where raylib showed key 1, so only earlier frames match.
     /// </summary>
     private static float[] EarliestChannelEnds(string relative)
     {

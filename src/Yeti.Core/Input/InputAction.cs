@@ -135,7 +135,7 @@ public sealed class InputAction
     /// <summary>Vector2: the direction (y-down, length ≤ 1). Button and Axis: (<see cref="Value"/>, 0).</summary>
     public Vector2 Vector { get; private set; }
 
-    // ---------------------------------------------------------------- bindings as values (M21 SR1)
+    // ---------------------------------------------------------------- bindings as values
 
     /// <summary>
     /// The bindings, as values, in the order they were added. A live view (no copy): it reflects every later change.
@@ -653,6 +653,7 @@ public sealed class InputAction
     /// <summary>One binding: its value, plus the game's source for <see cref="InputBindingKind.Source"/>.</summary>
     private readonly record struct Binding(InputBinding Value, IInputSource? Source = null);
 
+    /// <summary>A read-only view of an action's bindings.</summary>
     private sealed class BindingList(List<Binding> list) : IReadOnlyList<InputBinding>
     {
         public InputBinding this[int index] => list[index].Value;
@@ -667,11 +668,13 @@ public sealed class InputAction
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
+    /// <summary>A custom one-axis source read through a delegate.</summary>
     private sealed class FloatSource(Func<float> read) : IInputSource
     {
         public Vector2 Read(InputDevices devices) => new(read(), 0);
     }
 
+    /// <summary>A custom two-axis source read through a delegate.</summary>
     private sealed class VectorSource(Func<Vector2> read) : IInputSource
     {
         public Vector2 Read(InputDevices devices) => read();

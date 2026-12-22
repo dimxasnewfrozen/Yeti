@@ -11,8 +11,8 @@ using Yeti.Net;
 // Default: offline, simulating locally. --connect host[:port]: a networked client of Bounce.Server, which runs no
 // simulation and only mirrors what the server replicates (see Networked.cs). --login URL --user U --password P: sign
 // in at the login service (samples/LoginService) and connect with its connect token instead, for a server started
-// with --key (D-024). --latency ms / --loss 0..1 simulate a bad network on the client's receive side.
-// The player's own ball is predicted (D-033), so it responds at once even with --latency; --no-predict turns that
+// with --key. --latency ms / --loss 0..1 simulate a bad network on the client's receive side.
+// The player's own ball is predicted, so it responds at once even with --latency; --no-predict turns that
 // off to compare (the ball then lags by the round trip plus the interpolation delay). --bot steers the ball in a circle.
 // --host [--port P] [--relevance R]: a listen server. This app runs the server (as Bounce.Server does) and plays too,
 // as its local player; other clients --connect to it. --relevance R: see Bounce.Server.
@@ -29,7 +29,7 @@ if (login is not null)
     connect = token.ServerAddresses[0];
 }
 var app = new App(new AppConfig { Name = "Bounce" })
-    .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720 }, args))) // --window WxH, --backend raylib|sdl3
+    .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720 }, args))) // --window WxH, --backend vulkan|sdl3|raylib
 #if DEBUG
     .AddPlugin(new Yeti.Editor.DebugOverlayPlugin(new Yeti.Editor.DebugOverlayConfig { StartVisible = true })) // the stats up from the start (F1 hides them)
 #endif

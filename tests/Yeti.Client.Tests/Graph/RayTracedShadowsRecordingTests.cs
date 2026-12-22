@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23b B2 (D-077): ray-traced shadows on a recording full-tier device with ray queries. A camera that traces its shadows
+/// Ray-traced shadows on a recording full-tier device with ray queries. A camera that traces its shadows
 /// draws its lit twins with their ray-traced variant (compiled once, on first use), declares the frame's top level as an
 /// acceleration-structure read of its pass (so the graph puts a barrier after the frame's build), and gives the lit twins'
 /// view constants the top level's and the records' addresses and the effect's values; a camera after it that doesn't

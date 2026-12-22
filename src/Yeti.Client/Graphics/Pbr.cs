@@ -214,7 +214,7 @@ public sealed class ReflectionProbes
 }
 
 /// <summary>
-/// The C# mirror of yeti_brdf.glsl (M22 S2): the same formulas, for tests and CPU-side checks.
+/// The C# mirror of yeti_brdf.glsl: the same formulas, for tests and CPU-side checks.
 /// </summary>
 internal static class BrdfMath
 {
@@ -290,7 +290,7 @@ internal static class BrdfMath
 }
 
 /// <summary>
-/// The image-based lighting atlas's layout (M22 S2), mirrored by yeti_lighting.glsl's <c>yetiIblTile</c>: one 256 ×
+/// The image-based lighting atlas's layout, mirrored by yeti_lighting.glsl's <c>yetiIblTile</c>: one 256 ×
 /// 128 row per environment (row 0 the sky, then the probes), each with the specular levels (128, 64, 32, 16 and 8 px
 /// octahedral tiles for roughness 0, 0.25, 0.5, 0.75 and 1), the irradiance (32 px), and in row 0 the BRDF lookup
 /// table (64 px).

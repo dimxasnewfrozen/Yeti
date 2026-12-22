@@ -14,7 +14,7 @@ internal struct LightData
     /// <summary>Whether the light wants to cast shadows (<see cref="PointLight.CastShadows"/>, <see cref="SpotLight.CastShadows"/>).</summary>
     public bool CastShadows;
 
-    /// <summary>Whether it is a spot light (M22 S5: clustered lighting keeps both kinds in one list).</summary>
+    /// <summary>Whether it is a spot light (clustered lighting keeps both kinds in one list).</summary>
     public bool Spot;
 }
 
@@ -46,19 +46,27 @@ internal static class LightSelection
         {
             ref readonly var light = ref all[i];
             if (!frustum.Intersects(light.Position, light.Range)) continue;
-            var s = Score(light, eye);
-            if (count == max && s <= scores[count - 1]) continue;
-            var j = count < max ? count++ : count - 1;
-            while (j > 0 && scores[j - 1] < s)
-            {
-                scores[j] = scores[j - 1];
-                picked[j] = picked[j - 1];
-                j--;
-            }
-            scores[j] = s;
-            picked[j] = i;
+            Insert(i, Score(light, eye), max, ref count, picked, scores);
         }
         return count;
+    }
+
+    /// <summary>
+    /// Puts light <paramref name="index"/> among the best <paramref name="max"/> picked so far (<paramref name="picked"/> and
+    /// <paramref name="scores"/>, best first; ties keep the order of insertion), dropping the worst when full.
+    /// </summary>
+    public static void Insert(int index, float score, int max, ref int count, Span<int> picked, Span<float> scores)
+    {
+        if (count == max && score <= scores[count - 1]) return;
+        var j = count < max ? count++ : count - 1;
+        while (j > 0 && scores[j - 1] < score)
+        {
+            scores[j] = scores[j - 1];
+            picked[j] = picked[j - 1];
+            j--;
+        }
+        scores[j] = score;
+        picked[j] = index;
     }
 
     /// <summary>

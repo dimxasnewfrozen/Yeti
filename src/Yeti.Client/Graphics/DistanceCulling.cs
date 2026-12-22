@@ -18,7 +18,7 @@ internal static class DistanceCulling
         if ((uint)layer >= (uint)distances.Length) return true;
         var max = distances[layer];
         if (!(max > 0)) return true;
-        var reach = max * scale + MathF.Max(radius, 0f); // scale: the quality tier's CullDistanceScale (M21)
+        var reach = max * scale + MathF.Max(radius, 0f); // scale: the quality tier's CullDistanceScale
         return Vector3.DistanceSquared(camera, center) <= reach * reach;
     }
 }

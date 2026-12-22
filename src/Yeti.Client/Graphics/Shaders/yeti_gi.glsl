@@ -1,11 +1,11 @@
-// yeti_gi.glsl (M23b B3a, B3b; D-077): the ray-traced global illumination's probe volume (RayTracedGlobalIllumination),
+// yeti_gi.glsl: the ray-traced global illumination's probe volume (RayTracedGlobalIllumination),
 // on the native full tier: what the lit shaders' YETI_RT_GI variant and the probe kernels (rt_gi_trace.comp,
 // rt_gi_blend.comp) share. ProbeVolume in C# is the mirror the tests check:
 //   - probe (i, j, k) of the volume has its grid point at volume.xyz + (i, j, k) * volume.w; it is world cell
 //     cells.xyz + (i, j, k), stored in slot (cell mod counts) (toroidal: the volume scrolls in whole cells);
 //   - slot s is tile (linear % tilesPerRow, linear / tilesPerRow) of each atlas, linear = s.x + nx (s.y + ny s.z): 8x8
 //     irradiance texels (6x6 octahedral, yetiOctEncode, plus a mirrored 1-texel border), 16x16 visibility texels (14x14:
-//     the mean and mean square of the probe's ray distances), and one texel of the probe data (B3b: xyz the probe's
+//     the mean and mean square of the probe's ray distances), and one texel of the probe data (xyz the probe's
 //     offset from its grid point in meters, relocation; w its state, classification: 1 on, 0.5 on and starting
 //     again, 0.25 waking up, 0 off: rt_gi_probes.comp);
 //   - a surface takes the eight probes around it that are on, weighted trilinearly, by how much they face it (backface)
@@ -22,7 +22,7 @@ struct YetiGi
     ivec4 counts; // xyz probes per axis, w atlas tiles per row
     ivec4 cells;  // xyz the first probe's world cell, w 1 while the volume is on
     ivec4 atlas;  // combined slots: x the irradiance atlas, y the visibility atlas (bilinear, clamped), z the probe data;
-                  // w the lit shaders' specular occlusion (a float's bits; M23b B7a), 0 in the kernels
+                  // w the lit shaders' specular occlusion (a float's bits), 0 in the kernels
     vec4 bias;    // x normal bias (m), y view bias (m), z intensity, w the visibility's maximum distance (m)
 };
 

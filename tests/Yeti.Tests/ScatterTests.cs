@@ -3,7 +3,7 @@ using Yeti.Scatter;
 
 namespace Yeti.Tests;
 
-/// <summary>M18 scatter data: chunking, editing, the .scatter format, and placement rules (density, spacing, slope, height, seeds).</summary>
+/// <summary>Scatter data: chunking, editing, the .scatter format, and placement rules (density, spacing, slope, height, seeds).</summary>
 public class ScatterTests
 {
     private static ScatterInstance At(float x, float z, int prototype = 0, float scale = 1f) =>

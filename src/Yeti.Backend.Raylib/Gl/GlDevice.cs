@@ -9,13 +9,13 @@ namespace Yeti.Backend.Raylib;
 /// The OpenGL 3.3 device, on the context raylib (rlgl) created (docs/design/backend-abstraction.md 2.3). Commands run
 /// as they are recorded; only destruction is deferred, to the end of the frame. Pipelines are state blocks applied by
 /// diffing against the state the context holds (<see cref="PipelineDiff"/>). VAOs are cached by vertex layout and the
-/// buffers of its per-vertex streams (one per mesh, M19 S7a), so a mesh draw binds one VAO and only per-instance
+/// buffers of its per-vertex streams (one per mesh), so a mesh draw binds one VAO and only per-instance
 /// streams (from the transient ring, at a new offset each draw) are re-pointed. Uniforms are pushed into a per-program
 /// copy and applied at the next draw with the program, member by member, only where the value changed.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>The context (S11).</b> The device owns the GL context's state: raylib draws nothing (its batch stays empty), and
+/// <b>The context.</b> The device owns the GL context's state: raylib draws nothing (its batch stays empty), and
 /// only touches GL between frames (window resizes, presenting) or in the importers' load calls (<c>LoadModel</c>,
 /// <c>GenMesh*</c>). Each frame starts by forgetting what the state cache knows (<see cref="InvalidateState"/>), and the
 /// importers do the same after a raylib load, so nothing is ever read back from GL.
@@ -87,7 +87,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     // Frames.
     private bool _inFrame;
     private int _width, _height;
-    private GpuTexture _backColor, _backDepth, _backResolve; // the multisampled window's own back buffer (M20)
+    private GpuTexture _backColor, _backDepth, _backResolve; // the multisampled window's own back buffer
     private (int Width, int Height) _backSize;
 
     // Timestamps.
@@ -226,18 +226,11 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
                 else GlApi.TexImage2D(GlApi.Texture2D, level, internalFormat, w, h, 0, format, type, null);
             }
             // The texture's own sampling state (used with a default sampler) is raylib's default: nearest, repeat.
-            ApplySampler(DefaultSampler(desc));
+            ApplySampler(TextureChecks.DefaultSampler(desc));
             GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureMaxLevel, levels - 1);
             EndScratch();
         }
-        return AdoptTexture(id, desc, owned: true, DefaultSampler(desc));
-    }
-
-    /// <summary>The sampling a new texture starts with: raylib's default (nearest, repeat; nearest mip with mipmaps), depth clamped.</summary>
-    internal static SamplerDesc DefaultSampler(in TextureDesc desc)
-    {
-        var wrap = desc.Format.IsDepth() ? WrapMode.Clamp : WrapMode.Repeat;
-        return new SamplerDesc(Filter.Nearest, Filter.Nearest, desc.MipLevels > 1 ? MipFilter.Nearest : MipFilter.None, wrap, wrap);
+        return AdoptTexture(id, desc, owned: true, TextureChecks.DefaultSampler(desc));
     }
 
     /// <summary>Sets the bound 2D texture's own sampling parameters.</summary>
@@ -254,11 +247,11 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     /// <summary>
     /// Wraps an existing GL texture in a device handle (raylib's model textures, its default texture). An
     /// <paramref name="owned"/> texture is deleted when the handle is destroyed. <paramref name="sampler"/> records the
-    /// sampling the texture already has (no GL call); null means <see cref="DefaultSampler"/>.
+    /// sampling the texture already has (no GL call); null means <see cref="TextureChecks.DefaultSampler"/>.
     /// </summary>
     public GpuTexture AdoptTexture(uint id, in TextureDesc desc, bool owned, SamplerDesc? sampler = null)
     {
-        var handle = _textures.Add(new GlTexture(id, desc, owned, 0) { Sampler = sampler ?? DefaultSampler(desc) });
+        var handle = _textures.Add(new GlTexture(id, desc, owned, 0) { Sampler = sampler ?? TextureChecks.DefaultSampler(desc) });
         _textures.Get(handle).Handle = handle;
         return new GpuTexture(handle);
     }
@@ -324,7 +317,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         return _pipelines.Get(desc);
     }
 
-    // M22 (D-076): GL 3.3 has no compute shaders, storage buffers or textures, indirect draws or 3D textures here; its
+    // GL 3.3 has no compute shaders, storage buffers or textures, indirect draws or 3D textures here; its
     // GpuCaps flags are false and features fall back before calling these.
 
     /// <summary>The error every compute, storage and indirect call throws on GL 3.3.</summary>
@@ -420,9 +413,6 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         if (_shaders.Destroy(shader.Value, Frame)) _pipelines.RemoveShader(shader, Frame);
     }
 
-    /// <summary>Whether a render pass is open (between <see cref="BeginRenderPass"/> and <see cref="EndRenderPass"/>).</summary>
-    public bool InPass => _inPass;
-
     /// <summary>
     /// Forgets what the state cache knows about the context (bound program, VAO, textures and samplers, pipeline state,
     /// viewport, scissor and framebuffer), so the next commands set everything they rely on. Issues no GL call. The
@@ -468,7 +458,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     /// <summary>
     /// The window's multisample count (set by the platform; 0 or 1 = none). With MSAA the window is drawn into the
     /// device's own multisampled back buffer and resolved with a framebuffer blit, then copied to the single-sampled
-    /// GLFW window (M20). The GL driver's own window downsample can't be used: NVIDIA's resolves edges gamma-correctly
+    /// GLFW window. The GL driver's own window downsample can't be used: NVIDIA's resolves edges gamma-correctly
     /// (the "Antialiasing - Gamma correction" driver setting, on by default, also applied to blits from the default
     /// framebuffer), while Vulkan, and the GL spec for an RGBA8 texture, average the samples as stored.
     /// </summary>
@@ -720,7 +710,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             var d = _textures.Get(sizeFrom.Value).Desc;
             _passSize = (d.Width, d.Height);
         }
-        // Bind it even when the context holds a pass's framebuffer already: back-to-back passes (the post chain, M19 S8)
+        // Bind it even when the context holds a pass's framebuffer already: back-to-back passes (the post chain)
         // may draw on different targets.
         _passFboBound = false;
         BindPassFbo();
@@ -805,7 +795,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         BindPassFbo();
         ApplyScissor(rect);
         if (color is { } c)
-            for (var i = 0; i < _pass.ColorCount; i++) ClearColorBuffer(_pass.IsSwapchain ? 0 : i, i == 0 ? c : default); // M22 S4: the rest to zero
+            for (var i = 0; i < _pass.ColorCount; i++) ClearColorBuffer(_pass.IsSwapchain ? 0 : i, i == 0 ? c : default); // the rest to zero
         if (depth is { } d) ClearDepthBuffer(d);
         _scissorKnown = false; // back to the pass's own scissor
         ApplyPassRects();
@@ -942,7 +932,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         var pixels = new byte[width * height * format.BytesPerPixel()];
         GlApi.PixelStorei(GlApi.PackAlignment, 1);
         fixed (byte* p = pixels) GlApi.ReadPixels(0, 0, width, height, glFormat, type, p);
-        if (source.IsNull) FlipRows(pixels, width * format.BytesPerPixel(), height); // the window's row 0 is its bottom
+        if (source.IsNull) TextureChecks.FlipRows(pixels, width * format.BytesPerPixel(), height); // the window's row 0 is its bottom
         _passFboBound = false;
         // GL reads synchronously here; the contract is asynchronous, so the result is delivered at EndFrame.
         _readbacks.Add((done, new ImageData(width, height, format, pixels)));
@@ -952,7 +942,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public void Timestamp(int query)
     {
         if (!Caps.TimestampQueries) return;
-        // Transparent like uploads (M19 S9): glQueryCounter depends on no bound state.
+        // Transparent like uploads: glQueryCounter depends on no bound state.
         if (_queries == null)
         {
             _queries = new uint[TimerFrames * MaxTimestamps];
@@ -1049,15 +1039,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             GlApi.ColorMask(Bit(m, ColorMask.R), Bit(m, ColorMask.G), Bit(m, ColorMask.B), Bit(m, ColorMask.A));
         }
         _applied = PipelineDiff.Merge(_applied, desc, changes);
-        AppliedCount++;
-        AppliedChanges |= changes;
     }
-
-    /// <summary>Pipelines applied (for tests and stats).</summary>
-    internal int AppliedCount { get; private set; }
-
-    /// <summary>Every state group touched so far (for tests and stats).</summary>
-    internal PipelineChanges AppliedChanges { get; private set; }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     private void PrepareDraw(bool indexed, int firstInstance)
@@ -1428,18 +1410,6 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         fixed (byte* p = bytes) use((nint)p);
     }
 
-    private static void FlipRows(byte[] pixels, int rowBytes, int rows)
-    {
-        var temp = new byte[rowBytes];
-        for (var top = 0; top < rows / 2; top++)
-        {
-            var bottom = rows - 1 - top;
-            Buffer.BlockCopy(pixels, top * rowBytes, temp, 0, rowBytes);
-            Buffer.BlockCopy(pixels, bottom * rowBytes, pixels, top * rowBytes, rowBytes);
-            Buffer.BlockCopy(temp, 0, pixels, bottom * rowBytes, rowBytes);
-        }
-    }
-
     private static void Toggle(int cap, bool on)
     {
         if (on) GlApi.Enable(cap);
@@ -1514,6 +1484,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
 
     // ------------------------------------------------------------------ records
 
+    /// <summary>A buffer handle's GL buffer.</summary>
     private struct GlBuffer(uint id, BufferDesc desc)
     {
         public uint Id = id;
@@ -1522,6 +1493,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         public readonly uint GlId => Id;
     }
 
+    /// <summary>A texture handle's GL texture; not <c>Owned</c> when raylib made it, which then frees it.</summary>
     private struct GlTexture(uint id, TextureDesc desc, bool owned, uint handle)
     {
         public uint Id = id;
@@ -1531,6 +1503,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         public SamplerDesc Sampler;
     }
 
+    /// <summary>A cached vertex array object and the buffers it was last pointed at.</summary>
     private sealed class Vao(uint id, int streams, uint fed)
     {
         public uint Id { get; } = id;
@@ -1583,6 +1556,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
 
         public override int GetHashCode() => _hash;
 
+        /// <summary>The key's vertex buffers, one per slot.</summary>
         [InlineArray(VertexLayout.MaxStreams)]
         private struct Buffers
         {
@@ -1590,6 +1564,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         }
     }
 
+    /// <summary>A framebuffer object's attachments: the handles of up to four colour textures and a depth texture (0: none).</summary>
     private readonly record struct FboKey(uint C0, uint C1, uint C2, uint C3, uint Depth)
     {
         public FboKey(in RenderPassDesc pass)

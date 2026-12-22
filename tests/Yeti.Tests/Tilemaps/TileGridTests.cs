@@ -9,7 +9,7 @@ namespace Yeti.Tests.Tilemaps;
 [CollectionDefinition(nameof(MaxCellsCollection), DisableParallelization = true)]
 public sealed class MaxCellsCollection;
 
-/// <summary>Tile grids, their scene format and collision rectangles (D-046, D-047 review notes).</summary>
+/// <summary>Tile grids, their scene format and collision rectangles.</summary>
 [Collection(nameof(MaxCellsCollection))]
 public class TileGridTests
 {

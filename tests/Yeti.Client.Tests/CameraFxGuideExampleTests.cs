@@ -7,7 +7,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// The examples from docs/guides/cameras.md, audio.md, rendering-and-shadows.md (trails, mesh particles) and editor.md
+/// The examples from docs/guides/cameras.md, audio.md, particles-and-trails.md (trails, mesh particles) and editor.md
 /// (profiler), compiled so the guides stay correct; the ones that need no window run too.
 /// </summary>
 public class CameraFxGuideExampleTests
@@ -57,13 +57,13 @@ public class CameraFxGuideExampleTests
         var rock = default(Mesh);
         var stone = new Material(new Color(120, 110, 100));
 
-        // rendering-and-shadows.md: a sword trail on a bone.
+        // particles-and-trails.md: a sword trail on a bone.
         app.World.CreateEntity(Trail.Blade(hero, "Hand.R", hilt: new Vector3(0, 0.1f, 0), blade: new Vector3(0, 0.9f, 0)) with
         {
             ColorOverLength = ColorGradient.Linear(new Color(200, 230, 255, 220), new Color(80, 140, 255, 0)),
         });
 
-        // rendering-and-shadows.md: a camera-facing streak.
+        // particles-and-trails.md: a camera-facing streak.
         app.World.CreateEntity(new Transform3D(), new Trail
         {
             Width = 0.15f,
@@ -74,7 +74,7 @@ public class CameraFxGuideExampleTests
             TileLength = 0.5f,
         });
 
-        // rendering-and-shadows.md: rock debris as mesh particles.
+        // particles-and-trails.md: rock debris as mesh particles.
         var debris = new ParticleEmitter
         {
             Rate = 0,

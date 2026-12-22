@@ -47,7 +47,7 @@ internal static unsafe class VulkanProbe
     }
 
     /// <summary>
-    /// M23b B4: the fragment sizes <paramref name="device"/> supports on single-sampled targets, as a <c>ShadingRateSet</c>
+    /// The fragment sizes <paramref name="device"/> supports on single-sampled targets, as a <c>ShadingRateSet</c>
     /// mask (bit <c>log2(width) &lt;&lt; 2 | log2(height)</c>).
     /// </summary>
     private static int ShadingRateMask(VkInstanceApi api, VkPhysicalDevice device)
@@ -155,7 +155,7 @@ internal static unsafe class VulkanProbe
         foreach (var heap in heaps)
             if ((heap.flags & VkMemoryHeapFlags.DeviceLocal) != 0) deviceLocal = Math.Max(deviceLocal, heap.size);
 
-        // M23b B4: VRS needs pipeline and attachment rates, and R8_UINT images the compute pass can write and the rasterizer read.
+        // VRS needs pipeline and attachment rates, and R8_UINT images the compute pass can write and the rasterizer read.
         var vrsUsable = false;
         var rates = 0;
         if (vrs && vrsFeatures.attachmentFragmentShadingRate && vrsFeatures.pipelineFragmentShadingRate)
@@ -180,7 +180,6 @@ internal static unsafe class VulkanProbe
             },
             ApiVersion = version,
             Driver = is12 ? (Utf8Strings.Read(props12.driverName) + " " + Utf8Strings.Read(props12.driverInfo)).Trim() : "",
-            VendorId = props.properties.vendorID,
             DeviceLocalBytes = deviceLocal,
             GraphicsQueueFamily = family,
             CanPresent = canPresent,

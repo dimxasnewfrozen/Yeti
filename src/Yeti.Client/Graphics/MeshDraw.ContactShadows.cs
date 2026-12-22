@@ -5,7 +5,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// What the open camera's lit draws need for the sun's contact shadows (M24 A4, <see cref="ContactShadows"/>): last
+/// What the open camera's lit draws need for the sun's contact shadows (<see cref="ContactShadows"/>): last
 /// frame's linear depth of the camera and the values of the view constants' <c>yetiContact*</c> members.
 /// </summary>
 /// <param name="Depth">Last frame's linear view depth (R32F, the camera's viewport; sampled through its combined heap slot).</param>
@@ -27,7 +27,7 @@ internal sealed partial class MeshDraw
     internal bool ContactShadowsActive => _contact;
 
     /// <summary>
-    /// The open camera's contact shadows (M24 A4), after <see cref="BeginCamera"/> and before its draws; null turns them
+    /// The open camera's contact shadows, after <see cref="BeginCamera"/> and before its draws; null turns them
     /// off (the default for every camera, and after <see cref="EndCamera"/>). Only lit twins on a device that draws v2
     /// programs march them.
     /// </summary>

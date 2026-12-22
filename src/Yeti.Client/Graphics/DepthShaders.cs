@@ -7,7 +7,7 @@ namespace Yeti.Graphics;
 internal sealed class DepthProgram
 {
     public readonly GpuProgram Program;
-    public readonly int Instancing, Time, BoneOffset, AlphaCutoff;
+    public readonly int Time, BoneOffset, AlphaCutoff;
     public readonly bool CanInstance, CanInstanceSkinned;
     public int Stamp = -1;
     private int _boneOffset = int.MinValue;
@@ -15,7 +15,6 @@ internal sealed class DepthProgram
     public DepthProgram(GpuProgram program)
     {
         Program = program;
-        Instancing = program.Find("instancing", UniformType.Int);
         Time = program.Find("time", UniformType.Float);
         CanInstance = InstancedDrawer.Supports(program);
         CanInstanceSkinned = CanInstance && InstancedDrawer.SupportsSkinned(program);
@@ -53,8 +52,6 @@ internal sealed class DepthShaders(Lighting lighting, Shaders shaders, Time time
     /// <summary>Whether the built-in depth shader compiled (shadows are off without it).</summary>
     public bool Ok { get; private set; }
 
-    public DepthProgram BuiltIn => _builtIn!;
-
     public void Load(ILogger log)
     {
         _defines = lighting.FreezeDefines();
@@ -62,10 +59,10 @@ internal sealed class DepthShaders(Lighting lighting, Shaders shaders, Time time
         var shader = GpuProgram.Compile(LitShader.ReadResource("shadow.vert"), LitShader.ReadResource("shadow.frag"), _defines, "shadow", out var glsl);
         Ok = shader != null;
         if (!Ok) log.LogWarning("The built-in shadow depth shader failed to compile; shadows are off. {Log}", glsl);
-        _builtIn = new DepthProgram(shader ?? GpuProgram.Fallback("shadow"));
-        // M23 A6c: on the native device's full tier the built-in depth shaders draw through their v2 twins (LitInterface2).
+        _builtIn = new DepthProgram(shader ?? GpuProgram.Fallback());
+        // On the native device's full tier the built-in depth shaders draw through their v2 twins (LitInterface2).
         if (LitInterface2.AttachTwin(_builtIn.Program, V2ProgramKind.Depth, false, "shadow.vert", "shadow.frag", _defines, "shadow (v2)", log))
-            LitInterface2.AttachMeshletTwin(_builtIn.Program, "shadow.frag", _defines, "shadow (meshlets, v2)", log); // M23 A7
+            LitInterface2.AttachMeshletTwin(_builtIn.Program, "shadow.frag", _defines, "shadow (meshlets, v2)", log);
         var white = GpuInterop.HasDevice ? GpuInterop.Device.White : default;
         _material = DrawMaterial.Default(white); // raylib's LoadMaterialDefault: the white texture on map 0
         var cutout = GpuProgram.Compile(LitShader.ReadResource("shadow.vert"), LitShader.ReadResource("shadow_cutout.frag"), _defines, "shadow cutout", out glsl);
@@ -75,14 +72,11 @@ internal sealed class DepthShaders(Lighting lighting, Shaders shaders, Time time
         {
             _cutout = new DepthProgram(cutout);
             if (LitInterface2.AttachTwin(cutout, V2ProgramKind.Depth, false, "shadow.vert", "shadow_cutout.frag", _defines, "shadow cutout (v2)", log))
-                LitInterface2.AttachMeshletTwin(cutout, "shadow_cutout.frag", _defines, "shadow cutout (meshlets, v2)", log); // M23 A7
+                LitInterface2.AttachMeshletTwin(cutout, "shadow_cutout.frag", _defines, "shadow cutout (meshlets, v2)", log);
         }
         _cutoutMaterial = DrawMaterial.Default(white);
         _loaded = true;
     }
-
-    /// <summary>The alpha-cutout depth program (shadow.vert with shadow_cutout.frag); null if it failed to compile.</summary>
-    public DepthProgram? Cutout => _cutout;
 
     /// <summary>
     /// The depth program and material for a surface with <paramref name="cutoff"/> &gt; 0 drawn with the built-in depth
@@ -107,14 +101,13 @@ internal sealed class DepthShaders(Lighting lighting, Shaders shaders, Time time
 
     /// <summary>
     /// The depth program for a surface: <paramref name="shader"/>'s shadow variant if it has one, else
-    /// <see cref="Lighting.Shader"/>'s (when <paramref name="useDefault"/>: the surface draws with the default shader),
-    /// else the built-in.
+    /// <see cref="Lighting.Shader"/>'s, else the built-in.
     /// </summary>
-    public DepthProgram Resolve(Shader shader, bool useDefault = true)
+    public DepthProgram Resolve(Shader shader)
     {
         if (shader.IsValid && shaders.TryGetProgram(shader.Id, out _))
             return shaders.TryGetShadow(shader.Id, out var own) ? Use(own) : _builtIn!;
-        if (useDefault && lighting.Shader.IsValid && shaders.TryGetShadow(lighting.Shader.Id, out var swapped)) return Use(swapped);
+        if (lighting.Shader.IsValid && shaders.TryGetShadow(lighting.Shader.Id, out var swapped)) return Use(swapped);
         return _builtIn!;
     }
 

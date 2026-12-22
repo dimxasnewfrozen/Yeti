@@ -23,6 +23,7 @@ public sealed partial class PhysicsWorld2D
     private int _jointCount;
     private readonly Dictionary<int, int> _jointByEntityId = new();
 
+    /// <summary>A joint entity and the Box2D joint made for it.</summary>
     private struct JointRecord
     {
         public Entity Entity;

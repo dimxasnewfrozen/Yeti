@@ -8,7 +8,7 @@ namespace Yeti.Backend.Vulkan;
 /// </summary>
 internal sealed class FramePacing
 {
-    /// <summary>How many frames the CPU may record ahead of the GPU (D-077).</summary>
+    /// <summary>How many frames the CPU may record ahead of the GPU.</summary>
     public const int FramesInFlight = 2;
 
     private readonly ulong[] _slotValues = new ulong[FramesInFlight];

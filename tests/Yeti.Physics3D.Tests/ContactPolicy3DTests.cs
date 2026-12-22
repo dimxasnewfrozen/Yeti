@@ -3,7 +3,7 @@ using static Yeti.Physics3D.Tests.Kit3D;
 
 namespace Yeti.Physics3D.Tests;
 
-/// <summary>Contact policy (D-039): <see cref="PhysicsWorld3D.ContactFilter"/> and friction/restitution combine modes.</summary>
+/// <summary>Contact policy: <see cref="PhysicsWorld3D.ContactFilter"/> and friction/restitution combine modes.</summary>
 public class ContactPolicy3DTests
 {
     [Theory]

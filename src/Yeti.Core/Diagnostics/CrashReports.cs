@@ -8,7 +8,7 @@ using Yeti.Scenes;
 namespace Yeti.Diagnostics;
 
 /// <summary>
-/// Crash reporting (D-075), a resource added by <see cref="CrashReportPlugin"/>. When an exception escapes on any
+/// Crash reporting, a resource added by <see cref="CrashReportPlugin"/>. When an exception escapes on any
 /// thread it writes a report folder under <see cref="Folder"/>: <c>report.json</c> (what threw, which system, the
 /// machine), <c>log.txt</c> (the last <see cref="CrashReportConfig.LogLines"/> log lines) and a dump where the platform
 /// allows. At the next launch the game finds unhandled reports in <see cref="Pending"/>, and may upload them
@@ -232,7 +232,7 @@ public sealed class CrashReports
     /// ended without a clean exit: its marker is still in <see cref="Folder"/> with nobody holding it (a native crash, a
     /// kill, a hang the player ended, power loss), or it wrote a crash report (a managed crash). Read before
     /// <see cref="Arm"/> turns stale markers into reports, and after it too. The seam for the client's backend
-    /// crash-loop guard (D-075 SR3/CR3); a launch that crashed with crash reporting armed is caught either way.
+    /// crash-loop guard; a launch that crashed with crash reporting armed is caught either way.
     /// </summary>
     internal bool SessionEndedUncleanly(int processId, DateTimeOffset since)
     {

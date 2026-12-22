@@ -10,9 +10,9 @@ using Yeti.Transforms;
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
 /// <summary>
-/// M23b B5a: the volumetric fog's, GPU foliage's and GPU particles' v2 twins on the native device, through the frame
-/// recorder as the renderer records them, give the v1 kernels' results; B5b: the light clusters' build, and the impostors'
-/// draw. Since B5c part 2 (no v1 path on the native device) the v1 reference runs on SDL3's device on the same GPU
+/// The volumetric fog's, GPU foliage's and GPU particles' v2 twins on the native device, through the frame
+/// recorder as the renderer records them, give the v1 kernels' results; so do the light clusters' build and the impostors'
+/// draw. The native device has no v1 path, so the v1 reference runs on SDL3's device on the same GPU
 /// (<see cref="NativeReference"/>). On a real GPU, with the validation layers (and synchronization validation) when
 /// installed; skipped where no GPU meets the native baseline. In the SDL3 device collection (serial).
 /// </summary>
@@ -378,7 +378,7 @@ public class VulkanFeatureV2DeviceTests
         NativeReference.Clean(device);
     }
 
-    /// <summary>M23b B5b: the light clusters' build through its v2 twin writes the v1 kernel's cells, indices and view header bit for bit.</summary>
+    /// <summary>The light clusters' build through its v2 twin writes the v1 kernel's cells, indices and view header bit for bit.</summary>
     [Fact]
     public void The_cluster_builds_v2_twin_writes_the_same_cells_indices_and_header_as_the_v1_kernel()
     {
@@ -463,7 +463,7 @@ public class VulkanFeatureV2DeviceTests
         device.CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba16F, TextureUsage.Storage, Depth: 2)));
 
     /// <summary>
-    /// M23b B5b: the impostor's v2 twin samples a mipmapped atlas as its v1 program does, pixel for pixel, through the fade
+    /// The impostor's v2 twin samples a mipmapped atlas as its v1 program does, pixel for pixel, through the fade
     /// and cutout discards (instanced, crossfade codes, 8 views, partial coverage). Before the twin discarded by demoting,
     /// its SPIR-V 1.6 discard terminated invocations and the implicit mip level of the later samples in the 2x2 quad
     /// changed (the Forest goldens' impostor trees: 3.8 % of pixels). The v1 program draws on SDL3's device.
@@ -566,9 +566,9 @@ public class VulkanFeatureV2DeviceTests
     }
 
     /// <summary>
-    /// M23b B5b: the impostor's v2 twin is depth-tested and stores depth as its v1 program does (the B5a particle draw was
+    /// The impostor's v2 twin is depth-tested and stores depth as its v1 program does (a particle draw was once
     /// wrongly occluded where it missed v1's depth fix-up, caught only by goldens): a near impostor in front of a far one,
-    /// both through the twin, gives the v1 program's pixels and depth on SDL3's device (B5c part 2: no v1 draws natively, so
+    /// both through the twin, gives the v1 program's pixels and depth on SDL3's device (no v1 draws natively, so
     /// the twin no longer shares a target with its v1 program).
     /// </summary>
     [Fact]
@@ -645,7 +645,7 @@ public class VulkanFeatureV2DeviceTests
         NativeReference.Clean(device);
     }
 
-    // The tolerances against SDL3's v1 output (measured on the RTX 4060, M23b B5c part 2; see the test results).
+    // The tolerances against SDL3's v1 output (measured on the RTX 4060, part 2; see the test results).
     private const int ImpostorTolerance = 0, ImpostorPixels = 0, VolumeUlps = 0, HeaderUlps = 0;
     private const double VolumeShare = 0;
 }

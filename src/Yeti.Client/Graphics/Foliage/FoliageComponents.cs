@@ -16,10 +16,11 @@ public enum FoliagePlacement
     Cpu,
 
     /// <summary>
-    /// On the GPU when it can run there: the device has compute and indirect draws (<c>GpuCaps.Compute</c>, SDL3) and
-    /// the quality tier allows GPU foliage (<see cref="RenderQuality.MaxGpuFoliageInstances"/> above 0). Then a compute
-    /// pass places every candidate of the ring each frame, culls it against the frustum and last frame's depth (Hi-Z),
-    /// picks its level and writes the instance lists the draws read indirectly. Otherwise on the CPU, quietly.
+    /// On the GPU when it can run there: the device has compute and indirect draws (<c>GpuCaps.Compute</c>: native
+    /// Vulkan and SDL3) and the quality tier allows GPU foliage (<see cref="RenderQuality.MaxGpuFoliageInstances"/>
+    /// above 0). Then a compute pass places every candidate of the ring each frame, culls it against the frustum and
+    /// last frame's depth (Hi-Z), picks its level and writes the instance lists the draws read indirectly. Otherwise on
+    /// the CPU, quietly.
     /// </summary>
     Auto,
 
@@ -60,14 +61,14 @@ public struct FoliagePrototype
 
     /// <summary>
     /// The width (meters, before the instance's scale) of the prototype's thinnest blades or leaves, for distance-aware
-    /// blade width (M24, <see cref="FoliageSettings.MinBladePixels"/>): where a blade would be drawn thinner than that many
+    /// blade width (<see cref="FoliageSettings.MinBladePixels"/>): where a blade would be drawn thinner than that many
     /// pixels, the instance widens across and dithers to keep its coverage. 0 (the default) turns it off for this
     /// prototype. For grass, about the blade's width at its middle.
     /// </summary>
     public float BladeWidth;
 
     /// <summary>
-    /// How much the plants around an instance shade its base, 0..1 (M24): the ambient light and the reflections darken
+    /// How much the plants around an instance shade its base, 0..1: the ambient light and the reflections darken
     /// from <c>1 - RootOcclusion</c> at the root to none at <see cref="BendHeight"/>, the reflections by view angle and
     /// roughness (specular occlusion), so dense grass loses the open sky's sheen low down. Native Vulkan backend only.
     /// 0 (the default) none.
@@ -75,7 +76,7 @@ public struct FoliagePrototype
     public float RootOcclusion;
 
     /// <summary>
-    /// The prototype's branch bend and leaf flutter in the world's <see cref="Graphics.Wind"/> (M24, on top of the bend
+    /// The prototype's branch bend and leaf flutter in the world's <see cref="Graphics.Wind"/> (on top of the bend
     /// from the root that <see cref="Stiffness"/> and <see cref="FoliageSettings"/> give): <see cref="WindResponse.Branch"/>,
     /// <see cref="WindResponse.Flutter"/>, the height (0: <see cref="BendHeight"/>) and the vertex-colour weights;
     /// <see cref="WindResponse.Trunk"/> is ignored. Off (the default). Native Vulkan backend only.
@@ -114,7 +115,7 @@ public struct FoliagePrototype
 /// crossfade band and impostor of its <see cref="LodGroup"/>), fades out over the prototype's
 /// <see cref="ScatterPrototype.FadeDistance"/>, sways in the wind (<see cref="FoliageSettings"/>) and bends away from
 /// <see cref="FoliageInteractor"/>s. <see cref="FoliageExclusion"/>s keep it clear of paths and buildings.</para>
-/// <para><b>Where it runs</b>: <see cref="Placement"/> (CPU by default; GPU compute on SDL3 when asked).</para>
+/// <para><b>Where it runs</b>: <see cref="Placement"/> (CPU by default; GPU compute on native Vulkan and SDL3 when asked).</para>
 /// </remarks>
 public struct FoliageLayer : IComponent
 {

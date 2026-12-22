@@ -1,7 +1,7 @@
 # Snapshots
 
 `raylib-imports.txt` is what raylib itself produces for the default font, the `GenMesh*` primitives and `LoadModel` on
-the sample models (M20 I1, D-074). The SDL3 importer tests (`Yeti.Backend.Sdl3.Tests`, CPU only, run on CI) compare the
+the sample models. The SDL3 importer tests (`Yeti.Backend.Sdl3.Tests`, CPU only, run on CI) compare the
 C# ports against it.
 
 **Refreshing it** needs raylib's GL context, so the writer is a GUI test in `Yeti.Backend.Raylib.Tests`

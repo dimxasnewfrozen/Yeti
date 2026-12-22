@@ -46,6 +46,7 @@ public readonly record struct TimerHandle
 /// </remarks>
 public sealed class Timers
 {
+    /// <summary>A scheduled callback.</summary>
     private struct Item
     {
         public Action Callback;

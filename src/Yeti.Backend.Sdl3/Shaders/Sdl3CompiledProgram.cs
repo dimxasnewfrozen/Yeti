@@ -8,11 +8,11 @@ internal enum Sdl3ShaderTarget
     /// <summary>SPIR-V for SDL's Vulkan driver (Windows, Linux).</summary>
     Spirv = 0,
 
-    /// <summary>Metal Shading Language source for SDL's Metal driver (macOS, M21 MO1), translated from the SPIR-V by SPIRV-Cross.</summary>
+    /// <summary>Metal Shading Language source for SDL's Metal driver (macOS), translated from the SPIR-V by SPIRV-Cross.</summary>
     Msl = 1,
 
     /// <summary>
-    /// M23 A5 (D-077): SPIR-V 1.6 for the native Vulkan device's full tier (<see cref="NativeShaderCompiler"/>): contract
+    /// SPIR-V 1.6 for the native Vulkan device's full tier (<see cref="NativeShaderCompiler"/>): contract
     /// v2's fixed layout (the heap at set 0, the frame constants at set 1, push constants), nothing patched, no slot tables.
     /// </summary>
     Vulkan = 2,
@@ -39,10 +39,10 @@ internal enum Sdl3ShaderTarget
 /// </param>
 /// <param name="EntryPoint">The entry point's name in <paramref name="Code"/>.</param>
 /// <param name="StorageTextures">
-/// M22: storage texture index → logical storage slot (ascending), read-only: bind the slot table's textures for these
+/// Storage texture index → logical storage slot (ascending), read-only: bind the slot table's textures for these
 /// slots with <c>SDL_Bind{Vertex,Fragment}StorageTextures(0, ...)</c>. <c>num_storage_textures</c> is its length.
 /// </param>
-/// <param name="StorageBuffers">M22: storage buffer index → logical slot (ascending), read-only, as <paramref name="StorageTextures"/>.</param>
+/// <param name="StorageBuffers">Storage buffer index → logical slot (ascending), read-only, as <paramref name="StorageTextures"/>.</param>
 internal sealed record Sdl3CompiledStage(byte[] Code, int[] SamplerUnits, int UniformBytes, string EntryPoint = Sdl3CompiledStage.SpirvEntryPoint,
     int[]? StorageTextures = null, int[]? StorageBuffers = null)
 {
@@ -74,8 +74,8 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
     private static ReadOnlySpan<byte> Magic => "YSPV"u8;
 
     /// <summary>
-    /// The version of <see cref="Serialize"/>'s format (2: values validated on read, M20; 3: the target and entry points,
-    /// M21; 4: storage slots and the workgroup size, M22).
+    /// The version of <see cref="Serialize"/>'s format (2: values validated on read; 3: the target and entry points,
+    /// 4: storage slots and the workgroup size).
     /// </summary>
     internal const int FormatVersion = 4;
 
@@ -288,7 +288,7 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
 }
 
 /// <summary>
-/// A compute shader compiled by <see cref="Sdl3ShaderCompiler.CompileCompute"/> (M22, D-076), ready for
+/// A compute shader compiled by <see cref="Sdl3ShaderCompiler.CompileCompute"/>, ready for
 /// <c>SDL_CreateGPUComputePipeline</c>: the code in SDL's compute layout (SPIR-V: set 0 samplers, then read-only storage
 /// textures, then read-only storage buffers; set 1 read-write storage textures, then read-write storage buffers; set 2 the
 /// uniform block. MSL: the same order in <c>[[texture]]</c> and <c>[[buffer]]</c>, uniforms first), each table's index

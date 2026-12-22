@@ -3,7 +3,7 @@ using Vortice.Vulkan;
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// Contract v2 on the native device, the full tier (D-077 A4; docs/design/native-vulkan.md D4): render graphs run inside
+/// Contract v2 on the native device, the full tier (docs/design/native-vulkan.md D4): render graphs run inside
 /// the open v1 frame and record straight into the frame's command buffer, with the graph's derived synchronization2
 /// barriers and none of the v1 contract's resting-layout brackets.
 /// </summary>
@@ -12,14 +12,12 @@ namespace Yeti.Backend.Vulkan;
 /// step 2). Each texture's <see cref="NativeTexture.Layout"/> follows the graph's barriers while a graph runs, and
 /// descriptors name it; the graph's final barriers return everything to its resting layout, so v1 code before and after
 /// a graph (and v1 islands inside one) see what the device always promised.</para>
-/// <para><b>Conventions:</b> v2 passes are Y-down (top row first, top-left rectangles, unflipped viewports), so the SDL3
-/// toolchain's SPIR-V drawn in them comes out upright, with the pipeline variant whose front face is inverted back
-/// (<see cref="NativePipeline.Natives"/>). Reverse-Z is the convention (<see cref="GpuConventions2.Full"/>): v2 programs (A5,
-/// <c>VulkanGpuDevice.Bindless.cs</c>) draw with it, and so do v1 programs in v2 passes (A6, D-077 A5 answer 1: an
-/// inverted depth range and a flipped compare in their upright variants).</para>
-/// <para><b>The window (A4's frame wiring):</b> the frame's end runs a small graph: the MSAA resolve (when the last window
+/// <para><b>Conventions:</b> v2 passes are Y-down (top row first, top-left rectangles, unflipped viewports) and reverse-Z
+/// (<see cref="GpuConventions2.Full"/>). A pass with v1's conventions (<see cref="GraphPassBuilder.V1Conventions"/>, the
+/// frame recorder's) takes standard depth, which an inverted depth range stores reversed.</para>
+/// <para><b>The window:</b> the frame's end runs a small graph: the MSAA resolve (when the last window
 /// pass didn't resolve) and the present blit into the swapchain image, with derived barriers, the swapchain image
-/// imported from undefined and handed to presentation. Since A6b the frame recorder draws the window's passes on the back
+/// imported from undefined and handed to presentation. The frame recorder draws the window's passes on the back
 /// buffer as graph passes too (<see cref="TryGetWindowTargets"/>), and the back buffer is top row first (no flip).</para>
 /// </remarks>
 internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandListV2, ITransientMemory
@@ -30,8 +28,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
     private static readonly Action<GraphContext, object?> PresentBody = static (context, state) => ((VulkanGpuDevice)state!).BlitWindow(context);
 
     private NativeEncoder? _nativeEncoder;
-    private bool _upright; // a v2 graph render pass: Y-down viewports, upright pipeline variants
-    private bool _graphRender; // a graph render pass (upright, or in v1's conventions: M23 A6's recorded v1 work)
+    private bool _upright; // a v2 graph render pass: Y-down viewports, the pass's own depth
+    private bool _graphRender; // a graph render pass (upright, or in v1's conventions: the frame recorder's v1 work)
     private bool _graphCompute, _graphDependent, _graphCopy;
     private RenderGraph? _presentGraph;
     private GraphTexture _presentSource, _presentWindow;
@@ -46,9 +44,6 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
 
     /// <inheritdoc />
     public GpuConventions2 Conventions2 => GpuConventions2.Full;
-
-    /// <summary>The graph that presents the window each frame (tests read its barriers).</summary>
-    internal RenderGraph? PresentGraph => _presentGraph;
 
     private NativeEncoder Encoder2 => _nativeEncoder ??= new NativeEncoder(this);
 
@@ -71,7 +66,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
                 var b = barriers[i];
                 if (b.IsBuffer && ((b.SrcAccess | b.DstAccess) & structureAccess) != 0)
                 {
-                    // M23b B1: an acceleration structure's barrier is a global one (the structures' recommended form).
+                    // An acceleration structure's barrier is a global one (the structures' recommended form).
                     memory[memoryCount++] = new VkMemoryBarrier2
                     {
                         srcStageMask = GraphVk.Stage(b.SrcStage, _meshShaders),
@@ -136,7 +131,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
                 continue;
             }
             var t = _textures.Get(c.Texture.Value);
-            if (c.Texture == _backColor) _windowResolved = false; // the window's pass on the graph (A6b): the present resolves it again
+            if (c.Texture == _backColor) _windowResolved = false; // the window's pass on the graph: the present resolves it again
             var resolve = c.Resolve.IsNull ? null : _textures.Get(c.Resolve.Value);
             _passColor[i] = t;
             _passResolve[i] = resolve;
@@ -162,7 +157,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
             _depthLoad = pass.Depth.ReadOnly ? VkAttachmentLoadOp.Load : NativeFormats.Load(pass.Depth.Load);
             // A read-only depth attachment stores nothing (STORE would be a write in a read-only layout).
             _depthStore = pass.Depth.ReadOnly ? VkAttachmentStoreOp.None : pass.Depth.Store == StoreOp.DontCare ? VkAttachmentStoreOp.DontCare : VkAttachmentStoreOp.Store;
-            // A v1-conventions pass (the frame recorder's v1 work) clears to v1's standard depth: stored reversed (A6b).
+            // A v1-conventions pass (the frame recorder's v1 work) clears to v1's standard depth: stored reversed.
             _depthClear = pass.V1Conventions ? Conventions.StoredDepth(pass.Depth.Clear) : pass.Depth.Clear;
             depth = new VkRenderingAttachmentInfo
             {
@@ -170,7 +165,6 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
             };
         }
         _passColors = pass.ColorCount;
-        _passOnWindow = pass.ColorCount > 0 && pass.Color0.Texture == _backColor; // the window's pass on the graph (A6b)
         (_passWidth, _passHeight, _passSamples) = (pass.Width, pass.Height, Math.Max(1, pass.Samples));
         var rendering = new VkRenderingInfo
         {
@@ -180,7 +174,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
             pColorAttachments = colors,
             pDepthAttachment = _passDepth != null ? &depth : null,
         };
-        // M23b B4: the shading-rate image, in the layout the graph's barrier left it in. Only in a pass with a depth
+        // The shading-rate image, in the layout the graph's barrier left it in. Only in a pass with a depth
         // attachment: NVIDIA's driver (560.94, RTX 4060) reads a depth-less pass's image as zeros and zeroes it (found by the
         // device self-test), so there the draws' own rates apply alone (the engine's camera passes always have depth).
         var rates = new VkRenderingFragmentShadingRateAttachmentInfoKHR();
@@ -258,7 +252,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
     public void EndCopy() => _graphCopy = false;
 
     /// <inheritdoc />
-    /// <remarks>The device's back buffer (A6b): top row first like every camera image, presented without a flip.</remarks>
+    /// <remarks>The device's back buffer: top row first like every camera image, presented without a flip.</remarks>
     public bool TryGetWindowTargets(out GpuTexture color, out GpuTexture depth)
     {
         color = _backColor;
@@ -318,7 +312,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
 
     /// <summary>
     /// Presents the back buffer through a graph: the MSAA resolve when the last window pass didn't resolve, then the blit
-    /// into the swapchain image (not flipped since A6b: the back buffer is top row first, as the graph's row order
+    /// into the swapchain image (not flipped: the back buffer is top row first, as the graph's row order
     /// tracks), with derived barriers. The swapchain image enters from undefined and leaves in the present layout; the
     /// acquire semaphore is waited for at the transfer stage.
     /// </summary>

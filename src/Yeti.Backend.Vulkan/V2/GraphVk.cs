@@ -10,7 +10,7 @@ namespace Yeti.Backend.Vulkan;
 internal static class GraphVk
 {
     /// <summary>
-    /// The synchronization2 stages of <paramref name="stage"/>; with <paramref name="meshShaders"/> (M23 A7) the vertex
+    /// The synchronization2 stages of <paramref name="stage"/>; with <paramref name="meshShaders"/> the vertex
     /// shader stage also covers the task and mesh shaders, which read the same heap resources in mesh-shader draws.
     /// </summary>
     public static VkPipelineStageFlags2 Stage(GraphStage stage, bool meshShaders = false)

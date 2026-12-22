@@ -76,7 +76,7 @@ public sealed class FoliageSettings
     public bool WindowCamerasUsePostBuffer { get; set; } = true;
 
     /// <summary>
-    /// The fewest pixels a foliage blade is drawn across (M24, distance-aware blade width), 0..8: an instance whose
+    /// The fewest pixels a foliage blade is drawn across (distance-aware blade width), 0..8: an instance whose
     /// <see cref="FoliagePrototype.BladeWidth"/> would be thinner on screen widens across (at most 8 times) and keeps that
     /// fraction of its pixels, dithered, so distant grass keeps its coverage instead of shimmering between pixels. Applies
     /// on the native Vulkan backend to cameras with temporal anti-aliasing, which averages the dither,
@@ -197,7 +197,7 @@ public sealed class FoliageSettings
 }
 
 /// <summary>
-/// What foliage did in the last frame (<see cref="FoliageSettings.LastFrame"/>). Nothing is read back from the GPU (D-076),
+/// What foliage did in the last frame (<see cref="FoliageSettings.LastFrame"/>). Nothing is read back from the GPU,
 /// so GPU layers report their candidates and budget, not what survived culling.
 /// </summary>
 /// <param name="GpuAvailable">Whether GPU placement is available (compute on the device, a budget, kernels compiled).</param>

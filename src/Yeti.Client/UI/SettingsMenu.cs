@@ -66,6 +66,7 @@ public sealed class SettingsMenuPlugin : IPlugin
         app.AddSystem(Phase.Update, new SettingsMenuSystem(menus), SystemOrder.Late - 10);
     }
 
+    /// <summary>Runs the open settings menus.</summary>
     private sealed class SettingsMenuSystem(SettingsMenus menus) : GameSystem
     {
         protected override void OnUpdate() => menus.Update();
@@ -355,6 +356,7 @@ public sealed class SettingsMenuBinder
 
     // ---------------------------------------------------------------- choices
 
+    /// <summary>A setting with previous and next buttons around its value.</summary>
     private sealed class Choice
     {
         public Entity Entity, Prev, Next, Value;
@@ -482,6 +484,7 @@ public sealed class SettingsMenuBinder
 
     // ---------------------------------------------------------------- bindings
 
+    /// <summary>One action (or one part of a composite) in the key-binding list.</summary>
     private sealed class Row
     {
         public Entity Entity, Label;
@@ -490,6 +493,7 @@ public sealed class SettingsMenuBinder
         public readonly List<Cell> Cells = [];
     }
 
+    /// <summary>One binding button in a row.</summary>
     private sealed class Cell
     {
         public Row Row = null!;

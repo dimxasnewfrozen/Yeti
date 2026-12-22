@@ -3,7 +3,7 @@ using Yeti.Transforms;
 
 namespace Yeti.Physics3D.Tests;
 
-/// <summary>M15 polish: waking on filter changes, children following their bodies, trigger raycasts, joint debug shapes, local anchors.</summary>
+/// <summary>Polish: waking on filter changes, children following their bodies, trigger raycasts, joint debug shapes, local anchors.</summary>
 public class Polish3DTests
 {
     // ---------------------------------------------------------------- a changed filter wakes sleepers

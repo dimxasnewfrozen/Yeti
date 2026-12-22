@@ -11,7 +11,7 @@ using Yeti.Physics3D;
 using Yeti.Transforms;
 
 /// <summary>
-/// M18 phase C, with <c>--ai-demo</c>: two guard robots run <c>assets/guard.bt.data.json</c> (Yeti.AI), a behaviour
+/// With <c>--ai-demo</c>: two guard robots run <c>assets/guard.bt.data.json</c> (Yeti.AI), a behaviour
 /// tree that patrols, chases the hero while it is in sight and searches where it was last seen. They see through a
 /// <see cref="Perception"/> cone whose line of sight is a physics raycast (walls block it, characters don't), and walk
 /// through <see cref="MoveTo"/> on their <see cref="NavAgent"/>s (the Yeti.AI.Navigation bridge). Their cones are drawn

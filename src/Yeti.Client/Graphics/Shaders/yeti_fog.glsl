@@ -1,5 +1,5 @@
-// yeti_fog.glsl: volumetric fog (M22 S8, D-076), included by yeti_lighting.glsl, sky.frag and the GPU particles. The
-// engine expands it only on devices with 3D storage textures (SDL3: GpuCaps.StorageTextures3D); elsewhere it is empty
+// yeti_fog.glsl: volumetric fog, included by yeti_lighting.glsl, sky.frag and the GPU particles. The
+// engine expands it only on devices with 3D storage textures (GpuCaps.StorageTextures3D); elsewhere it is empty
 // and YETI_FOG_VOLUME stays undefined, so yetiFog keeps the distance fog. FroxelFog.cs binds the slots below in every
 // camera section: the fog's view header (storage buffer 12) and its integrated volume (storage texture 12, read with
 // imageLoad: SDL_gpu can't sample a texture graphics stages also read as storage, and no texture unit is free).
@@ -28,7 +28,7 @@ struct YetiFogView
 };
 
 #ifdef YETI_V2
-// M23 A6c: the engine's v2 programs reach the header and the volume through the heap; the draw's record names them.
+// The engine's v2 programs reach the header and the volume through the heap; the draw's record names them.
 layout(set = 0, binding = 3, std430) readonly buffer YetiFogHeaderHeap { YetiFogView view; } yetiFogHeaderHeap[];
 layout(set = 0, binding = 2, rgba16f) uniform readonly image3D yetiFogVolumeHeap[];
 #define yetiFogView (yetiFogHeaderHeap[yetiDraw.yetiBuffers[3]].view)

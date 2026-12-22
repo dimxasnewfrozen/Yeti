@@ -8,7 +8,7 @@ using Yeti.Input;
 namespace Yeti.Backend.Sdl3;
 
 /// <summary>
-/// Makes the GPU device on the SDL3 window (M23, D-077 design D10): the one seam that lets a backend reuse SDL3's
+/// Makes the GPU device on the SDL3 window: the one seam that lets a backend reuse SDL3's
 /// window, input and audio with a device of its own, such as the native Vulkan backend's. <paramref name="window"/> is
 /// already created; the device may claim it.
 /// </summary>
@@ -45,7 +45,7 @@ internal sealed class Sdl3Platform : IPlatform
     public Sdl3Platform() : this("sdl3", Sdl3GpuDevice.Create) { }
 
     /// <summary>
-    /// Creates the platform for a backend that brings its own GPU device on SDL3's window (M23, design D10): the native
+    /// Creates the platform for a backend that brings its own GPU device on SDL3's window (design D10): the native
     /// Vulkan backend. SDL is initialized later, with the window.
     /// </summary>
     /// <param name="name">The backend's name, for logs (<see cref="Name"/>).</param>

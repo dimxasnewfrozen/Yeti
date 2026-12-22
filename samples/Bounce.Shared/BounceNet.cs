@@ -5,7 +5,7 @@ using Yeti.Transforms;
 
 namespace Bounce;
 
-/// <summary>One fixed tick of a player's input, sent client → server (D-023 input commands).</summary>
+/// <summary>One fixed tick of a player's input, sent client → server.</summary>
 public struct BounceInput
 {
     /// <summary>Bit in <see cref="Buttons"/>: brake the player ball.</summary>
@@ -49,7 +49,7 @@ public static class BounceNet
     }
 
     /// <summary>
-    /// Client-side prediction of the player's own ball (D-033): the client tags its ball <c>Predicted</c>
+    /// Client-side prediction of the player's own ball: the client tags its ball <c>Predicted</c>
     /// (<see cref="NetClientConfig.PredictOwned"/>) and simulates it with the same steering and movement the server
     /// runs, so it responds at once instead of a round trip later. Only that ball is re-simulated on a correction;
     /// the other balls stay interpolated. Call on the client after <see cref="Configure"/>.

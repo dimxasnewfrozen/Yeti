@@ -5,7 +5,7 @@ namespace Yeti.Scripting;
 /// <summary>
 /// The scripts attached to an entity, as plain data (rule 5): each script's type name and saved field values. The live
 /// <see cref="Script"/> objects belong to the <see cref="ScriptRunner"/> resource, which creates them from this data,
-/// so scenes save and spawn scripts like any other component (D-037).
+/// so scenes save and spawn scripts like any other component.
 /// </summary>
 /// <remarks>
 /// <para>

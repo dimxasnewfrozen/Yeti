@@ -6,7 +6,7 @@ using Yeti.Testing;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// The M23b review's blocker (rule 7): <see cref="Renderer3D.UpdateRayTracing"/> runs every frame with a 3D camera on every
+/// The review's blocker (rule 7): <see cref="Renderer3D.UpdateRayTracing"/> runs every frame with a 3D camera on every
 /// backend, so the ray-tracing scene, the ray-traced effects' decision and variable-rate shading's decision allocate nothing
 /// in a steady frame: with ray tracing and VRS at their defaults (Off), and with both On on a device that can't (each
 /// fallback line logged once, with the device's name, then nothing).

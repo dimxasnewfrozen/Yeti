@@ -7,7 +7,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M24 A4 (D-078): the sun's screen-space contact shadows. The settings' defaults (off on <see cref="Lighting"/>, the
+/// The sun's screen-space contact shadows. The settings' defaults (off on <see cref="Lighting"/>, the
 /// documented values with <c>new ContactShadows()</c>), the quality tiers' cap, the A/B switch, what the view constants
 /// carry (<see cref="ContactShadowMath"/>), a recording full-tier camera that marches them (its view constants and the
 /// depth's sampled read) and the shader's wiring (v2 only, the darker of the two shadows, no contact shadow on a

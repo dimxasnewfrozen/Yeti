@@ -67,6 +67,23 @@ internal sealed class RenderQueue3D
     }
 
     /// <summary>
+    /// Opaque order: batch key, then gather order. A cached delegate, because <c>Span.Sort</c> allocates one per call for
+    /// any <see cref="IComparer{T}"/>, and boxes a struct comparer as well.
+    /// </summary>
+    public static readonly Comparison<RenderItem3D> OpaqueOrder = static (x, y) =>
+    {
+        var c = x.SortKey.CompareTo(y.SortKey);
+        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
+    };
+
+    /// <summary>Transparent order: far to near, then gather order (cached as <see cref="OpaqueOrder"/> is).</summary>
+    public static readonly Comparison<RenderItem3D> TransparentOrder = static (x, y) =>
+    {
+        var c = y.Depth.CompareTo(x.Depth);
+        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
+    };
+
+    /// <summary>
     /// How much a row-vector matrix stretches any direction at most (its 3x3 spectral norm), for scaling bounding
     /// radii. Exact for any rotation and scale combination, including a rotated child of a non-uniformly scaled
     /// parent, where the largest row length would underestimate. Closed-form largest eigenvalue of M·Mᵀ; no allocation.
@@ -100,26 +117,6 @@ internal sealed class RenderQueue3D
         }
         // A hair of margin so float rounding never shrinks a culling sphere.
         return (float)(Math.Sqrt(Math.Max(lambda, 0)) * 1.000001);
-    }
-}
-
-/// <summary>Opaque order: batch key, then gather order. A struct comparer, so sorting allocates nothing.</summary>
-internal readonly struct OpaqueComparer : IComparer<RenderItem3D>
-{
-    public int Compare(RenderItem3D x, RenderItem3D y)
-    {
-        var c = x.SortKey.CompareTo(y.SortKey);
-        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
-    }
-}
-
-/// <summary>Transparent order: far to near, then gather order.</summary>
-internal readonly struct TransparentComparer : IComparer<RenderItem3D>
-{
-    public int Compare(RenderItem3D x, RenderItem3D y)
-    {
-        var c = y.Depth.CompareTo(x.Depth);
-        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
     }
 }
 
@@ -180,7 +177,7 @@ internal abstract class RenderableKind3D
 
     /// <summary>
     /// Called once per 3D camera before any of its passes (shadow atlases included), outside render passes: for compute
-    /// work that depends on the camera (M22 S6: sorting GPU particles). The default does nothing.
+    /// work that depends on the camera (sorting GPU particles). The default does nothing.
     /// </summary>
     public virtual void PrepareView(in CameraView view) { }
 
@@ -194,14 +191,15 @@ internal abstract class RenderableKind3D
     public abstract void DrawDepth(ReadOnlySpan<RenderItem3D> run);
 
     /// <summary>
-    /// Adds payload <paramref name="payload"/>'s instances to the ray-tracing scene (M23b B1; <see cref="RayTracingScene.Add(MeshData, in Matrix4x4, in RayTracingSurface, int)"/>):
-    /// called once per frame for every queued item of the kind while the scene is on, not per camera. The default adds
-    /// nothing (particles, trails, foliage and skinned models stay out of the scene).
+    /// Adds payload <paramref name="payload"/>'s instances to the ray-tracing scene
+    /// (<see cref="RayTracingScene.Add(MeshData, in Matrix4x4, in RayTracingSurface, int)"/>): called once per frame
+    /// for every queued item of the kind while the scene is on, not per camera. The default adds nothing (particles,
+    /// trails, foliage and skinned models stay out of the scene).
     /// </summary>
     public virtual void CollectRayTracing(int payload, RayTracingScene scene) { }
 
     /// <summary>
-    /// Reports the textures payload <paramref name="payload"/> draws with to <paramref name="streaming"/> (M21 CT4, M24 A7):
+    /// Reports the textures payload <paramref name="payload"/> draws with to <paramref name="streaming"/>:
     /// <paramref name="pixelsPerUnit"/> is the camera's pixels per world unit at the nearest point of the item's bounds, or 0
     /// when it isn't in view and only claims them. Kinds that pick a level per instance only claim here and report as they
     /// draw. The default does nothing: textures only such kinds use load in full.
@@ -243,14 +241,14 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 {
     private readonly RenderQueue3D _queue = new();
 
-    /// <summary>The quality caps (M21): shadow resolution, cascades and distance, and the cull distance scale.</summary>
+    /// <summary>The quality caps: shadow resolution, cascades and distance, and the cull distance scale.</summary>
     public RenderQuality? Quality { get; init; }
 
     private float CullScale => Quality?.CullScale ?? 1f;
 
     private readonly ShadowMap _shadows = new();
     private readonly LocalShadows _local = new();
-    private readonly ContactShadowDepth _contactDepth = new(); // M24 A4
+    private readonly ContactShadowDepth _contactDepth = new();
     private RenderableKind3D[] _kinds = [];
     private RenderItem3D[] _opaque = new RenderItem3D[256];
     private RenderItem3D[] _transparent = new RenderItem3D[64];
@@ -284,27 +282,27 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>The shared lit shaders, for kinds and render passes.</summary>
     public LitShader Shader => shader;
 
-    // M18 (sky, decals): optional stages around the scene, set by ClientPlugin. Additive only.
+    // Optional stages around the scene, set by ClientPlugin.
     /// <summary>Draws a camera's <see cref="Graphics.Sky"/> right after it clears; null for none.</summary>
     internal SkyRenderer? Sky { get; set; }
 
-    /// <summary>The ray-tracing scene (M23b B1), updated once a frame after the gather; null for none.</summary>
+    /// <summary>The ray-tracing scene, updated once a frame after the gather; null for none.</summary>
     internal RayTracingScene? RayTracing { get; set; }
 
-    /// <summary>The ray-tracing debug view (M23b B1, <c>YETI_DEBUG_RT_VIEW=1</c>); null without the switch.</summary>
+    /// <summary>The ray-tracing debug view (<c>YETI_DEBUG_RT_VIEW=1</c>); null without the switch.</summary>
     internal RayTracingDebugView? RayTracingDebug { get; set; }
 
-    /// <summary>The frame's ray-traced effects (M23b B2): shadows here, occlusion and reflections in the post-processor; null for none.</summary>
+    /// <summary>The frame's ray-traced effects: shadows here, occlusion and reflections in the post-processor; null for none.</summary>
     internal RayTracedFrame? RayTraced { get; set; }
 
-    /// <summary>Variable-rate shading's rate images (M23b B4), built before each camera's pass; null for none.</summary>
+    /// <summary>Variable-rate shading's rate images, built before each camera's pass; null for none.</summary>
     internal ShadingRateImages? VariableRate { get; set; }
 
     /// <summary>Draws the variable-rate shading debug view of <paramref name="view"/> over <paramref name="output"/> (after the camera, outside any pass).</summary>
     internal void DrawVariableRateDebug(in CameraView view, in RenderSurface output, Batch2D batch) => VariableRate?.DrawDebug(view, output, batch);
 
     /// <summary>
-    /// What a ray-traced reflection's hit is lit by (M23b B2): the shadow-casting directional light (else the first),
+    /// What a ray-traced reflection's hit is lit by: the shadow-casting directional light (else the first),
     /// towards it, and the ambient from above and below, all linear (the lit shaders' display values decoded).
     /// </summary>
     internal RayTracedFrame.HitLighting ReflectionLighting()
@@ -325,31 +323,31 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     }
 
     /// <summary>
-    /// Updates the ray-tracing scene from this frame's queue (M23b B1): after <see cref="Gather"/>, outside any pass, before
+    /// Updates the ray-tracing scene from this frame's queue: after <see cref="Gather"/>, outside any pass, before
     /// the cameras (their ray-traced passes trace it). Does nothing without a scene or while it is off.
     /// </summary>
     public void UpdateRayTracing()
     {
         RayTracing?.Update(_queue.Items, _kinds);
-        RayTraced?.BeginFrame(); // M23b B2: which ray-traced effects run this frame
-        VariableRate?.BeginFrame(); // M23b B4: whether variable-rate shading runs this frame
+        RayTraced?.BeginFrame(); // which ray-traced effects run this frame
+        VariableRate?.BeginFrame(); // whether variable-rate shading runs this frame
     }
 
-    /// <summary>The 3D batch for the sky, debug shapes, billboards and ribbons on the device (M19 S7d); null: they aren't drawn.</summary>
+    /// <summary>The 3D batch for the sky, debug shapes, billboards and ribbons on the device; null: they aren't drawn.</summary>
     internal Batch3D? Batch3D { get; set; }
 
     /// <summary>Draws decals between the opaque geometry that receives them and the rest; null for none.</summary>
     internal DecalRenderer? Decals { get; set; }
 
-    // M22 S2: image-based lighting and reflection probes.
+    // Image-based lighting and reflection probes.
     /// <summary>The image-based lighting bakes and atlas; null for none (the hemispheric ambient only).</summary>
     internal IblRenderer? Ibl { get; set; }
 
     /// <summary>The reflection probes to bake and use; null for none.</summary>
     internal ReflectionProbes? Probes { get; set; }
 
-    // M22 S5: clustered lighting.
-    /// <summary>The light clusters (SDL3); null for none (the uniform light arrays only).</summary>
+    // Clustered lighting.
+    /// <summary>The light clusters (devices with compute); null for none (the uniform light arrays only).</summary>
     internal ClusteredLights? Clusters { get; set; }
 
     /// <summary>Where the one "clustered lighting isn't supported here" warning goes; null drops it.</summary>
@@ -389,14 +387,14 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         if (mode == ClusteredLightingMode.On && !warned && !failed)
         {
             warned = true;
-            warning?.Invoke("Lighting.Clustered is On, but this device has no compute or storage buffers (D-076: clustered lighting is SDL3 only); "
+            warning?.Invoke("Lighting.Clustered is On, but this device has no compute or storage buffers (the raylib backend has none); "
                 + "lit surfaces keep the uniform light arrays (Lighting.MaxPointLights, MaxSpotLights).");
         }
         return false;
     }
 
-    // M22 S8: volumetric fog.
-    /// <summary>The volumetric fog (SDL3 with 3D storage textures); null for none (the distance fog only).</summary>
+    // Volumetric fog.
+    /// <summary>The volumetric fog (devices with 3D storage textures); null for none (the distance fog only).</summary>
     internal FroxelFog? Fog { get; set; }
 
     /// <summary>Where the one "volumetric fog isn't supported here" warning goes; null drops it.</summary>
@@ -427,7 +425,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         if (mode == VolumetricFogMode.On && !warned && !failed)
         {
             warned = true;
-            warning?.Invoke("Lighting.VolumetricFog is On, but this device has no compute or 3D storage textures (D-076: volumetric fog is SDL3 only); "
+            warning?.Invoke("Lighting.VolumetricFog is On, but this device has no compute or 3D storage textures (the raylib backend has none); "
                 + "surfaces keep the distance fog (Lighting.Fog).");
         }
         return false;
@@ -465,10 +463,10 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// </summary>
     internal bool NeedsSceneDepth => Decals is { WantsWindowDepth: true } || (ParticlesWantDepth?.Invoke() ?? false);
 
-    /// <summary>M22 S6: whether a GPU particle emitter collides with the scene depth (<see cref="GpuParticleSettings.WindowCamerasUsePostBuffer"/>).</summary>
+    /// <summary>Whether a GPU particle emitter collides with the scene depth (<see cref="GpuParticleSettings.WindowCamerasUsePostBuffer"/>).</summary>
     internal Func<bool>? ParticlesWantDepth { get; set; }
 
-    // M16 (client, lit particles): read-only views of the lights gathered this frame, valid after Gather. Additive only.
+    // Read-only views of the lights gathered this frame (for lit particles), valid after Gather.
     /// <summary>The directional lights used this frame (direction of travel), including the default light.</summary>
     internal ReadOnlySpan<Vector3> DirectionalDirections => _dirDirection.AsSpan(0, _dirCount);
     /// <summary>Their colors times intensities, aligned with <see cref="DirectionalDirections"/>.</summary>
@@ -549,15 +547,15 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         shader.Unload();
     }
 
-    /// <summary>The world wind (M24 A3) the v2 draws carry; null: none.</summary>
+    /// <summary>The world wind the v2 draws carry; null: none.</summary>
     internal Wind? Wind { get; set; }
 
-    /// <summary>The clock the wind's time comes from (M24 A3, <see cref="Time.Elapsed"/>); null: none.</summary>
+    /// <summary>The clock the wind's time comes from (<see cref="Time.Elapsed"/>); null: none.</summary>
     internal Time? Clock { get; set; }
 
     private float _lastWindTime = float.NaN;
 
-    /// <summary>Gives the mesh draws this frame's world wind (M24 A3): its values, the time and the step since last frame's.</summary>
+    /// <summary>Gives the mesh draws this frame's world wind: its values, the time and the step since last frame's.</summary>
     private void PrepareWind()
     {
         if (Wind == null || Clock == null) return;
@@ -655,6 +653,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
                 }
             }
 
+        // A scene without any light gets a default sun, so a first scene isn't black.
         if (_dirCount == 0 && _allPointCount == 0 && _allSpotCount == 0 && lighting.UseDefaultLight)
         {
             var d = lighting.DefaultLightDirection;
@@ -672,13 +671,13 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     public void RenderShadows(in CameraView view)
     {
         RenderShadowMaps(view);
-        PrepareFog(view); // M22 S8: after the cascades, which shadow the fog; outside any pass
-        PrepareGlobalIllumination(view); // M23b B3a: outside any pass
+        PrepareFog(view); // after the cascades, which shadow the fog; outside any pass
+        PrepareGlobalIllumination(view); // outside any pass
     }
 
     /// <summary>
-    /// Updates the ray-traced global illumination's probe volume once per frame, at the first 3D camera that draws (M23b
-    /// B3a; outside any pass). PBR only: Classic surfaces have no use for it. Reflection probe bakes don't update it.
+    /// Updates the ray-traced global illumination's probe volume once per frame, at the first 3D camera that draws
+    /// (outside any pass). PBR only: Classic surfaces have no use for it. Reflection probe bakes don't update it.
     /// </summary>
     private void PrepareGlobalIllumination(in CameraView view)
     {
@@ -694,11 +693,11 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     {
         _shadows.Active = false;
         _local.SpotCount = _local.PointCount = 0;
-        _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades); // M18: this camera's occluder fades
-        foreach (var kind in _kinds) kind.PrepareView(view); // M22: outside any pass
+        _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades); // this camera's occluder fades
+        foreach (var kind in _kinds) kind.PrepareView(view); // outside any pass
         foreach (var kind in _kinds) kind.BeginView(view);
-        PrepareClusters(view); // M22 S5: outside any pass
-        var settings = Quality != null ? Quality.Cap(lighting.Shadows) : lighting.Shadows; // M21: the quality tier's caps
+        PrepareClusters(view); // outside any pass
+        var settings = Quality != null ? Quality.Cap(lighting.Shadows) : lighting.Shadows; // the quality tier's caps
         if (!view.Shadows || !settings.Enabled || !(settings.Strength > 0) || !shader.Depth.Ok) return;
 
         // Every caster the camera's layers include, in batch order; each tile then keeps those in its frustum.
@@ -707,9 +706,9 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _casterCount = 0;
         foreach (ref readonly var item in items)
             if (item.CastShadows && (item.LayerBit & view.LayerMask) != 0
-                && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius, CullScale)) // M18
+                && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius, CullScale))
                 _casters[_casterCount++] = item;
-        _casters.AsSpan(0, _casterCount).Sort(new OpaqueComparer());
+        _casters.AsSpan(0, _casterCount).Sort(RenderQueue3D.OpaqueOrder);
 
         if (_shadowLight >= 0 && _shadows.Fit(view, _dirDirection[_shadowLight], settings, items))
             RenderCascades(view);
@@ -857,11 +856,11 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _local.PointCount = _shadowedPoints;
     }
 
-    // M19 S7b: whether the atlas pass is open on the device (ShadowAtlasPass).
+    // Whether the atlas pass is open on the device (ShadowAtlasPass).
     private bool _atlasOnDevice;
 
     /// <summary>
-    /// Starts drawing a shadow atlas: one depth-only pass on the device that clears it (S7b). Without a device frame
+    /// Starts drawing a shadow atlas: one depth-only pass on the device that clears it. Without a device frame
     /// nothing is drawn.
     /// </summary>
     private void BeginAtlas(DepthAtlas atlas)
@@ -879,7 +878,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
     /// <summary>
     /// Draws one shadow tile: the casters in the light camera's frustum (and, with a <paramref name="rangeRadius"/>,
-    /// within that light's range) into the atlas square <paramref name="tile"/>, a viewport of the atlas pass (S7b).
+    /// within that light's range) into the atlas square <paramref name="tile"/>, a viewport of the atlas pass.
     /// </summary>
     private void DrawCasters(in CameraView view, in Matrix4x4 lightView, in Matrix4x4 lightProjection, in Matrix4x4 lightViewProjection,
         RectI tile, Vector3 rangeCenter, float rangeRadius)
@@ -920,45 +919,45 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     }
 
     /// <remarks>
-    /// M22 S4: with <paramref name="temporal"/> active, the camera's G-buffer-lite targets attach to its passes and the
+    /// With <paramref name="temporal"/> active, the camera's G-buffer-lite targets attach to its passes and the
     /// lit programs get last frame's view and reflections.
     /// </remarks>
     public void DrawView(in CameraView view, in RenderSurface surface, Draw draw, in TemporalFrame temporal = default)
     {
         if (view.ViewportWidth <= 0 || view.ViewportHeight <= 0) return;
 
-        // M19 S7a: the camera draws in render passes on the device, with its view in a ViewState. They load the target,
+        // The camera draws in render passes on the device, with its view in a ViewState. They load the target,
         // and the first clears the viewport with a scissored ClearRect (color + depth, or depth only).
         var meshes = shader.MeshDraw;
         var pixels = surface.GlRect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
         if (!DeviceTarget(surface, out var color, out var depth)) return;
         var shadowed = _shadows.Active;
         var localShadowed = _local.SpotCount + _local.PointCount > 0;
-        PrepareVariableRate(view, surface, pixels, color, depth, temporal); // M23b B4: outside any pass
+        PrepareVariableRate(view, surface, pixels, color, depth, temporal); // outside any pass
         if (!BeginDevicePass(view, surface, pixels, color, depth, shadowed, localShadowed, temporal.GBuffer, out var viewState)) return;
         if (RayTraced is { Shadows: true } traced && !_bakingProbe)
         {
-            // M23b B2: the lit and terrain twins trace their shadows (the directional light where its cascades are on).
+            // The lit and terrain twins trace their shadows (the directional light where its cascades are on).
             var shadowSettings = Quality != null ? Quality.Cap(lighting.Shadows) : lighting.Shadows;
             var local = view.Shadows && shadowSettings.Enabled && shadowSettings.Strength > 0;
             meshes.SetRayTracedShadows(traced.ShadowView(shadowed, local, shadowSettings.Strength));
         }
         if (RayTraced is { GlobalIllumination: true } gi && !_bakingProbe && lighting.Model == LightingModel.Pbr)
-            meshes.SetRayTracedGlobalIllumination(gi.GlobalIlluminationView()); // M23b B3a: the probes' diffuse light
-        // M24 A4: the sun's contact shadows march through this camera's depth of last frame (copied after it drew).
+            meshes.SetRayTracedGlobalIllumination(gi.GlobalIlluminationView()); // the probes' diffuse light
+        // The sun's contact shadows march through this camera's depth of last frame (copied after it drew).
         var contact = _contactDepth.Effective(lighting.ContactShadows, Quality);
         var contactCamera = contact.Active && !_bakingProbe && view.Entity.IsAlive ? view.Entity.Id : -1;
         if (contactCamera >= 0) meshes.SetContactShadows(_contactDepth.View(contactCamera, viewState.Viewport, contact, temporal.Active));
 
         var projection = surface.Projection(view.Projection);
         var viewMatrix = view.View;
-        meshes.SetDrawShadingRate(meshes.SkyShadingRate); // M23b B4: the sky's own rate (nothing unless the camera runs VRS)
-        DrawSky(view, viewMatrix, projection); // M18: the background, before anything else
+        meshes.SetDrawShadingRate(meshes.SkyShadingRate); // the sky's own rate (nothing unless the camera runs VRS)
+        DrawSky(view, viewMatrix, projection); // the background, before anything else
         meshes.ResetDrawShadingRate();
 
         var frustum = Frustum.From(view.CullingViewProjection); // once per camera: lights and items cull against it
         BeginLights(view, frustum, viewState.FlipY);
-        if (temporal.Active) meshes.SetReflections(temporal.Reflections); // M22 S4: last frame's reflections
+        if (temporal.Active) meshes.SetReflections(temporal.Reflections); // last frame's reflections
         var pass = pipeline.Pass;
         pass.Begin3D(view, surface, RenderStage.BeforeScene);
         try
@@ -969,8 +968,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             DrawItems(view, frustum, surface, viewMatrix * projection);
             if (Batch3D != null)
             {
-                meshes.SetDrawShadingRate(ShadingRate.Rate1x1, ShadingRateCombiner.Keep); // M23b B4: debug shapes, billboards and text stay sharp
-                draw.Execute3D(view.LayerMask, Batch3D, meshes); // M19 S7d: in the camera's pass
+                meshes.SetDrawShadingRate(ShadingRate.Rate1x1, ShadingRateCombiner.Keep); // debug shapes, billboards and text stay sharp
+                draw.Execute3D(view.LayerMask, Batch3D, meshes); // in the camera's pass
                 meshes.ResetDrawShadingRate();
             }
             pass.Stage = RenderStage.AfterScene;
@@ -982,11 +981,11 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             pass.End();
             meshes.EndCamera();
         }
-        if (contactCamera >= 0) _contactDepth.Capture(GpuInterop.Device, contactCamera, depth, viewState); // M24 A4: for next frame (outside any pass)
+        if (contactCamera >= 0) _contactDepth.Capture(GpuInterop.Device, contactCamera, depth, viewState); // for next frame (outside any pass)
     }
 
     /// <summary>
-    /// M23b B4: builds the camera's shading-rate image (outside any pass) and hands it to the next camera on the device, for
+    /// Builds the camera's shading-rate image (outside any pass) and hands it to the next camera on the device, for
     /// off-screen 3D cameras while variable-rate shading runs (not probe bakes, not the window).
     /// </summary>
     private void PrepareVariableRate(in CameraView view, in RenderSurface surface, RectI pixels, GpuTexture color, GpuTexture depth, in TemporalFrame temporal)
@@ -1018,27 +1017,27 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var device = GpuInterop.Device;
         state = ViewState.Create(view.View, view.Projection, surface.FlipY, device.Conventions, pixels, view.FullWindow ? null : pixels);
         var meshes = shader.MeshDraw;
-        // M23b B0: each camera entity keeps its own meshlet occlusion history (not the probe bakes' six faces).
+        // Each camera entity keeps its own meshlet occlusion history (not the probe bakes' six faces).
         meshes.OcclusionKey = !_bakingProbe && view.Entity.IsAlive ? view.Entity.Id : -1;
-        meshes.AntiAliasCutouts = lighting.AntiAliasCutouts; // M24 A1
+        meshes.AntiAliasCutouts = lighting.AntiAliasCutouts;
         var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor,
             surface.Clear, color.IsNull ? default : gbuffer);
         if (ok) meshes.SetShadowMaps(shadowed ? _shadows.Atlas.Target.Depth : default, localShadowed ? _local.Atlas.Target.Depth : default);
         if (ok && Clusters != null)
         {
-            var (lights, cells, indices) = Clusters.Bindings(_viewClustered); // M22 S5: placeholders when not clustered
+            var (lights, cells, indices) = Clusters.Bindings(_viewClustered); // placeholders when not clustered
             meshes.SetClusters(lights, cells, indices);
         }
         if (ok && Fog != null)
         {
-            var (header, volume) = Fog.Bindings(_viewFog); // M22 S8: placeholders when the view has no fog
+            var (header, volume) = Fog.Bindings(_viewFog); // placeholders when the view has no fog
             meshes.SetFog(header, volume);
         }
         return ok;
     }
 
     /// <summary>
-    /// The device textures of the surface the camera draws on (the window, or the surface's off-screen target, M19 S8);
+    /// The device textures of the surface the camera draws on (the window, or the surface's off-screen target);
     /// false without a device or for an off-screen surface without a colour texture.
     /// </summary>
     private static bool DeviceTarget(in RenderSurface surface, out GpuTexture color, out GpuTexture depth)
@@ -1053,7 +1052,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     private bool IblActive => Ibl is { Ok: true, SkyReady: true } && lighting.Model == LightingModel.Pbr && lighting.Ibl.Enabled && (Quality?.Ibl ?? true);
 
     /// <summary>
-    /// Once per frame, after <see cref="Gather"/> and before any camera (M22 S2): steps the image-based lighting bake of
+    /// Once per frame, after <see cref="Gather"/> and before any camera: steps the image-based lighting bake of
     /// the first camera in <paramref name="views"/> that has a <see cref="Graphics.Sky"/> (the global sky, as for
     /// <see cref="Sky.FogFromSky"/>), and the reflection probe bakes, whose six views draw the scene like a camera
     /// (through <paramref name="draw"/>'s 3D commands too). Everything here records outside render passes.
@@ -1156,8 +1155,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     private int _settledFrames;
 
     /// <summary>
-    /// A probe is baked when the game asks, once, but texture streaming only learns which mips it shows by drawing it (M24
-    /// A7): when streaming has settled after the bake, the probe is baked a second time.
+    /// A probe is baked when the game asks, once, but texture streaming only learns which mips it shows by drawing it:
+    /// when streaming has settled after the bake, the probe is baked a second time.
     /// </summary>
     private void SharpenProbes(ReflectionProbes probes)
     {
@@ -1378,12 +1377,12 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             _pointPosition, _pointColor, _pointRange, _selectedPoints,
             _spotPosition, _spotDirection, _spotColor, _spotRange, _spotCone, _selectedSpots,
             lighting.Fog, _shadowLight, _shadows.Active ? _shadows : null, localShadowed ? _local : null, offscreen);
-        PrepareViewEnvironment(view); // M22 S2
+        PrepareViewEnvironment(view);
         shader.SetEnvironment(lighting.Model, _iblParams, _probeMin.AsSpan(0, _probeCount), _probeMax.AsSpan(0, _probeCount), _probeCenter.AsSpan(0, _probeCount));
         SetViewClusters();
     }
 
-    /// <summary>Whether the view's programs light from its clusters (M22 S5; the rest of the view is in the cells' header).</summary>
+    /// <summary>Whether the view's programs light from its clusters (the rest of the view is in the cells' header).</summary>
     private void SetViewClusters() => shader.SetClusters(_viewClustered);
 
 
@@ -1416,23 +1415,23 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var opaqueSpan = _opaque.AsSpan(0, opaque);
         if (Decals != null && Decals.Prepare(view, frustum) > 0)
         {
-            // M18: receivers, then the decals over them, then the opaque geometry that doesn't receive them.
+            // Receivers, then the decals over them, then the opaque geometry that doesn't receive them.
             var split = PartitionByLayer(opaqueSpan, DecalReceivers());
-            opaqueSpan[..split].Sort(new OpaqueComparer());
-            opaqueSpan[split..].Sort(new OpaqueComparer());
+            opaqueSpan[..split].Sort(RenderQueue3D.OpaqueOrder);
+            opaqueSpan[split..].Sort(RenderQueue3D.OpaqueOrder);
             DrawRuns(opaqueSpan[..split]);
-            shader.MeshDraw.FinishOcclusion(); // M23b B0: the receivers' late meshlets, before the decals read the depth
-            Decals.Draw(view, surface, viewProjection); // M19 S7d: on the device, the depth copied between sections
+            shader.MeshDraw.FinishOcclusion(); // the receivers' late meshlets, before the decals read the depth
+            Decals.Draw(view, surface, viewProjection); // on the device, the depth copied between sections
             DrawRuns(opaqueSpan[split..]);
         }
         else
         {
-            opaqueSpan.Sort(new OpaqueComparer());
+            opaqueSpan.Sort(RenderQueue3D.OpaqueOrder);
             DrawRuns(opaqueSpan);
         }
-        shader.MeshDraw.FinishOcclusion(); // M23b B0: the late meshlet pass, before the transparent geometry
+        shader.MeshDraw.FinishOcclusion(); // the late meshlet pass, before the transparent geometry
         var transparentSpan = _transparent.AsSpan(0, transparent);
-        transparentSpan.Sort(new TransparentComparer());
+        transparentSpan.Sort(RenderQueue3D.TransparentOrder);
         DrawRuns(transparentSpan);
     }
 
@@ -1453,7 +1452,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
     /// <summary>
     /// Whether a queued item draws for a camera: on one of its layers, in its frustum, and within its layer's
-    /// <see cref="Camera3D.LayerCullDistances"/> (M18). The same test for every kind: meshes, terrain chunks, scatter chunks.
+    /// <see cref="Camera3D.LayerCullDistances"/>. The same test for every kind: meshes, terrain chunks, scatter chunks.
     /// </summary>
     internal static bool Visible(in RenderItem3D item, in CameraView view, in Frustum frustum, float cullScale = 1f) =>
         (item.LayerBit & view.LayerMask) != 0 && frustum.Intersects(item.Center, item.Radius)

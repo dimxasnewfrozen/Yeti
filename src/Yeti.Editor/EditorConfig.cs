@@ -1,3 +1,4 @@
+using ImGuiNET;
 using Yeti.Input;
 
 namespace Yeti.Editor;
@@ -9,14 +10,14 @@ public sealed class EditorConfig
     public bool StartInEditMode { get; init; }
 
     /// <summary>
-    /// The scene path the toolbar's Open/Save box starts with, relative to <see cref="Assets.AssetServer.Root"/>.
+    /// The scene path the toolbar's scene button starts with, relative to <see cref="Assets.AssetServer.Root"/>.
     /// Default <c>editor.scene.json</c>.
     /// </summary>
     public string ScenePath { get; init; } = "editor.scene.json";
 
     /// <summary>
-    /// The 2D grid step and position snap, in world units (pixels). Default 8. Snapping is absolute (D-029): positions
-    /// land on multiples of the step. The toolbar's Steps menu changes it at runtime.
+    /// The 2D grid step and position snap, in world units (pixels). Default 8. Snapping is absolute: positions
+    /// land on multiples of the step. The arrow next to the toolbar's snap button changes it at runtime.
     /// </summary>
     public float SnapMove2D { get; init; } = 8f;
 
@@ -29,7 +30,7 @@ public sealed class EditorConfig
     /// <summary>Scale snap: scales land on multiples of it. Default 0.1.</summary>
     public float SnapScale { get; init; } = 0.1f;
 
-    /// <summary>Whether the edit view starts with the grid shown (toolbar toggle). Default true.</summary>
+    /// <summary>Whether the edit view starts with the grid shown (View &gt; Grid). Default true.</summary>
     public bool ShowGrid { get; init; } = true;
 
     /// <summary>
@@ -60,8 +61,8 @@ public sealed class EditorConfig
     public float GizmoSize { get; init; } = 90f;
 
     /// <summary>
-    /// Whether the game's immediate <c>Draw.Screen</c> drawing (HUD text) starts hidden in the edit view (toolbar
-    /// "Hide HUD"). Game UI canvases stay visible either way. Default true.
+    /// Whether the game's immediate <c>Draw.Screen</c> drawing (HUD text) starts hidden in the edit view (View &gt;
+    /// Hide HUD). Game UI canvases stay visible either way. Default true.
     /// </summary>
     public bool HideScreenDrawWhileEditing { get; init; } = true;
 
@@ -101,7 +102,7 @@ public sealed class EditorConfig
 
     /// <summary>
     /// Whether a scene dragged from the asset browser into the view is placed as a <b>linked</b> instance (true: it
-    /// follows its source file, D-043) or as a flat copy of its entities (false). Holding Alt while dropping places the
+    /// follows its source file) or as a flat copy of its entities (false). Holding Alt while dropping places the
     /// other kind. Default true.
     /// </summary>
     public bool PlaceLinkedByDefault { get; init; } = true;
@@ -174,6 +175,14 @@ public readonly record struct EditorShortcut(Key Key, bool Ctrl = false, bool Sh
     /// <summary>The shortcut as text, such as "Ctrl+Shift+Z", or "" for <see cref="None"/>.</summary>
     public override string ToString() => Key == Key.None ? ""
         : (Ctrl ? "Ctrl+" : "") + (Shift ? "Shift+" : "") + (Alt ? "Alt+" : "") + Key;
+
+    /// <summary>Whether it was pressed this frame with exactly its modifiers, without key repeat (the viewport tools' keys).</summary>
+    internal bool PressedOnce()
+    {
+        if (Key == Key.None) return false;
+        var io = ImGui.GetIO();
+        return io.KeyCtrl == Ctrl && io.KeyShift == Shift && io.KeyAlt == Alt && ImGui.IsKeyPressed(ImGuiPlatform.ToImGuiKey(Key), false);
+    }
 }
 
 /// <summary>The editor's keyboard shortcuts (<see cref="EditorConfig.Keys"/>). Set one to <see cref="EditorShortcut.None"/> to turn it off.</summary>
@@ -314,7 +323,7 @@ public sealed class DebugOverlayConfig
     /// </summary>
     public float UiScale { get; init; } = 1f;
 
-    /// <summary>Dear ImGui's dark colour theme (true) or its light one. Default true.</summary>
+    /// <summary>The editor's dark theme (true), or Dear ImGui's own light colours. Default true.</summary>
     public bool DarkTheme { get; init; } = true;
 
     /// <summary>

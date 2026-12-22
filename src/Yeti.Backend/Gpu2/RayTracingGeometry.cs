@@ -1,6 +1,6 @@
 namespace Yeti.Backend;
 
-/// <summary>Where a geometry's bottom level stands in the ray-tracing scene (M23b B1).</summary>
+/// <summary>Where a geometry's bottom level stands in the ray-tracing scene.</summary>
 internal enum RayTracingGeometryState : byte
 {
     /// <summary>Seen, not queued yet.</summary>
@@ -20,7 +20,7 @@ internal enum RayTracingGeometryState : byte
 }
 
 /// <summary>
-/// One geometry of the ray-tracing scene (M23b B1, D-077): a mesh's (<see cref="MeshGpu.RayTracing"/>) or a terrain's
+/// One geometry of the ray-tracing scene: a mesh's (<see cref="MeshGpu.RayTracing"/>) or a terrain's
 /// triangles, the buffers ray-traced passes read its attributes from, and its bottom-level acceleration structure once
 /// built. Made and kept by the client's ray-tracing scene; main thread only.
 /// </summary>

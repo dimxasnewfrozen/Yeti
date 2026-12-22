@@ -80,7 +80,7 @@ public sealed partial class PhysicsWorld2D
     /// </para>
     /// <para>The transform's position is the source of truth: write it to teleport. Allocation-free.</para>
     /// <para>
-    /// <b>Under a parent</b> (such as prefab content under its linked instance's root, D-044), the controller still
+    /// <b>Under a parent</b> (such as prefab content under its linked instance's root), the controller still
     /// moves in world space: its position is placed through the parent chain's current transforms
     /// (<see cref="WorldTransforms"/>), and the result is written back relative to the parent. Motion of the parent
     /// itself isn't swept: the child simply goes where the parent puts it, like a teleport, and the next move pushes it

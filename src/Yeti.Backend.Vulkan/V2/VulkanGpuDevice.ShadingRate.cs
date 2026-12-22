@@ -3,7 +3,7 @@ using Vortice.Vulkan;
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// Variable-rate shading on the native device (M23b B4, D-077; <c>VK_KHR_fragment_shading_rate</c>): a graph render pass
+/// Variable-rate shading on the native device (<c>VK_KHR_fragment_shading_rate</c>): a graph render pass
 /// may attach a shading-rate image (<see cref="GraphRenderPass.ShadingRate"/>), and every graphics pipeline takes its rate
 /// as dynamic state, set at the start of each pass (1×1, the image's rate where there is one) and by
 /// <see cref="SetShadingRate"/>. The first combiner always keeps the draw's rate (no primitive rates); the second combines

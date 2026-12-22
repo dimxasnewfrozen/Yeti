@@ -81,6 +81,7 @@ internal struct MotorSettings
     public bool CanStep;
 }
 
+/// <summary>The parts of a move: up, sideways, down; <c>Carry</c>, before them, follows a moving platform.</summary>
 internal enum MotorPhase : byte { Up, Side, Down, Carry }
 
 /// <summary>The result of one move.</summary>

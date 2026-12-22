@@ -154,7 +154,7 @@ A prefab is just a scene file you place inside other scenes. There are two ways 
 ### The player
 
 1. **Save** the level first. Then choose **File > New Scene...**, type `player.prefab.json` and click **Create**. The editor writes the empty file and opens it; the world is now empty.
-2. In the Hierarchy, click **Create**. Select the new entity and set its `Name` to `Player` in the Inspector.
+2. In the Hierarchy, click **+** (Create an entity). Select the new entity and set its name to `Player` at the top of the Inspector.
 3. **Add Component** each of these, and set the fields shown:
    - `Transform2D`
    - `RectShape`: Size 10 × 16, any colour you like. (Or use a `Sprite` with the Platformer's `player.png`.)
@@ -162,7 +162,7 @@ A prefab is just a scene file you place inside other scenes. There are two ways 
    - `Collider2D`: Shape `Box`, Size 10 × 16, Friction 0, so the player doesn't stick to walls.
    - `PreviousTransform2D`: turns on interpolation, so movement looks smooth at any frame rate.
    - `Player`: the defaults are fine.
-4. With the player selected, click **Child**. On the child, **Add Component** `Camera2D` and set its `Zoom` to 3. A camera under the player follows it around.
+4. With the player selected, click the Hierarchy's boxed **+** (Create a child of the selected entity). On the child, **Add Component** `Camera2D` and set its `Zoom` to 3. A camera under the player follows it around.
 5. **Save**.
 
 ## 4. Build the level
@@ -175,7 +175,7 @@ Open `main.scene.json` again (double-click it in Assets).
 
 Now make the coin in place, in the level:
 
-1. **Create** an entity named `Coin`, with:
+1. Create an entity (**+** in the Hierarchy) named `Coin`, with:
    - `Transform2D`: put it over one of your platforms.
    - `CircleShape`: Radius 5, a gold colour.
    - `RigidBody2D`: Type `Static`.
@@ -184,7 +184,7 @@ Now make the coin in place, in the level:
 3. Right-click `Coin` in the Hierarchy, choose **Save as Prefab...**, keep the suggested `coin.prefab.json` and click **Save**. The editor writes the prefab and swaps your coin for a linked instance of it, in the same spot. (Ctrl+Z undoes the swap; the file stays.)
 4. Drag `coin.prefab.json` from Assets into the view a few more times, along your platforms.
 
-Placed prefabs show `[link]` in the Hierarchy. They're **linked**: if you change `coin.prefab.json` later, every coin in every level follows. You can move a linked instance, but its content is read-only. To edit it, right-click and choose **Open Source Scene**. [Scenes and prefabs](scenes-and-prefabs.md) explains linking and **Make Local**.
+Placed prefabs show a chain icon in the Hierarchy. They're **linked**: if you change `coin.prefab.json` later, every coin in every level follows. You can move a linked instance, but its content is read-only. To edit it, right-click and choose **Open Source Scene**. [Scenes and prefabs](scenes-and-prefabs.md) explains linking and **Make Local**.
 
 Press **Play**. Run with A/D or the arrow keys, jump with Space or W, and collect the coins. Press **Stop** to put everything back.
 
@@ -198,7 +198,7 @@ First make level 2. The simplest way is to save a copy of level 1:
 
 Now add the door to level 1. Open `main.scene.json` and:
 
-1. **Create** an entity named `Door` with `Transform2D`, a `RectShape` (16 × 24, any colour), `RigidBody2D` (Type `Static`) and `Collider2D` (Box, 16 × 24, `IsTrigger` on).
+1. Create an entity named `Door` with `Transform2D`, a `RectShape` (16 × 24, any colour), `RigidBody2D` (Type `Static`) and `Collider2D` (Box, 16 × 24, `IsTrigger` on).
 2. **Add Script > Door**, and set its `NextScene` to `level2.scene.json`.
 3. Move it to the end of the level and **Save**.
 
@@ -225,7 +225,7 @@ app.AddSystem(Phase.RenderUI, new Yeti.Systems.ActionSystem(() =>
 }));
 ```
 
-Click **Run** in YetiEditor's toolbar. It builds the client and starts the real game in its own window, on `main.scene.json` (the `startupScene` in `yeti.project.json`).
+Click **Build & Run** (the gamepad) in YetiEditor's toolbar. It builds the client and starts the real game in its own window, on `main.scene.json` (the `startupScene` in `yeti.project.json`).
 
 The HUD only shows in the game window. Inside the editor, Play runs your shared gameplay, but not the client's `Program.cs`.
 

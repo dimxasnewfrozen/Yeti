@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M21 CT4 (docs/design/shipping-essentials.md 3.6): the streaming budget logic (<see cref="StreamingPlanner"/>) and
+/// docs/design/shipping-essentials.md 3.6: the streaming budget logic (<see cref="StreamingPlanner"/>) and
 /// <see cref="TextureStreaming"/> end to end on the recording device: start small, promote, demote, swap under the
 /// same handle, and validate.
 /// </summary>

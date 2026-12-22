@@ -9,8 +9,7 @@ namespace Yeti.Backend.Vulkan;
 internal static class SwapchainPolicy
 {
     /// <summary>
-    /// FIFO with vsync (always available). Without vsync: mailbox, then immediate, then FIFO, as the SDL3 backend does
-    /// since M21 (D-075).
+    /// FIFO with vsync (always available). Without vsync: mailbox, then immediate, then FIFO, as the SDL3 backend does.
     /// </summary>
     public static VkPresentModeKHR PresentMode(bool vsync, ReadOnlySpan<VkPresentModeKHR> available)
     {
@@ -38,7 +37,7 @@ internal static class SwapchainPolicy
 
     /// <summary>
     /// The surface format: 8-bit BGRA or RGBA UNORM in sRGB non-linear colour space, as the engine writes display values
-    /// itself (the v1 swapchain is <c>Rgba8</c>, D-073); otherwise the first format offered.
+    /// itself (the v1 swapchain is <c>Rgba8</c>); otherwise the first format offered.
     /// </summary>
     /// <returns>The index into <paramref name="available"/>, or -1 when it is empty.</returns>
     public static int Format(ReadOnlySpan<VkSurfaceFormatKHR> available)

@@ -101,12 +101,12 @@ public sealed class Physics3DPlugin : IPlugin
             physics.ConfigureAssets(assets);
         }
         app.AddSystem(Phase.FixedUpdate, new Physics3DSystem(physics, events, app.Resources), SystemOrder.Physics);
-        // M18: ragdolls (bodies driving skeleton poses through SkeletonPoses) and root motion moving character controllers.
+        // Ragdolls (bodies driving skeleton poses through SkeletonPoses) and root motion moving character controllers.
         var poses = app.Resources.GetOrInsert(() => new Animation.SkeletonPoses());
         var ragdolls = app.Resources.Insert(new Ragdolls(app.World, physics, poses) { Log = app.CreateLogger<Ragdolls>() });
         app.AddSystem(Phase.FixedUpdate, new RagdollSystem(ragdolls), SystemOrder.Physics + 10);
         app.AddSystem(Phase.FixedUpdate, new RootMotionControllerSystem(physics), SystemOrder.Default);
-        if (app.Resources.TryGet<AssetServer>(out var scatterAssets)) // M18: colliders for scattered instances near a ScatterFocus
+        if (app.Resources.TryGet<AssetServer>(out var scatterAssets)) // colliders for scattered instances near a ScatterFocus
             app.AddSystem(Phase.FixedUpdate, new ScatterColliderSystem(scatterAssets, _config.ScatterSpawnBudget), SystemOrder.BeforePhysics);
         app.WorldRestored += _ =>
         {

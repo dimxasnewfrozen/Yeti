@@ -38,7 +38,7 @@ public class ForestTests
     [Fact]
     public void Each_enemy_walks_the_patrol_route_its_linked_instance_names()
     {
-        // A per-instance value on linked prefabs (D-043 has no overrides): a PatrolRoute on each link root, saved per
+        // A per-instance value on linked prefabs (which have no overrides): a PatrolRoute on each link root, saved per
         // instance in forest.scene.json and read by the prefab's NextWaypoint action.
         using var t = Level();
         var routes = t.All<Enemy>().ToDictionary(e => Placement.InstanceName(e)!, e => Placement.InstanceOf<PatrolRoute>(e, out var r) ? r.Index : -1);

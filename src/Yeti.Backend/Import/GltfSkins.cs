@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Yeti.Backend;
 
 /// <summary>
-/// What every backend's glTF import reads from the file itself rather than from raylib's semantics (M24 A8): skin 0's
+/// What every backend's glTF import reads from the file itself rather than from raylib's semantics: skin 0's
 /// <c>inverseBindMatrices</c> and the full names of joints and animations. Both importers (raylib's native loader and the
 /// SDL3/Vulkan port of it) take the bind pose from the joints' rest pose and keep names in 32-byte fields; this puts the
 /// file's own bind pose and names back.

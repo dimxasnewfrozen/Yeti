@@ -128,7 +128,7 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state, DevLook 
             var name = Path.GetFileNameWithoutExtension(kind.Model);
             if (!kind.Plant)
             {
-                // The model up close, its impostor beyond a third of the draw distance (A8's one-call LOD path).
+                // The model up close, its impostor beyond a third of the draw distance (the one-call LOD path).
                 var model = ScatterPrototype.ForModel(models.Load(kind.Model), detailDistance: kind.DrawDistance * 0.35f, drawDistance: kind.DrawDistance,
                     shadowDistance: ShadowReach, name: name);
                 prototypes[i] = model with { CastShadows = kind.CastShadows, FadeDistance = kind.FadeDistance };

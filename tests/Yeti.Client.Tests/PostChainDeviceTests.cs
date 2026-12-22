@@ -10,7 +10,7 @@ using Yeti.Testing;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M19 S8/S9 (D-073): post-processing, render-target clears, screenshots and GPU timers on the device, checked on the
+/// Post-processing, render-target clears, screenshots and GPU timers on the device, checked on the
 /// <see cref="RecordingDevice"/>. The post chain must be a sequence of explicit render passes in which nothing is
 /// uploaded, every texture sampled was written earlier in the frame (or uploaded at load time), and no target is
 /// sampled while attached; the first pass on a target clears it by its load operation.
@@ -255,7 +255,7 @@ public class PostChainDeviceTests
         return (width, height, pixels);
     }
 
-    // ------------------------------------------------------------------ GPU timers (Timestamp, S9)
+    // ------------------------------------------------------------------ GPU timers (Timestamp)
 
     [Fact]
     public void Pass_timings_go_through_device_timestamps_and_are_reported_once_per_completed_frame()

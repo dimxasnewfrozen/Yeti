@@ -20,13 +20,13 @@ internal enum VulkanSupportLevel
 internal readonly record struct VulkanSupportResult(VulkanSupportLevel Level, string Reason);
 
 /// <summary>
-/// The cheap check behind the default backend's choice (M23b, D-077): before any window exists, it loads the Vulkan
+/// The cheap check behind the default backend's choice: before any window exists, it loads the Vulkan
 /// loader, creates an instance with no extensions or layers, reads each physical device and asks
 /// <see cref="DevicePicker"/> (without the present check, which needs a window) whether one meets the baseline. Never throws.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>The probe's instance is handed over</b> (the M23b review, the rare NVIDIA exit crash in <c>nvoglv64.dll_unloaded</c>).
+/// <b>The probe's instance is handed over</b> (or a rare NVIDIA exit crash in <c>nvoglv64.dll_unloaded</c>).
 /// Destroying the last instance makes the Khronos loader unload the drivers (ICDs), and the device's own instance loads
 /// them again moments later. A driver thread started during the probe can outlive that first unload, and fault once the
 /// driver is unloaded for good at exit. So with <c>keepInstance</c>, when a GPU meets the baseline (the native device

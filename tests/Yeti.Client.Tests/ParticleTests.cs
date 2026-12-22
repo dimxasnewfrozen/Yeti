@@ -5,7 +5,7 @@ using Yeti.Transforms;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// The particle simulation (D-031) on a headless app: the <see cref="Particles"/> resource and its system, without
+/// The particle simulation on a headless app: the <see cref="Particles"/> resource and its system, without
 /// rendering. Frames are a fixed 0.05 s.
 /// </summary>
 public class ParticleTests

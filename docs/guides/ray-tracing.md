@@ -154,7 +154,7 @@ block traced rays.
 and the GPU time of builds, refits and rebuilds.
 
 **The scene and the screen can differ slightly.** The scene holds one level of detail (`LodLevel`) at rest, while the
-camera draws the level for the distance, swaying in the [wind](rendering-and-shadows.md#wind). A drawn trunk can so stand a few
+camera draws the level for the distance, swaying in the [wind](foliage-and-wind.md#wind). A drawn trunk can so stand a few
 centimeters inside its own traced copy. Occlusion rays therefore pass through the back faces of one-sided surfaces: the
 inside of a solid doesn't darken what is drawn there. Keep solid models one-sided (glTF `doubleSided: false`): a
 two-sided surface occludes from both faces, so a two-sided solid that sways far enough can still darken itself. A
@@ -162,7 +162,7 @@ terrain is traced with the triangles its nearest level draws (at `TerrainSampleS
 
 ## What it costs
 
-Measured on an RTX 4060 Laptop GPU at 1600×900, the Showcase at dawn (M23b):
+Measured on an RTX 4060 Laptop GPU at 1600×900, in a forest scene of 162,000 triangles at dawn:
 
 | | GPU time |
 |---|---|
@@ -175,8 +175,7 @@ Measured on an RTX 4060 Laptop GPU at 1600×900, the Showcase at dawn (M23b):
 | Global illumination (defaults: 8,192 probes, 64 rays each) | probe rays 0.18 ms, probe states 0.01 ms, probe update 0.24 ms, the lit pass +0.49 ms: +0.95 ms GPU, +0.8 ms per frame |
 | Global illumination, `UpdatePeriod` 2 | probe rays about 0.12 ms, probe update about 0.13 ms |
 
-Memory: about 66 MB per million triangles before compaction, roughly half after (the Showcase's 162,000 triangles take
-4.4 MB).
+Memory: about 66 MB per million triangles before compaction, roughly half after (4.4 MB for that scene).
 
 ## Known differences from the raster versions
 
@@ -204,7 +203,7 @@ The Wildwood sample takes `--rt on|off|shadows,ao,reflections,gi`, and its panel
 
 ## See also
 
-- [Choosing a backend](backends.md): the native Vulkan backend and its full tier.
+- [Choosing a backend](backends.md): what native Vulkan needs.
 - [Rendering and shadows](rendering-and-shadows.md): the shadow maps, GTAO and SSR that ray tracing replaces.
 - API: [RayTracing](xref:Yeti.Graphics.RayTracing), [RayTracedShadows](xref:Yeti.Graphics.RayTracedShadows),
   [RayTracedAmbientOcclusion](xref:Yeti.Graphics.RayTracedAmbientOcclusion),

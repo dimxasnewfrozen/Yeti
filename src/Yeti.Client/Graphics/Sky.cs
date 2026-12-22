@@ -8,7 +8,7 @@ public enum SkyMode
     /// <summary>A gradient from <see cref="Sky.Zenith"/> to <see cref="Sky.Horizon"/> to <see cref="Sky.Ground"/>, with a sun disk and a scattering glow around it.</summary>
     Procedural,
 
-    /// <summary>One equirectangular (latitude-longitude, 2:1) image, <see cref="Sky.Panorama"/>: a PNG, JPG or an HDR (<c>.hdr</c>) file.</summary>
+    /// <summary>One equirectangular (latitude-longitude, 2:1) image, <see cref="Sky.Panorama"/>: an image file such as a PNG (JPEG and <c>.hdr</c> files don't load).</summary>
     Panorama,
 
     /// <summary>Six square images, one per cube face (<see cref="Sky.Faces"/>), the classic skybox.</summary>

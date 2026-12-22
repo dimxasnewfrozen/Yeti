@@ -5,7 +5,7 @@
 in vec2 fragTexCoord;
 
 #ifdef YETI_V2
-#include "yeti_v2_draw.glsl" // M23 A6c: the engine's v2 program reads these from the draw's record
+#include "yeti_v2_draw.glsl" // the engine's v2 program reads these from the draw's record
 #else
 uniform sampler2D texture0;
 uniform vec4 colDiffuse;

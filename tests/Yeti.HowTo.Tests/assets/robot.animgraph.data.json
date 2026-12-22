@@ -1,0 +1,17 @@
+{
+  "type": "yeti.animation-graph",
+  "version": 1,
+  "data": {
+    "Layers": [ { "Name": "Base", "Entry": "Locomotion",
+      "States": [
+        { "Name": "Locomotion", "Tree": "Move" },
+        { "Name": "Jump", "Clip": "Robot_Jump", "Loop": false } ],
+      "Transitions": [
+        { "From": "Locomotion", "To": "Jump", "Conditions": [ { "Parameter": "jump", "Op": "True" } ], "Duration": 0.1 },
+        { "From": "Jump", "To": "Locomotion", "Conditions": [ { "Parameter": "grounded", "Op": "True" } ], "ExitTime": 0.5, "Duration": 0.2 } ] } ],
+    "BlendTrees": [ { "Name": "Move", "Kind": "Simple1D", "ParameterX": "speed", "Children": [
+      { "Clip": "Robot_Idle", "Threshold": 0 },
+      { "Clip": "Robot_Walking", "Threshold": 1.8 },
+      { "Clip": "Robot_Running", "Threshold": 4.5 } ] } ]
+  }
+}

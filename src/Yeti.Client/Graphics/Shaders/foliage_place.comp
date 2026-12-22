@@ -1,5 +1,5 @@
 #version 450
-// GPU foliage (M22 S7), pass "place": one thread per candidate of one tile of one foliage layer. Places the candidate by
+// GPU foliage, pass "place": one thread per candidate of one tile of one foliage layer. Places the candidate by
 // the layer's rules exactly as FoliageMath.Place does on the CPU (stratified seeded jitter in the tile, density map and
 // terrain layer weight, height and slope limits, exclusion circles, yaw, scale, lean and offset), then culls it
 // (ring, draw distance, frustum, Hi-Z occlusion against last frame's depth), picks its level of detail with the
@@ -9,7 +9,7 @@
 layout(local_size_x = 64) in;
 
 #ifdef YETI_V2
-// M23b B5a: the v2 kernel (KernelTwin): its values from the record, the buffers and the Hi-Z levels through the heap at
+// The v2 kernel (KernelTwin): its values from the record, the buffers and the Hi-Z levels through the heap at
 // their v1 slots.
 #include "yeti_v2_draw.glsl"
 layout(set = 0, binding = 3, std430) readonly buffer YetiFoliageFloats { float values[]; } yetiFoliageFloats[];

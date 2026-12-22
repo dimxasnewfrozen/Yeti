@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- M21 CT3 (D-075, docs/design/shipping-essentials.md 3.3): the build-time import pipeline. Processors turn source
+  <!-- docs/design/shipping-essentials.md 3.3: the build-time import pipeline. Processors turn source
        assets into products (textures to BC-compressed KTX2; Yeti.Import.Fbx adds FBX to GLB), cached by content hash.
        Games reference it with PrivateAssets="all": it never reaches a published game. Headless: no graphics library. -->
   <PropertyGroup>
@@ -8,16 +8,16 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
-    <!-- D-075 A1: build time only, hidden from games (rule 2). -->
+    <!-- Build time only, hidden from games (rule 2). -->
     <PackageReference Include="BCnEncoder.Net" PrivateAssets="compile" />
     <PackageReference Include="CommunityToolkit.HighPerformance" PrivateAssets="compile" />
   </ItemGroup>
   <PropertyGroup>
-    <!-- D-077 A7: the meshlet builder's P/Invoke binding (Meshlets/YetiMeshoptNative.cs). -->
+    <!-- The meshlet builder's P/Invoke binding (Meshlets/YetiMeshoptNative.cs). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <!-- D-077 A7: yeti_meshopt (meshoptimizer v1.3, MIT, vendored in native/meshoptimizer) is built from source by
+    <!-- Yeti_meshopt (meshoptimizer v1.3, MIT, vendored in native/meshoptimizer) is built from source by
          native/meshoptimizer/build.ps1 (win-x64) and build.sh (linux-x64, osx), locally or in CI (build-natives.yml); it
          isn't committed (Meshlets/NATIVE-VERSIONS.md). Copied next to the assembly for project references and tests, and
          packed under runtimes/ (and with the yeti-import tool under tools/runtimes/). Import time only: games reference
@@ -48,7 +48,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Import.Fbx" />
     <InternalsVisibleTo Include="Yeti.Import.Tests" />
-    <InternalsVisibleTo Include="Yeti.Client.Tests" />
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
     <InternalsVisibleTo Include="yeti-import" />
   </ItemGroup>

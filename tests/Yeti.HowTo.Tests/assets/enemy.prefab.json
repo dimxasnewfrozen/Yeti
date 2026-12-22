@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "MyGame.Enemy": {},
+        "MyGame.Health": { "Current": 100, "Max": 100 },
+        "Yeti.Name": { "Value": "Enemy" },
+        "Yeti.Navigation.NavAgent": { "Speed": 1.5, "Acceleration": 12, "Radius": 0.45, "Height": 1.8, "StoppingDistance": 0.3 },
+        "Yeti.Physics3D.CharacterController3D": { "Shape": "Capsule", "Radius": 0.4, "Height": 1.8, "Offset": [0, 0.9, 0], "Category": 2 },
+        "Yeti.Transforms.PreviousTransform3D": {},
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0] },
+        "yeti.behaviour-tree-runner": { "Tree": "enemy.bt.data.json", "TickRate": 10 },
+        "yeti.hurtbox": { "Shape": { "Kind": "Capsule", "Center": [0, 0.9, 0], "Radius": 0.4, "Height": 1.8 }, "Team": 2 },
+        "yeti.perception": { "SightRange": 10, "SightAngle": 110, "EyeOffset": [0, 1.6, 0], "Team": 2, "MemorySeconds": 4 }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/capsule?radius=0.4&height=1.8", "Material": { "Albedo": "#E0563CFF" } },
+        "Yeti.Name": { "Value": "Body" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0.9, 0] }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=0.2", "Material": { "Albedo": "#FFFFFFFF" } },
+        "Yeti.Name": { "Value": "Nose" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 1.4, 0.4] }
+      }
+    }
+  ]
+}

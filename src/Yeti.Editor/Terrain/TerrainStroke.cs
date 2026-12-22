@@ -73,7 +73,7 @@ internal sealed class TerrainChunkState
 /// Records a brush stroke on a terrain: copies of each chunk it touches, taken just before the first change to that
 /// chunk, and at the end the same chunks after. <see cref="Finish"/> makes the one undo step.
 /// </summary>
-internal sealed class TerrainStroke(int assetId, string label)
+internal sealed class TerrainStroke(int assetId)
 {
     private readonly List<TerrainChunkState> _before = [];
     private readonly HashSet<int> _seen = [];
@@ -101,7 +101,7 @@ internal sealed class TerrainStroke(int assetId, string label)
     {
         var after = new List<TerrainChunkState>(_before.Count);
         foreach (var b in _before) after.Add(TerrainChunkState.Capture(data, b.ChunkX, b.ChunkZ));
-        return new TerrainEditCommand(assets, assetId, _before, after, label) { Changed = changed };
+        return new TerrainEditCommand(assets, assetId, _before, after) { Changed = changed };
     }
 }
 
@@ -109,11 +109,9 @@ internal sealed class TerrainStroke(int assetId, string label)
 /// One undoable terrain edit (a stroke, an import). Applies to whatever data the asset id holds now, so it keeps working
 /// after the terrain file is saved and hot-reloaded. An asset edit: recorded while playing too, and not part of the scene.
 /// </summary>
-internal sealed class TerrainEditCommand(AssetServer assets, int assetId, List<TerrainChunkState> before, List<TerrainChunkState> after, string label) : EditorCommand
+internal sealed class TerrainEditCommand(AssetServer assets, int assetId, List<TerrainChunkState> before, List<TerrainChunkState> after) : EditorCommand
 {
     private bool _first = true;
-
-    public string Label => label;
 
     public int AssetId => assetId;
 

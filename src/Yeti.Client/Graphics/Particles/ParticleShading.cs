@@ -89,17 +89,7 @@ internal static class ParticleShading
             ref readonly var light = ref all[i];
             var reach = light.Range + radius;
             if (Vector3.DistanceSquared(light.Position, center) > reach * reach) continue;
-            var s = LightSelection.Score(light, center);
-            if (count == max && s <= scores[count - 1]) continue;
-            var j = count < max ? count++ : count - 1;
-            while (j > 0 && scores[j - 1] < s)
-            {
-                scores[j] = scores[j - 1];
-                picked[j] = picked[j - 1];
-                j--;
-            }
-            scores[j] = s;
-            picked[j] = i;
+            LightSelection.Insert(i, LightSelection.Score(light, center), max, ref count, picked, scores);
         }
         return count;
     }

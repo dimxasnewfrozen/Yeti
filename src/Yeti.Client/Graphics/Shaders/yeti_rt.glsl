@@ -1,4 +1,4 @@
-// yeti_rt.glsl (M23b B2, D-077): what the ray-traced effects share, on the native full tier with ray queries
+// yeti_rt.glsl: what the ray-traced effects share, on the native full tier with ray queries
 // (#define YETI_RAY_QUERY 1). The ray-tracing scene's per-instance records (RayTracingRecord in C#: the geometry's buffer
 // addresses and the material's base colour), attribute fetches at a hit, the alpha test of a candidate hit, the shadow
 // (any-hit) query, and the sampling helpers: discs, cones and cosine-weighted hemispheres from two 0..1 numbers.
@@ -17,7 +17,7 @@ struct YetiRtRecord
     float cutoff; // the alpha cutoff (not "alphaCutoff": the lit draw record's macro)
     uint vertexCount;
     uint kind;
-    uint emission0; // the emitted colour (linear), half floats: red and green (M23b B3b; RayTracingRecord.Emission)
+    uint emission0; // the emitted colour (linear), half floats: red and green (RayTracingRecord.Emission)
     uint emission1; // blue in the low half
 };
 

@@ -1,4 +1,4 @@
-// yeti_meshlet.glsl: GPU-driven meshlets (M23 A7, D-077), shared by meshlet.task, meshlet.mesh and meshlet_cull.comp.
+// yeti_meshlet.glsl: GPU-driven meshlets, shared by meshlet.task, meshlet.mesh and meshlet_cull.comp.
 // Full tier only (shader interface v2). A meshlet draw names its mesh's meshlet buffer in push constants; the buffer
 // holds a header, the meshlet records, the meshlets' vertex indices and triangles, and the vertex attributes the mesh
 // shader fetches (MeshletBuffer.cs writes it):
@@ -9,7 +9,7 @@
 // Push words (after the draw record's 0 and 1, yeti_v2_draw.glsl):
 //   2 the meshlet buffer's heap index, 3 its meshlet count, 4 flags (YETI_MESHLET_*), 5 and 6 the instance buffer and
 //   its first word (instanced draws: 18 words per instance, InstanceData), 7 the first meshlet of this dispatch;
-//   M23b B0, two-pass Hi-Z occlusion (MeshletOcclusion.cs): 8 and 9 the visibility buffer's address, 10 this draw's first
+//   two-pass Hi-Z occlusion (MeshletOcclusion.cs): 8 and 9 the visibility buffer's address, 10 this draw's first
 //   visibility word (one per meshlet per instance: 1 drawn last frame), 11 the Hi-Z level count, 12 level 0's size
 //   (x | y << 16), 13 and 14 level-0 texels per viewport uv (x, y), 15 and 16 the statistics counters' address
 //   (YETI_MESHLET_STATS), 17..27 the levels' heap indices (r32f storage images, the farthest linear view depth);
@@ -99,7 +99,7 @@ bool yetiMeshletOutsideFrustum(mat4 clip, vec4 sphere)
     return false;
 }
 
-// The visibility words and the statistics counters (M23b B0), through their buffer addresses.
+// The visibility words and the statistics counters, through their buffer addresses.
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer YetiMeshletWords { uint words[]; };
 
 uint yetiMeshletHistory(uint slot) { return YetiMeshletWords(yetiPushAddress(8)).words[slot]; }
@@ -117,7 +117,7 @@ void yetiMeshletStat(uint counter) { atomicAdd(YetiMeshletWords(yetiPushAddress(
 float yetiMeshletHiZ(int level, ivec2 texel) { return yetiImageLoadR32f(yetiPushU32(17 + level), texel); }
 
 // Whether a sphere (world centre, radius) is hidden behind the Hi-Z: its nearest view depth is beyond the farthest depth
-// in the level-texels its screen rectangle covers, at the level where that is at most 2×2 (GPU foliage's test, M22 S7).
+// in the level-texels its screen rectangle covers, at the level where that is at most 2×2 (GPU foliage's test).
 // Conservative: anything near the camera, off screen or wider than the coarsest level counts as visible. viewProjection
 // and view are the draw's (as drawn, so NDC maps to the depth texture's texels as the Hi-Z kernels read it).
 bool yetiMeshletOccluded(vec3 center, float radius, mat4 view, mat4 viewProjection)

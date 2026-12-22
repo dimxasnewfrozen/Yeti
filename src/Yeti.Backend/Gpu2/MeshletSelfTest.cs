@@ -5,7 +5,7 @@ using System.Text;
 namespace Yeti.Backend;
 
 /// <summary>
-/// The GPU-driven meshlet paths on a real device (M23 A7, D-077), run after <see cref="BindlessSelfTest"/> by the same
+/// The GPU-driven meshlet paths on a real device, run after <see cref="BindlessSelfTest"/> by the same
 /// switch (<c>YETI_DEBUG_DEVICE_SELFTEST=1</c>, Sandbox3D's <c>--device-selftest</c>) on the full tier; each case is read
 /// back:
 /// <list type="bullet">

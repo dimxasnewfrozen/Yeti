@@ -1,13 +1,13 @@
 name: build-natives
 
-# The yeti_fbx native library (D-075 A3, docs/design/shipping-essentials.md 4.1): ufbx v0.23.2 (vendored in native/ufbx,
+# The yeti_fbx native library (docs/design/shipping-essentials.md 4.1): ufbx v0.23.2 (vendored in native/ufbx,
 # MIT or Unlicense) plus Yeti's flat C wrapper (yeti_fbx.c, MIT), built from source for win-x64 (MSVC) and linux-x64
 # (gcc on Ubuntu 22.04, for an older glibc). Each job checks the vendored sources against native/ufbx/SOURCES.sha256,
 # builds, runs the FBX tests against the fresh library, and uploads it with its SHA-256 as an artifact. Nothing is
 # committed or pushed: until the natives are committed (NATIVE-VERSIONS.md), ci.yml builds them the same way before its
 # tests. Manual, or on a change under native/ufbx.
 #
-# The yeti_meshopt native library (D-077 A7, docs/design/native-vulkan.md 2.3): meshoptimizer v1.3 (vendored in
+# The yeti_meshopt native library (docs/design/native-vulkan.md 2.3): meshoptimizer v1.3 (vendored in
 # native/meshoptimizer, MIT; the sources Yeti needs from tag v1.3, commit 9e1f07b159d3cb777f1c67ed31fc11fd117986f4) plus
 # Yeti's flat C wrapper (yeti_meshopt.cpp, MIT), built the same way per RID. Import time only: Yeti.Import builds meshlets
 # with it, and no runtime package carries it.

@@ -5,7 +5,7 @@ using static Yeti.Physics2D.Tests.Kit2D;
 
 namespace Yeti.Physics2D.Tests;
 
-/// <summary>Physics events reaching entity scripts inside the step (D-047).</summary>
+/// <summary>Physics events reaching entity scripts inside the step.</summary>
 public class ScriptEvents2DTests
 {
     /// <summary>Logs every physics event it gets as "kind:self:other", plus its fixed updates.</summary>

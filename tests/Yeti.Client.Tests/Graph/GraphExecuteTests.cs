@@ -5,7 +5,7 @@ using static Yeti.Client.Tests.Graph.GraphTestKit;
 namespace Yeti.Client.Tests.Graph;
 
 /// <summary>
-/// M23 A4 (D-077): running a compiled graph on a full-tier device (a recording one, no GPU): the order of barriers,
+/// Running a compiled graph on a full-tier device (a recording one, no GPU): the order of barriers,
 /// timestamps, labels and passes; barriers handed over with their physical handles; the transient pool across frames;
 /// the row order of contents across v1 islands, v2 passes and copies (islands own whole targets).
 /// </summary>
@@ -172,7 +172,7 @@ public class GraphExecuteTests
     }
 }
 
-/// <summary>M23 A4 (D-077; design D4, Conventions): contract v2's conventions and the projections C# builds in them.</summary>
+/// <summary>A4 (design D4, Conventions): contract v2's conventions and the projections C# builds in them.</summary>
 public class GpuConventions2Tests
 {
     [Fact]
@@ -180,7 +180,7 @@ public class GpuConventions2Tests
     {
         var full = GpuConventions2.Full;
         Assert.True(full.TopRowFirst && full.ReverseZ);
-        Assert.Equal((0f, 1f), (full.FarDepth, full.NearDepth));
+        Assert.Equal(0f, full.FarDepth);
         Assert.Equal(CompareOp.GreaterEqual, full.DepthCompare(CompareOp.LessEqual));
         Assert.Equal(CompareOp.Greater, full.DepthCompare(CompareOp.Less));
         Assert.Equal(CompareOp.Always, full.DepthCompare(CompareOp.Always));
@@ -189,7 +189,7 @@ public class GpuConventions2Tests
         var sdl3 = GpuConventions2.Portable(GpuConventions.Sdl3);
         Assert.Equal(gl, sdl3);
         Assert.False(gl.TopRowFirst || gl.ReverseZ);
-        Assert.Equal((1f, 0f), (gl.FarDepth, gl.NearDepth));
+        Assert.Equal(1f, gl.FarDepth);
         Assert.Equal(CompareOp.LessEqual, gl.DepthCompare(CompareOp.LessEqual));
     }
 

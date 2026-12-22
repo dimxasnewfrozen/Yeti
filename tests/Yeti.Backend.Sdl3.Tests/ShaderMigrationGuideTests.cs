@@ -5,7 +5,7 @@ using Yeti.Tools.Sdl3ShaderSeed;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>
-/// M23b B5c: the before and after examples of docs/guides/shader-migration.md, read from the page itself. Every example
+/// The before and after examples of docs/guides/shader-migration.md, read from the page itself. Every example
 /// compiles through the SDL3 toolchain as its v1 text (what SDL3 and raylib compile), and through the native toolchain
 /// as its v2 twin (validated as the layers would), with no GPU. The device tests
 /// (<see cref="Vulkan.VulkanUserShaderDeviceTests"/>) draw each pair and compare the pixels.

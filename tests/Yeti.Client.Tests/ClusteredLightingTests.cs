@@ -6,7 +6,7 @@ using Yeti.Graphics;
 namespace Yeti.Client.Tests;
 
 /// <summary>
-/// M22 S5 (D-076; docs/design/advanced-visuals.md 3.4): clustered lighting. The cluster math (logarithmic slices, the
+/// docs/design/advanced-visuals.md 3.4: clustered lighting. The cluster math (logarithmic slices, the
 /// clusters' view-space boxes, the sphere and cone tests, the CPU reference build), the settings and quality tiers, the
 /// on/off decision, and on the <see cref="RecordingDevice"/> the per-frame upload, the per-camera build pass, the
 /// bindings every lit draw gets and the view uniforms, validation-clean with SDL3's caps; with GL's caps, the uniform path
@@ -187,7 +187,7 @@ public sealed class ClusteredLightingTests
         Assert.Empty(warnings);
         Assert.False(Renderer3D.DecideClusters(ClusteredLightingMode.On, true, false, false, ref warned, warnings.Add)); // GL: one warning
         Assert.False(Renderer3D.DecideClusters(ClusteredLightingMode.On, true, false, false, ref warned, warnings.Add));
-        Assert.Contains("SDL3 only", Assert.Single(warnings), StringComparison.Ordinal);
+        Assert.Contains("the raylib backend has none", Assert.Single(warnings), StringComparison.Ordinal);
         var failedWarned = false;
         Assert.False(Renderer3D.DecideClusters(ClusteredLightingMode.On, true, false, true, ref failedWarned, warnings.Add)); // the kernel's failure was logged
         Assert.Single(warnings);

@@ -9,7 +9,7 @@ namespace Yeti.Scripting;
 
 /// <summary>
 /// Owns the live <see cref="Script"/> objects of every entity with a <see cref="Scripts"/> component and runs their
-/// callbacks (D-037). A resource added by <see cref="ScriptsPlugin"/>; headless, so servers run scripts too.
+/// callbacks. A resource added by <see cref="ScriptsPlugin"/>; headless, so servers run scripts too.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -35,6 +35,7 @@ namespace Yeti.Scripting;
 /// </remarks>
 public sealed class ScriptRunner
 {
+    /// <summary>One entity's running scripts.</summary>
     private sealed class Entry
     {
         public Entity Entity;

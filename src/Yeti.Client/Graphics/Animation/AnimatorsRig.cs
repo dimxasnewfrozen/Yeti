@@ -19,6 +19,7 @@ public sealed partial class Animators
     private readonly Dictionary<(int Animations, int Source, int Target, int SourceRig, int TargetRig), RetargetPlanEntry> _retargets = new();
     private readonly List<Entity> _released = [];
 
+    /// <summary>A cached retargeting plan and what it was built from; it is stale when any of those was reloaded.</summary>
     private sealed class RetargetPlanEntry
     {
         public RetargetPlan Plan = null!;

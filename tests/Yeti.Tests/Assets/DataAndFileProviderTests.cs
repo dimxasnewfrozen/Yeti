@@ -35,7 +35,7 @@ internal sealed class ManualWatchDisk : IFileProvider
     }
 }
 
-/// <summary>Data assets (D-044) and file providers: disk, zip, layered, pack detection (D-038, D-049).</summary>
+/// <summary>Data assets and file providers: disk, zip, layered, pack detection.</summary>
 public class DataAndFileProviderTests
 {
     private static (TempDir Dir, AssetServer Server, DataAssets Data, ManualWatchDisk Disk, ListLogger Log) Setup()

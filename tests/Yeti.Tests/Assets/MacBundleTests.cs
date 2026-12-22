@@ -3,7 +3,7 @@ using Yeti.Persistence;
 
 namespace Yeti.Tests.Assets;
 
-/// <summary>M21 MO3: inside a macOS app bundle the assets are in Contents/Resources; data goes to Application Support.</summary>
+/// <summary>Inside a macOS app bundle the assets are in Contents/Resources; data goes to Application Support.</summary>
 public sealed class MacBundleTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("yeti-bundle-").FullName;

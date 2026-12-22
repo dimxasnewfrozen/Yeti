@@ -34,7 +34,6 @@ internal struct NavAgentView
     public Vector3 Position;
     public float Radius;
     public Vector3 DesiredVelocity, SteeringTarget;
-    public int Status;
 }
 
 /// <summary>The navmesh bake settings the Navigation panel edits (a subset of <c>NavMeshSettings</c>).</summary>
@@ -53,6 +52,7 @@ internal abstract class NavListReader<TView> where TView : struct
         (NavListReader<TView>)Activator.CreateInstance(typeof(NavListReader<,>).MakeGenericType(itemType, typeof(TView)), instance, method)!;
 }
 
+/// <summary>Reads a list of navigation items through a method found by name, and copies them into the editor's own type.</summary>
 internal sealed class NavListReader<TItem, TView> : NavListReader<TView> where TView : struct
 {
     private readonly List<TItem> _list = [];
@@ -77,6 +77,7 @@ internal sealed class NavListReader<TItem, TView> : NavListReader<TView> where T
 /// </summary>
 internal sealed class NavBridge
 {
+    /// <summary><c>GetPath</c> of a navigation world, bound to an instance.</summary>
     private delegate int PathGetter(Entity agent, Span<Vector3> corners);
 
     private readonly Func<int> _meshVersion, _gridVersion, _gridWidth, _gridHeight;

@@ -9,10 +9,11 @@ internal enum LodBatchType : byte { Mesh, Model, Impostor }
 
 /// <summary>
 /// The instanced batches of one LOD draw: instances grouped by owner (a material or prototype), geometry type, asset and
-/// level, so each camera's chosen levels batch together (D-054). Reused every draw; allocates only to grow.
+/// level, so each camera's chosen levels batch together. Reused every draw; allocates only to grow.
 /// </summary>
 internal sealed class LodBatches
 {
+    /// <summary>The instances of one LOD level that draw together.</summary>
     internal sealed class Batch
     {
         public int Owner, Asset, Level;
@@ -21,7 +22,7 @@ internal sealed class LodBatches
         public InstanceData[] Items = new InstanceData[64];
         public int Count;
 
-        /// <summary>The most pixels per unit of the asset's own space any instance shows at its nearest point (M24 A7, texture streaming).</summary>
+        /// <summary>The most pixels per unit of the asset's own space any instance shows at its nearest point (texture streaming).</summary>
         public float PixelsPerUnit;
 
         public ReadOnlySpan<InstanceData> Instances => Items.AsSpan(0, Count);
@@ -87,7 +88,7 @@ internal static class LodDraw
     }
 
     /// <summary>
-    /// Reports the textures <paramref name="batch"/> draws with, as finely as its nearest instance shows them (M24 A7): a
+    /// Reports the textures <paramref name="batch"/> draws with, as finely as its nearest instance shows them: a
     /// mesh's <paramref name="material"/>, or a model's own maps with the draw's <paramref name="uniforms"/>.
     /// </summary>
     public static void Report(TextureStreaming streaming, LodBatches.Batch batch, in Material material, in MaterialUniforms uniforms, Models models, Meshes meshes)
@@ -116,7 +117,7 @@ internal static class LodDraw
     {
         if (items.IsEmpty) return;
         var texture = material.Texture.IsValid ? textures.Resolve(material.Texture.Id) : default;
-        var windy = lit.MeshDraw.BeginWind(material.Wind, 0f); // M24 A3: Wind.DefaultHeight unless the response has its own
+        var windy = lit.MeshDraw.BeginWind(material.Wind, 0f); // Wind.DefaultHeight unless the response has its own
         if (depth)
         {
             var program = lit.Depth.Resolve(material.Shader);
@@ -178,7 +179,7 @@ internal static class LodDraw
 
     /// <summary>
     /// Draws <paramref name="mesh"/> once per item with <paramref name="material"/>, through <see cref="MeshDraw"/> inside a
-    /// camera or shadow atlas on the device (<see cref="MeshDraw.Active"/>, M19 S7d; nothing otherwise), with the culling
+    /// camera or shadow atlas on the device (<see cref="MeshDraw.Active"/>; nothing otherwise), with the culling
     /// of <paramref name="twoSided"/> in the pipeline: instanced when the program can, else one draw per item (no
     /// crossfade: the dominant level only). Shared by LOD, scatter, impostors and mesh particles.
     /// </summary>
@@ -210,7 +211,7 @@ internal static class LodDraw
 }
 
 /// <summary>
-/// Instances written on the GPU for one indirect draw (M22 S7): the per-instance stream (<see cref="InstanceData"/>) and
+/// Instances written on the GPU for one indirect draw: the per-instance stream (<see cref="InstanceData"/>) and
 /// the draw's arguments (<see cref="IndirectArgs.DrawIndexedBytes"/> at <see cref="Args"/>' offset; a model's meshes take
 /// consecutive entries).
 /// </summary>
@@ -221,7 +222,7 @@ internal readonly record struct IndirectInstances(BufferSlice Instances, BufferS
         this with { Args = new BufferSlice(Args.Buffer, Args.Offset + index * IndirectArgs.DrawIndexedBytes, IndirectArgs.DrawIndexedBytes) };
 }
 
-/// <summary>Indirect twins of <see cref="LodDraw"/>'s instanced draws (M22 S7, GPU foliage).</summary>
+/// <summary>Indirect twins of <see cref="LodDraw"/>'s instanced draws (GPU foliage).</summary>
 internal static class LodDrawIndirect
 {
     /// <summary>
@@ -249,16 +250,16 @@ internal sealed class LodView
     public float ProjScale = 1f;
     public bool Orthographic;
     public int Camera;
-    /// <summary>The camera's <see cref="Camera3D.LayerCullDistances"/> (M18), for kinds that cull per instance.</summary>
+    /// <summary>The camera's <see cref="Camera3D.LayerCullDistances"/>, for kinds that cull per instance.</summary>
     public float[]? LayerCullDistances;
-    /// <summary>The app's quality caps (M21), set by the kind when it attaches.</summary>
+    /// <summary>The app's quality caps, set by the kind when it attaches.</summary>
     public RenderQuality? Quality;
     public readonly LodStates States = new();
-    /// <summary>The quality tier's LOD bias multiplier (M21), set by the kind each view.</summary>
+    /// <summary>The quality tier's LOD bias multiplier, set by the kind each view.</summary>
     public float QualityBias = 1f;
-    /// <summary>The quality tier's cull distance scale (M21).</summary>
+    /// <summary>The quality tier's cull distance scale.</summary>
     public float CullScale = 1f;
-    /// <summary>The quality tier's scatter density (M21).</summary>
+    /// <summary>The quality tier's scatter density.</summary>
     public float Density = 1f;
 
     private float _pixels, _near;
@@ -324,6 +325,7 @@ internal sealed class LodView
 /// </summary>
 internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
 {
+    /// <summary>An object with LOD levels; the renderer fields used depend on <c>IsModel</c>.</summary>
     internal struct Item
     {
         public Matrix4x4 World;
@@ -371,7 +373,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         _models = app.Resources.Get<Models>();
         _textures = app.Resources.Get<Textures>();
         _lods = app.Resources.Get<Lods>();
-        _view.Quality = app.Resources.TryGet<RenderQuality>(out var quality) ? quality : null; // M21
+        _view.Quality = app.Resources.TryGet<RenderQuality>(out var quality) ? quality : null;
         _impostors = app.Resources.Get<Impostors>().Renderer!;
         _shader = shader;
         _time = app.Time;
@@ -503,6 +505,8 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
 
     public override void DrawDepth(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, true);
 
+    // Picks each item's level for this view and batches equal draws. Shadow passes don't store their choice, so they can't
+    // disturb the camera's hysteresis, and draw one level at full coverage (127) instead of a cross-fade.
     private void DrawRun(ReadOnlySpan<RenderItem3D> run, bool depth)
     {
         var payloads = Payloads;

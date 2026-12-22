@@ -1,4 +1,4 @@
-// fog_common.glsl: volumetric fog (M22 S8, D-076), shared by the fog kernels (fog_inject, fog_scatter, fog_integrate).
+// fog_common.glsl: volumetric fog, shared by the fog kernels (fog_inject, fog_scatter, fog_integrate).
 // The froxel grid and its depth slicing, mirrored by FroxelMath.cs (the CPU reference the tests check) and by
 // yeti_fog.glsl (the surfaces' lookup). FroxelFog.cs sets the uniforms.
 //
@@ -9,7 +9,7 @@
 #define FOG_COMMON_GLSL
 
 #ifdef YETI_V2
-// M23b B5a: the v2 kernels read these from their draw record (KernelTwin). The record's include names them as macros, which
+// The v2 kernels read these from their draw record (KernelTwin). The record's include names them as macros, which
 // would clash with struct members and parameters of the same names (yeti_clusters.glsl's grid, eye, forward), so here
 // they are globals that each kernel's main fills first (fogLoadView).
 #include "yeti_v2_draw.glsl"

@@ -8,33 +8,23 @@ using FArchetype = Friflo.Engine.ECS.Archetype;
 
 namespace Yeti.Editor;
 
-/// <summary>ImGui helpers.</summary>
-internal static class Ui
-{
-    /// <summary>A list clipper (native; call <c>End</c> and <c>Destroy</c> when done).</summary>
-    public static unsafe ImGuiListClipperPtr NewClipper() => new(ImGuiNative.ImGuiListClipper_ImGuiListClipper());
-
-    /// <summary>Greyed-out text, not parsed as a format string.</summary>
-    public static void Dim(string text)
-    {
-        ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
-        ImGui.TextUnformatted(text);
-        ImGui.PopStyleColor();
-    }
-}
-
 /// <summary>
 /// Cached display strings: an entity's label (its <see cref="Name"/> or "Entity #id"), and per archetype its component
-/// summary and sorted component and tag lists. Rebuilt only when the name or archetype changes.
+/// summary, icon (<see cref="ObjectIcons"/>) and sorted component and tag lists. Rebuilt only when the name or archetype
+/// changes.
 /// </summary>
-internal sealed class EntityLabels
+internal sealed class EntityLabels(ObjectIcons? icons = null)
 {
+    private readonly ObjectIcons _icons = icons ?? new ObjectIcons();
+    private int _iconVersion;
     private readonly Dictionary<int, (Entity Entity, string? Name, string Label)> _labels = new();
     private readonly Dictionary<FArchetype, ArchetypeInfo> _archetypes = new();
     private readonly StringBuilder _builder = new();
 
-    internal sealed class ArchetypeInfo(string summary, ComponentInfo[] components, ComponentInfo[] tags, bool replicated)
+    /// <summary>What the panel shows for every entity of one archetype.</summary>
+    internal sealed class ArchetypeInfo(string summary, ComponentInfo[] components, ComponentInfo[] tags, bool replicated, string icon)
     {
+        public readonly string Icon = icon;
         public readonly string Summary = summary;
         public readonly ComponentInfo[] Components = components;
         public readonly ComponentInfo[] Tags = tags;
@@ -55,6 +45,11 @@ internal sealed class EntityLabels
 
     public ArchetypeInfo Of(Entity entity)
     {
+        if (_iconVersion != _icons.Version)
+        {
+            _iconVersion = _icons.Version; // an extension added an icon since
+            _archetypes.Clear();
+        }
         var archetype = entity.Handle.Archetype;
         if (_archetypes.TryGetValue(archetype, out var info)) return info;
 
@@ -85,7 +80,9 @@ internal sealed class EntityLabels
             if (_builder.Length > 0) _builder.Append(", ");
             _builder.Append('#').Append(t.Name);
         }
-        info = new ArchetypeInfo(_builder.ToString(), components.ToArray(), tags.ToArray(), replicated);
+        var componentArray = components.ToArray();
+        var tagArray = tags.ToArray();
+        info = new ArchetypeInfo(_builder.ToString(), componentArray, tagArray, replicated, _icons.ForEntity(componentArray, tagArray));
         _archetypes[archetype] = info;
         return info;
     }
@@ -98,14 +95,13 @@ internal sealed class EntityLabels
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Authoring (D-044):</b> what the editor creates, duplicates or pastes is marked <see cref="Authored"/>. Entities
-/// without it were created by code and aren't saved: they are greyed, with a tooltip saying so (once the world has any
-/// authored entity, i.e. a scene was opened in the editor).
+/// <b>Authoring:</b> what the editor creates, duplicates or pastes is marked <see cref="Authored"/>. Entities
+/// without it were created by code and aren't saved: they are greyed and marked with a code icon, with a tooltip saying so
+/// (once the world has any authored entity, i.e. a scene was opened in the editor).
 /// </para>
-/// <para>
-/// <b>Linked scenes (D-043):</b> an instance root shows a link badge with its source; its content is read-only (dimmed).
-/// The context menu (right-click) has Make Local and Open Source Scene, and while playing "Keep entity state after
-/// Stop".
+/// <para> <b>Linked scenes:</b> an instance root shows a link icon, with its source in the tooltip; its content is
+/// read-only (dimmed). The context menu (right-click) has Make Local and Open Source Scene, and while playing "Keep
+/// entity state after Stop".
 /// </para>
 /// </remarks>
 /// <remarks>
@@ -132,7 +128,7 @@ internal sealed class HierarchyPanel
     /// <summary>The entity being dragged from the hierarchy (for drop targets elsewhere: entity fields), else the null entity.</summary>
     public static Entity DraggedEntity { get; private set; }
 
-    private static readonly Vector4 LinkColor = new(0.45f, 0.75f, 1f, 1f);
+    private readonly string _duplicateTip, _deleteTip; // built once from the key settings
     private const string RuntimeTip = "Created by code, not saved: it isn't part of the scene file.";
 
     private readonly List<Entity> _roots = [];
@@ -149,6 +145,7 @@ internal sealed class HierarchyPanel
     private string _filter = "";
     private Entity _dragged;
 
+    /// <summary>A change to the hierarchy, made after the tree is drawn.</summary>
     private enum Op { None, Reparent, MakeRoot }
     private Op _op;
     private Entity _opEntity, _opTarget;
@@ -161,6 +158,8 @@ internal sealed class HierarchyPanel
         _undo = undo;
         _labels = labels;
         _openScene = openScene;
+        _duplicateTip = $"Duplicate the selection ({state.Config.Keys.Duplicate})";
+        _deleteTip = $"Delete the selection ({state.Config.Keys.Delete})";
         _scenes = app.Resources.TryGet<Scenes.Scenes>(out var scenes) ? scenes : null;
         _assets = app.Resources.TryGet<AssetServer>(out var assets) ? assets : null;
         _authored = world.Query<Authored>();
@@ -172,19 +171,21 @@ internal sealed class HierarchyPanel
 
     public void Draw()
     {
-        if (ImGui.Begin(EditorUi.HierarchyWindow))
+        if (Ui.BeginWindow(EditorUi.HierarchyWindow))
         {
-            DrawButtons();
-            ImGui.SetNextItemWidth(-1);
-            ImGui.InputTextWithHint("##search", "Search names and components", ref _filter, 64);
-            ImGui.Separator();
+            DrawHeader();
             if (ImGui.BeginChild("tree"))
             {
                 _authoring = _authored.Count > 0;
                 RefreshRoots();
                 TrackSelection();
+                // Rows touch each other, so the highlight and the drop targets have no gaps.
+                ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, 0));
+                ImGui.PushStyleVar(ImGuiStyleVar.FramePadding,
+                    new Vector2(UiScaling.Px(3f), MathF.Max(0f, MathF.Floor((UiScaling.Px(EditorTheme.Current.RowHeight) - ImGui.GetFontSize()) * 0.5f))));
                 if (_filter.Length == 0) DrawTree();
                 else DrawFiltered();
+                ImGui.PopStyleVar(2);
                 DrawRootDropZone();
                 DrawContextMenu();
             }
@@ -197,23 +198,25 @@ internal sealed class HierarchyPanel
 
     private bool ReadOnly(Entity entity) => _state.IsReadOnly(entity, _labels);
 
-    private void DrawButtons()
+    /// <summary>The search box, then Create, Create Child, Duplicate and Delete.</summary>
+    private void DrawHeader()
     {
         var selected = _state.Selected;
-        if (ImGui.Button("Create")) _state.Selected = Created(_world.CreateEntity(new Name("Entity"), new Authored()));
+        var buttons = UiScaling.Px(EditorTheme.Current.IconButton) * 4 + ImGui.GetStyle().ItemSpacing.X;
+        ImGui.SetNextItemWidth(MathF.Max(UiScaling.Px(40), ImGui.GetContentRegionAvail().X - buttons));
+        ImGui.InputTextWithHint("##search", Icons.Search + "  Search", ref _filter, 64);
+        Ui.Tooltip("Search names and components");
         ImGui.SameLine();
+        if (Ui.IconButton(Icons.Add + "##create", "Create an entity")) _state.Selected = Created(_world.CreateEntity(new Name("Entity"), new Authored()));
+        ImGui.SameLine(0, 0);
         ImGui.BeginDisabled(!selected.IsAlive || ReadOnly(selected));
-        if (ImGui.Button("Child")) _state.Selected = Created(CreateChild(selected));
-        ImGui.SameLine();
-        if (ImGui.Button("Duplicate")) DuplicateSelected();
-        ImGui.SameLine();
-        if (ImGui.Button("Delete")) DeleteSelected();
+        if (Ui.IconButton(Icons.AddChild + "##child", "Create a child of the selected entity")) _state.Selected = Created(CreateChild(selected));
+        ImGui.SameLine(0, 0);
+        if (Ui.IconButton(Icons.Copy + "##duplicate", _duplicateTip)) DuplicateSelected();
+        ImGui.SameLine(0, 0);
+        if (Ui.IconButton(Icons.Delete + "##delete", _deleteTip)) DeleteSelected();
         ImGui.EndDisabled();
-        if (_state.Selection.Count > 1)
-        {
-            ImGui.SameLine();
-            Ui.Dim($"{_state.Selection.Count} selected");
-        }
+        if (_state.Selection.Count > 1) Ui.Dim($"{_state.Selection.Count} selected");
     }
 
     private readonly List<Entity> _scratch = [];
@@ -360,23 +363,23 @@ internal sealed class HierarchyPanel
     {
         if (!entity.IsAlive)
         {
-            ImGui.TextUnformatted(""); // deleted since the rows were built; they rebuild next frame
+            ImGui.Dummy(new Vector2(1, ImGui.GetFrameHeight())); // deleted since the rows were built; they rebuild next frame
             return;
         }
         if (indent > 0) ImGui.Indent(indent);
         var childCount = entity.ChildCount;
-        var flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.OpenOnDoubleClick | ImGuiTreeNodeFlags.SpanAvailWidth
-                    | ImGuiTreeNodeFlags.NoTreePushOnOpen;
+        var flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.OpenOnDoubleClick | ImGuiTreeNodeFlags.SpanFullWidth
+                    | ImGuiTreeNodeFlags.FramePadding | ImGuiTreeNodeFlags.NoTreePushOnOpen;
         if (childCount == 0) flags |= ImGuiTreeNodeFlags.Leaf;
-        if (_state.IsSelected(entity)) flags |= ImGuiTreeNodeFlags.Selected;
+        var selected = _state.IsSelected(entity);
+        if (selected) flags |= ImGuiTreeNodeFlags.Selected;
         var wasOpen = childCount > 0 && _open.Contains(entity);
         ImGui.SetNextItemOpen(wasOpen);
 
         ImGui.PushID(entity.Id);
         var label = _labels.Label(entity);
-        var dim = PushRowStyle(entity);
-        var open = ImGui.TreeNodeEx(label, flags);
-        if (dim) ImGui.PopStyleColor();
+        var textAt = ImGui.GetCursorScreenPos().X + ImGui.GetTreeNodeToLabelSpacing();
+        var open = ImGui.TreeNodeEx("##row", flags);
         if (childCount > 0 && open != wasOpen)
         {
             if (open) _open.Add(entity);
@@ -387,9 +390,7 @@ internal sealed class HierarchyPanel
         RowTooltipAndMenu(entity);
         if (scrollHere) ImGui.SetScrollHereY();
         DragAndDrop(entity, label);
-        DrawBadges(entity);
-        ImGui.SameLine();
-        Ui.Dim(_labels.Of(entity).Summary);
+        DrawRowContent(entity, label, textAt, selected);
         ImGui.PopID();
         if (indent > 0) ImGui.Unindent(indent);
     }
@@ -421,19 +422,16 @@ internal sealed class HierarchyPanel
                 var entity = _filtered[i];
                 if (!entity.IsAlive)
                 {
-                    ImGui.TextUnformatted("");
+                    ImGui.Dummy(new Vector2(1, ImGui.GetFrameHeight()));
                     continue;
                 }
                 var label = _labels.Label(entity);
                 ImGui.PushID(entity.Id);
-                var dim = PushRowStyle(entity);
-                if (ImGui.Selectable(label, _state.IsSelected(entity))) Click(entity, _filtered);
-                if (dim) ImGui.PopStyleColor();
+                var selected = _state.IsSelected(entity);
+                if (ImGui.Selectable("##row", selected, ImGuiSelectableFlags.None, new Vector2(0, ImGui.GetFrameHeight()))) Click(entity, _filtered);
                 RowTooltipAndMenu(entity);
                 DragAndDrop(entity, label);
-                DrawBadges(entity);
-                ImGui.SameLine();
-                Ui.Dim(_labels.Of(entity).Summary);
+                DrawRowContent(entity, label, ImGui.GetItemRectMin().X + UiScaling.Px(6f), selected);
                 ImGui.PopID();
             }
         }
@@ -509,21 +507,23 @@ internal sealed class HierarchyPanel
         if (commands.Count > 0) _undo.Execute(new CompositeCommand(commands));
     }
 
-    /// <summary>Greys runtime entities (not saved) and linked content (read-only). True if a colour was pushed.</summary>
-    private bool PushRowStyle(Entity entity)
-    {
-        if (!Authoring.IsLinkedContent(entity) && (!_authoring || entity.Has<Authored>())) return false;
-        ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
-        return true;
-    }
+    /// <summary>Whether the entity was created by code, so the scene file won't have it.</summary>
+    private bool IsRuntime(Entity entity) => _authoring && !entity.Has<Authored>() && !Authoring.IsLinkedContent(entity);
 
-    /// <summary>A link badge on linked instance roots.</summary>
-    private void DrawBadges(Entity entity)
+    /// <summary>
+    /// The row's icon, name and state over the widget just drawn: runtime entities (not saved) and linked content (read-only)
+    /// are greyed; linked instance roots and runtime entities have an icon at the right end, and a selected row a bar at the left.
+    /// </summary>
+    private void DrawRowContent(Entity entity, string label, float x, bool selected)
     {
-        if (!Authoring.IsLinkRoot(entity)) return;
-        ImGui.SameLine();
-        ImGui.TextColored(LinkColor, "[link]");
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(LinkTooltip(entity));
+        var theme = EditorTheme.Current;
+        var runtime = IsRuntime(entity);
+        var right = ImGui.GetItemRectMax().X;
+        if (Authoring.IsLinkRoot(entity)) right = Ui.IconAtRight(Icons.Link, selected ? theme.Text : theme.Muted);
+        else if (runtime) right = Ui.IconAtRight(Icons.Runtime, selected ? theme.Text : theme.Muted);
+        var dim = !selected && (runtime || Authoring.IsLinkedContent(entity));
+        Ui.IconText(_labels.Of(entity).Icon, label, x, right, selected ? theme.Text : theme.Muted, dim ? theme.Muted : theme.Text);
+        if (selected) Ui.MarkLeft();
     }
 
     private string LinkTooltip(Entity root) =>
@@ -531,14 +531,22 @@ internal sealed class HierarchyPanel
 
     private string? SourceOf(Entity root) => _assets != null ? Authoring.SourcePath(root, _assets) : null;
 
-    /// <summary>The row's tooltip (runtime and linked entities) and right-click menu.</summary>
+    /// <summary>The row's tooltip (its components; what a runtime or linked entity is) and right-click menu.</summary>
     private void RowTooltipAndMenu(Entity entity)
     {
-        if (ImGui.IsItemHovered() && !ImGui.IsMouseDragging(ImGuiMouseButton.Left))
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.ForTooltip) && !ImGui.IsMouseDragging(ImGuiMouseButton.Left))
         {
-            if (Authoring.IsLinkedContent(entity))
-                ImGui.SetTooltip($"Part of a linked instance of {SourceOf(Authoring.LinkRootOf(entity)) ?? "another scene"}: read-only.\nOpen the source scene to edit it.");
-            else if (_authoring && !entity.Has<Authored>()) ImGui.SetTooltip(RuntimeTip);
+            var summary = _labels.Of(entity).Summary;
+            ImGui.BeginTooltip();
+            ImGui.PushTextWrapPos(UiScaling.Px(360));
+            Ui.Bold(_labels.Label(entity));
+            Ui.Dim(summary.Length > 0 ? summary : "No components");
+            if (Authoring.IsLinkRoot(entity)) ImGui.TextUnformatted(LinkTooltip(entity));
+            else if (Authoring.IsLinkedContent(entity))
+                ImGui.TextUnformatted($"Part of a linked instance of {SourceOf(Authoring.LinkRootOf(entity)) ?? "another scene"}: read-only.\nOpen the source scene to edit it.");
+            else if (IsRuntime(entity)) ImGui.TextUnformatted(RuntimeTip);
+            ImGui.PopTextWrapPos();
+            ImGui.EndTooltip();
         }
         if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
         {

@@ -1,7 +1,7 @@
 namespace Yeti.Backend.Raylib;
 
 /// <summary>
-/// Which block-compressed formats the GL device can create (M21 CT1; docs/design/shipping-essentials.md 3.2), decided
+/// Which block-compressed formats the GL device can create (docs/design/shipping-essentials.md 3.2), decided
 /// once from the context's version and extension list:
 /// <list type="bullet">
 /// <item>BC4/BC5 (RGTC) are core since GL 3.0, so every GL 3.3 context has them.</item>
@@ -41,7 +41,7 @@ internal readonly record struct GlFormatSupport(bool Bc1, bool Rgtc, bool Bc7)
     /// <summary>Whether <paramref name="format"/> can be created: every uncompressed format, and the compressed ones decided above.</summary>
     public bool Supports(TextureFormat format) => format switch
     {
-        TextureFormat.None or TextureFormat.R8Uint => false, // R8Uint: the native device's shading-rate images (M23b B4)
+        TextureFormat.None or TextureFormat.R8Uint => false, // R8Uint: the native device's shading-rate images
         TextureFormat.Bc1 => Bc1,
         TextureFormat.Bc4 or TextureFormat.Bc5 => Rgtc,
         TextureFormat.Bc7 => Bc7,

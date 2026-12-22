@@ -6,7 +6,7 @@ using Yeti.Transforms;
 
 namespace Yeti.Tests.Terrains;
 
-/// <summary>M18 integration: <see cref="ScatterPlacement"/> places onto terrains, through the world's terrains or one terrain's data.</summary>
+/// <summary>Integration: <see cref="ScatterPlacement"/> places onto terrains, through the world's terrains or one terrain's data.</summary>
 public class ScatterOnTerrainTests
 {
     private static float HillHeight(int x, int z) => 10f + 4f * MathF.Sin(x * 0.2f) * MathF.Cos(z * 0.15f);

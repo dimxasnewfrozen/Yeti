@@ -1,24 +1,24 @@
 #version 330
 
-// Yeti foliage shader (vertex, M22 S7): lit.vert plus wind and interaction for foliage layers (FoliageLayer), on both
+// Yeti foliage shader (vertex): lit.vert plus wind and interaction for foliage layers (FoliageLayer), on both
 // backends. Each instance bends as a whole from its root (the instance origin): the displacement grows with the square
 // of the vertex's object-space height over the prototype's bend height, and the vertex sinks a little to keep the
 // length. Wind is a travelling wave along the wind direction plus gusts; interactors (FoliageInteractor) push the
 // instance away from them within their radius. FoliageWind.Offset is the same math in C#. Compiled a second time with
-// SHADOW_PASS defined for the shadow maps (with shadow.frag or shadow_cutout.frag), so shadows sway too. M24 A3: the v2
+// SHADOW_PASS defined for the shadow maps (with shadow.frag or shadow_cutout.frag), so shadows sway too. The v2
 // twins add the world wind's branch bend and leaf flutter (yeti_wind.glsl, FoliagePrototype.Wind).
 #ifndef SHADOW_PASS
-#define YETI_MOTION_OUTPUTS 1 // M22 S4 (with YETI_GBUFFER): the motion vector and reflection inputs of lit.frag
+#define YETI_MOTION_OUTPUTS 1 // with YETI_GBUFFER: the motion vector and reflection inputs of lit.frag
 #endif
 #include "yeti_vertex.glsl"
 #ifdef YETI_V2
-#include "yeti_wind.glsl" // M24 A3: branch bend and leaf flutter (FoliagePrototype.Wind) on top of the bend below
+#include "yeti_wind.glsl" // branch bend and leaf flutter (FoliagePrototype.Wind) on top of the bend below
 #endif
 
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;
 #if defined(YETI_V2) && defined(SHADOW_PASS)
-in vec4 vertexColor;      // M24 A3: the wind's vertex-colour weights
+in vec4 vertexColor;      // the wind's vertex-colour weights
 #endif
 #ifndef SHADOW_PASS
 in vec3 vertexNormal;
@@ -30,16 +30,16 @@ uniform int lodFade;      // 1 in LOD draws: the instance alpha is a crossfade c
 #endif
 #endif
 
-#ifndef YETI_V2 // M23b B5a: the v2 twins read these from their draw record (LitInterface2.Foliage)
+#ifndef YETI_V2 // the v2 twins read these from their draw record (LitInterface2.Foliage)
 uniform vec4 foliageWind;      // xy: the wind direction on XZ (unit), z: strength (m), w: time (s)
 uniform vec4 foliageWave;      // x: wave angular frequency (rad/s), y: wave number (rad/m), z: gust strength (m), w: gust angular frequency (rad/s)
 uniform vec4 foliageBend;      // x: wind response (1 / stiffness), y: bend height (object space, > 0), z: gust wave number (rad/m), w: largest bend (m)
 uniform int foliageInteractorCount;
 uniform vec4 foliageInteractors[32];       // xyz position, w radius
 uniform vec4 foliageInteractorStrength[8]; // the 32 strengths (m), four per vec4
-uniform vec4 foliageBlade;     // M24 A1: x blade width (m, 0 off), y fewest pixels (0 off), z pixels per meter at 1 m (< 0: orthographic, no depth), w root occlusion
+uniform vec4 foliageBlade;     // x blade width (m, 0 off), y fewest pixels (0 off), z pixels per meter at 1 m (< 0: orthographic, no depth), w root occlusion
 #if defined(YETI_GBUFFER) && !defined(SHADOW_PASS)
-uniform float foliageWindStep;             // M22 S4: seconds since last frame's wind (0: no history, camera motion only)
+uniform float foliageWindStep;             // seconds since last frame's wind (0: no history, camera motion only)
 #endif
 #endif
 
@@ -49,7 +49,7 @@ out vec4 fragColor;
 out vec3 fragNormal;
 out float fragFade;       // the crossfade code, or -1 for none
 out vec4 fragTangent;     // world tangent and the bitangent's sign; zero when the mesh has no tangents
-out float fragOcclusion;  // M24 A1: the plant's own occlusion (lit.frag reads it in the foliage programs, YETI_FOLIAGE)
+out float fragOcclusion;  // the plant's own occlusion (lit.frag reads it in the foliage programs, YETI_FOLIAGE)
 #endif
 out vec2 fragTexCoord;
 
@@ -92,7 +92,7 @@ void main()
 #endif
     mat4 model = yetiModelMatrix();
 #ifndef SHADOW_PASS
-    // M24 A1 (D-078): distance-aware blade width. Where a blade (FoliagePrototype.BladeWidth at the instance's scale) would
+    // Distance-aware blade width. Where a blade (FoliagePrototype.BladeWidth at the instance's scale) would
     // be thinner on screen than FoliageSettings.MinBladePixels, the instance widens across (object-space X and Z, at most
     // 8 times) and keeps only that fraction of its pixels (the dither crossfade below), so its coverage stays and thin
     // blades stop falling between pixels. Off (y = 0) unless the camera has motion vectors to average the dither.
@@ -128,7 +128,7 @@ void main()
 #endif
     }
 #ifdef YETI_V2
-    // M24 A3 (D-078): the prototype's branch bend and leaf flutter in the world wind (its trunk is the bend above).
+    // The prototype's branch bend and leaf flutter in the world wind (its trunk is the bend above).
     if (yetiWindOn())
     {
         vec3 root = model[3].xyz;
@@ -169,7 +169,7 @@ void main()
     fragTexCoord = vertexTexCoord;
     gl_Position = instancing != 0 ? matProjection * (matView * world) : mvp * vec4(position, 1.0);
 #ifdef YETI_V2
-    // M23b B5a: v1's 0..1 depth fix-up (yetiClipPosition's), so the twin stores exactly what the v1 program stores.
+    // v1's 0..1 depth fix-up (yetiClipPosition's), so the twin stores exactly what the v1 program stores.
     gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
 #endif
 }

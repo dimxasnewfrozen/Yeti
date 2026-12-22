@@ -5,15 +5,15 @@
   <ItemGroup>
     <ProjectReference Include="../Sandbox3D.Shared/Sandbox3D.Shared.csproj" />
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
-    <!-- M20 (D-074): the SDL3 backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
+    <!-- The SDL3 backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
     <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
-    <!-- M23 (D-077): the native Vulkan backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
+    <!-- The native Vulkan backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
     <ProjectReference Include="../../src/Yeti.Backend.Vulkan/Yeti.Backend.Vulkan.csproj" />
-    <!-- M18 phase C: the ai-demo flag's guards (behaviour tree, perception, MoveTo on their NavAgents). -->
+    <!-- The ai-demo flag's guards (behaviour tree, perception, MoveTo on their NavAgents). -->
     <ProjectReference Include="../../src/Yeti.AI/Yeti.AI.csproj" />
     <ProjectReference Include="../../src/Yeti.AI.Navigation/Yeti.AI.Navigation.csproj" />
     <ProjectReference Include="../../src/Yeti.AI.Editor/Yeti.AI.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
-    <!-- M18 phase C: dialogue (the runtime comes with the client helpers); the Dialogue panel in Debug, with the editor. -->
+    <!-- Dialogue (the runtime comes with the client helpers); the Dialogue panel in Debug, with the editor. -->
     <ProjectReference Include="../../src/Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
     <ProjectReference Include="../../src/Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
     <!-- The editor/debug overlay is only referenced in Debug builds. -->
@@ -24,21 +24,21 @@
   <ItemGroup>
     <!-- The animated robot (CC0, see assets/LICENSE.txt). -->
     <None Include="assets/robot.glb;assets/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
-    <!-- M11: the toon surface shader used by CustomRendering.cs. -->
+    <!-- The toon surface shader used by CustomRendering.cs. -->
     <None Include="assets/toon.frag" CopyToOutputDirectory="PreserveNewest" />
-    <!-- M16: the robot's footstep events (an AnimationEventTable) and the minimap's render-target asset. -->
+    <!-- The robot's footstep events (an AnimationEventTable) and the minimap's render-target asset. -->
     <None Include="assets/robot.anim.data.json;assets/minimap.rendertarget.data.json" CopyToOutputDirectory="PreserveNewest" />
-    <!-- M17: the hero's and walkers' animation graph. -->
+    <!-- The hero's and walkers' animation graph. -->
     <None Include="assets/robot.animgraph.data.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="assets/grass.frag;assets/grass.vert" CopyToOutputDirectory="PreserveNewest" />
     <None Include="assets/bob.frag;assets/bob.vert" CopyToOutputDirectory="PreserveNewest" />
-    <!-- M18: the terrain layers (generated noise textures, CC0). -->
+    <!-- The terrain layers (generated noise textures, CC0). -->
     <None Include="assets/terrain_*.png" CopyToOutputDirectory="PreserveNewest" />
-    <!-- M18: the day cycle the sky flag shows. -->
+    <!-- The day cycle the sky flag shows. -->
     <None Include="assets/daycycle.data.json" CopyToOutputDirectory="PreserveNewest" />
-    <!-- M18 phase C: the guards' behaviour tree (the editor lays it out on first open). -->
+    <!-- The guards' behaviour tree (the editor lays it out on first open). -->
     <None Include="assets/guard.bt.data.json" CopyToOutputDirectory="PreserveNewest" />
-    <!-- M18 phase C: the dialogue demo's conversation. -->
+    <!-- The dialogue demo's conversation. -->
     <None Include="assets/robot.dialogue.data.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

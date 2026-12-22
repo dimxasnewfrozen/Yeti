@@ -35,7 +35,7 @@ public sealed class SupervisionTests : IDisposable
     /// <summary>Starts a stand-in game through the tracker; returns it and the pid of its own child.</summary>
     private (Process Game, int Child) StartGame(ProcessTracker tracker, string name, OutputLog log)
     {
-        var p = tracker.Start(name, _dir.Path, Repo.Sleeper, "120", "spawn");
+        var p = tracker.Start(null, name, _dir.Path, Repo.Sleeper, "120", "spawn");
         Assert.NotNull(p);
         _pids.Add(p.Id);
         var child = 0;

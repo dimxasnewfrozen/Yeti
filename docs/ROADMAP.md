@@ -449,7 +449,7 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 6. [x] **B6:** Showcase: each feature toggles live and shows its GPU time. `GpuPassTimings` and `FrameTimeProbe`'s GPU-time mode (D9); the panel shows each feature's GPU time beside its toggle (both numbers against a fallback; "in camera pass" where the cost can't be timed by pass) and the GPU frame; meshlets now switch live (`MeshletRendering.BuildWhileOff`), and a GPU/CPU particles toggle. The design row's pitch-deck update is skipped: no deck exists in the repo. Details in D-077's B6 addendum.
 7. [ ] **B7:** docs, review, then a PR merged on green CI. Human check on the RTX 4060. **Before the PR:** the Forest woods with GI look too dark and muddy (the robot loses its form; `yeti-goldens/m23b-b3b-gi/forest-woods-*`). Check the probes' sky term and how much the solid trees block before the human look. **Done (B7a, D-077 addendum):** the darkening is physically right (the probes match the IBL in the open within 3 % and a brute-force reference under the trees; the alpha-tested canopy blocks the sky); fixed a leak from probes under the terrain and the sky blurred twice, and added `SpecularOcclusion` against the grey sheen, so the woods get darker, not lighter (`yeti-goldens/m23b-b7a-gi`); white terrain in the ray-tracing scene is a follow-up.
 
-## M24: Foliage, characters and a playable forest hunt (in progress, branch `m24-wildwood`; D-078)
+## M24: Foliage, characters and a playable forest hunt ✅ (D-078; PR #14, merged 2026-12-22; its macOS CI job never got a runner)
 Close the technical gap to an AAA forest shot (the human's reference: a sunlit forest with ferns, light shafts and a hunter with a bow), then prove it with a short playable demo. Most of the look is content and art direction; these are the engine pieces that are actually missing. Native Vulkan first; each falls back quietly elsewhere (D-077).
 - [x] **Foliage shading (c73188c):** leaf and grass translucency (sun through thin leaves, two-sided lighting with a thickness term); alpha-to-coverage and distance-aware blade width so cut-out foliage stops shimmering; specular occlusion on foliage.
 - [x] **Wind (0dc8a0d, native only):** hierarchical wind (trunk sway, branch bend, leaf flutter) from vertex colours or baked pivots, with gusts; the grass keeps its interaction.
@@ -461,23 +461,54 @@ Close the technical gap to an AAA forest shot (the human's reference: a sunlit f
 - [ ] **A panorama sky ignores the time of day,** so Wildwood at night keeps a bright sky unless the look overrides it.
 - [x] Docs, goldens for the demo's fixed shots, a review, and a PR merged on green CI with the human's look.
 
-## After M24: Forest, built the way a studio would (queued 2026-12-21, the human; moved after M24, whose demo is built the same way)
-Rework the Forest sample so it models a real team's workflow on Yeti. Engineers write systems and components with tunable fields; designers build the level and tune the game in the editor. Code finds things by what they are (components), never by coordinates. Sample only, no engine features (editor friction is recorded as feedback).
-- [ ] Positions (hut, campfire, NPC, gear, player spawn) placed in `forest.scene.json`; code finds them through components (`PlayerSpawn`, `QuestGiver`, `QuestItem`).
-- [ ] Patrol routes as waypoint entities in the level, referenced by the enemy's `Patrol` component, replacing `ForestLayout.PatrolRoutes`.
-- [ ] Player and combat tuning (run/walk speed, jump, punch timing, respawn, damage, scales) as prefab component fields edited in the Inspector, or a small data asset.
-- [ ] Quest definition (flags, item ids, reward) as a data asset.
-- [ ] Lighting, fog, shadows, sky, camera and post in the scene (scene settings and a camera entity) instead of `Visuals.cs` / `CameraControl.cs`.
-- [ ] Dirt paths and the clearing painted on the terrain. The terrain/forest generators become a "regenerate" tool that bakes into assets, not game code.
-- [ ] Smoke flow drives the game by components, not coordinates.
-- [ ] README: "how a team works on this" (engineer vs designer roles, the edit, play, tweak, commit loop).
+## Editor restyle: Graphite (in progress, branch `editor-graphite`; D-079)
+- [x] One theme, Inter, a regrouped toolbar, icons in the hierarchy, a sectioned inspector, asset tiles (0b07e97).
+- [ ] The human tries it. Known rough edges: letter spacing at 100 %, labels and help text that overflow in the animation graph.
+- [ ] Asset thumbnails.
+- [ ] Decide on an Avalonia spike after using it (not approved as a dependency).
+
+## M25: Build it in the editor (approved by the human, 2026-12-22; D-080)
+A developer should be able to build most of a game by configuring it in the editor, with little code and no hard maths, and override any part in code. Starts after the docs and code passes. Evidence: Forest writes about 200 lines for player movement and 170 for its camera.
+- [ ] **1. Settings that stick:** lighting, wind, post effects and quality saved with the scene (today the Lighting panel's edits are lost on restart). Ranges, units and tooltips on component and script fields (today three fields have a range, hard-coded in `FieldEditor.DegreeFields`). Edit several selected objects at once.
+- [ ] **2. Reusable pieces:** material assets shared by many objects; per-instance overrides on linked prefabs, with revert and apply to the prefab.
+- [ ] **3a. Packages panel (the human, 2026-12-22):** add, set up and remove Yeti's optional packages from the editor (physics, navigation, AI, dialogue, networking, Tiled, `Yeti.Gameplay`). Adding one references it in the right projects, registers its plugin and reloads; its settings are a form saved with the project. Today that takes a `YetiReference` line and an `AddPlugin` call. A game that adds plugins in code keeps working, and code wins over the panel.
+- [ ] **3b. Ready-made behaviours,** in a new optional package, `Yeti.Gameplay` (rule 10: Core stays neutral): player mover, follow camera, health and damage, pickups, doors, spawners, patrol and chase. An input panel for actions and bindings, saved as an asset.
+- [ ] **4. Event lists:** "when this happens, do that" on an object (triggers, UI, health, pickups), picked from menus; scripts can add their own events and actions. No node-graph visual scripting.
+- [ ] **5. Paths and curves** drawn in the viewport and the inspector: patrol routes, doors and platforms, fades.
+- [ ] **6. The proof: Forest, rebuilt mostly without code (the human, 2026-12-22).** The Forest sample becomes the demo project for this milestone instead of a new sample. Its level, player, camera, enemies, combat, pickups, quest, dialogue, menus, HUD, day cycle, look and saves are configured in the editor with the tools above. Code stays only where a real game would want it, each piece small and explained. Whatever else forces code is the next gap to close.
+  - Its art made in code (trees, rocks, hut) becomes asset files; the level generator goes.
+  - Its existing 13-step playthrough (`--smoke-flow`) must still pass, finding things by component instead of by coordinates.
+  - The headless server and co-op keep working.
+  - Record its lines of game code before and after (today about 3,700 with tests' tools).
+- [ ] **7. The guide: "Build Forest, step by step" (the human, 2026-12-22):** from the empty `yeti-3d` template to the finished game, in chapters that each end with something playable, with pictures and a downloadable starting point per chapter. It ends with "now override it in code": change a value from a script, replace the jump, and swap a behaviour for your own.
+
+## M26: Vulkan only (the human's idea, 2026-12-22; after M25)
+One renderer instead of three, for less code and simpler checks. Until then, M25 builds rendering features for native Vulkan and does no extra work for the other backends.
+- [ ] **1. Sound on SDL3:** raylib is the only thing that plays sound today (`RaylibAudio`). Replace it first: mixing, 3D sound, reverb and send buses, streaming, and the current file formats. A decoder library needs the human's approval (rule 8).
+- [ ] **2. Remove raylib:** the backend, its importers and tests, the OpenGL paths in the client, and GLSL 330 user shaders with their translator. `yeti-import` uses it too.
+- [ ] **3. Remove SDL3's drawing (to confirm with the human):** SDL3 stays for windows, input and sound. This ends experimental macOS support and PCs below native Vulkan's baseline, so a game needs a clear message when Vulkan 1.3 is missing. MoltenVK might bring macOS back later; untested.
+- [ ] **Leftovers the code pass found (2026-12-22), to remove here:** the old single-shadow-map uniforms, C# copies of shader maths that only their own tests use, and render-graph features nothing uses (transient `CreateBuffer`, `DepthReadOnly`, `IndependentDispatches`).
+- [ ] **4. Simplify what the fallbacks needed:** portable tiers, second shader seeds, per-backend goldens and CI jobs, and the backend guides.
+
+## M27: Ready to ship (queued by the human, 2026-12-22)
+- [ ] **Game icon** for the executable and window, set in the project settings.
+- [ ] **Licence notices:** publishing collects the licence text of every library and asset pack the game uses. Box2D.NET, DotRecast and ImGui.NET name no licence in their packages: confirm each at its source. (Yeti itself is MIT, the human, 2026-12-22; `LICENSE` is in the repository.)
+- [ ] **Steam moves out of the engine (the human, 2026-12-22):** `Yeti.Steam` and its publish step (`YetiSteamSdk` in Yeti.Build) become a separate add-on that a developer installs. It is the first package built only on the public extension points, so it proves them. The engine keeps the store-neutral parts: `IAchievements`, `IRichPresence` and `ISaveStorage`. Testing against the real client and the SteamPipe upload script belong to the add-on. Until it moves, `Yeti.Steam` stays as it is, with no new work and no place in the editor.
+- [ ] **Publish hooks for add-ons:** a package can add files and steps to a publish, which the Steam add-on needs.
+- [ ] **Controller button pictures** that follow the player's device, and a pass at Steam Deck size (a human check on a real Deck).
+- [ ] **Third-party packages in the Packages panel:** search NuGet for packages that declare Yeti support, showing author, licence, version and compatibility. Installing one runs its code, so it needs explicit consent. Also: publish Yeti's own packages, which this depends on.
+- [ ] **Guide:** "Ship your game" (store-neutral). The Steam steps go in the add-on's own docs.
+- Not planned: lobbies and Workshop, until a game needs them.
 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
 
 ## M24 follow-ups
-- [ ] **glTF interpolation is kept per bone, not per channel:** a bone with a LINEAR rotation and a STEP scale plays its rotation as STEP.
-- [ ] **`Renderer3D`'s draw sorts box their struct comparers** (`Span.Sort`), a small allocation per frame.
+- [ ] **Steam stats are lost when a send fails:** `SteamStats.Flush` clears its pending changes even when `StoreStats()` returns false. Fix before Steam moves out.
+- [ ] **JPG, TGA and HDR images:** the texture loader, asset browser and placement accept files Yeti can't decode. Add JPG support in M25 (most free textures use it) and refuse the rest clearly.
+- [ ] **A flaky allocation test:** `Raising_events_allocates_nothing_with_or_without_scripts` (Physics2D) failed once with 1,120 bytes.
+- [x] **glTF interpolation is kept per bone, not per channel:** a bone with a LINEAR rotation and a STEP scale plays its rotation as STEP.
+- [x] **`Renderer3D`'s draw sorts box their struct comparers** (`Span.Sort`), a small allocation per frame.
 
 ## M23b follow-ups
 - [ ] **Rare crash on exit (NVIDIA):** about 2 in 80 sample runs on 2026-12-22 ended with an access violation in `nvoglv64.dll_unloaded` (NVIDIA's GL/Vulkan driver), after the frame and screenshot were done. Both crashes were in Sandbox3D, at the same offset. A driver thread outlives the driver DLL.
@@ -497,4 +528,5 @@ Rework the Forest sample so it models a real team's workflow on Yeti. Engineers 
 - [x] **Showcase `--record DIR`:** saves the tour as a frame sequence for the pitch video.
 
 ## Later
+- [ ] **A download instead of a clone (on the back burner, the human, 2026-12-22):** versioned zips of YetiEditor for Windows and Linux on GitHub Releases, with the engine packages inside, samples separate, and an update notice in the hub. For now, people clone the repository and run it.
 - [ ] **Character shading (parked by the human, 2026-12-22):** hair, skin scattering, eyes and cloth, until there is a realistic character to use it on. The unfinished work is on the local branch `parked/character-shading`, based on f075f5f.

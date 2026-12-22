@@ -5,7 +5,7 @@ optional (add the plugin or don't), works on headless servers, and does nothing 
 
 ## What ships, and Valve's licence
 
-Steamworks is proprietary, so Yeti makes a narrow exception to its open-source rule (D-075):
+Steamworks is proprietary, so Yeti makes a narrow exception to its open-source rule:
 
 - **Yeti ships no Valve file.** Valve's library (`steam_api64.dll` on Windows, `libsteam_api.so` on Linux,
   `libsteam_api.dylib` on macOS) is never in Yeti's repository, its NuGet packages or its CI artifacts.
@@ -104,7 +104,7 @@ steam.JoinRequested += (friend, connect) => JoinLobby(connect);
 steam.ShutdownRequested += () => SaveAndQuit();
 ```
 
-Steam's callbacks are pumped once per frame, in `First`. The overlay draws itself; on the SDL3 backend it needs Steam
+Steam's callbacks are pumped once per frame, in `First`. The overlay draws itself; on native Vulkan and SDL3 it needs Steam
 to launch the game (Steam's Vulkan layer).
 
 ## Cloud saves
@@ -140,6 +140,9 @@ cd samples/Platformer.Client && dotnet run -- --steam
 With the Steam client running, `--steam` adds `SteamPlugin` for app 480 (Spacewar). The sample's gameplay always calls
 `IAchievements` and `IRichPresence`: reaching a goal unlocks `ACH_WIN_ONE_GAME`, and starting a level sets the
 `status` rich presence. Without `--steam` those calls go to the no-op defaults. Its `steam_appid.txt` (480) lets a run
-outside Steam initialize; a publish leaves it out. This end-to-end check against the real client is a human check.
+outside Steam initialize; a publish leaves it out.
 
+## See also
+
+- [Publishing](../PUBLISHING.md#steam-builds) and [Settings and rebinding](settings-and-rebinding.md).
 - API: [SteamPlugin](xref:Yeti.Steam.SteamPlugin), [SteamConfig](xref:Yeti.Steam.SteamConfig), [Steam](xref:Yeti.Steam.Steam), [SteamOverlay](xref:Yeti.Steam.SteamOverlay), [SteamStats](xref:Yeti.Steam.SteamStats), [SteamCloudStorage](xref:Yeti.Steam.SteamCloudStorage), [IAchievements](xref:Yeti.Platform.IAchievements), [IRichPresence](xref:Yeti.Platform.IRichPresence).
