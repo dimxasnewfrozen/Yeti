@@ -25,7 +25,7 @@ Yeti is not a Unity clone. It takes what Unity, Unreal, Godot and Stride do well
   - **Heavy engine:** small, opt-in packages.
   - **Complex packaging:** one-command publish.
   - **Gameplay tests that need the editor:** headless test helpers.
-- **Out of scope:** visual scripting, open-world streaming, a marketplace, an animation graph editor.
+- **Out of scope:** visual scripting, a marketplace.
 - **Always:** mechanism, not policy (AGENTS.md rule 10). The SDK boundary holds (rule 2), and servers stay headless (rule 1).
 
 ## Packages
@@ -53,8 +53,24 @@ Yeti.Core        ECS facade (World, Entity, queries, systems), App, phases, Syst
   │                    snapshot replication, interpolation (LiteNetLib)  (client + server)
   ├── Yeti.Physics3D   3D physics on BepuPhysics v2                    (client + server)
   ├── Yeti.Navigation  navmeshes, 2D grid A*, steering agents (DotRecast) (client + server)
-  └── Yeti.Navigation.Physics3D   bridge: bake navmeshes from Physics3D colliders
-                                  (references Navigation + Physics3D; client + server)
+  ├── Yeti.Navigation.Physics3D   bridge: bake navmeshes from Physics3D colliders
+  │                               (references Navigation + Physics3D; client + server)
+  ├── Yeti.AI          behaviour trees, utility brains, perception       (client + server)
+  │     ├── Yeti.AI.Navigation    bridge: MoveTo drives NavAgents
+  │     └── Yeti.AI.Editor        the Behaviour Tree panel               (Debug builds only)
+  ├── Yeti.Dialogue    branching conversations as data assets            (client + server)
+  │     ├── Yeti.Dialogue.Client  the dialogue box and speech bubbles
+  │     └── Yeti.Dialogue.Editor  the Dialogue panel                     (Debug builds only)
+  ├── Yeti.Steam       achievements, stats, cloud saves (Valve's library comes from the game developer)
+  └── Yeti.Testing     TestApp: headless gameplay tests with simulated time and input
+
+Build time only, never in a published game:
+  Yeti.Build           the YetiPublish target, asset packs, server Dockerfiles
+  Yeti.Import          textures to KTX2, meshlets; Yeti.Import.Fbx: FBX to GLB (a game may opt into it at
+                       run time); Yeti.Import.Tool: the yeti-import program a publish runs
+
+Apps, not packaged:
+  Yeti.EditorApp       YetiEditor: the project hub and the standalone editor
 ```
 
 **Rules:**
@@ -78,9 +94,9 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | Logging | Microsoft.Extensions.Logging | MIT | Core |
 | Serialization | System.Text.Json | MIT | Core (scenes, D-022) |
 | Window, GL context, input, audio, image/font/model decoding | [Raylib-cs](https://github.com/ChrisDill/Raylib-cs) | zlib | Backend.Raylib (the OpenGL client backend, D-073; on request since M23b, and its audio and decoders serve SDL3 and Vulkan) |
-| Window, input, GPU (Vulkan) | [SDL3](https://github.com/libsdl-org/SDL) + C# bindings (approved 2026-12-19; exact package pinned in the M20 spike) | zlib / MIT | Backend.Sdl3 (M20, D-074) |
+| Window, input, GPU (Vulkan, Metal) | [SDL3](https://github.com/libsdl-org/SDL) through SDL3-CS (approved 2026-12-19) | zlib / MIT | Backend.Sdl3 (M20, D-074); its window and input serve Backend.Vulkan too |
 | GLSL to SPIR-V | [glslang](https://github.com/KhronosGroup/glslang) (approved 2026-12-19) | BSD-3 | Backend.Sdl3 build and runtime shader compile (M20) |
-| SPIR-V reflection (later MSL) | [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) (approved 2026-12-19) | Apache-2.0 | Backend.Sdl3 (M20) |
+| SPIR-V reflection, and MSL for macOS | [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) (approved 2026-12-19) | Apache-2.0 | Backend.Sdl3 (M20) |
 | glTF import | [SharpGLTF](https://github.com/vpenades/SharpGLTF) (approved 2026-12-19) | MIT | Backend.Sdl3 importers (M20) |
 | Vulkan binding | [Vortice.Vulkan](https://github.com/amerkoleci/Vortice.Vulkan) 3.4.0 (approved 2026-12-20; managed only, the loader comes with the GPU driver) | MIT | Backend.Vulkan, the native Vulkan backend (M23, D-077) |
 | Meshlet building (build time only) | [meshoptimizer](https://github.com/zeux/meshoptimizer) v1.3, vendored in `native/meshoptimizer` and built by Yeti's CI behind its own `yeti_meshopt` C wrapper (approved 2026-12-21) | MIT | Import (M23, D-077 A7); never in a published game |
@@ -139,13 +155,13 @@ Render():    Render → RenderUI                       (only rendering runners c
 
 ## Feature designs
 
-Each section says which milestone built it; anything not marked built is still planned.
+Each section says which milestone built it. Plans are in [ROADMAP.md](ROADMAP.md).
 
 ### Transforms and hierarchy (built in M1, `Yeti.Transforms`)
 - **Components:**
   - `Transform2D`: position, rotation (radians, about +Z), scale. **y-down**, matching raylib's Camera2D.
   - `Transform3D`: position, quaternion rotation, scale.
-  - These are Yeti's own types and don't reuse Friflo's `Position`/`Rotation`/`Scale3` (D-007). Draw order (z) will belong to render components in M2, not to the transform.
+  - These are Yeti's own types and don't reuse Friflo's `Position`/`Rotation`/`Scale3` (D-007). Draw order belongs to render components (`DrawOrder`), not to the transform.
 - **Matrices:** `TransformPlugin` (built in) adds `WorldMatrix` and `RenderMatrix` to every transformed entity automatically, and removes them when the transform goes away.
   - **Propagation** runs first in `PostUpdate` and follows Friflo's parent/child tree: `world = local × parentWorld`.
   - An entity without a transform passes its parent's matrices through.
@@ -169,7 +185,7 @@ Each section says which milestone built it; anything not marked built is still p
 - **Actions:** `InputActions` defines named Button/Axis/Vector2 actions with bindings to keys, mouse buttons, pad buttons, axes and sticks (any pad or a specific one), with deadzones. They are evaluated in `PreUpdate`.
 - **Fixed-step edges:** `WasPressedFixed`/`WasReleasedFixed` hold an edge until the next fixed step consumes it, so a fixed system never misses a press or sees it twice. Edges that happen while paused are dropped, except on a `StepOnce` frame (D-010).
 - **UI capture:** UI sets `InputDevices.MouseCapturedByUI`/`KeyboardCapturedByUI`, and actions then ignore that device. The ImGui overlay sets them from `WantCaptureMouse`/`WantCaptureKeyboard`.
-- **Servers:** nothing writes the devices, so every action stays neutral. Networked input (commands per player and tick) comes with `Yeti.Net`.
+- **Servers:** nothing writes the devices, so every action stays neutral. Networked input (commands per player and tick) is `Yeti.Net`'s.
 
 ### Rendering (client)
 (2D built in M2, `Yeti.Graphics`)
@@ -192,7 +208,7 @@ Each section says which milestone built it; anything not marked built is still p
     - `Shaders.LoadSurface` loads a fragment shader (with an optional `.vert`) for `Material.Shader` or `ModelRenderer.Shader`, with 4 `MaterialUniforms` slots.
     - `Lighting.Shader` replaces the default.
     - The `Lighting` docs list the uniforms and attributes the engine provides.
-    - **Shader interface v2 for user shaders (M23b B5c, D-077 Q5):** a file with `#version 460` declares its parameters with `YETI_UNIFORM`/`YETI_UNIFORM_ARRAY`/`YETI_TEXTURE` and writes clip positions through `yetiClip`; it compiles natively on the full tier and as GLSL 330 on SDL3 and raylib. GLSL 330 user shaders are deprecated (a warning once per file; removed no earlier than M24) and rewritten into the same form on the full tier. `docs/guides/shader-migration.md` is the guide.
+    - **Shader interface v2 for user shaders (M23b B5c, D-077 Q5):** a file with `#version 460` declares its parameters with `YETI_UNIFORM`/`YETI_UNIFORM_ARRAY`/`YETI_TEXTURE` and writes clip positions through `yetiClip`; it compiles natively on the full tier and as GLSL 330 on SDL3 and raylib. GLSL 330 user shaders are deprecated (a warning once per file) and rewritten into the same form on the full tier. `docs/guides/shader-migration.md` is the guide.
   - Frustum culling uses exact bounding spheres. Opaque items are sorted by batch; transparent ones (albedo alpha below 255) back to front.
   - `Draw` has 3D debug commands (lines, boxes, spheres, grid, rays), replayed per 3D camera.
   - `Cameras.ScreenRay` and `WorldToScreen` use the renderer's own matrices.
@@ -204,12 +220,13 @@ Each section says which milestone built it; anything not marked built is still p
   - Off-screen rendering flips Y, so target textures draw upright everywhere.
 - **Post-processing (M9, D-030):** a `PostProcess` component on a camera has these parts:
   - `Bloom`: threshold, intensity, radius, knee
-  - `ToneMapping`: None, Reinhard or ACES, plus exposure
+  - `ToneMapping`: None, Reinhard, ACES, fitted ACES or AgX, plus exposure
   - `ColorGrading`: contrast, saturation, brightness, tint, vignette
-  - `Effects`: an ordered list of user `PostEffect`s, which are GLSL 330 fragment shaders loaded as `Shader` assets, with typed uniforms
+  - `Effects`: an ordered list of user `PostEffect`s, which are fragment shaders loaded as `Shader` assets, with typed uniforms
 
-  The camera renders into a pooled RGBA16F buffer; with nothing enabled, this costs nothing. M22 adds `AmbientOcclusion` (GTAO, or the older SSAO), `AutoExposure`, `DepthOfField`, `TemporalAntiAliasing` and `ScreenSpaceReflections` (SDL3), the `AcesFitted` and `AgX` tone mappers and energy-conserving bloom with lens dirt; PBR 3D cameras run the stack in linear light.
-- **Advanced visuals (M22, D-076; design in `docs/design/advanced-visuals.md`):** split by what each feature needs. Fragment-only work runs on both backends: PBR materials (glTF factors and maps, generated tangents), image-based lighting from the sky (octahedral maps in one RGBA16F atlas on unit 12), box `ReflectionProbe`s baked on demand, GTAO, auto-exposure (a compute histogram on SDL3), the filmic tone maps, bloom and depth of field. Features that need compute, storage buffers or indirect draws run on SDL3 only and fall back quietly elsewhere (one warning when forced on): clustered lighting (a 16×9×24 grid built in compute, light lists in storage buffers 13–15), TAA and SSR (motion vectors and a small G-buffer only while a camera uses them; motion data on units 9–10, reflections on 11), volumetric fog (a froxel volume, read through storage buffer and texture 12), GPU particles (`ParticleSimulation`) and GPU foliage (`FoliageLayer`, ring placement with frustum and Hi-Z culling, drawn indirect). Every feature has a `QualityTier` flag; the defaults turn the SDL3 ones on from High. Cost on SDL3, which has no GPU timestamps, is measured with the A/B `FrameTimeProbe` ("frame time delta"). The `samples/Wildwood` sample shows most of it.
+  The camera renders into a pooled RGBA16F buffer; with nothing enabled, this costs nothing. M22 adds `AmbientOcclusion` (GTAO, or the older SSAO), `AutoExposure`, `DepthOfField`, `TemporalAntiAliasing` and `ScreenSpaceReflections` (native Vulkan and SDL3), the `AcesFitted` and `AgX` tone mappers and energy-conserving bloom with lens dirt; PBR 3D cameras run the stack in linear light.
+- **Advanced visuals (M22, D-076; design in `docs/design/advanced-visuals.md`):** split by what each feature needs. Fragment-only work runs on every backend: PBR materials (glTF factors and maps, generated tangents), image-based lighting from the sky (octahedral maps in one RGBA16F atlas on unit 12), box `ReflectionProbe`s baked on demand, GTAO, auto-exposure (a compute histogram on native Vulkan and SDL3), the filmic tone maps, bloom and depth of field. Features that need compute, storage buffers or indirect draws run on native Vulkan and SDL3 and fall back quietly on raylib (one warning when forced on): clustered lighting (a 16×9×24 grid built in compute, light lists in storage buffers 13–15), TAA and SSR (motion vectors and a small G-buffer only while a camera uses them; motion data on units 9–10, reflections on 11), volumetric fog (a froxel volume, read through storage buffer and texture 12), GPU particles (`ParticleSimulation`) and GPU foliage (`FoliageLayer`, ring placement with frustum and Hi-Z culling, drawn indirect). Every feature has a `QualityTier` flag; the defaults turn the compute ones on from High (TAA from Medium). `GpuPassTimings` reports each pass's GPU time on native Vulkan; the A/B `FrameTimeProbe` works on every backend (a frame time delta where there are no GPU timestamps, as on SDL3). The `samples/Wildwood` sample shows most of it.
+- **Native Vulkan only (M23b, M24; D-077, D-078):** ray-traced shadows, occlusion, reflections and probe-based global illumination (`RayTracing`, off by default), variable-rate shading (`VariableRateShading`, off), meshlets with two-pass Hi-Z occlusion (`MeshletRendering`, off), screen-space contact shadows (`Lighting.ContactShadows`, off), hierarchical wind on meshes, models and foliage (`Wind`, `WindResponse`), anti-aliased cut-out edges and blade widening, and PNG, terrain and model texture streaming (`TextureStreaming`, off; KTX2 streams on every backend). Translucent foliage and temporal upscaling (`TemporalAntiAliasing.RenderScale`) also run on SDL3.
 - **Shadows (M9, D-030):**
   - Set `DirectionalLight.CastShadows` on one light to make it cast.
   - `Lighting.Shadows` holds distance, resolution, strength, biases and PCF softness. Scenes can override distance and strength through `SceneSettings`.
@@ -223,7 +240,7 @@ Each section says which milestone built it; anything not marked built is still p
   - 2D particles sort by `DrawOrder`. 3D particles are billboards drawn after opaque geometry, unlit by default (`Lit` and `Fog` since M16).
   - Simulation runs client-only in PostUpdate (Late), from pooled arrays per entity.
   - Particles can be `Lit` and `Fog` (M16, D-055).
-  - 3D billboard emitters can simulate in compute on SDL3 (M22, `ParticleEmitter.Simulation`): a shared GPU pool, curl-noise turbulence, depth-buffer collision, bitonic sorting for alpha, indirect draws, estimated counts (no readback).
+  - 3D billboard emitters can simulate in compute on native Vulkan and SDL3 (M22, `ParticleEmitter.Simulation`): a shared GPU pool, curl-noise turbulence, depth-buffer collision, bitonic sorting for alpha, indirect draws, estimated counts (no readback).
 - **Skeletal animation (M9, D-031):**
   - `Models.LoadAnimations` loads a glTF/GLB file's clips as a `ModelAnimations` asset.
   - An `Animator` component next to a `ModelRenderer` plays a clip by name, with speed, looping and crossfade.
@@ -346,8 +363,7 @@ Each section says which milestone built it; anything not marked built is still p
 - **Unknown names** are skipped, so a server can load a client's scene.
 - **Lifetime:** a loaded scene holds its assets. Keep it loaded while its instances live. Spawned instances don't track their scene.
 - **Collections and converters (M11):** components can hold arrays and `List<T>` of supported types, deep-copied per spawn. `SceneValueConverters` handle other types. `Scenes.Save`/`Load` also take a `Stream`.
-- **Not yet supported:** saving clips by name (so `SpriteAnimator` can be saved). Two scenes that refer to each other keep each other loaded.
-
+- **Limit:** two scenes that refer to each other keep each other loaded.
 - **Authored entities (M12, D-044):** `Authored{Id}` marks entities placed in the editor. Editor saves keep only those, with stable ids; code-created entities are skipped.
 - **Linked scenes (M12, D-043/D-044):** `SpawnOptions.Linked` places a scene as a `SceneLink` root.
   - Saving writes a reference to the source scene.
@@ -379,17 +395,17 @@ Each section says which milestone built it; anything not marked built is still p
   - **CPU importers** (`IAssetImporters`): images, fonts (and the built-in font), glTF/OBJ models, animations, primitive meshes. The client uploads what they return.
   - **Above the device**, in `Yeti.Client`: `Batch2D`/`TextRenderer` (raylib's rlgl batch and text, ported), `Batch3D` (rmodels shapes), `MeshDraw` (raylib's `DrawMesh` uniforms, bit for bit), the shadow atlases, post-processing and render targets as device passes. In `Yeti.Editor`: `ImGuiRenderer`/`ImGuiPlatform`.
 - **Contract v2 and the render graph (M23, D-077; design in `docs/design/native-vulkan.md`):**
-  - **Contract v2** (`IGpuDevice2`/`ICommandEncoder`, `GpuCaps2`, in `Yeti.Backend/Gpu2`, internal) is shaped by modern Vulkan: a global bindless heap (descriptor indexing) for textures, samplers, storage images and buffers, buffer device addresses, one pipeline layout with 128 B of push constants, per-draw data as uniform records in the frame ring (M23b B0a; storage until then), direct recording, a timeline semaphore with 2 frames in flight, synchronization2, dynamic rendering and timestamps. Shaders use a generated per-tier `yeti.glsl` (GLSL 460, SPIR-V 1.6 on the full tier).
+  - **Contract v2** (`IGpuDevice2`/`ICommandEncoder`, `GpuCaps2`, in `Yeti.Backend/Gpu2`, internal) is shaped by modern Vulkan: a global bindless heap (descriptor indexing) for textures, samplers, storage images and buffers, buffer device addresses, one pipeline layout with 128 B of push constants, per-draw data as uniform records in the frame ring, direct recording, a timeline semaphore with 2 frames in flight, synchronization2, dynamic rendering and timestamps. Shaders use a generated per-tier `yeti.glsl` (GLSL 460, SPIR-V 1.6 on the full tier).
   - **Tiers:** the native device is the **full** tier. SDL3 and GL implement only v1; one generic adapter (`PortableGpuDevice`) runs v2's **portable** tier on them (push constants as uniform-block members, heap reads mapped to units), so the frozen backends get no new code.
   - **Render graph** (`Yeti.Backend/Graph`): passes declare reads and writes; the graph folds clears into load ops, culls unread passes, pools transients across frames, derives sync2 barriers on the full tier, splits dependent dispatches on the portable tier, and times every pass. `FrameRecorder` turns each frame's recorded device work into one graph on every backend; on the portable tier every pass is an island and the command stream is unchanged.
-  - **Migration:** the native device first ran today's renderer through a v1 shim (`VulkanGpuDevice`), then features moved to v2 one family at a time. In M23a the lit/mesh path, shadows, terrain, sky and IBL, the post core and the 2D batch are v2 twins on the full tier; foliage, particles, fog, decals, impostors and user GLSL 330 shaders stay v1 until M23b B5, which removes the shim. Since M23b B5a/B5b only user GLSL 330 shaders still drew through it; since B5c part 1 user shaders get v2 twins too (`UserShaders2`: GLSL 330 rewritten, shader interface v2 compiled directly), and B5c part 2 deleted the shim's drawing path: the native device draws and dispatches v2 programs only. v1 programs are still compiled there, for the reflection the twins copy their records from; a v1 program without a twin (an untranslatable user shader, or an engine twin that failed to compile) is reported once and its draws are skipped. The v1 contract's passes, clears, uploads and readbacks stay (the frame recorder's v1-convention passes hold v1's standard depth, which v2 programs store reverse-Z through an inverted depth range); the infinite far plane is B5c part 3. `yeti_platform.glsl` (`yetiFragCoord`, `yetiDepth`) hides the conventions from user shaders.
+  - **What draws on the full tier:** v2 programs only. Engine shaders have v2 twins, and user shaders get one when they load (`UserShaders2`: GLSL 330 rewritten, shader interface v2 compiled directly). v1 programs are still compiled there, for the reflection the twins copy their records from; one without a twin (an untranslatable user shader, or an engine twin that failed to compile) is reported once and its draws are skipped. Depth is reverse-Z, with an infinite far plane for perspective cameras. `yeti_platform.glsl` (`yetiFragCoord`, `yetiDepth`) hides the conventions from user shaders.
 - **Backends:** `WindowConfig.Backend` picks one (`ClientBackend`, opaque); the samples and `YetiEditor` take `--backend raylib|sdl3|vulkan`. The tests use a recording device (`RecordingDevice`, whose `Validate` enforces the replay rules) and a null platform.
   - **The default** (`WindowConfig.Backend` null, M23b B0a, D-077 Q4): a chain decided once before the window opens: native Vulkan when a GPU meets the baseline, else SDL3 when SDL's own device check passes (below the baseline; macOS with Metal), else raylib (no Vulkan driver), with one log line saying which and why; `Yeti.Client`'s internal `DefaultBackend` is the one factory `ClientPlugin`, `GpuInterop.Importers` and `ClientBackends` (which registers `vulkan`, `sdl3` and `raylib` by default) go through.
   - **raylib** (on request, `RaylibBackend.Create()`): GLFW, an OpenGL 3.3 device on rlgl's context, raudio, raylib's decoders.
   - **SDL3** (`Sdl3Backend.Create()`, `Yeti.Backend.Sdl3`, M20): SDL3 window and input; `Sdl3GpuDevice` on SDL_gpu over Vulkan (Windows, Linux), which records the frame and replays it at `EndFrame` (uploads and the transient ring hoisted into one leading copy pass; copies, mipmaps and readbacks in place) and keeps GL's framebuffer layout (clip Y negated, front face inverted, a flipped blit to the swapchain), so C# and `yeti_platform.glsl` are unchanged; shaders compiled by glslang to SPIR-V and reflected by SPIRV-Cross, from an embedded seed or a per-user cache (`WindowConfig.ShaderCacheDirectory`); glTF through SharpGLTF and OBJ in C#. Audio and image and font decoding stay on raylib's CPU code, so raylib's library ships with SDL3 games too (Linux: needs `libX11`). No timestamps ("GPU n/a").
-  - **Native libraries:** `Yeti.Backend.Sdl3`'s `buildTransitive` target keeps only win-x64 and linux-x64 natives in `bin/` (`YetiSdl3PruneNatives`, `YetiSdl3NativeRids`); in-repo project references import it by hand.
+  - **Native libraries:** `Yeti.Backend.Sdl3`'s `buildTransitive` target keeps only win-x64, linux-x64 and macOS natives in `bin/` (`YetiSdl3PruneNatives`, `YetiSdl3NativeRids`); in-repo project references import it by hand.
   - **The upload rule in practice:** nothing uploads inside a render pass. Resources the first pass needs are made at load time (the 2D batch's quad indices when the device is attached, the particle looks at startup); `RecordingDevice` flags in-pass uploads, including a buffer created with data while a pass is open.
-  - **Native Vulkan** (`VulkanBackend.Create()`, `Yeti.Backend.Vulkan`, M23; the default on Windows and Linux since M23b B0a): SDL3's platform and importers with Yeti's own Vulkan 1.3 device (Vortice.Vulkan, VMA) on SDL's surface. Baseline: Vulkan 1.3 with descriptor indexing (update-after-bind, update-unused-while-pending, non-uniform storage indexing), buffer device addresses and `drawIndirectCount`; mesh shaders, ray queries, RT pipelines and VRS are optional caps (mesh shaders drive meshlets; RT and VRS are used from M23b). Below the baseline or without a loader it logs why and falls back to `Sdl3GpuDevice` on the same window. Windows and Linux x64; macOS stays on SDL3/Metal. GPU timestamps per graph pass (`WindowConfig.GpuTimestampsPerFrame`), heap sizes as `WindowConfig.GpuHeap*`, a persistent pipeline cache next to the shader cache, a native shader seed. Opt-in at M23a's merge (GPU-slower than SDL3 on Forest, D-077 A7b); M23b B0a moved the v2 programs' per-draw data to uniform records (set 2, a dynamic offset into the frame ring; task, mesh and compute stages follow the record's device address), textures to combined image-sampler heap slots, and the shadow taps to texel fetches, and made it the default once it measured at or above SDL3.
+  - **Native Vulkan** (`VulkanBackend.Create()`, `Yeti.Backend.Vulkan`, M23; the default on Windows and Linux since M23b B0a): SDL3's platform and importers with Yeti's own Vulkan 1.3 device (Vortice.Vulkan, VMA) on SDL's surface. Baseline: Vulkan 1.3 with descriptor indexing (update-after-bind, update-unused-while-pending, non-uniform storage indexing), buffer device addresses and `drawIndirectCount`; mesh shaders (meshlets), ray queries (ray tracing) and VRS are optional caps. Below the baseline or without a loader it logs why and falls back to `Sdl3GpuDevice` on the same window. Windows and Linux x64; macOS stays on SDL3/Metal. GPU timestamps per graph pass (`WindowConfig.GpuTimestampsPerFrame`), heap sizes as `WindowConfig.GpuHeap*`, a persistent pipeline cache next to the shader cache, a native shader seed. The v2 programs' per-draw data are uniform records (set 2, a dynamic offset into the frame ring; task, mesh and compute stages follow the record's device address), textures are combined image-sampler heap slots, and shadow taps are texel fetches.
   - **raylib is frozen** (D-077): it keeps working and keeps its M22 paths, but new features have no GL or SDL3 path and fall back to the M22 behaviour there.
 - **Shaders** (portable tier) stay GLSL 330 with a preprocessor: explicit attribute locations, logical texture units (`TextureUnits`), `main` wrapping, `yeti_platform.glsl` for the Y and depth conventions (`yetiFragCoord()`, `yetiNdcToUv()`), variant keys.
 - **Proof:** golden screenshots compared exactly before and after every step, the Forest `--smoke-flow`, benches within 5 %, and command-stream snapshots in git (`tests/Yeti.Client.Tests/Snapshots`). Across backends (M20): the same scenes on SDL3 against raylib on one machine with `compare-shots --tolerance` (at most 0.5 % of pixels over 3 LSB, mean at most 0.5 LSB, no 8×8 block over 25 %), and CI's `vulkan-lavapipe` job (software Vulkan with the validation layers, compared run to run; `sdl3-lavapipe` before M23).
@@ -422,7 +438,7 @@ Each section says which milestone built it; anything not marked built is still p
 
 ### Editor (built in M6, `Yeti.Editor`, D-025)
 - **What it is:** an in-game editor for Debug builds. Add `EditorPlugin` in Debug; **F2** toggles edit mode, and `--editor` starts in it.
-- **Panels:** Dear ImGui docking, with a toolbar (Play/Stop/Pause/Step, Undo/Redo, gizmo mode, World/Local, 2D/3D, Open/Save), Hierarchy, Inspector, Assets and Stats.
+- **Panels:** Dear ImGui docking, with one toolbar row (the File, Edit, View and Window menus, gizmo mode, World/Local, pivot, snapping, 3D/2D, Play/Stop/Pause/Step, the open scene and Save), Hierarchy, Inspector and Assets, plus Profiler, Lighting, Animation Graph, Tile Map, Terrain, Scatter and Navigation panels. One theme covers every panel, extensions included (D-079).
 - **Hierarchy:** create, child, duplicate, delete, drag to reparent (keeps the world transform; Alt keeps the local one) and search. It's virtualised for large worlds.
 - **Inspector:** reflection-driven through the scene schema. It edits every scene-supported field type (including Euler-degree rotations, colours, asset paths and entity references), adds and removes components and tags, and shows transient components read-only.
 - **Editing the scene:** an editor camera (2D pan and zoom; 3D orbit, pan and zoom; F frames the selection), click-picking, and move/rotate/scale gizmos with Ctrl snapping. Undo/redo covers every edit.
@@ -467,7 +483,7 @@ Each section says which milestone built it; anything not marked built is still p
 ## Distribution
 
 - **Repo:** https://github.com/dimxasnewfrozen/Yeti. Milestone branches `m<n>-<slug>` merge to `main` after the human approves.
-- **CI:** GitHub Actions on `windows-latest` and `ubuntu-latest`, for pushes to `main` and for pull requests. It runs the build, the tests, the headless and SDK-boundary checks, headless server smoke runs and `dotnet pack`.
+- **CI:** GitHub Actions on Windows, Ubuntu and macOS, for pushes to `main` and for pull requests. [Working on Yeti](CONTRIBUTING.md#continuous-integration) lists the jobs.
 - **Packages:** `dotnet pack` writes them to `artifacts/packages`, and CI uploads them as artifacts. To share them: a local folder feed, or GitHub Packages.
 - **Versioning:** SemVer. Once the API settles, the public surface is tracked with `Microsoft.CodeAnalysis.PublicApiAnalyzers`.
 - **While the engine is under active development**, games can use a `ProjectReference` to the engine source instead of the package.
@@ -477,7 +493,7 @@ Each section says which milestone built it; anything not marked built is still p
   - An optional `assets.yetipak` zip is auto-detected at runtime.
   - Hot reload is off in published builds.
   - Every default is an MSBuild property. See [PUBLISHING.md](PUBLISHING.md).
-- **Docs site (M13, D-048):** DocFX builds the API reference plus `docs/guides/`. CI uploads the site as an artifact, and nothing is deployed.
+- **Docs site (M13, D-048):** DocFX builds the API reference plus `docs/guides/`. CI builds the site, and `docs-pages.yml` publishes it to GitHub Pages on every push to `main`.
 
 ## Roadmap
 
