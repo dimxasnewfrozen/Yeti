@@ -22,7 +22,7 @@ internal sealed class ShowcaseAssets
     {
         var textures = app.Resources.Get<Textures>();
         var models = app.Resources.Get<Models>();
-        textures.DefaultFilter = TextureFilter.Bilinear; // smooth, tiled photo textures (the default is pixel art's Point)
+        textures.DefaultFilter = TextureFilter.Trilinear; // tiled photo textures: mipmapped, so they stay calm in the distance (the default is pixel art's Point)
         Set Load(string name) =>
             new(textures.Load($"textures/{name}_color.png"), textures.Load($"textures/{name}_normal.png"), textures.Load($"textures/{name}_arm.png"));
         return new ShowcaseAssets

@@ -42,9 +42,12 @@ internal static class FlyCamera
         {
             Enabled = true, MinEv = -2.5f, MaxEv = 4f, Compensation = 0f, SpeedUp = 1.5f, SpeedDown = 0.8f, Metering = MeteringMode.CentreWeighted,
         },
-        Bloom = new Bloom { Enabled = true, EnergyConserving = true, Threshold = 0f, Intensity = 0.04f, Radius = 1.1f },
+        // M24 (the human: "blurry"): energy-conserving bloom from threshold 0 blends the whole frame towards its blur, so it
+        // stays faint and tight (0.04 and 1.1 before); depth of field, when switched on, keeps a few metres around the focus
+        // sharp and blurs little (aperture 0.25, range 0.5 m and the default 0.012 cap before).
+        Bloom = new Bloom { Enabled = true, EnergyConserving = true, Threshold = 0f, Intensity = 0.02f, Radius = 0.75f },
         ToneMapping = new ToneMapping { Mode = ToneMapper.AgX },
-        DepthOfField = new DepthOfField { AutoFocus = true, Aperture = 0.25f, FocusRange = 0.5f },
+        DepthOfField = new DepthOfField { AutoFocus = true, Aperture = 0.08f, FocusRange = 3f, MaxBlur = 0.006f },
     };
 
     public static void Add(App app, ShowcaseOptions options)
