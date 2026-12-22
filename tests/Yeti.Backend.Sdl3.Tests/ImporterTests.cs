@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 using Yeti.Assets;
 using Yeti.Backend.Raylib;
 
@@ -193,10 +194,48 @@ public class ImporterTests
 
     // ------------------------------------------------------------------ animations
 
+    [Fact]
+    public void Animations_match_raylibs_LoadModelAnimations() => AssertAnimationsMatchRaylib("samples/Forest/assets/robot.glb");
+
+    /// <summary>
+    /// raylib plays all of a bone's channels with the last one's interpolation; Yeti keeps each channel's own. So the
+    /// fixture, whose bones mix them, is compared in two parts that each leave every bone with one interpolation: the
+    /// channels that share the bone's last one, and the others.
+    /// </summary>
     [Theory]
-    [InlineData("samples/Forest/assets/robot.glb")]
-    [InlineData("tests/Yeti.Backend.Sdl3.Tests/Fixtures/fixture.gltf")]
-    public void Animations_match_raylibs_LoadModelAnimations(string relative)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Animations_match_raylibs_for_every_interpolation(bool lastOfEachBone)
+    {
+        var dir = Directory.CreateTempSubdirectory("yeti-anim-").FullName;
+        try
+        {
+            var fixtures = Path.Combine(Root, "tests/Yeti.Backend.Sdl3.Tests/Fixtures");
+            foreach (var f in Directory.GetFiles(fixtures)) File.Copy(f, Path.Combine(dir, Path.GetFileName(f)));
+            var path = Path.Combine(dir, "fixture.gltf");
+            var doc = JsonNode.Parse(File.ReadAllText(path))!;
+            foreach (var animation in doc["animations"]!.AsArray())
+            {
+                var channels = animation!["channels"]!.AsArray();
+                int Bone(JsonNode? c) => (int)c!["target"]!["node"]!;
+                string Interpolation(JsonNode? c) => (string)animation["samplers"]![(int)c!["sampler"]!]!["interpolation"]!;
+                var last = channels.GroupBy(Bone).ToDictionary(g => g.Key, g => Interpolation(g.Last()));
+                foreach (var c in channels.Where(c => Interpolation(c) == last[Bone(c)] != lastOfEachBone).ToList()) channels.Remove(c);
+            }
+            var animations = doc["animations"]!.AsArray();
+            foreach (var empty in animations.Where(a => a!["channels"]!.AsArray().Count == 0).ToList()) animations.Remove(empty);
+            Assert.NotEmpty(animations);
+            // Relaxed escaping: raylib's parser reads a data URI's '+' as written, not as an escape.
+            File.WriteAllText(path, doc.ToJsonString(new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+            AssertAnimationsMatchRaylib(path);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static void AssertAnimationsMatchRaylib(string relative)
     {
         var expected = RaylibImporters.Instance.ImportAnimations(Context(relative)); // raylib's CPU loader: no window needed
         var actual = Sdl3Importers.Instance.ImportAnimations(Context(relative));

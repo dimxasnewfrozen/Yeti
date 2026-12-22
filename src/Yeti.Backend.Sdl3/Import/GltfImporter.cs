@@ -23,9 +23,9 @@ namespace Yeti.Backend.Sdl3;
 /// <item>only the first skin: bones in its joint order, parents found among its joints, the bind pose in model space
 /// (M24 A8: from the skin's inverse bind matrices where they differ from the rest pose, <see cref="GltfSkins"/>);
 /// a mesh without joints under a joint node is bound to it;</item>
-/// <item>animations sampled at 60 per second, one interpolation per bone (its last channel's), cubic-spline rotations with
-/// tangents scaled by the key interval, the root bones in the space of their parent nodes, the last key held at and
-/// past its time (M24 A8; raylib showed key 1 there).</item>
+/// <item>animations sampled at 60 per second, cubic-spline rotations with tangents scaled by the key interval, the root
+/// bones in the space of their parent nodes. Unlike raylib, each channel keeps its own interpolation (raylib used the
+/// bone's last channel's for all of them) and holds its last key at and past its time (raylib showed key 1 there).</item>
 /// </list>
 /// raylib's code is Copyright (c) 2013-2026 Ramon Santamaria (@raysan5), zlib/libpng licence.
 /// </remarks>
@@ -289,15 +289,13 @@ internal static class GltfImporter
                     var sampler = samplers[samplerIndex];
                     if (!sampler.TryGetProperty("input", out var inputIndex) || !sampler.TryGetProperty("output", out var outputIndex))
                         throw new InvalidDataException($"'{name}': sampler {samplerIndex} of animation {a} has no input or output.");
-                    var interpolation = Interpolation(sampler);
-                    channels[bone].Interpolation = interpolation;
                     var input = doc.Accessor(Document.Int(inputIndex, "sampler input"));
-                    var output = doc.Accessor(Document.Int(outputIndex, "sampler output"));
+                    var keys = new Channel(Interpolation(sampler), input, doc.Accessor(Document.Int(outputIndex, "sampler output")));
                     switch (target.TryGetProperty("path", out var p) ? p.GetString() : null)
                     {
-                        case "translation": channels[bone].Translate = (input, output); break;
-                        case "rotation": channels[bone].Rotate = (input, output); break;
-                        case "scale": channels[bone].Scale = (input, output); break;
+                        case "translation": channels[bone].Translate = keys; break;
+                        case "rotation": channels[bone].Rotate = keys; break;
+                        case "scale": channels[bone].Scale = keys; break;
                     }
                     if (!input.ReadFloat(input.Count - 1, last)) continue;
                     duration = last[0] > duration ? last[0] : duration;
@@ -319,9 +317,9 @@ internal static class GltfImporter
                     var rotation = node.Rotation;
                     var scale = node.Scale;
                     var ch = channels[k];
-                    if (ch.Translate is { } t) translation = SampleVector(ch.Interpolation, t.Input, t.Output, time, translation);
-                    if (ch.Rotate is { } r) rotation = SampleRotation(ch.Interpolation, r.Input, r.Output, time, rotation);
-                    if (ch.Scale is { } sc) scale = SampleVector(ch.Interpolation, sc.Input, sc.Output, time, scale);
+                    if (ch.Translate is { } t) translation = SampleVector(t.Interpolation, t.Input, t.Output, time, translation);
+                    if (ch.Rotate is { } r) rotation = SampleRotation(r.Interpolation, r.Input, r.Output, time, rotation);
+                    if (ch.Scale is { } sc) scale = SampleVector(sc.Interpolation, sc.Input, sc.Output, time, scale);
                     pose[k] = new PoseData { Translation = translation, Rotation = rotation, Scale = scale };
                 }
                 foreach (var (bone, world) in roots)
@@ -345,10 +343,13 @@ internal static class GltfImporter
 
     private enum Interp { Linear, Step, CubicSpline }
 
+    /// <summary>One animation channel: its key times, their values, and how values between keys are found.</summary>
+    private readonly record struct Channel(Interp Interpolation, Accessor Input, Accessor Output);
+
+    /// <summary>The channels that animate one bone; a null one leaves the node's own value.</summary>
     private struct BoneChannels
     {
-        public (Accessor Input, Accessor Output)? Translate, Rotate, Scale;
-        public Interp Interpolation;
+        public Channel? Translate, Rotate, Scale;
     }
 
     private static Interp Interpolation(JsonElement sampler) =>

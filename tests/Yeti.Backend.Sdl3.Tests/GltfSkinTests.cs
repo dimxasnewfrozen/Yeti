@@ -106,6 +106,28 @@ public sealed class GltfSkinTests : IDisposable
         Assert.Equal(1f, MathF.Abs(Quaternion.Dot(frames[60][0].Rotation, quarter)), 4);
     }
 
+    [Fact]
+    public void Each_channel_of_a_bone_keeps_its_own_interpolation()
+    {
+        // The root's rotation is LINEAR; a STEP scale on the same bone, listed after it, must not make the rotation step.
+        var doc = Gltf(d =>
+        {
+            var animation = d["animations"]![0]!;
+            var root = (int)animation["channels"]![0]!["target"]!["node"]!;
+            animation["samplers"]!.AsArray().Add(new JsonObject { ["input"] = 7, ["output"] = 8, ["interpolation"] = "STEP" });
+            animation["channels"]!.AsArray().Add(new JsonObject { ["sampler"] = 1, ["target"] = new JsonObject { ["node"] = root, ["path"] = "scale" } });
+            d["accessors"]!.AsArray().Add(new JsonObject { ["bufferView"] = 7, ["componentType"] = 5126, ["count"] = 2, ["type"] = "SCALAR" });
+            d["accessors"]!.AsArray().Add(new JsonObject { ["bufferView"] = 8, ["componentType"] = 5126, ["count"] = 2, ["type"] = "VEC3" });
+            d["bufferViews"]!.AsArray().Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = 384, ["byteLength"] = 8 });
+            d["bufferViews"]!.AsArray().Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = 392, ["byteLength"] = 24 });
+        }, extra: [0, 1, 1, 1, 1, 2, 2, 2]);
+        var frames = LoadAnimations(doc)[0].Frames;
+        var between = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI * 3 / 8); // 67.5 degrees, between keys 1 and 2
+        Assert.Equal(1f, MathF.Abs(Quaternion.Dot(frames[45][0].Rotation, between)), 4);
+        Assert.Equal(Vector3.One, frames[45][0].Scale, Near); // the scale steps
+        Assert.Equal(new Vector3(2), frames[60][0].Scale, Near);
+    }
+
     [Theory]
     [InlineData("STEP", 1)]
     [InlineData("LINEAR", 1)]
