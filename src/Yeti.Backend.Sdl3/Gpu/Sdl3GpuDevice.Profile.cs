@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace Yeti.Backend.Sdl3;
 
 /// <summary>
-/// Optional CPU timing of the device's frame (M21). With the environment variable <c>YETI_SDL3_PROFILE</c> set to 1
+/// Optional CPU timing of the device's frame. With the environment variable <c>YETI_SDL3_PROFILE</c> set to 1
 /// (every 300 frames) or to a frame count, one "sdl3 profile" line goes to standard output per window. It gives the
 /// average milliseconds per frame:
 /// <list type="bullet">
@@ -21,6 +21,7 @@ internal sealed partial class Sdl3GpuDevice
 
     private static readonly bool Profiling = ProfileWindow > 0;
 
+    /// <summary>The parts of a frame's CPU time the profile separates.</summary>
     private enum ProfileStep
     {
         Record,

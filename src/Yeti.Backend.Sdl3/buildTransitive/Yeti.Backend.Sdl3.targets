@@ -1,9 +1,9 @@
 <Project>
   <!--
-    Yeti.Backend.Sdl3 (M20, D-074; docs/design/sdl3-backend.md 6.1): keeps the SDL3 backend's native libraries to the
+    Yeti.Backend.Sdl3 (docs/design/sdl3-backend.md 6.1): keeps the SDL3 backend's native libraries to the
     RIDs it supports. A RID-less build (dotnet build / dotnet run) otherwise copies runtimes/*/native for every RID its
     packages ship: about 200 MB, most of it Android, iOS and Windows-on-Arm natives the backend can't use. macOS is
-    kept since M21 (MO1, D-075: SDL's Metal driver; experimental): osx-arm64 and osx-x64, plus SPIRV-Cross's universal
+    kept (SDL's Metal driver; experimental): osx-arm64 and osx-x64, plus SPIRV-Cross's universal
     "osx" folder, about 33 MB.
 
     Only the natives this backend's own packages bring are pruned (SDL3-CS, Glslang.NET, Vortice.SpirvCross). Raylib-cs

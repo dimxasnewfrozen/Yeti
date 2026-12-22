@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- M20 (D-074): the SDL3 GPU backend: SDL3 window and input, the SDL_gpu device over Vulkan (Windows and Linux), GLSL to
+  <!-- The SDL3 GPU backend: SDL3 window and input, the SDL_gpu device over Vulkan (Windows and Linux), GLSL to
        SPIR-V through glslang with SPIRV-Cross reflection, glTF through SharpGLTF. Audio and the image and font decoders
        stay on raylib's CPU code, reached through Yeti.Backend.Raylib (only that project references Raylib-cs). -->
   <PropertyGroup>
@@ -15,7 +15,7 @@
     <PackageReference Include="SDL3-CS" PrivateAssets="compile" />
     <PackageReference Include="SDL3-CS.Windows" PrivateAssets="compile" />
     <PackageReference Include="SDL3-CS.Linux" PrivateAssets="compile" />
-    <!-- macOS natives (M21 MO1, D-075 A6): libSDL3.dylib for osx-arm64 and osx-x64; SDL's Metal driver. -->
+    <!-- macOS natives: libSDL3.dylib for osx-arm64 and osx-x64; SDL's Metal driver. -->
     <PackageReference Include="SDL3-CS.MacOS" PrivateAssets="compile" />
     <PackageReference Include="Glslang.NET" PrivateAssets="compile" />
     <PackageReference Include="Vortice.SpirvCross" PrivateAssets="compile" />
@@ -31,9 +31,9 @@
   <Import Project="buildTransitive/Yeti.Backend.Sdl3.targets" />
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
-    <!-- M23 (D-077 design D10): the native Vulkan backend reuses the platform, importers and shader toolchain, and makes its device through Sdl3Platform's factory seam. -->
+    <!-- The native Vulkan backend reuses the platform, importers and shader toolchain, and makes its device through Sdl3Platform's factory seam. -->
     <InternalsVisibleTo Include="Yeti.Backend.Vulkan" />
-    <!-- M23b: the default backend's probe (Sdl3GpuSupport) runs before the window exists. -->
+    <!-- The default backend's probe (Sdl3GpuSupport) runs before the window exists. -->
     <InternalsVisibleTo Include="Yeti.Client" />
     <!-- tools/sdl3-shader-seed builds and verifies the shader seed with the real compiler. -->
     <InternalsVisibleTo Include="Sdl3ShaderSeed" />

@@ -77,13 +77,13 @@ internal sealed record VulkanFeatureSet
     /// <summary><c>descriptorBindingVariableDescriptorCount</c> (optional; enabled when present).</summary>
     public bool VariableDescriptorCount { get; init; }
 
-    /// <summary><c>shaderStorageBufferArrayNonUniformIndexing</c> (M23 A5: the heap's buffers).</summary>
+    /// <summary><c>shaderStorageBufferArrayNonUniformIndexing</c> (the heap's buffers).</summary>
     public bool StorageBufferNonUniformIndexing { get; init; }
 
-    /// <summary><c>shaderStorageImageArrayNonUniformIndexing</c> (M23 A5: the heap's storage images).</summary>
+    /// <summary><c>shaderStorageImageArrayNonUniformIndexing</c> (the heap's storage images).</summary>
     public bool StorageImageNonUniformIndexing { get; init; }
 
-    /// <summary><c>descriptorBindingUpdateUnusedWhilePending</c> (M23 A5: heap slots are written while earlier frames are in flight).</summary>
+    /// <summary><c>descriptorBindingUpdateUnusedWhilePending</c> (heap slots are written while earlier frames are in flight).</summary>
     public bool UpdateUnusedWhilePending { get; init; }
 
     // ---- Vulkan 1.2: the rest of the baseline
@@ -94,7 +94,7 @@ internal sealed record VulkanFeatureSet
     /// <summary><c>drawIndirectCount</c>.</summary>
     public bool DrawIndirectCount { get; init; }
 
-    /// <summary><c>drawIndirectFirstInstance</c> (core, optional; M23b B5a: indirect arguments may start past instance 0).</summary>
+    /// <summary><c>drawIndirectFirstInstance</c> (core, optional; indirect arguments may start past instance 0).</summary>
     public bool DrawIndirectFirstInstance { get; init; }
 
     /// <summary><c>timelineSemaphore</c>.</summary>
@@ -104,7 +104,7 @@ internal sealed record VulkanFeatureSet
     public bool ScalarBlockLayout { get; init; }
 
     /// <summary>
-    /// <c>uniformBufferStandardLayout</c> (baseline since M23b B0a; required by Vulkan 1.3): std430 uniform blocks, the
+    /// <c>uniformBufferStandardLayout</c> (baseline; required by Vulkan 1.3): std430 uniform blocks, the
     /// layout of the draw records the vertex and fragment stages read as uniforms.
     /// </summary>
     public bool UniformBufferStandardLayout { get; init; }
@@ -136,7 +136,7 @@ internal sealed record VulkanFeatureSet
 
     /// <summary>
     /// <c>VK_KHR_fragment_shading_rate</c> with pipeline and attachment rates, and R8_UINT images usable as shading-rate
-    /// attachments and storage (M23b B4).
+    /// attachments and storage.
     /// </summary>
     public bool FragmentShadingRate { get; init; }
 
@@ -169,16 +169,16 @@ internal sealed record VulkanFeatureSet
     /// <summary>The bindless heap's texture limit: <c>maxDescriptorSetUpdateAfterBindSampledImages</c> and its per-stage limit, the smaller.</summary>
     public uint MaxBindlessSampledImages { get; init; }
 
-    /// <summary>The heap's storage image limit (the set and per-stage update-after-bind limits, the smaller; M23 A5).</summary>
+    /// <summary>The heap's storage image limit (the set and per-stage update-after-bind limits, the smaller).</summary>
     public uint MaxBindlessStorageImages { get; init; }
 
-    /// <summary>The heap's storage buffer limit (the set and per-stage update-after-bind limits, the smaller; M23 A5).</summary>
+    /// <summary>The heap's storage buffer limit (the set and per-stage update-after-bind limits, the smaller).</summary>
     public uint MaxBindlessStorageBuffers { get; init; }
 
-    /// <summary>The heap's sampler limit (the set and per-stage update-after-bind limits, the smaller; M23 A5).</summary>
+    /// <summary>The heap's sampler limit (the set and per-stage update-after-bind limits, the smaller).</summary>
     public uint MaxBindlessSamplers { get; init; }
 
-    /// <summary><c>maxPerStageUpdateAfterBindResources</c>: every heap descriptor one stage can reach, all kinds together (M23 A5).</summary>
+    /// <summary><c>maxPerStageUpdateAfterBindResources</c>: every heap descriptor one stage can reach, all kinds together.</summary>
     public uint MaxBindlessResources { get; init; }
 
     /// <summary><c>maxMeshOutputVertices</c> (0 without mesh shaders).</summary>
@@ -196,10 +196,10 @@ internal sealed record VulkanFeatureSet
     /// <summary>The smallest shading-rate attachment texel edge (0 without VRS, or unknown: then the largest is used).</summary>
     public uint ShadingRateTexelMinimum { get; init; }
 
-    /// <summary><c>fragmentShadingRateNonTrivialCombinerOps</c>: MIN and MAX combiners (M23b B4).</summary>
+    /// <summary><c>fragmentShadingRateNonTrivialCombinerOps</c>: MIN and MAX combiners.</summary>
     public bool ShadingRateCombinerMinMax { get; init; }
 
-    /// <summary>The fragment sizes supported at one sample, as a mask (bit <c>log2(w) &lt;&lt; 2 | log2(h)</c>; M23b B4).</summary>
+    /// <summary>The fragment sizes supported at one sample, as a mask (bit <c>log2(w) &lt;&lt; 2 | log2(h)</c>).</summary>
     public uint ShadingRates { get; init; }
 
     /// <summary>The API version's major and minor numbers.</summary>

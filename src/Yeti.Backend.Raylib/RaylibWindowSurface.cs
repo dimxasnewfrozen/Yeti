@@ -28,7 +28,7 @@ internal sealed class RaylibWindowSurface : IWindowSurface
         var flags = ConfigFlags.HiddenWindow; // shown by Show once it has its monitor and display-scaled size
         if (options.Resizable) flags |= ConfigFlags.ResizableWindow;
         if (options.VSync) flags |= ConfigFlags.VSyncHint;
-        // No Msaa4xHint (M20): with MSAA the GL device draws into its own 4x back buffer and resolves it itself, the way
+        // No Msaa4xHint: with MSAA the GL device draws into its own 4x back buffer and resolves it itself, the way
         // Vulkan does (GlDevice.WindowSamples); the GLFW window stays single-sampled.
         MsaaSamples = options.MsaaSamples > 0 ? 4 : 0; // raylib's desktop backend only ever used 4 samples
         Rl.SetConfigFlags(flags);

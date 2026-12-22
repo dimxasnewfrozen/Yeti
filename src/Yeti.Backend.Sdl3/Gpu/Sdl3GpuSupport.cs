@@ -4,7 +4,7 @@ namespace Yeti.Backend.Sdl3;
 
 /// <summary>
 /// Whether SDL3 can create its GPU device on this machine (<see cref="SdlGpu.Platform"/>'s driver: Vulkan, or Metal on
-/// macOS), asked before any window exists so the default backend can choose raylib instead (M23b, D-077). It runs
+/// macOS), asked before any window exists so the default backend can choose raylib instead. It runs
 /// SDL's own check (<c>SDL_GPUSupportsShaderFormats</c>, which loads the driver and looks for a suitable GPU without
 /// creating a device), starting SDL's video subsystem for it and stopping it again if it wasn't running. Never throws.
 /// </summary>

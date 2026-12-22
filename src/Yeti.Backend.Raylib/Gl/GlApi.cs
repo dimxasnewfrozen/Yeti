@@ -7,7 +7,7 @@ namespace Yeti.Backend.Raylib;
 /// The raw OpenGL 3.3 entry points the device uses, resolved from the current context
 /// through rlgl's loader (falling back to GLFW's, which also finds the GL 1.x functions <c>wglGetProcAddress</c>
 /// doesn't). Loaded once, on first use, which is always after the window exists. Also holds the timer-query
-/// entry points the render profiler uses (moved here from <c>RenderProfiling</c> in S3).
+/// entry points the render profiler uses.
 /// </summary>
 internal static unsafe class GlApi
 {
@@ -190,7 +190,7 @@ internal static unsafe class GlApi
             TexImage2DMultisample = (delegate* unmanaged<int, int, int, int, int, byte, void>)Proc("glTexImage2DMultisample");
             TexSubImage2D = (delegate* unmanaged<int, int, int, int, int, int, int, int, void*, void>)Proc("glTexSubImage2D");
             TexParameteri = (delegate* unmanaged<int, int, int, void>)Proc("glTexParameteri");
-            CompressedTexImage2D = (delegate* unmanaged<int, int, int, int, int, int, int, void*, void>)Proc("glCompressedTexImage2D"); // optional: BCn (M21)
+            CompressedTexImage2D = (delegate* unmanaged<int, int, int, int, int, int, int, void*, void>)Proc("glCompressedTexImage2D"); // optional: BCn
             CompressedTexSubImage2D = (delegate* unmanaged<int, int, int, int, int, int, int, int, void*, void>)Proc("glCompressedTexSubImage2D");
             GetStringi = (delegate* unmanaged<int, uint, byte*>)Proc("glGetStringi");
             GetString = (delegate* unmanaged<int, byte*>)Proc("glGetString"); // optional: the device name for crash reports

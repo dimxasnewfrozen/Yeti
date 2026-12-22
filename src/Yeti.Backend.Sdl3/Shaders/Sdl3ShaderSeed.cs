@@ -12,16 +12,16 @@ namespace Yeti.Backend.Sdl3;
 internal sealed record Sdl3SeedProgram(string Name, string Vertex, string Fragment, string Defines, string VertexDefines = "");
 
 /// <summary>
-/// One full-tier engine program in the native seed (M23 A6, D-077 A5 answer 4): a contract v2 program's sources, written
+/// One full-tier engine program in the native seed: a contract v2 program's sources, written
 /// against <c>yeti.glsl</c> (<see cref="ShaderInterface2"/>), and the defines it is created with.
 /// </summary>
 /// <param name="Name">A unique name (the seed's key for diffs).</param>
 /// <param name="Vertex">The vertex stage, as <see cref="ShaderDesc2.VertexSource"/>.</param>
 /// <param name="Fragment">The fragment stage.</param>
 /// <param name="Defines">Defines both stages get.</param>
-/// <param name="Include">Resolves its <c>#include</c>s as the engine does when it creates it (M23 A6c: the mesh programs' generated includes); null: only <c>yeti.glsl</c>.</param>
-/// <param name="Mesh">M23 A7: a mesh-shader program's mesh stage (<see cref="ShaderDesc2.MeshSource"/>; <paramref name="Vertex"/> unused).</param>
-/// <param name="Task">M23 A7: its task stage, if any.</param>
+/// <param name="Include">Resolves its <c>#include</c>s as the engine does when it creates it (the mesh programs' generated includes); null: only <c>yeti.glsl</c>.</param>
+/// <param name="Mesh">A mesh-shader program's mesh stage (<see cref="ShaderDesc2.MeshSource"/>; <paramref name="Vertex"/> unused).</param>
+/// <param name="Task">Its task stage, if any.</param>
 internal sealed record NativeSeedProgram(string Name, string Vertex, string Fragment, string Defines = "", Func<string, string?>? Include = null, string? Mesh = null,
     string? Task = null);
 
@@ -38,7 +38,7 @@ internal sealed class Sdl3ShaderSeed
     /// <summary>The seed file's path under the repository root.</summary>
     public const string RepoPath = "src/Yeti.Backend.Sdl3/Shaders/engine.shaderseed";
 
-    /// <summary>The native seed's resource name (M23 A6): the full tier's engine programs, compiled by <see cref="NativeShaderCompiler"/>.</summary>
+    /// <summary>The native seed's resource name: the full tier's engine programs, compiled by <see cref="NativeShaderCompiler"/>.</summary>
     public const string NativeResourceName = "Yeti.Backend.Sdl3.Shaders.native.shaderseed";
 
     /// <summary>The native seed's path in the repository (the seed tool writes it).</summary>
@@ -65,7 +65,7 @@ internal sealed class Sdl3ShaderSeed
     public static Sdl3ShaderSeed? Embedded => LazyEmbedded.Value;
 
     /// <summary>
-    /// The native seed embedded in this assembly (M23 A6, D-077 A5 answer 4): the full tier's engine programs as
+    /// The native seed embedded in this assembly: the full tier's engine programs as
     /// <see cref="NativeShaderCompiler"/> compiles them, so the native device's first frames don't compile; null when the
     /// build has none.
     /// </summary>
@@ -97,7 +97,7 @@ internal sealed class Sdl3ShaderSeed
     }
 
     /// <summary>
-    /// The task stage stored under <paramref name="key"/> (M23 A7: a mesh program's, in the compute format,
+    /// The task stage stored under <paramref name="key"/> (a mesh program's, in the compute format,
     /// <see cref="NativeShaderCompiler.TaskKey"/>).
     /// </summary>
     public bool TryGetCompute(string key, out Sdl3CompiledCompute shader)
@@ -123,8 +123,8 @@ internal sealed class Sdl3ShaderSeed
     public static ShaderDesc Prepare(Sdl3SeedProgram program, Func<string, string?> include) => Prepare(program, include, GpuConventions.Sdl3);
 
     /// <summary>
-    /// The <see cref="ShaderDesc"/> a device with <paramref name="conventions"/> gets for <paramref name="program"/> (M23 A6b:
-    /// the native backend's v1 programs, <see cref="GpuConventions.Native"/>).
+    /// The <see cref="ShaderDesc"/> a device with <paramref name="conventions"/> gets for <paramref name="program"/>
+    /// (the native backend's v1 programs, <see cref="GpuConventions.Native"/>).
     /// </summary>
     public static ShaderDesc Prepare(Sdl3SeedProgram program, Func<string, string?> include, in GpuConventions conventions)
     {
@@ -134,7 +134,7 @@ internal sealed class Sdl3ShaderSeed
             ShaderPreprocessor.Prepare(program.Fragment, ShaderStage.Fragment, program.Defines, include, conventions), program.Name);
     }
 
-    /// <summary>The prefix of the native seed's v1 programs' names (M23 A6b), which share it with the full tier's v2 programs.</summary>
+    /// <summary>The prefix of the native seed's v1 programs' names, which share it with the full tier's v2 programs.</summary>
     public const string NativeV1Prefix = "v1 ";
 
     /// <summary>Compiles <paramref name="programs"/> into a seed. Programs that fail are left out and listed in <paramref name="errors"/>.</summary>
@@ -152,7 +152,7 @@ internal sealed class Sdl3ShaderSeed
     }
 
     /// <summary>
-    /// A mesh-shader program's seed entries (M23 A7): the mesh and fragment stages under its name and
+    /// A mesh-shader program's seed entries: the mesh and fragment stages under its name and
     /// <see cref="NativeShaderCompiler.MeshKey"/>, its task stage under "<c>name (task)</c>" and
     /// <see cref="NativeShaderCompiler.TaskKey"/>, as <see cref="NativeShaderCompiler.CompileMesh"/> looks them up.
     /// </summary>
@@ -183,7 +183,7 @@ internal sealed class Sdl3ShaderSeed
         ShaderInterface2.Prepare(program.Fragment, ShaderStage.Fragment, program.Defines, program.Include, ShaderTarget2.Full), program.Name);
 
     /// <summary>
-    /// The full tier's engine programs (M23 A6, D-077 A5 answer 4): every contract v2 program the engine creates on the
+    /// The full tier's engine programs: every contract v2 program the engine creates on the
     /// native device with <c>CreateShader2</c>, with the defines it uses there. Until features move to v2 these are the
     /// device self-test's (the bindless heap's stripes and reverse-Z depth draws); each feature that moves adds its
     /// programs here. <c>tools/sdl3-shader-seed</c> compiles them into the native seed.
@@ -196,7 +196,7 @@ internal sealed class Sdl3ShaderSeed
 
     /// <summary>
     /// Compiles the full tier's engine programs with <see cref="NativeShaderCompiler"/> into a native seed; failures go to
-    /// <paramref name="errors"/>. M23 A6b: with <paramref name="v1Programs"/>, the seed also holds the engine's v1
+    /// <paramref name="errors"/>. With <paramref name="v1Programs"/>, the seed also holds the engine's v1
     /// programs as the native device compiles them for their reflection (<see cref="GpuConventions.Native"/>, the SDL3
     /// toolchain, named with <see cref="NativeV1Prefix"/>), so the native device's first frames compile nothing.
     /// </summary>
@@ -229,7 +229,7 @@ internal sealed class Sdl3ShaderSeed
 
     /// <summary>
     /// <paramref name="programs"/> and the SDL3 device's clear programs (0..4 colour targets) compiled and translated to
-    /// MSL exactly as the Metal device does (M21 MO1/MO2: the macOS CI job compiles them with Xcode's <c>metal</c>; tests
+    /// MSL exactly as the Metal device does (the macOS CI job compiles them with Xcode's <c>metal</c>; tests
     /// check them on any OS), by name. A failed program has a null program and its log.
     /// </summary>
     public static List<(string Name, Sdl3CompiledProgram? Program, string Log)> ToMsl(IEnumerable<Sdl3SeedProgram> programs, Func<string, string?> include)
@@ -246,7 +246,7 @@ internal sealed class Sdl3ShaderSeed
         return results;
     }
 
-    /// <summary>M22: the device self-test's storage-reading program (storage in a fragment stage) in MSL, for <c>--msl</c>.</summary>
+    /// <summary>The device self-test's storage-reading program (storage in a fragment stage) in MSL, for <c>--msl</c>.</summary>
     public static (string Name, Sdl3CompiledProgram? Program, string Log) StorageToMsl()
     {
         var desc = DeviceSelfTest.StorageProgram(GpuConventions.Sdl3);
@@ -255,7 +255,7 @@ internal sealed class Sdl3ShaderSeed
     }
 
     /// <summary>
-    /// M23 A5: the bindless self-test's contract v2 programs and kernel, prepared for the portable tier on SDL3
+    /// The bindless self-test's contract v2 programs and kernel, prepared for the portable tier on SDL3
     /// (<see cref="ShaderInterface2"/>) and translated to MSL as the Metal device does, for <c>--msl</c>: the macOS CI job
     /// compiles the portable <c>yeti.glsl</c> with Xcode's <c>metal</c>.
     /// </summary>
@@ -278,7 +278,7 @@ internal sealed class Sdl3ShaderSeed
     }
 
     /// <summary>
-    /// M22: the device self-test's compute shaders and <paramref name="kernels"/> (the engine's, raw sources prepared
+    /// The device self-test's compute shaders and <paramref name="kernels"/> (the engine's, raw sources prepared
     /// with <paramref name="include"/>), compiled and translated to MSL kernels as the Metal device does, for
     /// <c>tools/sdl3-shader-seed --msl</c>.
     /// </summary>

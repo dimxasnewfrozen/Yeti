@@ -4,7 +4,7 @@ using System.IO.Compression;
 namespace Yeti.Backend;
 
 /// <summary>
-/// Writes 8-bit RGBA images as PNG files (M19 S8: screenshots come back from the device through
+/// Writes 8-bit RGBA images as PNG files (screenshots come back from the device through
 /// <see cref="ICommandList.Readback"/> and are encoded here, BCL only, instead of by raylib's <c>ExportImage</c>).
 /// Non-interlaced, every row with filter 0 (none), the image data in one zlib stream.
 /// </summary>

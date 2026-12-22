@@ -21,7 +21,7 @@ namespace Yeti.Backend.Sdl3;
 /// <item>material 0 is a default material and glTF material i is i + 1; the maps (base colour, metallic and roughness split
 /// into grey textures, normal, occlusion, emissive) are only read for a material with <c>pbrMetallicRoughness</c>;</item>
 /// <item>only the first skin: bones in its joint order, parents found among its joints, the bind pose in model space
-/// (M24 A8: from the skin's inverse bind matrices where they differ from the rest pose, <see cref="GltfSkins"/>);
+/// (from the skin's inverse bind matrices where they differ from the rest pose, <see cref="GltfSkins"/>);
 /// a mesh without joints under a joint node is bound to it;</item>
 /// <item>animations sampled at 60 per second, cubic-spline rotations with tangents scaled by the key interval, the root
 /// bones in the space of their parent nodes. Unlike raylib, each channel keeps its own interpolation (raylib used the
@@ -141,7 +141,7 @@ internal static class GltfImporter
 
         model.Meshes = [.. meshes];
         model.MeshMaterial = [.. meshMaterial];
-        if (skin != null) GltfSkins.ApplyInverseBinds(model, file, side.Read, name); // M24 A8: the file's bind pose, not the rest pose
+        if (skin != null) GltfSkins.ApplyInverseBinds(model, file, side.Read, name); // the file's bind pose, not the rest pose
         (model.BoundsMin, model.BoundsMax) = RlMath.ModelBounds(model.Meshes);
         return cpu;
     }
@@ -164,7 +164,7 @@ internal static class GltfImporter
     }
 
     /// <summary>
-    /// The model's meshlet stream (D-077 A7: the <c>YETI_meshlets</c> extension <c>Yeti.Import</c>'s meshlet processor
+    /// The model's meshlet stream (the <c>YETI_meshlets</c> extension <c>Yeti.Import</c>'s meshlet processor
     /// writes; its format is documented there, <c>GlbMeshlets</c>): each entry's meshlets go to every mesh made from its
     /// glTF mesh and primitive, their bounds moved by the node's world matrix that raylib's import bakes into the
     /// positions. An entry that doesn't match the loaded primitive (vertex or index count), an unknown version, or data
@@ -258,7 +258,7 @@ internal static class GltfImporter
         var result = new AnimationData[animations.Count];
 
         // Root bones are posed in the space of their parent node (identity when they have none). raylib places only bone 0
-        // there; M24 A8 places every root (rigs with IK or helper bones beside the hip hang them off the armature too).
+        // there; this places every root (rigs with IK or helper bones beside the hip hang them off the armature too).
         var bones = Bones(doc, skin);
         var roots = new List<(int Bone, PoseData World)>();
         for (var k = 0; k < bones.Length; k++)
@@ -333,7 +333,7 @@ internal static class GltfImporter
                 }
                 BuildPoseFromParents(bones, pose);
             }
-            var animName = anim.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : ""; // whole (M24 A8; raylib cut names to 31 bytes)
+            var animName = anim.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : ""; // whole (raylib cut names to 31 bytes)
             result[a] = new AnimationData { Name = animName, BoneCount = skin.Length, Frames = frames };
         }
         return result;
@@ -341,6 +341,7 @@ internal static class GltfImporter
 
     private static readonly float[] Identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
+    /// <summary>How an animation sampler finds values between its keys.</summary>
     private enum Interp { Linear, Step, CubicSpline }
 
     /// <summary>One animation channel: its key times, their values, and how values between keys are found.</summary>
@@ -364,7 +365,7 @@ internal static class GltfImporter
     /// <summary>
     /// <c>GetPoseAtTimeGLTF</c>'s key search: the first interval holding <paramref name="time"/>. Before the first key
     /// the factor clamps to key 0; at or past the last key it holds the last key: factor 1 in the last interval, or for a channel
-    /// without interpolation the last key itself (M24 A8: raylib fell back to key 0 with
+    /// without interpolation the last key itself (raylib fell back to key 0 with
     /// the last interval's times, so a clip's final frame, and every frame past a channel's end, showed key 1, and a
     /// one-shot clip such as a death snapped back towards its start). False when the times can't be read.
     /// </summary>
@@ -709,7 +710,7 @@ internal static class GltfImporter
         var j = i + 1;
         ref var maps = ref cpu.Model.Materials[j].Maps;
         var json = doc.Array("materials")[i];
-        cpu.Model.Materials[j].Pbr = GltfMaterials.Factors(json); // M22 S2: every factor, with or without a texture
+        cpu.Model.Materials[j].Pbr = GltfMaterials.Factors(json); // every factor, with or without a texture
         if (!json.TryGetProperty("pbrMetallicRoughness", out var pbr)) return; // raylib reads no maps without it
 
         if (doc.TextureImage(pbr, "baseColorTexture", decode) is { } albedo)
@@ -757,6 +758,7 @@ internal static class GltfImporter
 
     // ------------------------------------------------------------------ the document
 
+    /// <summary>An accessor's component type, by its glTF (GL) number.</summary>
     private enum Component { None, I8 = 5120, U8 = 5121, I16 = 5122, U16 = 5123, U32 = 5125, F32 = 5126 }
 
     /// <summary>An accessor's raw view (cgltf's): element <c>k</c> at <c>offset + k·stride</c> in its buffer view.</summary>
@@ -861,6 +863,8 @@ internal static class GltfImporter
 
         public Node[] Nodes { get; }
 
+        // Reads the node tree from the JSON as the file states it. A node's matrix, where given, wins over its translation,
+        // rotation and scale.
         private Document(JsonElement root, ModelRoot gltf)
         {
             _root = root;
@@ -1171,7 +1175,7 @@ internal static class GltfImporter
         }
 
         /// <summary>
-        /// Where <see cref="TextureImage"/>'s image can be read again (M24 A7, texture streaming): a side file, or a byte
+        /// Where <see cref="TextureImage"/>'s image can be read again (texture streaming): a side file, or a byte
         /// range of the GLB or a side buffer. Null for data URIs, staged files and anything unusual: those load whole.
         /// </summary>
         public ImageSource? TextureSource(JsonElement owner, string property, ImageChannel channel = ImageChannel.All)

@@ -207,6 +207,7 @@ internal sealed unsafe class RaylibAudio : IAudioBackend
     /// <inheritdoc />
     public void DetachSendProcessor(delegate* unmanaged[Cdecl]<float*, float*, uint, void> process) => RaylibSendBus.Detach(process);
 
+    /// <summary>A music stream and the native copy of its file, which raylib reads from while it plays.</summary>
     private struct StreamEntry
     {
         public RlMusic Music;

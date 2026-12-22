@@ -10,8 +10,8 @@ namespace Yeti.Backend.Vulkan;
 /// <para>
 /// It brings the native device up on the window, runs its own self-test first when one is asked for
 /// (<see cref="DeviceSelfTest.Variable"/>; the client runner then runs the device and contract v2 self-tests on the
-/// returned device, the device self-test with v2 twins of its programs since M23b B5c part 2), and returns the GPU device
-/// on it (<see cref="VulkanGpuDevice"/>, M23 A3), so the engine renders natively.
+/// returned device, the device self-test with v2 twins of its programs), and returns the GPU device
+/// on it (<see cref="VulkanGpuDevice"/>), so the engine renders natively.
 /// </para>
 /// <para>
 /// Below the native baseline (design D7), or without a Vulkan driver, it logs the reason and falls back to SDL3's

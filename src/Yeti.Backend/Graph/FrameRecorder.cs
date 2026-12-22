@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 namespace Yeti.Backend;
 
 /// <summary>
-/// The frame skeleton on the render graph (M23 A6, D-077; docs/design/native-vulkan.md D6 step 3): the client's v1
+/// The frame skeleton on the render graph (docs/design/native-vulkan.md D6 step 3): the client's v1
 /// command list for a frame. Every render pass, compute pass, copy, mipmap generation and readback the renderer records
 /// is kept, and at the end of the frame (<see cref="Execute"/>) becomes one graph pass, its reads and writes derived from
 /// what it binds: attachments and resolves, sampled textures, storage, vertex, index and indirect buffers, copy sources
@@ -15,7 +15,7 @@ namespace Yeti.Backend;
 /// <item><b>Full tier (native Vulkan):</b> render passes become graph render passes in v1's conventions
 /// (<see cref="GraphPassBuilder.V1Conventions"/>: v1's rectangles and standard depth values, which the device stores
 /// reverse-Z) and compute passes graph compute passes, so their barriers and layouts come from
-/// the graph, not from the v1 contract's conservative brackets. Since A6b that includes the window's passes: they draw on the
+/// the graph, not from the v1 contract's conservative brackets. That includes the window's passes: they draw on the
 /// device's back buffer (<see cref="IGpuDevice2.TryGetWindowTargets"/>), a graph resource, top row first like every
 /// camera image there (<see cref="GpuConventions.Native"/>). The work outside passes (mipmaps, copies, readbacks) stays
 /// v1 islands with derived declarations.</item>
@@ -23,7 +23,8 @@ namespace Yeti.Backend;
 /// receives exactly the stream it received before. The graph labels and times them only with
 /// <see cref="PortableMarkers"/> (the debug report); by default it adds no command.</item>
 /// <item><b>Uploads</b> (<see cref="UpdateBuffer"/>, <see cref="UpdateTexture"/>) and transient allocations go straight
-/// to the device's list: they are hoisted before the frame's passes on every device anyway (D-073's write-once rule).</item>
+/// to the device's list: they are hoisted before the frame's passes on every device anyway, because a frame writes a
+/// region at most once, before it is read.</item>
 /// <item><b>Timestamps and debug groups</b> between passes run at the start of the next pass. On the full tier the graph's
 /// own per-pass labels replace the recorded debug groups, which could otherwise open in one graph pass and close in
 /// another.</item>
@@ -34,7 +35,7 @@ namespace Yeti.Backend;
 /// </list>
 /// <para>Uniform blocks keep only the members they set (devices merge set members only), so recording a draw copies a few
 /// hundred bytes, not the whole block. A steady frame allocates nothing (rule 7).</para>
-/// <para><b>v2 draws (M23 A6c):</b> on the full tier a moved feature draws v2 programs inside the recorded v1 passes
+/// <para><b>v2 draws:</b> on the full tier a moved feature draws v2 programs inside the recorded v1 passes
 /// (<see cref="ICommandListV2"/>): their push constants and heap declarations are recorded too, replayed as encoder calls,
 /// and the heap resources some pass of the frame writes (a shadow atlas, light clusters) are declared as the pass's
 /// sampled or storage reads, so the graph's barriers cover them.</para>
@@ -44,6 +45,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     /// <summary>The graph's first timestamp query (clear of the profiler's ids and the native present graph's).</summary>
     public const int TimestampBase = RenderGraph.DefaultTimestampBase + (1 << 13);
 
+    /// <summary>The recorded commands, one per <see cref="ICommandList"/> member.</summary>
     private enum Op : byte
     {
         BeginRender,
@@ -83,6 +85,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         BuildTopLevel,
     }
 
+    /// <summary>One recorded command. What the fields mean depends on <see cref="Op"/>; larger data sits in the recorder's side lists.</summary>
     private struct Cmd
     {
         public Op Op;
@@ -94,6 +97,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         public Color Color;
     }
 
+    /// <summary>What kind of graph pass a segment becomes.</summary>
     private enum SegmentKind : byte
     {
         Render,
@@ -101,6 +105,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         Commands, // work outside passes: mipmaps, copies, readbacks (and the timestamps and groups around them)
     }
 
+    /// <summary>A run of commands that becomes one graph pass.</summary>
     private struct Segment
     {
         public int Start, End; // commands [Start, End)
@@ -126,7 +131,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     private ICommandList? _frame;
     private bool _recording, _inPass, _inCompute, _warned;
     private bool _dropGroups; // the full tier's graph labels its passes; v1 groups could straddle them
-    private GpuTexture _windowColor, _windowDepth; // the device's back buffer (full tier, A6b); null: window passes are islands
+    private GpuTexture _windowColor, _windowDepth; // the device's back buffer (full tier); null: window passes are islands
 
     private Cmd[] _cmds = new Cmd[1024];
     private int _cmdCount;
@@ -181,7 +186,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
 
     /// <summary>
     /// Whether the graph labels and times its passes on the portable tier too (default false: GL and SDL3 receive exactly
-    /// the commands the renderer recorded, as before M23). The client turns it on for the debug report
+    /// the commands the renderer recorded). The client turns it on for the debug report
     /// <c>YETI_DEBUG_FRAME_GRAPH</c>. The full tier always labels and times its passes.
     /// </summary>
     public bool PortableMarkers { get; set; }
@@ -192,7 +197,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     /// <summary>Whether the last frame ran through its graph (false: replayed straight, after a compile failure or with <see cref="Direct"/>).</summary>
     public bool LastFrameUsedGraph { get; private set; }
 
-    /// <summary>The push-constant writes the last frame recorded: one per v2 mesh draw (M23 A6c; tests and the debug report).</summary>
+    /// <summary>The push-constant writes the last frame recorded: one per v2 mesh draw (tests and the debug report).</summary>
     public int LastPushConstants { get; private set; }
 
     private int _pushConstants;
@@ -384,10 +389,10 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                         if (!w.Buffer.IsNull) _writtenBuffers.Add(w.Buffer.Value);
                     }
                     break;
-                case Op.BuildBottomLevel or Op.BuildTopLevel: // M23b B1: the structure's storage stands for it in the graph
+                case Op.BuildBottomLevel or Op.BuildTopLevel: // the structure's storage stands for it in the graph
                     _writtenBuffers.Add(_device.StorageOf(new GpuAccelerationStructure(cmd.Handle)).Value);
                     break;
-                case Op.UseHeap: // M23b B0: a storage buffer a render pass's shaders write (the meshlet visibility)
+                case Op.UseHeap: // a storage buffer a render pass's shaders write (the meshlet visibility)
                     foreach (var u in _heapUses.AsSpan(cmd.A, cmd.B))
                         if (u.Write && !u.Buffer.IsNull) _writtenBuffers.Add(u.Buffer.Value);
                     break;
@@ -401,10 +406,13 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         }
     }
 
+    // Whether the frame writes the resource. Only those need graph uses (and so barriers): the rest stay readable all frame.
     private bool Dynamic(GpuTexture texture) => !texture.IsNull && _writtenTextures.Contains(texture.Value);
 
     private bool Dynamic(GpuBuffer buffer) => !buffer.IsNull && _writtenBuffers.Contains(buffer.Value);
 
+    // Turns a run of recorded commands into one graph pass and declares what it reads and writes. An island is replayed
+    // through the v1 device, which tracks its own resource states.
     private void AddSegment(SegmentKind kind, int start, int end, int prologueStart, int prologueEnd, bool island)
     {
         if (_segmentCount == _segments.Length) Array.Resize(ref _segments, _segmentCount * 2);
@@ -454,7 +462,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     {
         if (pass.IsSwapchain)
         {
-            // The full tier (A6b, D-077 A6 answer 1): the device's back buffer, a graph resource; elsewhere the window isn't
+            // The full tier: the device's back buffer, a graph resource; elsewhere the window isn't
             // one, and its passes are islands the device brackets.
             if (island || _windowColor.IsNull) return;
             var c0 = pass.Color0;
@@ -476,7 +484,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
             b.Color(new GraphTexture(Texture(c.Texture)), c.Load, resolve ? StoreOp.Resolve : c.Store == StoreOp.Resolve ? StoreOp.Store : c.Store, c.ClearColor,
                 resolve ? new GraphTexture(Texture(c.Resolve)) : default);
         }
-        // M23b B4: the shading-rate image, on graph passes of a device with VRS (islands and the portable tier ignore it).
+        // The shading-rate image, on graph passes of a device with VRS (islands and the portable tier ignore it).
         if (!island && !pass.ShadingRate.IsNull && _device.Caps2.Has(GpuFeatures2.VariableRateShading))
             b.ShadingRate(new GraphTexture(Texture(pass.ShadingRate)));
         var d = pass.Depth;
@@ -511,11 +519,11 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
             case Op.DrawIndirect or Op.DrawIndexedIndirect or Op.DispatchIndirect:
                 if (Dynamic(_slices[c.B].Buffer)) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.Indirect);
                 break;
-            case Op.DrawIndexedIndirectCount: // M23 A7: the commands and their count
+            case Op.DrawIndexedIndirectCount: // the commands and their count
                 if (Dynamic(_slices[c.B].Buffer)) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.Indirect);
                 if (Dynamic(_slices[c.B + 1].Buffer)) Declare(b, Buffer(_slices[c.B + 1].Buffer), island ? read : GraphUsage.Indirect);
                 break;
-            case Op.BuildBottomLevel: // M23b B1: the structure written, its geometry buffers read when the frame writes them
+            case Op.BuildBottomLevel: // the structure written, its geometry buffers read when the frame writes them
             {
                 var structure = new GpuAccelerationStructure(c.Handle);
                 var storage = _device.StorageOf(structure);
@@ -531,10 +539,10 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                 Declare(b, Buffer(_device.StorageOf(new GpuAccelerationStructure(c.Handle))), island ? GraphUsage.IslandWrite : GraphUsage.AccelerationStructureWrite);
                 if (Dynamic(_slices[c.B].Buffer)) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.AccelerationStructureInput);
                 break;
-            case Op.UseHeap: // M23 A6c: what v2 draws read through the heap
+            case Op.UseHeap: // what v2 draws read through the heap
                 foreach (var u in _heapUses.AsSpan(c.A, c.B))
                 {
-                    if (u.IsStructure) // M23b B1: a top level ray queries trace, when the frame builds it
+                    if (u.IsStructure) // a top level ray queries trace, when the frame builds it
                     {
                         var storage = _device.StorageOf(u.Structure);
                         if (Dynamic(storage)) Declare(b, Buffer(storage), island ? read : GraphUsage.AccelerationStructureRead);
@@ -545,7 +553,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                         if (Dynamic(u.Texture))
                             Declare(b, Texture(u.Texture), island || (_device.V1.Describe(u.Texture).Usage & TextureUsage.Sampled) != 0 ? read : GraphUsage.StorageRead);
                     }
-                    else if (u.Write && !island && _declaringRender) Declare(b, Buffer(u.Buffer), GraphUsage.StorageWrite); // M23b B0
+                    else if (u.Write && !island && _declaringRender) Declare(b, Buffer(u.Buffer), GraphUsage.StorageWrite);
                     else if (Dynamic(u.Buffer)) Declare(b, Buffer(u.Buffer), island ? (u.Write ? GraphUsage.IslandWrite : read) : GraphUsage.StorageRead);
                 }
                 break;
@@ -563,7 +571,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                 if (Dynamic(_copies[c.A].Source)) Declare(b, Texture(_copies[c.A].Source), GraphUsage.IslandRead);
                 Declare(b, Texture(_copies[c.A].Destination), GraphUsage.IslandWrite);
                 break;
-            case Op.Readback when c.Handle == 0 && !_windowColor.IsNull: // the window's (A6b: the back buffer is a graph resource)
+            case Op.Readback when c.Handle == 0 && !_windowColor.IsNull: // the window's (the back buffer is a graph resource)
                 Declare(b, Texture(_windowColor), GraphUsage.IslandRead);
                 break;
             case Op.Readback when Dynamic(new GpuTexture(c.Handle)):
@@ -985,7 +993,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     }
 
     /// <inheritdoc />
-    /// <remarks>M23 A7: replayed as the encoder's (or the native list's) mesh-shader draw.</remarks>
+    /// <remarks>Replayed as the encoder's (or the native list's) mesh-shader draw.</remarks>
     public void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1)
     {
         RequirePass("DrawMeshTasks");
@@ -995,7 +1003,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     }
 
     /// <inheritdoc />
-    /// <remarks>M23b B4: recorded only on a device with VRS (elsewhere nothing: the rate is the pass's default there).</remarks>
+    /// <remarks>Recorded only on a device with VRS (elsewhere nothing: the rate is the pass's default there).</remarks>
     public void SetShadingRate(ShadingRate rate, ShadingRateCombiner combiner = ShadingRateCombiner.Max)
     {
         RequirePass("SetShadingRate");
@@ -1005,7 +1013,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     }
 
     /// <inheritdoc />
-    /// <remarks>M23 A7: both slices are declared indirect reads of the pass when a pass of the frame writes them.</remarks>
+    /// <remarks>Both slices are declared indirect reads of the pass when a pass of the frame writes them.</remarks>
     public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws)
     {
         RequirePass("DrawIndexedIndirectCount");
@@ -1092,7 +1100,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     /// <inheritdoc />
     public void PopDebugGroup() => Add(Op.PopDebugGroup);
 
-    // ------------------------------------------------------------------ v2 draws (M23 A6c)
+    // ------------------------------------------------------------------ v2 draws
 
     /// <inheritdoc />
     /// <remarks>On the full tier: the graph's passes replay v2 draws as encoder calls.</remarks>
@@ -1105,7 +1113,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     /// <remarks>Kept with the frame's bytes; replayed into the pass's encoder.</remarks>
     public void PushConstants(ReadOnlySpan<byte> data, int offset = 0)
     {
-        RequirePassOrCompute("PushConstants"); // M23 A6d: v2 kernels in compute passes too
+        RequirePassOrCompute("PushConstants"); // v2 kernels in compute passes too
         if (offset < 0 || offset % 4 != 0 || offset + data.Length > Backend.PushConstants.Bytes)
             throw new ArgumentOutOfRangeException(nameof(offset), $"Push constants {offset}..{offset + data.Length}: at most {Backend.PushConstants.Bytes} bytes, from a multiple of 4.");
         if (_byteCount + data.Length > _bytes.Length) Array.Resize(ref _bytes, Math.Max(_byteCount + data.Length, _bytes.Length * 2));
@@ -1120,7 +1128,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     /// <remarks>The resources some pass of the frame writes become the pass's declared reads (sampled textures, storage buffers).</remarks>
     public void UseHeap(ReadOnlySpan<HeapUse> uses)
     {
-        RequirePassOrCompute("UseHeap"); // M23 A6d: v2 kernels in compute passes too
+        RequirePassOrCompute("UseHeap"); // v2 kernels in compute passes too
         if (_heapUseCount + uses.Length > _heapUses.Length) Array.Resize(ref _heapUses, Math.Max(_heapUseCount + uses.Length, _heapUses.Length * 2));
         uses.CopyTo(_heapUses.AsSpan(_heapUseCount));
         ref var cmd = ref Add(Op.UseHeap);
@@ -1143,7 +1151,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     }
 
     /// <inheritdoc />
-    /// <remarks>Replayed into the pass's encoder (M23b B0a).</remarks>
+    /// <remarks>Replayed into the pass's encoder.</remarks>
     public void SetDrawRecord(BufferSlice record)
     {
         RequirePass("SetDrawRecord");
@@ -1153,7 +1161,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
 
     /// <inheritdoc />
     /// <remarks>
-    /// M23b B1: declared an <see cref="GraphUsage.AccelerationStructureWrite"/> of the compute pass (the structure's storage,
+    /// Declared an <see cref="GraphUsage.AccelerationStructureWrite"/> of the compute pass (the structure's storage,
     /// <see cref="IGpuDevice2.StorageOf"/>), with its geometry buffers as <see cref="GraphUsage.AccelerationStructureInput"/>
     /// when a pass of the frame writes them (a skinning kernel's output).
     /// </remarks>
@@ -1166,7 +1174,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     }
 
     /// <inheritdoc />
-    /// <remarks>M23b B1: as <see cref="BuildBottomLevel"/>; the instances are an input when a pass of the frame writes them.</remarks>
+    /// <remarks>As <see cref="BuildBottomLevel"/>; the instances are an input when a pass of the frame writes them.</remarks>
     public void BuildTopLevel(GpuAccelerationStructure structure, BufferSlice instances, int count, bool update = false)
     {
         RequireStructureWork("BuildTopLevel", structure);
@@ -1180,7 +1188,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     }
 
     /// <summary>
-    /// The recording checks of acceleration-structure work (M23b B1, the contract's validation on every device, the
+    /// The recording checks of acceleration-structure work (the contract's validation on every device, the
     /// recording device included): inside a compute pass, on a device with <see cref="GpuFeatures2.RayQuery"/>, a structure
     /// handle the device knows.
     /// </summary>

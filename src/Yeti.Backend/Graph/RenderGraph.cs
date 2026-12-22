@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Yeti.Backend;
 
 /// <summary>
-/// The render graph (D-077; docs/design/native-vulkan.md D5): a frame's passes declare the textures and buffers they read
+/// The render graph (docs/design/native-vulkan.md D5): a frame's passes declare the textures and buffers they read
 /// and write, and the graph derives the rest. Backend-agnostic, internal, and unit-tested without a GPU.
 /// </summary>
 /// <remarks>
@@ -18,17 +18,17 @@ namespace Yeti.Backend;
 /// <item>checks the declarations (<see cref="GraphRule"/>);</item>
 /// <item>folds a clear-only pass into the next pass's load operation (SDL3's clear folding, now graph-wide);</item>
 /// <item>culls passes whose outputs nobody reads (a pass is kept when it writes an import, is an island, or is marked <c>NeverCull</c>);</item>
-/// <item>keeps declaration order (no reordering in M23);</item>
+/// <item>keeps declaration order (no reordering);</item>
 /// <item>allocates transients from a pool kept across frames, giving one physical resource to transients of one
 /// description whose lifetimes don't overlap (aliasing at the resource level; memory-level aliasing of different
 /// descriptions through VMA is design D5's phase 2);</item>
 /// <item>on the full tier, derives synchronization2 barriers and image layouts from the read/write hazards, with each
 /// read barrier covering every reader up to the next write;</item>
 /// <item>on the portable tier, marks compute passes whose dispatches must each get their own v1 compute pass (SDL_gpu
-/// doesn't order dispatches within a pass, D-076 S2/S6) and checks SDL_gpu's one-consumer rule;</item>
+/// doesn't order dispatches within a pass) and checks SDL_gpu's one-consumer rule;</item>
 /// <item>brackets passes with GPU timestamps and debug labels.</item>
 /// </list></para>
-/// <para><b>v1 islands and imports (D-077 A4):</b> imported textures enter in the v1 device's resting layout
+/// <para><b>v1 islands and imports:</b> imported textures enter in the v1 device's resting layout
 /// (<see cref="GraphLayouts.Resting"/>) with their writes already visible (the v1 contract's barriers end that way), and leave
 /// in it. Before an island every resource goes back to rest; after it the graph assumes nothing.</para>
 /// </remarks>
@@ -37,6 +37,7 @@ internal sealed partial class RenderGraph
     /// <summary>The timestamp query id of the first pass's begin mark, for graphs that don't name their own (clear of the profiler's ids).</summary>
     public const int DefaultTimestampBase = 1 << 16;
 
+    /// <summary>A declared resource: imported or transient, a texture or a buffer, and what the compile found out about it.</summary>
     private struct ResourceEntry
     {
         public string? Name;
@@ -56,6 +57,7 @@ internal sealed partial class RenderGraph
         public BufferUsage BufferUsage;
     }
 
+    /// <summary>A declared pass: its body, its range of uses, and the compile's results.</summary>
     private struct PassEntry
     {
         public string Name;
@@ -72,6 +74,7 @@ internal sealed partial class RenderGraph
         public int TimestampBegin;
     }
 
+    /// <summary>One declared use of a resource by a pass.</summary>
     private struct UseEntry
     {
         public int Resource;
@@ -124,7 +127,7 @@ internal sealed partial class RenderGraph
     /// <summary>
     /// Whether <see cref="Execute"/> labels each pass (a debug group) and times it (two timestamps, assigned at
     /// <see cref="Compile"/>). Default true. The <see cref="FrameRecorder"/> turns them off on the portable tier unless
-    /// asked (<see cref="FrameRecorder.PortableMarkers"/>), so GL and SDL3 receive the commands they did before M23.
+    /// asked (<see cref="FrameRecorder.PortableMarkers"/>), so GL and SDL3 receive only the commands the renderer recorded.
     /// </summary>
     public bool PassMarkers
     {
@@ -211,7 +214,7 @@ internal sealed partial class RenderGraph
     }
 
     /// <summary>
-    /// Imports an acceleration structure (M23b B1) as the buffer that stands for it (<paramref name="storage"/>, from
+    /// Imports an acceleration structure as the buffer that stands for it (<paramref name="storage"/>, from
     /// <see cref="IGpuDevice2.StorageOf"/>): declare <see cref="GraphUsage.AccelerationStructureWrite"/> on the pass that
     /// builds it (<see cref="GraphPassBuilder.Builds"/>) and <see cref="GraphUsage.AccelerationStructureRead"/> on the passes
     /// that trace it.
@@ -450,7 +453,7 @@ internal readonly struct GraphPassBuilder
     }
 
     /// <summary>
-    /// Attaches <paramref name="rates"/> as the pass's shading-rate image (M23b B4; render passes on a device with
+    /// Attaches <paramref name="rates"/> as the pass's shading-rate image (render passes on a device with
     /// <see cref="GpuFeatures2.VariableRateShading"/>): an <see cref="TextureFormat.R8Uint"/> texture, one texel per
     /// <see cref="GpuCaps2.ShadingRateTexelSize"/>-pixel tile. The graph moves it into the shading-rate layout before the pass.
     /// </summary>
@@ -474,7 +477,7 @@ internal readonly struct GraphPassBuilder
         return this;
     }
 
-    /// <summary>Declares a storage write of <paramref name="texture"/>'s mip <paramref name="mip"/> at the v1 storage slot <paramref name="slot"/> (compute passes; slots are transitional until A5).</summary>
+    /// <summary>Declares a storage write of <paramref name="texture"/>'s mip <paramref name="mip"/> at the v1 storage slot <paramref name="slot"/> (compute passes).</summary>
     public GraphPassBuilder Write(GraphTexture texture, int slot, int mip = 0)
     {
         _graph.Declare(_pass, texture.Id - 1, GraphUsage.StorageWrite, slot: slot, mip: mip);
@@ -490,7 +493,7 @@ internal readonly struct GraphPassBuilder
 
     /// <summary>
     /// Declares that the pass builds, refits or compacts into the acceleration structure <paramref name="structure"/>
-    /// (<see cref="RenderGraph.ImportAccelerationStructure"/>; compute passes, M23b B1).
+    /// (<see cref="RenderGraph.ImportAccelerationStructure"/>; compute passes).
     /// </summary>
     public GraphPassBuilder Builds(GraphBuffer structure)
     {
@@ -548,8 +551,8 @@ internal readonly struct GraphPassBuilder
     }
 
     /// <summary>
-    /// The render pass holds v1's conventions (M23 A6: the frame recorder's replay of v1 work): standard depth values and
-    /// v1 rectangles. On the full tier its v2 programs (the only ones that draw there since M23b B5c part 2) store that
+    /// The render pass holds v1's conventions (the frame recorder's replay of v1 work): standard depth values and
+    /// v1 rectangles. On the full tier its v2 programs (the only ones that draw there) store that
     /// standard depth reverse-Z through an inverted depth range, while its barriers still come from the graph. The
     /// portable tier draws every pass this way anyway.
     /// </summary>

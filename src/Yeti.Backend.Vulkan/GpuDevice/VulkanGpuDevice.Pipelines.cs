@@ -10,7 +10,7 @@ internal sealed unsafe partial class VulkanGpuDevice
 {
     /// <inheritdoc />
     /// <remarks>
-    /// M23b B5c part 2: the native device has no v1 drawing path. A v1 program is compiled by the SDL3 toolchain (the
+    /// The native device has no v1 drawing path. A v1 program is compiled by the SDL3 toolchain (the
     /// embedded seed, the per-user disk cache, then glslang, shared with the SDL3 backend) for its reflection only: the
     /// engine's v2 twins and user shaders' twins copy their records from the v1 program's uniform block, whose layout this
     /// gives. Its draws are skipped, with a warning (<see cref="SkippedPrograms"/>).
@@ -43,7 +43,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <summary>
-    /// The fragment module for a pipeline with <paramref name="colorCount"/> colour attachments (M23 A7b): the program's
+    /// The fragment module for a pipeline with <paramref name="colorCount"/> colour attachments: the program's
     /// own, or, when it writes more locations than that (the G-buffer-lite outputs in passes without the G-buffer), a
     /// variant whose extra outputs write nowhere, made once per count (<see cref="FragmentOutputs"/>).
     /// </summary>
@@ -58,8 +58,8 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <summary>
-    /// A shader module from SPIR-V (the native toolchain's, whose output needs no layout repair; M23b B5c part 2 dropped
-    /// <see cref="SpirvLayout.Fix(uint[])"/>, which only the SDL3 toolchain's v1 kernels needed). Load time only.
+    /// A shader module from SPIR-V (the native toolchain's, whose output needs no layout repair: only the SDL3
+    /// toolchain's v1 kernels need <see cref="SpirvLayout.Fix(uint[])"/>). Load time only.
     /// </summary>
     private VkShaderModule CreateModule(byte[] code)
     {
@@ -83,7 +83,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <inheritdoc />
-    /// <remarks>A v1 program's pipeline has no Vulkan pipeline (M23b B5c part 2): its draws are skipped.</remarks>
+    /// <remarks>A v1 program's pipeline has no Vulkan pipeline: its draws are skipped.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public GpuPipeline GetPipeline(in PipelineDesc desc)
     {
@@ -94,7 +94,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <inheritdoc />
-    /// <remarks>A v1 compute shader's pipeline has no Vulkan pipeline (M23b B5c part 2): its dispatches are skipped.</remarks>
+    /// <remarks>A v1 compute shader's pipeline has no Vulkan pipeline: its dispatches are skipped.</remarks>
     public GpuComputePipeline GetComputePipeline(in ComputePipelineDesc desc)
     {
         if (_computeByDesc.TryGetValue(desc, out var existing)) return existing;
@@ -148,14 +148,14 @@ internal sealed unsafe partial class VulkanGpuDevice
         if (record.Natives[index].IsNotNull) return record.Natives[index];
         var desc = record.Desc;
         var program = record.Program;
-        var streams = program.MeshProgram ? VertexLayout.Empty.Streams : desc.Layout.Streams; // M23 A7: mesh programs fetch their own vertices
+        var streams = program.MeshProgram ? VertexLayout.Empty.Streams : desc.Layout.Streams; // mesh programs fetch their own vertices
 
         const int maxLocations = 32;
         var bindings = stackalloc VkVertexInputBindingDescription[VertexLayout.MaxStreams + 1];
         var attributes = stackalloc VkVertexInputAttributeDescription[maxLocations];
         uint bindingCount = 0, attributeCount = 0;
         Span<bool> fed = stackalloc bool[maxLocations];
-        // M23 A7b: only the locations the vertex shader reads get attributes (a stream may carry more, e.g. normals for a
+        // Only the locations the vertex shader reads get attributes (a stream may carry more, e.g. normals for a
         // depth-only program), which the validation layers report as a performance warning otherwise.
         Span<bool> consumed = stackalloc bool[maxLocations];
         foreach (var input in program.MeshProgram ? [] : program.Reflection.Inputs)
@@ -247,7 +247,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var multisample = new VkPipelineMultisampleStateCreateInfo
         {
             rasterizationSamples = NativeFormats.Samples(samples),
-            alphaToCoverageEnable = desc.AlphaToCoverage && samples > 1, // M24 A1
+            alphaToCoverageEnable = desc.AlphaToCoverage && samples > 1,
         };
         var depth = new VkPipelineDepthStencilStateCreateInfo
         {
@@ -257,7 +257,7 @@ internal sealed unsafe partial class VulkanGpuDevice
             depthCompareOp = desc.Depth.Test ? NativeFormats.Compare(desc.Depth.Compare) : VkCompareOp.Always,
         };
         var blend = new VkPipelineColorBlendStateCreateInfo { attachmentCount = colorCount, pAttachments = blends };
-        // M23b B4: with VRS every pipeline takes its fragment shading rate per draw and may draw in a pass with a shading-rate image.
+        // With VRS every pipeline takes its fragment shading rate per draw and may draw in a pass with a shading-rate image.
         var dynamicStates = stackalloc VkDynamicState[3] { VkDynamicState.Viewport, VkDynamicState.Scissor, VkDynamicState.FragmentShadingRateKHR };
         var dynamic = new VkPipelineDynamicStateCreateInfo { dynamicStateCount = VrsOn ? 3u : 2u, pDynamicStates = dynamicStates };
         VkPipeline native;
@@ -267,7 +267,7 @@ internal sealed unsafe partial class VulkanGpuDevice
             uint stageCount = 0;
             if (program.MeshProgram)
             {
-                // M23 A7: task (optional) and mesh stages instead of the vertex stage; no vertex input or input assembly.
+                // Task (optional) and mesh stages instead of the vertex stage; no vertex input or input assembly.
                 if (program.Task.IsNotNull) stages[stageCount++] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.TaskEXT, module = program.Task, pName = main };
                 stages[stageCount++] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.MeshEXT, module = program.Mesh, pName = main };
             }

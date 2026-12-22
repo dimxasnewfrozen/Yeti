@@ -1,7 +1,7 @@
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// The bookkeeping of one frame slot's ring (M23 A3): the transient vertex and index slices, the uniform blocks and the
+/// The bookkeeping of one frame slot's ring: the transient vertex and index slices, the uniform blocks and the
 /// in-frame upload staging all bump-allocate from mapped buffers ("chunks") the GPU reads directly, with no copy pass
 /// (design D4, Resources). When a chunk is full the ring moves on to the next, adding one at least twice as big; slices
 /// handed out stay valid until the slot's frame completes. <see cref="Reset"/> starts the slot over (the chunks stay,

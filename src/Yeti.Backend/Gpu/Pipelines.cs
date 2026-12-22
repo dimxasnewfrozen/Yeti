@@ -310,7 +310,7 @@ internal readonly record struct TargetFormats(
 /// <param name="Targets">The attachment formats.</param>
 /// <param name="SampleCount">The attachments' sample count.</param>
 /// <param name="AlphaToCoverage">
-/// M24 A1: the first colour output's alpha becomes the fragment's sample coverage where the pass is multisampled (the
+/// The first colour output's alpha becomes the fragment's sample coverage where the pass is multisampled (the
 /// native backend; others ignore it, as does a single-sampled pass). Use it with <see cref="BlendState.None"/>.
 /// </param>
 internal readonly record struct PipelineDesc(
@@ -517,7 +517,7 @@ internal readonly record struct DepthAttachment(GpuTexture Texture, LoadOp Load 
 /// <param name="Color3">Fourth.</param>
 /// <param name="Name">A debug label.</param>
 /// <param name="ShadingRate">
-/// M23b B4: a shading-rate image (<see cref="TextureUsage.ShadingRate"/>) the pass's draws shade at, on a device with
+/// A shading-rate image (<see cref="TextureUsage.ShadingRate"/>) the pass's draws shade at, on a device with
 /// <see cref="GpuFeatures2.VariableRateShading"/>, when the frame recorder replays the pass as a graph render pass (the
 /// native full tier). Default none. The portable tier, the native device's v1 render passes and islands ignore it.
 /// </param>

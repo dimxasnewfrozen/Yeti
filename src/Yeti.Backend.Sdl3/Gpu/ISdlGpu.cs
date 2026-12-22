@@ -3,7 +3,7 @@ using SDL3;
 namespace Yeti.Backend.Sdl3;
 
 /// <summary>
-/// The SDL_gpu calls <see cref="Sdl3GpuDevice"/> makes, one member per call, on one device (M20 G1). The real
+/// The SDL_gpu calls <see cref="Sdl3GpuDevice"/> makes, one member per call, on one device. The real
 /// implementation is <see cref="SdlGpu"/>; tests replace it with a fake that records the calls, so the device's
 /// recording and replay (uploads hoisted, copies and readbacks in place) are checked without a GPU. Handles are SDL's
 /// pointers as <see cref="nint"/>; 0 is "none" or "failed".
@@ -44,7 +44,7 @@ internal interface ISdlGpu : IDisposable
     nint CreatePipeline(in SDL.GPUGraphicsPipelineCreateInfo info, ReadOnlySpan<SDL.GPUVertexBufferDescription> buffers,
         ReadOnlySpan<SDL.GPUVertexAttribute> attributes, ReadOnlySpan<SDL.GPUColorTargetDescription> targets);
 
-    /// <summary><c>SDL_CreateGPUComputePipeline</c> (M22) from SPIR-V or MSL code with <paramref name="entryPoint"/>; the info's code and entry point pointers are filled from them.</summary>
+    /// <summary><c>SDL_CreateGPUComputePipeline</c> from SPIR-V or MSL code with <paramref name="entryPoint"/>; the info's code and entry point pointers are filled from them.</summary>
     nint CreateComputePipeline(in SDL.GPUComputePipelineCreateInfo info, ReadOnlySpan<byte> code, string entryPoint);
 
     /// <summary><c>SDL_CreateGPUTransferBuffer</c>.</summary>
@@ -125,7 +125,7 @@ internal interface ISdlGpu : IDisposable
     /// <summary><c>SDL_DownloadFromGPUTexture</c>.</summary>
     void DownloadFromTexture(nint copyPass, in SDL.GPUTextureRegion source, in SDL.GPUTextureTransferInfo destination);
 
-    /// <summary><c>SDL_DownloadFromGPUBuffer</c> (M22, tests' buffer readback).</summary>
+    /// <summary><c>SDL_DownloadFromGPUBuffer</c> (tests' buffer readback).</summary>
     void DownloadFromBuffer(nint copyPass, in SDL.GPUBufferRegion source, in SDL.GPUTransferBufferLocation destination);
 
     /// <summary><c>SDL_CopyGPUTextureToTexture</c> (no cycling).</summary>
@@ -176,25 +176,25 @@ internal interface ISdlGpu : IDisposable
     /// <summary><c>SDL_DrawGPUIndexedPrimitives</c> (first instance 0).</summary>
     void DrawIndexed(nint renderPass, uint indices, uint instances, uint firstIndex, int vertexOffset);
 
-    /// <summary><c>SDL_DrawGPUPrimitivesIndirect</c> (M22).</summary>
+    /// <summary><c>SDL_DrawGPUPrimitivesIndirect</c>.</summary>
     void DrawIndirect(nint renderPass, nint buffer, uint offset, uint drawCount);
 
-    /// <summary><c>SDL_DrawGPUIndexedPrimitivesIndirect</c> (M22).</summary>
+    /// <summary><c>SDL_DrawGPUIndexedPrimitivesIndirect</c>.</summary>
     void DrawIndexedIndirect(nint renderPass, nint buffer, uint offset, uint drawCount);
 
-    /// <summary><c>SDL_BindGPUVertexStorageTextures</c> from slot 0 (M22).</summary>
+    /// <summary><c>SDL_BindGPUVertexStorageTextures</c> from slot 0.</summary>
     void BindVertexStorageTextures(nint renderPass, ReadOnlySpan<nint> textures);
 
-    /// <summary><c>SDL_BindGPUVertexStorageBuffers</c> from slot 0 (M22).</summary>
+    /// <summary><c>SDL_BindGPUVertexStorageBuffers</c> from slot 0.</summary>
     void BindVertexStorageBuffers(nint renderPass, ReadOnlySpan<nint> buffers);
 
-    /// <summary><c>SDL_BindGPUFragmentStorageTextures</c> from slot 0 (M22).</summary>
+    /// <summary><c>SDL_BindGPUFragmentStorageTextures</c> from slot 0.</summary>
     void BindFragmentStorageTextures(nint renderPass, ReadOnlySpan<nint> textures);
 
-    /// <summary><c>SDL_BindGPUFragmentStorageBuffers</c> from slot 0 (M22).</summary>
+    /// <summary><c>SDL_BindGPUFragmentStorageBuffers</c> from slot 0.</summary>
     void BindFragmentStorageBuffers(nint renderPass, ReadOnlySpan<nint> buffers);
 
-    /// <summary><c>SDL_BeginGPUComputePass</c> with the pass's read-write storage (M22).</summary>
+    /// <summary><c>SDL_BeginGPUComputePass</c> with the pass's read-write storage.</summary>
     nint BeginComputePass(nint commandBuffer, ReadOnlySpan<SDL.GPUStorageTextureReadWriteBinding> textures, ReadOnlySpan<SDL.GPUStorageBufferReadWriteBinding> buffers);
 
     /// <summary><c>SDL_EndGPUComputePass</c>.</summary>
@@ -247,8 +247,8 @@ internal sealed unsafe class SdlGpu : ISdlGpu
     }
 
     /// <summary>
-    /// The SDL driver the backend asks for on this OS (M21 MO1): <c>metal</c> on macOS, with MSL shaders (SDL's Vulkan
-    /// on macOS would need MoltenVK); <c>vulkan</c> elsewhere, with SPIR-V (D3D12 needs the closed <c>dxil.dll</c>, D-074).
+    /// The SDL driver the backend asks for on this OS: <c>metal</c> on macOS, with MSL shaders (SDL's Vulkan
+    /// on macOS would need MoltenVK); <c>vulkan</c> elsewhere, with SPIR-V (D3D12 needs the closed <c>dxil.dll</c>).
     /// </summary>
     public static (string Driver, SDL.GPUShaderFormat Formats) Platform =>
         OperatingSystem.IsMacOS() ? ("metal", SDL.GPUShaderFormat.MSL) : ("vulkan", SDL.GPUShaderFormat.SPIRV);
@@ -381,7 +381,7 @@ internal sealed unsafe class SdlGpu : ISdlGpu
 
     /// <inheritdoc />
     /// <remarks>
-    /// Without vsync, mailbox comes first (M21): the GPU runs unthrottled and the display takes the newest frame at
+    /// Without vsync, mailbox comes first: the GPU runs unthrottled and the display takes the newest frame at
     /// vblank, without tearing, which is what GL's swap interval 0 gives a desktop window. Immediate (with tearing) is the
     /// fallback: on Windows with NVIDIA, a windowed immediate swapchain throttled Forest from about 0.90 to 1.10 ms per
     /// frame, with the time spent in present and in the next acquire.

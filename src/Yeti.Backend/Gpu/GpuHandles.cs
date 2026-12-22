@@ -41,7 +41,7 @@ internal readonly record struct GpuPipeline(uint Value)
 }
 
 /// <summary>
-/// A compute pipeline (M22, D-076), cached by <see cref="ComputePipelineDesc"/> value (default = invalid). Destroying its
+/// A compute pipeline, cached by <see cref="ComputePipelineDesc"/> value (default = invalid). Destroying its
 /// shader destroys it.
 /// </summary>
 /// <param name="Value">The packed slot index and generation (<see cref="GpuHandle"/>).</param>
@@ -103,6 +103,7 @@ internal static class GpuHandle
 /// <typeparam name="T">The backend's record for the object (GL ids, descriptors, ...).</typeparam>
 internal sealed class HandlePool<T> : IDeferredDestroyPool
 {
+    /// <summary>A slot's life; a dying one is stale for callers but its object is freed only after its frame.</summary>
     private enum SlotState : byte { Free, Live, Dying }
 
     private T[] _items = new T[16];
@@ -250,7 +251,7 @@ internal sealed class HandlePool<T> : IDeferredDestroyPool
 }
 
 /// <summary>
-/// What every device binds for a texture handle (M19 review): the texture while it is live; the device's white texture
+/// What every device binds for a texture handle: the texture while it is live; the device's white texture
 /// for a destroyed or stale one. A 2D batch or ImGui may hold a handle until it flushes after the texture was replaced
 /// (mipmaps added, a target resized, an asset unloaded); raylib drew a deleted GL id harmlessly, so this draws white
 /// rather than failing. Devices report such a binding (Debug: once per handle), and <see cref="RecordingDevice.Validate"/>
@@ -270,7 +271,7 @@ internal interface IDeferredDestroyPool
 }
 
 /// <summary>
-/// Holds back handle destruction while a frame is being recorded (M23 A6, <see cref="FrameRecorder"/>): the renderer may
+/// Holds back handle destruction while a frame is being recorded (<see cref="FrameRecorder"/>): the renderer may
 /// destroy a texture or buffer after recording draws that use it (a resized target, a finished bake), and the recorded
 /// commands only reach the device when the frame's render graph runs. While <see cref="Active"/>, every
 /// <see cref="HandlePool{T}.Destroy"/> keeps the handle valid and is queued; <see cref="Flush"/> (after the graph ran)

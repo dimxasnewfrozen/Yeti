@@ -13,7 +13,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     {
         public readonly RingAllocator Ring = new(ringBytes);
         public readonly List<RingChunk> Chunks = [];
-        public VulkanBuffer Scratch; // M23b B1: acceleration-structure build scratch
+        public VulkanBuffer Scratch; // acceleration-structure build scratch
         public ulong ScratchHead;
     }
 
@@ -58,13 +58,13 @@ internal sealed unsafe partial class VulkanGpuDevice
         if (_device.BeginFrame(width, height) is not { } frame) return null;
         _frame = frame;
         // The native device's frame number (it may have run frames before this device existed: its own self-test), so the
-        // frames GpuTimestamp carries are this device's frames (D-077 A4: the graph matches pass timings by frame).
+        // frames GpuTimestamp carries are this device's frames (the graph matches pass timings by frame).
         Frame = frame.Number;
         _cmd = frame.Commands;
         _slot = _slots[frame.Slot];
         _slot.Ring.Reset();
         _slot.ScratchHead = 0;
-        _heap.Collect(_device.CompletedValue()); // M23 A5: heap slots freed in frames the GPU has finished
+        _heap.Collect(_device.CompletedValue()); // heap slots freed in frames the GPU has finished
         _preOpen = false;
         _inFrame = true;
         EnsureBackBuffer(width, height);
@@ -94,7 +94,7 @@ internal sealed unsafe partial class VulkanGpuDevice
 
     /// <inheritdoc />
     /// <remarks>
-    /// Resolves the window (MSAA) unless the last window pass did, blits it to the swapchain (unflipped since A6b), closes the pre
+    /// Resolves the window (MSAA) unless the last window pass did, blits it to the swapchain (without a flip), closes the pre
     /// command buffer, flushes the ring and submits (pre first); with readbacks it waits for the frame and delivers them.
     /// Then it hands objects destroyed up to this frame to the timeline's deferred destruction.
     /// </remarks>
@@ -129,7 +129,7 @@ internal sealed unsafe partial class VulkanGpuDevice
 
     /// <summary>
     /// Resolves the window if needed, then blits it into the frame's swapchain image (skipped without one), through the
-    /// present graph (D-077 A4: the first frame work on the render graph, with derived barriers).
+    /// present graph (the first frame work on the render graph, with derived barriers).
     /// </summary>
     private void Present()
     {
@@ -198,7 +198,7 @@ internal sealed unsafe partial class VulkanGpuDevice
                     for (var i = 0; i < r.Width * r.Height; i++)
                         BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(i * 4), 1f - BinaryPrimitives.ReadSingleLittleEndian(pixels.AsSpan(i * 4)));
             }
-            // The window's row 0 is its top since A6b (drawn like an off-screen target): already top-down for the contract.
+            // The window's row 0 is its top (drawn like an off-screen target): already top-down for the contract.
             if (r.Window && !Conventions.TopRowFirst) TextureChecks.FlipRows(pixels, rowBytes, r.Height);
             r.Done(new ImageData(r.Width, r.Height, r.Format, pixels));
         }
@@ -222,13 +222,13 @@ internal sealed unsafe partial class VulkanGpuDevice
     private void AddChunk(SlotState slot, int index)
     {
         var size = slot.Ring.ChunkSize(index);
-        // M23 A6c: storage too, with a heap slot, so v2 draws read their per-draw and per-view records straight from the
-        // ring (RecordArena; D-077 A6 answer 2).
+        // Storage too, with a heap slot, so v2 draws read their per-draw and per-view records straight from the
+        // ring (RecordArena).
         var desc = new BufferDesc((int)size, BufferUsage.Vertex | BufferUsage.Index | BufferUsage.Uniform | BufferUsage.Storage, Dynamic: true, Name: "transient");
         var native = _device.CreateBuffer((ulong)size,
             VkBufferUsageFlags.VertexBuffer | VkBufferUsageFlags.IndexBuffer | VkBufferUsageFlags.UniformBuffer | VkBufferUsageFlags.StorageBuffer
             | VkBufferUsageFlags.TransferSrc | VkBufferUsageFlags.ShaderDeviceAddress
-            | (_asInputs ? VkBufferUsageFlags.AccelerationStructureBuildInputReadOnlyKHR : 0), BufferMemory.Upload); // M23b B0a: records by address; B1: instances
+            | (_asInputs ? VkBufferUsageFlags.AccelerationStructureBuildInputReadOnlyKHR : 0), BufferMemory.Upload); // draw records are read by address, and ray-tracing instances are build inputs
         var handle = new GpuBuffer(_buffers.Add(new NativeBuffer(native, desc, RegisterBuffer(native.Handle, desc))));
         // The chunk's uniform descriptor: a fixed range, offset per draw (dynamic); allocations leave the range inside the chunk.
         var set = AllocateUniformSet();
@@ -299,7 +299,7 @@ internal sealed unsafe partial class VulkanGpuDevice
 
     /// <summary>
     /// Where uploads record now: inside a frame, the frame's "pre" command buffer (submitted before the frame's, so the
-    /// write-once rule makes it legal, D-073); outside, the load batch. The first use opens it with a barrier after
+    /// write-once rule makes it legal); outside, the load batch. The first use opens it with a barrier after
     /// everything earlier on the queue (earlier frames may still read what it overwrites).
     /// </summary>
     private VkCommandBuffer UploadCommands()
@@ -485,7 +485,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         Dependency(cmd, images, 2);
     }
 
-    /// <summary>Copies whole mip levels between two textures of one format, block-compressed ones included (M24 A7).</summary>
+    /// <summary>Copies whole mip levels between two textures of one format, block-compressed ones included.</summary>
     private void RecordMipCopy(VkCommandBuffer cmd, GpuTexture from, int sourceLevel, GpuTexture to, int destinationLevel, int levels)
     {
         var source = _textures.Get(from.Value);

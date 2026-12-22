@@ -135,7 +135,7 @@ internal sealed partial class RenderGraph
         for (var u = p.UseStart; u < p.UseStart + p.UseCount; u++)
         {
             var use = _uses[u];
-            if (use.Usage == GraphUsage.ShadingRateAttachment) rates = TextureOf(use.Resource); // M23b B4
+            if (use.Usage == GraphUsage.ShadingRateAttachment) rates = TextureOf(use.Resource);
             if (use.Usage is not (GraphUsage.ColorAttachment or GraphUsage.DepthAttachment or GraphUsage.DepthRead)) continue;
             var desc = DescOf(use.Resource);
             if (!sized) (width, height, samples, sized) = (desc.Width, desc.Height, Math.Max(1, desc.SampleCount), true);
@@ -232,7 +232,7 @@ internal sealed partial class RenderGraph
         _compiled = false;
     }
 
-    // ------------------------------------------------------------------ row order (D-077 A4: islands own whole targets)
+    // ------------------------------------------------------------------ row order (islands own whole targets)
 
     private void InitRowOrder(IGpuDevice2 device)
     {
@@ -308,7 +308,7 @@ internal sealed partial class RenderGraph
 
     /// <summary>
     /// <see cref="CheckDeclared(GpuBuffer, string)"/> for an acceleration structure: through its storage buffer, the
-    /// identity the graph knows it by (M23b B1).
+    /// identity the graph knows it by.
     /// </summary>
     internal void CheckDeclaredStructure(GpuAccelerationStructure structure, string what)
     {
@@ -415,7 +415,7 @@ internal sealed class GraphContext
     /// <summary>
     /// Whether <paramref name="texture"/>'s contents have their top row first in memory (written by a v2 pass on the full
     /// tier) or GL's bottom row first (v1 islands, and every pass on the portable tier). A reader that samples it flips its
-    /// coordinates when this differs from its own target's (D-077 A4: islands own whole targets).
+    /// coordinates when this differs from its own target's (islands own whole targets).
     /// </summary>
     public bool TopRowFirst(GraphTexture texture) => _graph.TopRowFirst(texture);
 

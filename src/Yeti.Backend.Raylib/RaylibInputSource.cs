@@ -68,7 +68,7 @@ internal sealed class RaylibInputSource : IPlatformInput
             }
             if (!_padSeen[pad])
             {
-                // M21 SR4: raylib reports only a name, so the layout is a guess from it (once per connect).
+                // raylib reports only a name, so the layout is a guess from it (once per connect).
                 _padSeen[pad] = true;
                 _padLayouts[pad] = GamepadLayoutNames.FromName(Rl.GetGamepadName_(pad));
             }

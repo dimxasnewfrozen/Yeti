@@ -1,6 +1,6 @@
 <Project>
   <!--
-    Yeti.Backend.Vulkan (M23, D-077; docs/design/native-vulkan.md D10): keeps the native Vulkan backend's native library
+    Yeti.Backend.Vulkan (docs/design/native-vulkan.md D10): keeps the native Vulkan backend's native library
     to the RIDs it supports. Vortice.VulkanMemoryAllocator ships VMA (vma.dll, libvma.so, libvma.dylib) for win-x64,
     win-arm64, linux-x64, linux-arm64, osx and three Android RIDs; the native backend runs on Windows and Linux x64 only
     (macOS stays on SDL3/Metal, design D11), so a RID-less build (dotnet build / dotnet run) keeps only win-x64 and

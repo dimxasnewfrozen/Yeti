@@ -1,7 +1,7 @@
 namespace Yeti.Backend;
 
 /// <summary>
-/// Where a v2 shader finds one record (M23 A6c; M23b B0a): its bytes in the frame ring, which the full tier binds as the
+/// Where a v2 shader finds one record: its bytes in the frame ring, which the full tier binds as the
 /// draw's uniform record (<see cref="ICommandListV2.SetDrawRecord"/>: set 2, a dynamic offset, read by the vertex and
 /// fragment stages through the uniform path), and their GPU address, which stages without that binding (task, mesh,
 /// compute) read through a buffer reference named by push-constant words 0–1 (<see cref="Push"/>).
@@ -25,7 +25,7 @@ internal readonly record struct RecordRef(BufferSlice Slice, ulong Address)
 }
 
 /// <summary>
-/// A per-frame arena of records carved from the frame ring (M23 A6c, D-077 A6 answer 2; M23b B0a): the per-draw records
+/// A per-frame arena of records carved from the frame ring: the per-draw records
 /// of v2 draws. Each slice is a <see cref="ICommandList.Transient"/> allocation with the <see cref="BufferUsage.Uniform"/>
 /// and <see cref="BufferUsage.Storage"/> usages, so the GPU reads the ring directly, as a uniform record at a dynamic offset
 /// (vertex and fragment stages) or through its address (<see cref="RecordRef"/>). Records start on a multiple of

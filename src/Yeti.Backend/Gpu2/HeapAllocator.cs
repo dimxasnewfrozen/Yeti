@@ -1,7 +1,7 @@
 namespace Yeti.Backend;
 
 /// <summary>
-/// The slots of one array of the global bindless heap (D-077; docs/design/native-vulkan.md D4, Binding model; step A5):
+/// The slots of one array of the global bindless heap (docs/design/native-vulkan.md D4, Binding model):
 /// a free list of 32-bit indices with deferred reuse. A freed index is not handed out again until the GPU has finished
 /// every submission that may still read its descriptor: <see cref="Free"/> takes the timeline value of the last such
 /// submission, and <see cref="Collect"/> releases the indices whose value the GPU has reached. Pure logic (the native

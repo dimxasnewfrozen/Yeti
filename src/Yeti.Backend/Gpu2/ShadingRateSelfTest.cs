@@ -5,7 +5,7 @@ using System.Text;
 namespace Yeti.Backend;
 
 /// <summary>
-/// Variable-rate shading on a real device (M23b B4, D-077), run after <see cref="RayQuerySelfTest"/> by the same switch
+/// Variable-rate shading on a real device, run after <see cref="RayQuerySelfTest"/> by the same switch
 /// (<c>YETI_DEBUG_DEVICE_SELFTEST=1</c>, Sandbox3D's <c>--device-selftest</c>) on a device with
 /// <see cref="GpuFeatures2.VariableRateShading"/>; skipped (passing) elsewhere. A full-screen v2 program colours each
 /// fragment by its <c>gl_FragCoord</c>, so a coarse fragment shows as a block of equal pixels. Three 64×64 graph passes

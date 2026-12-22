@@ -43,8 +43,10 @@ internal sealed unsafe class Sdl3Input : IPlatformInput
         _focused = focused;
     }
 
+    /// <summary>What a finger did last.</summary>
     private enum FingerState : byte { Down, Up, Canceled }
 
+    /// <summary>A finger on a touch screen: SDL's ids for it, and the small id games see.</summary>
     private struct Finger
     {
         public ulong Touch;
@@ -199,7 +201,7 @@ internal sealed unsafe class Sdl3Input : IPlatformInput
         _padLayouts[slot] = LayoutOf(SDL.GetGamepadType(handle));
     }
 
-    /// <summary>The button layout of an SDL gamepad type (M21 SR4): Xbox, PlayStation, Nintendo (Switch, Joy-Con) or generic.</summary>
+    /// <summary>The button layout of an SDL gamepad type: Xbox, PlayStation, Nintendo (Switch, Joy-Con) or generic.</summary>
     internal static GamepadLayout LayoutOf(SDL.GamepadType type)
     {
         var name = type.ToString(); // once per connect; SDL's names: Xbox360, XboxOne, PS3..PS5, NintendoSwitch*, ...

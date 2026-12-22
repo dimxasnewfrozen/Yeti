@@ -31,13 +31,13 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     private (Sdl3ProgramRecord? Program, int Version) _vertexSamplersBound, _fragmentSamplersBound;
     private Sdl3ProgramRecord? _pushed;
 
-    // M22: read-only storage by logical slot (BindStorage), shared by render and compute passes like the unit table.
+    // Read-only storage by logical slot (BindStorage), shared by render and compute passes like the unit table.
     private readonly nint[] _storageTexture = new nint[StorageSlots.Count];
     private readonly nint[] _storageBuffer = new nint[StorageSlots.Count];
     private int _storageVersion;
     private (Sdl3ProgramRecord? Program, int Version) _vertexStorageBound, _fragmentStorageBound;
 
-    // M22: the compute pass being recorded: its declared writes by slot, the pipeline wanted, and the open SDL compute
+    // The compute pass being recorded: its declared writes by slot, the pipeline wanted, and the open SDL compute
     // pass ("segment"), whose read-write bindings follow the layout of the shader that opened it.
     private bool _inCompute;
     private bool _computeGroup;
@@ -294,7 +294,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
                 for (var i = 0; i < pass.ColorCount; i++)
                 {
                     pass.Colors[i].LoadOp = SDL.GPULoadOp.Clear;
-                    pass.Colors[i].ClearColor = Sdl3Formats.Clear(i == 0 ? color!.Value : default); // M22 S4: G-buffer targets to zero
+                    pass.Colors[i].ClearColor = Sdl3Formats.Clear(i == 0 ? color!.Value : default); // G-buffer targets to zero
                 }
             if (clearDepth)
             {
@@ -354,7 +354,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         if (colors > 0) fragment.Append("uniform vec4 clearColor;\n");
         for (var i = 0; i < colors; i++) fragment.Append("layout(location = ").Append(i).Append(") out vec4 yetiClear").Append(i).Append(";\n");
         fragment.Append("void main()\n{\n");
-        for (var i = 0; i < colors; i++) fragment.Append("    yetiClear").Append(i).Append(i == 0 ? " = clearColor;\n" : " = vec4(0.0);\n"); // M22 S4: G-buffer targets to zero
+        for (var i = 0; i < colors; i++) fragment.Append("    yetiClear").Append(i).Append(i == 0 ? " = clearColor;\n" : " = vec4(0.0);\n"); // G-buffer targets to zero
         fragment.Append("}\n");
         return new ShaderDesc(
             ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, "", _ => null, GpuConventions.Sdl3),
@@ -591,7 +591,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         return false;
     }
 
-    // ------------------------------------------------------------------ M22: storage, indirect draws, compute
+    // ------------------------------------------------------------------ storage, indirect draws, compute
 
     /// <inheritdoc />
     public void BindStorage(ReadOnlySpan<StorageBinding> storage)

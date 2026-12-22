@@ -7,15 +7,16 @@ using GL = Glslang.NET;
 namespace Yeti.Backend.Sdl3;
 
 /// <summary>
-/// The full tier's shader toolchain (M23 A5, D-077; docs/design/native-vulkan.md D8): contract v2 programs prepared by
-/// <see cref="ShaderInterface2.Prepare"/> for <see cref="ShaderTarget2.Full"/>, compiled by the same glslang as GLSL 460
-/// for Vulkan 1.3 / SPIR-V 1.6 and reflected by the same SPIRV-Cross. Nothing is patched: the prelude declares contract
-/// v2's one pipeline layout (the heap at set 0 bindings 0–3, the frame constants at set 1 binding 0, at most 128 B of
-/// push constants), and the compiler rejects anything else (a combined sampler, a uniform block of the program's own,
-/// another set or binding), so every v2 program fits the one layout. The reflection has the vertex inputs (the native
-/// device feeds inputs no stream feeds, as for every program) and a compute shader's workgroup size; no members, samplers
-/// or storage slots. The disk cache keys these with the <see cref="Sdl3ShaderTarget.Vulkan"/> target (ShaderAbi 6); the
-/// seed has none yet (no engine program is on v2 before A6). One instance per device; not thread-safe.
+/// The full tier's shader toolchain (docs/design/native-vulkan.md D8): contract v2 programs prepared by
+/// <see cref="ShaderInterface2.Prepare"/> for <see cref="ShaderTarget2.Full"/>, compiled by the same glslang as GLSL
+/// 460 for Vulkan 1.3 / SPIR-V 1.6 and reflected by the same SPIRV-Cross. Nothing is patched: the prelude declares
+/// contract v2's one pipeline layout (the heap at set 0 bindings 0–3, the frame constants at set 1 binding 0, at most
+/// 128 B of push constants), and the compiler rejects anything else (a combined sampler, a uniform block of the
+/// program's own, another set or binding), so every v2 program fits the one layout. The reflection has the vertex
+/// inputs (the native device feeds inputs no stream feeds, as for every program) and a compute shader's workgroup size;
+/// no members, samplers or storage slots. The disk cache keys these with the <see cref="Sdl3ShaderTarget.Vulkan"/>
+/// target; the engine's programs come from the native seed (<see cref="Sdl3ShaderSeed.Native"/>). One instance per
+/// device; not thread-safe.
 /// </summary>
 internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3ShaderSeed? seed = null)
 {
@@ -34,7 +35,7 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
     public Sdl3ShaderCache? Cache { get; } = cache;
 
     /// <summary>
-    /// The native seed looked up first (M23 A6, D-077 A5 answer 4: <see cref="Sdl3ShaderSeed.Native"/>, the full tier's
+    /// The native seed looked up first (<see cref="Sdl3ShaderSeed.Native"/>, the full tier's
     /// engine programs compiled ahead of time), if any.
     /// </summary>
     public Sdl3ShaderSeed? Seed { get; } = seed;
@@ -146,11 +147,11 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
             Sdl3ShaderOrigin.Compiled);
     }
 
-    /// <summary>The mesh-shader compiler options (M23 A7), as they enter the cache key.</summary>
+    /// <summary>The mesh-shader compiler options, as they enter the cache key.</summary>
     public const string MeshOptions = "glsl460;mesh;vulkan1.3;spv1.6;SpvRules|VulkanRules;link+MapIO;opt;contract-v2;layout-fix";
 
     /// <summary>
-    /// Compiles a prepared mesh-shader program (M23 A7: the task stage, if any, the mesh stage and the fragment stage, from
+    /// Compiles a prepared mesh-shader program (the task stage, if any, the mesh stage and the fragment stage, from
     /// <see cref="ShaderInterface2.PrepareMesh"/> and <see cref="ShaderInterface2.Prepare"/>): from the native seed or the
     /// disk cache when they have it, else with glslang (and stored). The mesh and fragment stages are stored as a program
     /// (the mesh stage in the vertex slot), the task stage as a compute-format entry under <see cref="TaskKey"/>.
@@ -261,7 +262,7 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
     {
         var options = new GL.SPIRVOptions { disableOptimizer = false, optimizeSize = false, generateDebugInfo = false, stripDebugInfo = false, validate = validate };
         if (!program.GenerateSPIRV(out words, stage, options) || words.Length == 0) return "generation failed: " + program.GetSPIRVMessages();
-        words = SpirvLayout.Fix(words, out var unfixed); // M23 A7b: local arrays that glslang gave a block's layout (VUID-StandaloneSpirv-None-10684)
+        words = SpirvLayout.Fix(words, out var unfixed); // local arrays that glslang gave a block's layout (VUID-StandaloneSpirv-None-10684)
         if (!validate) return null;
         if (program.GetSPIRVMessages() is { Length: > 0 } messages && messages.Contains("error", StringComparison.OrdinalIgnoreCase)) return messages.Trim();
         return SpirvLayout.Find(words) is { } wrong ? wrong + (unfixed == null ? "" : " (not repaired: " + unfixed + ")") : null;
@@ -283,9 +284,9 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
                 (ShaderInterface2.HeapSet, ShaderInterface2.SamplersBinding) => ResourceType.SeparateSamplers,
                 (ShaderInterface2.HeapSet, ShaderInterface2.ImagesBinding) => ResourceType.StorageImage,
                 (ShaderInterface2.HeapSet, ShaderInterface2.BuffersBinding) => ResourceType.StorageBuffer,
-                (ShaderInterface2.HeapSet, ShaderInterface2.CombinedBinding) => ResourceType.SampledImage, // M23b B0a: combined image samplers
+                (ShaderInterface2.HeapSet, ShaderInterface2.CombinedBinding) => ResourceType.SampledImage, // combined image samplers
                 (ShaderInterface2.FrameSet, 0) => ResourceType.UniformBuffer,
-                (ShaderInterface2.RecordSet, 0) => ResourceType.UniformBuffer, // M23b B0a: the draw record
+                (ShaderInterface2.RecordSet, 0) => ResourceType.UniformBuffer, // the draw record
                 _ => (ResourceType?)null,
             };
             if (expected == b.Kind) continue;
@@ -332,7 +333,7 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
     private static Sdl3ComputeResult FailCompute(string log) => new(null, log, Sdl3ShaderOrigin.Failed);
 }
 
-/// <summary>A compiled mesh-shader program (M23 A7): SPIR-V 1.6 of the task stage (or null), the mesh stage and the fragment stage.</summary>
+/// <summary>A compiled mesh-shader program: SPIR-V 1.6 of the task stage (or null), the mesh stage and the fragment stage.</summary>
 internal sealed record NativeMeshProgram(byte[]? Task, byte[] Mesh, byte[] Fragment);
 
 /// <summary>The outcome of <see cref="NativeShaderCompiler.CompileMesh"/>: the program, or null with the log.</summary>

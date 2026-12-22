@@ -1,7 +1,7 @@
 namespace Yeti.Backend;
 
 /// <summary>
-/// Contract v2's device (D-077; docs/design/native-vulkan.md D4), internal and next to v1 until the migration ends. It
+/// Contract v2's device (docs/design/native-vulkan.md D4), internal and next to v1 until the migration ends. It
 /// runs a compiled <see cref="RenderGraph"/> inside the open v1 frame: the graph walks its passes and calls these members
 /// in order, and the device records them. Two implementations: the native Vulkan device (<see cref="GpuTier.Full"/>:
 /// direct recording, the graph's barriers, Vulkan-native conventions) and the generic <see cref="PortableGpuDevice"/>
@@ -10,9 +10,10 @@ namespace Yeti.Backend;
 /// <remarks>
 /// <para>Resources are shared with v1: a <see cref="GpuTexture"/> or <see cref="GpuBuffer"/> is the same object on both
 /// contracts (design D6 step 2), created through <see cref="V1"/>; v2 shaders reach them through their heap indices
-/// (<see cref="HeapIndexOf(GpuTexture)"/>, step A5).</para>
-/// <para>Frames are v1's in A4: <see cref="IGpuDevice.BeginFrame"/>, then any number of graphs, v1 work between them,
-/// then <see cref="IGpuDevice.EndFrame"/>. A6 moves the frame onto the graph.</para>
+/// (<see cref="HeapIndexOf(GpuTexture)"/>).</para>
+/// <para>Frames are v1's: <see cref="IGpuDevice.BeginFrame"/>, then any number of graphs, v1 work between them, then
+/// <see cref="IGpuDevice.EndFrame"/>. The <see cref="FrameRecorder"/> turns the renderer's v1 commands into such a
+/// graph.</para>
 /// <para>Main thread only, like v1.</para>
 /// </remarks>
 internal interface IGpuDevice2
@@ -27,13 +28,13 @@ internal interface IGpuDevice2
     GpuConventions2 Conventions2 { get; }
 
     /// <summary>
-    /// The window back buffer's sample count this frame (M24 A1): above 1 when the window is multisampled, so pipelines
+    /// The window back buffer's sample count this frame: above 1 when the window is multisampled, so pipelines
     /// drawing into it can turn on <see cref="PipelineDesc.AlphaToCoverage"/>. 1 by default.
     /// </summary>
     int WindowSamples => 1;
 
     /// <summary>
-    /// The heap index of <paramref name="texture"/> (step A5; D-077 A4: a device lookup, not part of the handle): what a v2
+    /// The heap index of <paramref name="texture"/> (a device lookup, not part of the handle): what a v2
     /// shader passes to <c>yetiSample</c>. The full tier gives every sampled or storage texture a slot in the global heap
     /// when it is created; the portable tier names the texture's handle slot, resolved to a unit per draw. A texture with
     /// neither usage, or a destroyed one, gives slot 0 (the heap's white placeholder) on the full tier and
@@ -53,7 +54,7 @@ internal interface IGpuDevice2
 
     /// <summary>
     /// The combined image-sampler heap slot of the 2D <paramref name="texture"/> with <paramref name="sampler"/> (null: its
-    /// own sampling, <see cref="IGpuDevice.TextureSampler"/>), made on first use (M23b B0a): what the engine's v2 programs
+    /// own sampling, <see cref="IGpuDevice.TextureSampler"/>), made on first use: what the engine's v2 programs
     /// sample through (<c>yetiHeapCombined</c>, one descriptor fetch where a texture and a sampler slot take two). Slot 0
     /// (white, nearest) for a texture that can't have one (not sampled, multisampled, 3D, destroyed). A texture's slots
     /// are freed with it; a change of its own sampling gives it a new one. Devices without the heap's combined array
@@ -65,7 +66,7 @@ internal interface IGpuDevice2
     /// A load-time copy (outside passes; like <see cref="IGpuDevice.UploadTexture"/>) of <paramref name="levels"/> whole mip
     /// levels, from <paramref name="sourceLevel"/> of <paramref name="source"/> to <paramref name="destinationLevel"/> of
     /// <paramref name="destination"/>: 2D, single-sample, the same format (block-compressed ones too), and matching level
-    /// sizes (M24 A7: texture streaming keeps the mips it has). Full tier only.
+    /// sizes (texture streaming keeps the mips it has). Full tier only.
     /// </summary>
     void UploadMips(GpuTexture source, int sourceLevel, GpuTexture destination, int destinationLevel, int levels) =>
         throw new NotSupportedException("Mip copies are the full tier's.");
@@ -77,7 +78,7 @@ internal interface IGpuDevice2
     ulong DeviceAddressOf(GpuBuffer buffer);
 
     /// <summary>
-    /// Compiles a v2 program (step A5; <see cref="ShaderInterface2"/>): the full tier through the native toolchain (GLSL 460,
+    /// Compiles a v2 program (<see cref="ShaderInterface2"/>): the full tier through the native toolchain (GLSL 460,
     /// SPIR-V 1.6, the one pipeline layout), the portable tier through the v1 device's (push and frame constants as block
     /// members, heap reads through units). On failure the result has no shader and carries the log. Destroyed with
     /// <see cref="IGpuDevice.Destroy(GpuShader)"/>.
@@ -122,7 +123,7 @@ internal interface IGpuDevice2
     void EndCopy();
 
     /// <summary>
-    /// The window's back buffer as graph resources (M23 A6b, D-077 A6 answer 1): its colour target (multisampled when the
+    /// The window's back buffer as graph resources: its colour target (multisampled when the
     /// window is, resolved at present) and depth target, which a v1 pass on the swapchain draws into, so the window's
     /// passes become graph passes with derived barriers. False where the window isn't a texture the graph can name (the
     /// portable tier: v1 devices own their swapchain passes, which stay islands).
@@ -142,7 +143,7 @@ internal interface IGpuDevice2
     ReadOnlySpan<GpuTimestamp> CompletedTimestamps { get; }
 
     /// <summary>
-    /// Makes an acceleration structure (M23b B1, D-077): its storage sized for <paramref name="desc"/> (the driver's build
+    /// Makes an acceleration structure: its storage sized for <paramref name="desc"/> (the driver's build
     /// sizes), unbuilt. Needs <see cref="GpuFeatures2.RayQuery"/> (the full tier on a GPU with acceleration structures); the
     /// portable tier has none.
     /// </summary>
@@ -208,16 +209,13 @@ internal interface IGpuDevice2
 /// pass's target pixels (<see cref="GpuConventions2"/>).
 /// </summary>
 /// <remarks>
-/// <para><b>v2 programs (step A5)</b> bind through the one pipeline layout: the heap (<see cref="UseHeap"/> names what a
+/// <para><b>v2 programs</b> bind through the one pipeline layout: the heap (<see cref="UseHeap"/> names what a
 /// draw reads; the shader gets the indices through <see cref="PushConstants"/>), the frame constants
 /// (<see cref="SetFrameConstants"/>) and 128 B of push constants. Push constants and frame constants last until the pass
 /// ends; each pass starts with zeros.</para>
-/// <para><b>v1 bindings stay until A6</b> (D-077 A4): passes may still draw v1 pipelines and bind like v1
-/// (<see cref="BindTextures"/>, <see cref="BindStorage"/>, <see cref="PushUniforms"/>), and the graph checks every bound
-/// resource is declared. On the full tier v1 programs come out upright in v2's Y-down targets (the SDL3 toolchain's
-/// SPIR-V negates clip Y, and v2 viewports aren't flipped) and with reverse-Z (M23 A6, D-077 A5 answer 1: their upright
-/// pipeline variants invert the depth range and flip the compare), so v1 code writes standard depth tests and shares depth
-/// targets with v2 programs, which write the full tier's compares themselves (<see cref="GpuConventions2.DepthCompare"/>).</para>
+/// <para><b>v1 bindings</b> (<see cref="BindTextures"/>, <see cref="BindStorage"/>, <see cref="PushUniforms"/>) are for v1
+/// programs on the portable tier; the graph checks every bound resource is declared. The full tier has no v1 drawing path:
+/// it checks and ignores them, and skips v1 programs' draws.</para>
 /// </remarks>
 internal interface ICommandEncoder
 {
@@ -226,7 +224,7 @@ internal interface ICommandEncoder
 
     /// <summary>
     /// Allocates <paramref name="bytes"/> from the frame's transient ring (the CPU-visible memory the GPU reads directly;
-    /// on the native device its per-slot ring, D-077 A4) and returns the slice and the span to fill.
+    /// on the native device its per-slot ring) and returns the slice and the span to fill.
     /// </summary>
     BufferSlice Transient(int bytes, BufferUsage usage, out Span<byte> data);
 
@@ -252,13 +250,13 @@ internal interface ICommandEncoder
     /// <summary>Binds the index buffer.</summary>
     void BindIndexBuffer(BufferSlice buffer, IndexFormat format);
 
-    /// <summary>Binds textures to v1 units (transitional until A5's heap indices); each must be a declared read of the pass.</summary>
+    /// <summary>Binds textures to v1 units (for v1 programs; v2 ones use heap indices); each must be a declared read of the pass.</summary>
     void BindTextures(ReadOnlySpan<TextureBinding> textures);
 
-    /// <summary>Binds read-only storage to v1 slots (transitional until A5); each must be a declared read of the pass.</summary>
+    /// <summary>Binds read-only storage to v1 slots (for v1 programs); each must be a declared read of the pass.</summary>
     void BindStorage(ReadOnlySpan<StorageBinding> storage);
 
-    /// <summary>Pushes a v1 uniform block (v1 pipelines; transitional until A6).</summary>
+    /// <summary>Pushes a v1 uniform block (for v1 programs).</summary>
     void PushUniforms(UniformBlock block);
 
     /// <summary>
@@ -271,9 +269,9 @@ internal interface ICommandEncoder
     void SetFrameConstants(in FrameConstants constants);
 
     /// <summary>
-    /// Sets the bytes of set 1's uniform block for the next v2 draws of the pass, in place of <see cref="SetFrameConstants"/>
-    /// (M23 A6c): a program that declares its own view block at set 1 binding 0 (the lit shaders' view constants, std140)
-    /// reads these. At most <see cref="ViewConstantsBytes"/>. Full tier only.
+    /// Sets the bytes of set 1's uniform block for the next v2 draws of the pass, in place of
+    /// <see cref="SetFrameConstants"/>: a program that declares its own view block at set 1 binding 0 (the lit shaders'
+    /// view constants, std140) reads these. At most <see cref="ViewConstantsBytes"/>. Full tier only.
     /// </summary>
     void SetViewConstants(ReadOnlySpan<byte> data) => throw new NotSupportedException("View constants are the full tier's.");
 
@@ -282,7 +280,7 @@ internal interface ICommandEncoder
 
     /// <summary>
     /// Binds <paramref name="record"/> (a <see cref="RecordArena"/> record in the frame ring, <see cref="RecordRef.Slice"/>)
-    /// as the next v2 draws' uniform draw record (M23b B0a): set 2, binding 0, a dynamic offset into the ring, which the
+    /// as the next v2 draws' uniform draw record: set 2, binding 0, a dynamic offset into the ring, which the
     /// vertex and fragment stages of the engine's v2 programs read through the uniform path. At most
     /// <see cref="ViewConstantsBytes"/>. Full tier only.
     /// </summary>
@@ -310,14 +308,14 @@ internal interface ICommandEncoder
     void DrawIndexedIndirect(BufferSlice args, int drawCount = 1);
 
     /// <summary>
-    /// Draws a mesh-shader program (M23 A7, D-077: <see cref="ShaderDesc2.MeshSource"/>) with
+    /// Draws a mesh-shader program (<see cref="ShaderDesc2.MeshSource"/>) with
     /// <paramref name="groupsX"/> × <paramref name="groupsY"/> × <paramref name="groupsZ"/> task workgroups (mesh workgroups
     /// when it has no task stage). Needs <see cref="GpuFeatures2.MeshShaders"/> (the full tier).
     /// </summary>
     void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1) => throw new NotSupportedException("Mesh shaders are the full tier's (GpuFeatures2.MeshShaders).");
 
     /// <summary>
-    /// The shading rate of the draws that follow in this render pass (M23b B4, <see cref="GpuFeatures2.VariableRateShading"/>):
+    /// The shading rate of the draws that follow in this render pass (<see cref="GpuFeatures2.VariableRateShading"/>):
     /// <paramref name="rate"/>, combined with the pass's shading-rate image by <paramref name="combiner"/>
     /// (<see cref="ShadingRates.Effective"/>). Every render pass starts at 1×1 with <see cref="ShadingRateCombiner.Max"/>
     /// (the image's rate where there is one). Ignored where the device has no VRS (the portable tier).
@@ -326,7 +324,7 @@ internal interface ICommandEncoder
 
     /// <summary>
     /// Draws indexed with up to <paramref name="maxDraws"/> commands from <paramref name="args"/>, the count read from
-    /// <paramref name="count"/> (a <c>uint</c>) on the GPU (M23 A7: <c>vkCmdDrawIndexedIndirectCount</c>, the meshlet
+    /// <paramref name="count"/> (a <c>uint</c>) on the GPU (<c>vkCmdDrawIndexedIndirectCount</c>, the meshlet
     /// fallback). Both are declared <see cref="GraphUsage.Indirect"/> reads. Needs <see cref="GpuFeatures2.DrawIndirectCount"/>.
     /// </summary>
     void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws) =>
@@ -334,7 +332,7 @@ internal interface ICommandEncoder
 
     /// <summary>
     /// Builds (or with <paramref name="update"/>, refits in place) the bottom level <paramref name="structure"/> from its
-    /// geometries' buffers as they are now (M23b B1; compute passes, declared <see cref="GraphUsage.AccelerationStructureWrite"/>,
+    /// geometries' buffers as they are now (compute passes, declared <see cref="GraphUsage.AccelerationStructureWrite"/>,
     /// with <see cref="GraphUsage.AccelerationStructureInput"/> for a geometry buffer the frame writes). An update needs
     /// <see cref="AccelerationStructureFlags.AllowUpdate"/> and an earlier build. Scratch memory is the device's. Builds in
     /// one pass don't depend on each other; a later build that reads a structure written earlier in the same pass (a top
@@ -384,12 +382,12 @@ internal interface ICommandEncoder
 /// <param name="Sampler">Its sampler on the portable tier's unit (default: the texture's own).</param>
 /// <param name="Buffer">A storage buffer.</param>
 /// <param name="Write">The buffer is written (compute).</param>
-/// <param name="Structure">A top level traced by ray queries (M23b B1).</param>
+/// <param name="Structure">A top level traced by ray queries.</param>
 internal readonly record struct HeapUse(GpuTexture Texture = default, GpuSampler Sampler = default, GpuBuffer Buffer = default, bool Write = false,
     GpuAccelerationStructure Structure = default)
 {
     /// <summary>
-    /// A top level that ray queries trace (M23b B1; through its address in push constants, <c>yetiPushTlas</c>): the frame
+    /// A top level that ray queries trace (through its address in push constants, <c>yetiPushTlas</c>): the frame
     /// recorder declares it an <see cref="GraphUsage.AccelerationStructureRead"/> of the pass when the frame builds it.
     /// </summary>
     public static HeapUse Traced(GpuAccelerationStructure structure) => new(Structure: structure);
@@ -404,7 +402,7 @@ internal readonly record struct HeapUse(GpuTexture Texture = default, GpuSampler
     public static HeapUse Read(GpuBuffer buffer) => new(Buffer: buffer);
 
     /// <summary>
-    /// A storage buffer written (and read) by a compute pass; or (M23b B0) by a render pass's shaders through its device
+    /// A storage buffer written (and read) by a compute pass; or by a render pass's shaders through its device
     /// address (the meshlet task stage's visibility): the frame recorder declares it a storage write of that pass.
     /// </summary>
     public static HeapUse ReadWrite(GpuBuffer buffer) => new(Buffer: buffer, Write: true);
@@ -441,12 +439,12 @@ internal readonly record struct GraphDepthTarget(GpuTexture Texture, LoadOp Load
 /// <param name="Height">The targets' height.</param>
 /// <param name="Samples">The targets' sample count.</param>
 /// <param name="V1Conventions">
-/// The pass holds v1's conventions (<see cref="GraphPassBuilder.V1Conventions"/>; M23 A6's recorded v1 work): standard
+/// The pass holds v1's conventions (<see cref="GraphPassBuilder.V1Conventions"/>; the frame recorder's v1 work): standard
 /// depth and v1 rectangles. On the full tier its v2 programs store that standard depth reverse-Z (an inverted depth
-/// range, M23b B5c part 2: no v1 programs draw there); the portable tier draws every pass this way.
+/// range; no v1 programs draw there); the portable tier draws every pass this way.
 /// </param>
 /// <param name="ShadingRate">
-/// The pass's shading-rate image (M23b B4, <see cref="GraphPassBuilder.ShadingRate"/>; default: none), in the shading-rate
+/// The pass's shading-rate image (<see cref="GraphPassBuilder.ShadingRate"/>; default: none), in the shading-rate
 /// layout. Its texels cover <see cref="GpuCaps2.ShadingRateTexelSize"/>-pixel tiles from the targets' top-left corner.
 /// </param>
 internal readonly record struct GraphRenderPass(
@@ -489,7 +487,7 @@ internal readonly ref struct GraphComputePass
 }
 
 /// <summary>
-/// The v2 commands a v1 command list carries on the full tier (M23 A6c, D-077 A6 answer 2): a renderer recording v1 passes
+/// The v2 commands a v1 command list carries on the full tier: a renderer recording v1 passes
 /// draws its moved features with v2 programs in them, so it needs push constants and the heap declaration of the draws.
 /// The frame recorder implements it (the commands become encoder calls when the pass replays in the graph) and so does
 /// the native device's own command list (a frame drawn straight, without the graph). Lists that can't draw v2 programs (the
@@ -506,7 +504,7 @@ internal interface ICommandListV2
     /// <summary>
     /// Writes <paramref name="data"/> into the open render or compute pass's push constants at byte <paramref name="offset"/>
     /// (a multiple of 4; at most <see cref="Backend.PushConstants.Bytes"/> in all), for its next v2 draws or dispatches
-    /// (<see cref="ICommandEncoder.PushConstants"/>; compute since M23 A6d). Each pass starts with zeros.
+    /// (<see cref="ICommandEncoder.PushConstants"/>; compute). Each pass starts with zeros.
     /// </summary>
     void PushConstants(ReadOnlySpan<byte> data, int offset = 0);
 
@@ -519,43 +517,44 @@ internal interface ICommandListV2
 
     /// <summary>
     /// Sets the open pass's view constants for its next v2 draws (<see cref="ICommandEncoder.SetViewConstants"/>): the uniform
-    /// block at set 1 that a program declares itself (M23 A6c: the lit shaders' per-view lighting). Each pass starts with zeros.
+    /// block at set 1 that a program declares itself (the lit shaders' per-view lighting). Each pass starts with zeros.
     /// </summary>
     void SetViewConstants(ReadOnlySpan<byte> data);
 
     /// <summary>
-    /// Binds the open render pass's uniform draw record for its next v2 draws (<see cref="ICommandEncoder.SetDrawRecord"/>;
-    /// M23b B0a): a <see cref="RecordArena"/> record, read by the vertex and fragment stages at set 2.
+    /// Binds the open render pass's uniform draw record for its next v2 draws (<see cref="ICommandEncoder.SetDrawRecord"/>):
+    /// a <see cref="RecordArena"/> record, read by the vertex and fragment stages at set 2.
     /// </summary>
     void SetDrawRecord(BufferSlice record);
 
     /// <summary>
-    /// Draws the bound mesh-shader program in the open render pass (<see cref="ICommandEncoder.DrawMeshTasks"/>; M23 A7). Only
+    /// Draws the bound mesh-shader program in the open render pass (<see cref="ICommandEncoder.DrawMeshTasks"/>). Only
     /// when <see cref="IGpuDevice2.Caps2"/> has <see cref="GpuFeatures2.MeshShaders"/>.
     /// </summary>
     void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1);
 
     /// <summary>
-    /// Draws indexed with the draw count read from <paramref name="count"/> (<see cref="ICommandEncoder.DrawIndexedIndirectCount"/>;
-    /// M23 A7). Only with <see cref="GpuFeatures2.DrawIndirectCount"/>.
+    /// Draws indexed with the draw count read from <paramref name="count"/>
+    /// (<see cref="ICommandEncoder.DrawIndexedIndirectCount"/>). Only with
+    /// <see cref="GpuFeatures2.DrawIndirectCount"/>.
     /// </summary>
     void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws);
 
     /// <summary>
-    /// The shading rate of the draws that follow in the open render pass (<see cref="ICommandEncoder.SetShadingRate"/>; M23b
-    /// B4). Ignored without <see cref="GpuFeatures2.VariableRateShading"/>.
+    /// The shading rate of the draws that follow in the open render pass (<see cref="ICommandEncoder.SetShadingRate"/>).
+    /// Ignored without <see cref="GpuFeatures2.VariableRateShading"/>.
     /// </summary>
     void SetShadingRate(ShadingRate rate, ShadingRateCombiner combiner = ShadingRateCombiner.Max) { }
 
     /// <summary>
-    /// Builds or refits a bottom level in the open compute pass (<see cref="ICommandEncoder.BuildBottomLevel"/>; M23b B1).
+    /// Builds or refits a bottom level in the open compute pass (<see cref="ICommandEncoder.BuildBottomLevel"/>).
     /// Only with <see cref="GpuFeatures2.RayQuery"/>.
     /// </summary>
     void BuildBottomLevel(GpuAccelerationStructure structure, bool update = false) =>
         throw new NotSupportedException("Acceleration structures are the full tier's (GpuFeatures2.RayQuery).");
 
     /// <summary>
-    /// Builds or refits a top level in the open compute pass (<see cref="ICommandEncoder.BuildTopLevel"/>; M23b B1). Only
+    /// Builds or refits a top level in the open compute pass (<see cref="ICommandEncoder.BuildTopLevel"/>). Only
     /// with <see cref="GpuFeatures2.RayQuery"/>.
     /// </summary>
     void BuildTopLevel(GpuAccelerationStructure structure, BufferSlice instances, int count, bool update = false) =>
@@ -563,7 +562,7 @@ internal interface ICommandListV2
 }
 
 /// <summary>
-/// The CPU memory of a transient slice (M23 A6c): <see cref="ICommandList.Transient"/> hands its span out once, but a
+/// The CPU memory of a transient slice: <see cref="ICommandList.Transient"/> hands its span out once, but a
 /// <see cref="RecordArena"/> fills one slice record by record over a frame, so it asks for the slice's memory again.
 /// </summary>
 internal interface ITransientMemory

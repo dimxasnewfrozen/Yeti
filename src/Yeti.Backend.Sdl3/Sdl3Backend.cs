@@ -2,8 +2,9 @@ namespace Yeti.Backend.Sdl3;
 
 /// <summary>
 /// The SDL3 backend: an SDL3 window and input, and SDL's GPU API on Vulkan (Windows and Linux) or Metal (macOS,
-/// experimental: CI-built and its shaders Metal-compiled, not yet seen rendering). Opt in with
-/// <c>WindowConfig.Backend = Sdl3Backend.Create()</c>; raylib stays the default (D-074).
+/// experimental: CI-built and its shaders Metal-compiled, not yet seen rendering). Yeti picks it when the GPU doesn't
+/// meet the native Vulkan backend's baseline, and on macOS; <c>WindowConfig.Backend = Sdl3Backend.Create()</c> asks for
+/// it.
 /// </summary>
 /// <remarks>
 /// Needs a Vulkan driver (Metal on macOS). Audio and image and font decoding stay on raylib's CPU code, so raylib's native library ships
@@ -22,9 +23,9 @@ internal sealed class Sdl3ClientBackend : ClientBackend
     /// <inheritdoc />
     public override string Name => "sdl3";
 
-    /// <summary>The platform (window, input, clipboard, cursor; audio through raylib) and, from it, the GPU device (M20 G1).</summary>
+    /// <summary>The platform (window, input, clipboard, cursor; audio through raylib) and, from it, the GPU device.</summary>
     internal override IPlatform CreatePlatform() => new Sdl3Platform();
 
-    /// <summary>The CPU importers (M20 I1): raylib's image and font decoders, C# glTF/OBJ, default font and meshes.</summary>
+    /// <summary>The CPU importers: raylib's image and font decoders, C# glTF/OBJ, default font and meshes.</summary>
     internal override IAssetImporters? CreateImporters() => Sdl3Importers.Instance;
 }

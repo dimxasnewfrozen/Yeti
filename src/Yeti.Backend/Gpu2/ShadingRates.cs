@@ -1,7 +1,7 @@
 namespace Yeti.Backend;
 
 /// <summary>
-/// A fragment size of variable-rate shading (M23b B4, D-077; <see cref="GpuFeatures2.VariableRateShading"/>): one fragment
+/// A fragment size of variable-rate shading (<see cref="GpuFeatures2.VariableRateShading"/>): one fragment
 /// shader invocation per Width×Height pixels. The values are Vulkan's encoding, <c>log2(width) &lt;&lt; 2 | log2(height)</c>,
 /// which is also what a shading-rate image's texels hold.
 /// </summary>

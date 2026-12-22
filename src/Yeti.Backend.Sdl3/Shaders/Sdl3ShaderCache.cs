@@ -53,7 +53,7 @@ internal sealed class Sdl3ShaderCache
     public static string Key(in ShaderDesc desc, Sdl3ShaderTarget target = Sdl3ShaderTarget.Spirv) =>
         Convert.ToHexString(SHA256.HashData(Sdl3ShaderCompiler.KeyBytes(desc, target)));
 
-    /// <summary>The cache key of a compute shader (M22): SHA-256 (hex) over its own prefix, the target, the source and the compiler.</summary>
+    /// <summary>The cache key of a compute shader: SHA-256 (hex) over its own prefix, the target, the source and the compiler.</summary>
     public static string ComputeKey(in ComputeShaderDesc desc, Sdl3ShaderTarget target = Sdl3ShaderTarget.Spirv) =>
         Convert.ToHexString(SHA256.HashData(Sdl3ShaderCompiler.ComputeKeyBytes(desc, target)));
 
@@ -79,7 +79,7 @@ internal sealed class Sdl3ShaderCache
         }
     }
 
-    /// <summary>The compute shader stored under <paramref name="key"/> on disk (M22; the seed has none).</summary>
+    /// <summary>The compute shader stored under <paramref name="key"/> on disk (the seed has none).</summary>
     public bool TryGetCompute(string key, out Sdl3CompiledCompute shader)
     {
         shader = null!;

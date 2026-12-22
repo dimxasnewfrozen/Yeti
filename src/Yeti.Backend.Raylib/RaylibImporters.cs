@@ -7,10 +7,10 @@ using RlModel = Raylib_cs.Model;
 namespace Yeti.Backend.Raylib;
 
 /// <summary>
-/// raylib's CPU asset importers (D-073 S11): stb_image through <c>LoadImageFromMemory</c>, stb_truetype through
+/// raylib's CPU asset importers: stb_image through <c>LoadImageFromMemory</c>, stb_truetype through
 /// <c>LoadFontData</c>/<c>GenImageFontAtlas</c>, cgltf/tinyobj through <c>LoadModel</c> and <c>LoadModelAnimations</c>.
 /// Results are copied into managed memory and raylib's copies freed. The default font and primitive meshes are the C#
-/// ports shared with the SDL3 backend (<see cref="Backend.DefaultFont"/>, <see cref="MeshGen"/>; M20 I1).
+/// ports shared with the SDL3 backend (<see cref="Backend.DefaultFont"/>, <see cref="MeshGen"/>).
 /// </summary>
 /// <remarks>
 /// <c>LoadModel</c> uploads to raylib's GL context as it loads: the meshes are copied back out and
@@ -169,7 +169,7 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
 
     /// <summary>
     /// Makes the default font available once the window is open: the shared C# port of raylib's (<see cref="Backend.DefaultFont"/>),
-    /// byte for byte the atlas, glyphs and shapes rectangle <c>InitWindow</c> makes (M20 I1; <c>RaylibImportSnapshotTests</c>
+    /// byte for byte the atlas, glyphs and shapes rectangle <c>InitWindow</c> makes (<c>RaylibImportSnapshotTests</c>
     /// checks it against raylib live), so nothing is read back from GL. <paramref name="msaa"/> is raylib's
     /// <c>FLAG_MSAA_4X_HINT</c>, which moves the shapes rectangle.
     /// </summary>
@@ -179,7 +179,7 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
     internal static void ForgetDefaultFont() => _defaultFont = null;
 
     /// <summary>
-    /// M22 S2: raylib's glTF loader keeps the metallic, roughness and emissive factors only when the material has the
+    /// raylib's glTF loader keeps the metallic, roughness and emissive factors only when the material has the
     /// matching texture, and drops the normal scale and occlusion strength; read them all from the file (its material
     /// <c>i</c> is raylib's <c>i + 1</c>, after the default material).
     /// </summary>
@@ -206,7 +206,7 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
     }
 
     /// <summary>
-    /// M24 A8: raylib takes the bind pose from the joints' rest pose and keeps bone names in 32-byte fields; put back the
+    /// raylib takes the bind pose from the joints' rest pose and keeps bone names in 32-byte fields; put back the
     /// file's inverse bind matrices (<see cref="GltfSkins.ApplyInverseBinds"/>) and the joints' whole names.
     /// </summary>
     private static void ApplyGltfSkin(ModelData model, AssetLoadContext context, string? stagedPath)
@@ -297,7 +297,7 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
                 }
             }
             ApplyGltfFactors(model, context, stagedPath);
-            MeshTangents.Ensure(model, device.White); // M22 S2: normal-mapped meshes without tangents get generated ones
+            MeshTangents.Ensure(model, device.White); // normal-mapped meshes without tangents get generated ones
             var skeleton = native.Skeleton;
             if (skeleton.BoneCount > 0 && skeleton.Bones != null && skeleton.BindPose != null)
             {
@@ -396,7 +396,7 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
     }
 
     /// <summary>
-    /// M24 A8: raylib keeps clip names in 32-byte fields (31 UTF-8 bytes); a glTF file's own names are whole. raylib loads
+    /// raylib keeps clip names in 32-byte fields (31 UTF-8 bytes); a glTF file's own names are whole. raylib loads
     /// every animation in file order, so the names pair up by index (only when the counts agree).
     /// </summary>
     private static void WholeClipNames(AnimationData[] clips, AssetLoadContext context)
@@ -409,7 +409,7 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
 
     /// <inheritdoc />
     /// <remarks>
-    /// The shared C# port of raylib's <c>GenMesh*</c> (<see cref="MeshGen"/>, byte for byte raylib's output; M20 I1), so
+    /// The shared C# port of raylib's <c>GenMesh*</c> (<see cref="MeshGen"/>, byte for byte raylib's output), so
     /// no GL context is touched.
     /// </remarks>
     public MeshData GenerateMesh(MeshPrimitive shape, float a, float b, float c, int i, int j) => MeshGen.Generate(shape, a, b, c, i, j);

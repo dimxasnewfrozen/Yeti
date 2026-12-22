@@ -6,26 +6,26 @@ using static Vortice.Vulkan.Vma;
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// The native Vulkan GPU device (M23, D-077): the v1 device contract (<see cref="IGpuDevice"/>, <see cref="ICommandList"/>:
+/// The native Vulkan GPU device: the v1 device contract (<see cref="IGpuDevice"/>, <see cref="ICommandList"/>:
 /// resources, frames, passes, uploads, readbacks) and contract v2 (<c>VulkanGpuDevice.V2.cs</c>: render graphs, the
 /// bindless heap, v2 programs) on <see cref="VulkanDevice"/> (frames, the timeline, the swapchain, VMA, timestamps,
-/// deferred destruction). Since M23b B5c part 2 it draws and dispatches v2 programs only: the v1 shim of M23 A3, which
-/// drew v1 programs with SDL's descriptor layout, is gone (docs/design/native-vulkan.md, "B5 migration status").
+/// deferred destruction). It draws and dispatches v2 programs only (docs/design/native-vulkan.md, "B5 migration status").
 /// </summary>
 /// <remarks>
 /// <para><b>Programs:</b> v2 programs from the native toolchain (<see cref="NativeShaderCompiler"/>), drawn in graph
 /// passes and in the v1 contract's own passes alike (<see cref="DrawsV2"/>). v1 programs (<see cref="CreateShader"/>)
 /// are compiled for their reflection only, which the engine's twins copy their records from; their draws and
 /// dispatches are skipped with a warning naming the program (<see cref="SkippedPrograms"/>).</para>
-/// <para><b>Conventions:</b> the native conventions (<see cref="GpuConventions.Native"/>, M23 A6b): the renderer draws the
-/// window like an off-screen target, so the back buffer is top row first and is blitted to the swapchain without a flip
-/// (D-077 A6 answer 1), and depth is reverse-Z. A pass with v1's conventions holds v1's standard depth stored reversed
+/// <para><b>Conventions:</b> the native conventions (<see cref="GpuConventions.Native"/>): the renderer draws the
+/// window like an off-screen target, so the back buffer is top row first and is blitted to the swapchain without a
+/// flip, and depth is reverse-Z. A pass with v1's conventions holds v1's standard depth stored reversed
 /// (an upright viewport with an inverted depth range, <see cref="NativeFormats.ReverseZViewport"/>); depth clear values
 /// and readbacks are converted, so v1 code keeps writing and reading standard depth.</para>
 /// <para><b>Recording:</b> direct, into the frame's command buffer; in-frame uploads go to the frame's "pre" command
-/// buffer, submitted first (D-073's write-once rule makes that legal, as SDL3's leading copy pass). Load-time uploads are
-/// batched into their own command buffer, submitted before the next frame. A v1 render pass begins lazily, so a
-/// whole-target <c>ClearRect</c> before any draw becomes the load operation; other clears are <c>vkCmdClearAttachments</c>.</para>
+/// buffer, submitted first (legal because a frame writes a region at most once, before it is read; as SDL3's leading
+/// copy pass). Load-time uploads are batched into their own command buffer, submitted before the next frame. A v1
+/// render pass begins lazily, so a whole-target <c>ClearRect</c> before any draw becomes the load operation; other
+/// clears are <c>vkCmdClearAttachments</c>.</para>
 /// <para><b>Synchronization:</b> outside render graphs every texture rests in one layout between commands
 /// (<see cref="TextureBarriers"/>), and each v1 pass, copy, upload, mipmap chain and readback is bracketed by
 /// synchronization2 barriers; graphs derive their own.</para>
@@ -51,7 +51,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     private readonly VkFormat _depth24;
     private readonly int _compressedSupport;
     private readonly HandlePool<NativeBuffer> _buffers;
-    private readonly bool _asInputs; // M23b B1: buffers can feed acceleration-structure builds
+    private readonly bool _asInputs; // buffers can feed acceleration-structure builds
     private readonly HandlePool<NativeTexture> _textures;
     private readonly HandlePool<NativeProgram> _shaders;
     private readonly PipelineCache<NativePipeline> _pipelines;
@@ -79,14 +79,14 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         _loadBatchBytes = Math.Max(1 << 20, options.LoadBatchBytes);
         _ringBytes = Math.Max(1 << 16, options.TransientRingBytes);
         _uniformAlignment = (long)Math.Max(256UL, device.Limits.minUniformBufferOffsetAlignment);
-        // The native seed (A6b): the engine's v1 programs as the native conventions prepare them, and the full tier's v2 programs.
+        // The native seed: the engine's v1 programs as the native conventions prepare them, and the full tier's v2 programs.
         _compiler = new Sdl3ShaderCompiler(new Sdl3ShaderCache(ShaderCacheDirectory(options), Sdl3ShaderSeed.Native), Sdl3ShaderTarget.Spirv);
         _buffers = new HandlePool<NativeBuffer>(ReleaseBuffer);
         _textures = new HandlePool<NativeTexture>(ReleaseTexture);
         _shaders = new HandlePool<NativeProgram>(ReleaseProgram);
         _pipelines = new PipelineCache<NativePipeline>(CreatePipelineRecord, ReleasePipelineRecord);
         _computePipelines = new HandlePool<NativeCompute>(c => _device.Destroy(c.Native));
-        _structures = new HandlePool<NativeStructure>(ReleaseStructure); // M23b B1
+        _structures = new HandlePool<NativeStructure>(ReleaseStructure);
         for (var i = 0; i < _slots.Length; i++) _slots[i] = new SlotState(_ringBytes);
 
         // Depth24 is X8_D24 where the GPU can render and sample it (SDL_gpu's D24_UNORM), else D32F (AMD).
@@ -101,15 +101,15 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
             SamplerObjects: true, FramesInFlight: FramePacing.FramesInFlight, DebugGroups: _debugUtils,
             Compute: true, StorageBuffers: true, IndirectDraws: true, Textures3D: true, StorageTextures3D: storage3D, TimestampsPerFrame: device.TimestampsPerFrame);
         Name = $"Vulkan ({device.Name})";
-        InitBindless(options); // M23 A5: the heap and the one pipeline layout, before any resource
+        InitBindless(options); // the heap and the one pipeline layout, before any resource
         Caps2 = GraphVk.Caps(caps, Caps.MaxMsaa, device.TimestampsPerFrame, FramePacing.FramesInFlight, _heap.Capacity.Textures);
         _asInputs = Caps2.Has(GpuFeatures2.RayQuery);
-        InitStructures(); // M23b B1: acceleration structures, when the GPU has them
+        InitStructures(); // acceleration structures, when the GPU has them
         Frame = device.Frame;
 
         White = CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba8, Name: "white"));
         UploadTexture(White, new TextureRegion(0, 0, 1, 1), [255, 255, 255, 255]);
-        // Shader inputs no stream feeds read this with stride 0 (SDL3's defaults, D-074 G1): float inputs (0,0,0,1),
+        // Shader inputs no stream feeds read this with stride 0 (SDL3's defaults): float inputs (0,0,0,1),
         // uvec4 inputs zeros, vertexColor white.
         ReadOnlySpan<float> defaults = [0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 1];
         _defaults = CreateBuffer(new BufferDesc(DefaultsBytes, BufferUsage.Vertex, Name: "vertex defaults"), MemoryMarshal.AsBytes(defaults));
@@ -143,7 +143,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     private readonly List<string> _skipped = [];
 
     /// <summary>
-    /// The v1 programs whose draws or dispatches were skipped, by name, in order of their first (M23b B5c part 2: the native
+    /// The v1 programs whose draws or dispatches were skipped, by name, in order of their first (the native
     /// device has no v1 drawing path). Each is reported once through <see cref="Warning"/>; none should appear while
     /// every engine program has its twin and every user shader its native form.
     /// </summary>
@@ -156,7 +156,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         program.Skipped = true;
         _skipped.Add(program.Name);
         Warning?.Invoke($"'{program.Name}' is a v1 {(program.Compute != null ? "compute shader" : "program")} without a native form: the native Vulkan device has no "
-            + "v1 drawing path (M23b), so its " + (program.Compute != null ? "dispatches are" : "draws are") + " skipped. User shaders: see the shader migration guide "
+            + "v1 drawing path, so its " + (program.Compute != null ? "dispatches are" : "draws are") + " skipped. User shaders: see the shader migration guide "
             + "(docs/guides/shader-migration.md).");
     }
 
@@ -164,7 +164,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     public GpuCaps Caps { get; }
 
     /// <inheritdoc />
-    /// <remarks>The native conventions (M23 A6b): SDL3's toolchain, the window drawn like an off-screen target, reverse-Z.</remarks>
+    /// <remarks>The native conventions: SDL3's toolchain, the window drawn like an off-screen target, reverse-Z.</remarks>
     public GpuConventions Conventions => GpuConventions.Native;
 
     /// <inheritdoc />
@@ -217,7 +217,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
 
     /// <summary>
     /// The Vulkan usage of a v1 buffer: what it asks for, plus transfers (uploads, readbacks for tests). With
-    /// <paramref name="structureInputs"/> (a GPU with acceleration structures, M23b B1) vertex, index and storage buffers can
+    /// <paramref name="structureInputs"/> (a GPU with acceleration structures) vertex, index and storage buffers can
     /// also feed acceleration-structure builds, which read them by device address.
     /// </summary>
     internal static VkBufferUsageFlags BufferUsageOf(BufferUsage usage, bool structureInputs = false)
@@ -227,7 +227,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         if ((usage & (BufferUsage.Storage | BufferUsage.Indirect)) == 0 || (usage & (BufferUsage.Vertex | BufferUsage.Index)) != 0)
             flags |= VkBufferUsageFlags.VertexBuffer | VkBufferUsageFlags.IndexBuffer;
         if ((usage & BufferUsage.Uniform) != 0) flags |= VkBufferUsageFlags.UniformBuffer;
-        if ((usage & BufferUsage.Storage) != 0) flags |= VkBufferUsageFlags.StorageBuffer | VkBufferUsageFlags.ShaderDeviceAddress; // M23 A5: heap buffers have addresses
+        if ((usage & BufferUsage.Storage) != 0) flags |= VkBufferUsageFlags.StorageBuffer | VkBufferUsageFlags.ShaderDeviceAddress; // heap buffers have addresses
         if ((usage & BufferUsage.Indirect) != 0) flags |= VkBufferUsageFlags.IndirectBuffer;
         if (structureInputs && (flags & (VkBufferUsageFlags.VertexBuffer | VkBufferUsageFlags.StorageBuffer)) != 0)
             flags |= VkBufferUsageFlags.AccelerationStructureBuildInputReadOnlyKHR | VkBufferUsageFlags.ShaderDeviceAddress;
@@ -277,7 +277,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         record.Attachment = mips == 1 ? record.View : CreateView(record, 0, 1);
         // From undefined into its resting layout, before anything uses it (the frame's pre buffer, or the load batch).
         Barrier(UploadCommands(), record, TextureBarriers.Initial(record.Resting));
-        RegisterTexture(record); // M23 A5: its bindless heap slot
+        RegisterTexture(record); // its bindless heap slot
         return new GpuTexture(_textures.Add(record));
     }
 
@@ -331,7 +331,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     {
         var t = _textures.Get(texture.Value);
         t.Sampler = sampler;
-        // M23b B0a: a new combined slot at its next use (frames in flight may still read the old one, freed when they are done).
+        // A new combined slot at its next use (frames in flight may still read the old one, freed when they are done).
         _heap.Combined.Free(t.Combined, _device.ReleaseValue);
         t.Combined = HeapIndex.None;
     }
@@ -452,7 +452,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         finally
         {
             _device.WaitIdle();
-            DisposeStructures(); // M23b B1: before the buffers their storage is in
+            DisposeStructures(); // before the buffers their storage is in
             _pipelines.Clear();
             _computePipelines.Clear();
             _computeByDesc.Clear();
@@ -478,7 +478,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
 /// <summary>A buffer on the native device: its VMA buffer and description.</summary>
 /// <param name="Native">The buffer (mapped for ring chunks).</param>
 /// <param name="Desc">The description.</param>
-/// <param name="Heap">Its bindless heap slot (storage buffers, M23 A5), else <see cref="HeapIndex.None"/>.</param>
+/// <param name="Heap">Its bindless heap slot (storage buffers), else <see cref="HeapIndex.None"/>.</param>
 internal sealed record NativeBuffer(VulkanBuffer Native, BufferDesc Desc, HeapIndex Heap);
 
 /// <summary>A texture on the native device: the image, its views, its resting layout and its default sampling.</summary>
@@ -510,7 +510,7 @@ internal sealed class NativeTexture
 
     /// <summary>
     /// The layout it is in now: <see cref="Resting"/>, except inside a render graph, whose barriers move it (descriptors
-    /// written while a graph pass runs name this layout; the graph returns the texture to rest at its end, D-077 A4).
+    /// written while a graph pass runs name this layout; the graph returns the texture to rest at its end).
     /// </summary>
     public VkImageLayout Layout;
 
@@ -520,10 +520,10 @@ internal sealed class NativeTexture
     /// <summary>The sampling used when it is bound with a default sampler.</summary>
     public SamplerDesc Sampler;
 
-    /// <summary>Its bindless heap slot (sampled or storage textures, M23 A5), else <see cref="HeapIndex.None"/>.</summary>
+    /// <summary>Its bindless heap slot (sampled or storage textures), else <see cref="HeapIndex.None"/>.</summary>
     public HeapIndex Heap = HeapIndex.None;
 
-    /// <summary>Its combined image-sampler slot with <see cref="Sampler"/>'s sampler, made on first use (M23b B0a); None until then.</summary>
+    /// <summary>Its combined image-sampler slot with <see cref="Sampler"/>'s sampler, made on first use; None until then.</summary>
     public HeapIndex Combined = HeapIndex.None;
 
     /// <summary>The sampler <see cref="Combined"/> was written with.</summary>
@@ -534,8 +534,8 @@ internal sealed class NativeTexture
 }
 
 /// <summary>
-/// A program on the native device: a v2 program's modules and reflection, or a v1 program's reflection alone (M23b B5c
-/// part 2: v1 programs don't draw natively).
+/// A program on the native device: a v2 program's modules and reflection, or a v1 program's reflection alone
+/// (v1 programs don't draw natively).
 /// </summary>
 internal sealed class NativeProgram
 {
@@ -551,14 +551,14 @@ internal sealed class NativeProgram
     /// <summary>The fragment module (none for compute and v1 programs).</summary>
     public VkShaderModule Fragment;
 
-    /// <summary>The fragment stage's SPIR-V (M23 A7b: for the variants below), or null.</summary>
+    /// <summary>The fragment stage's SPIR-V (for the variants below), or null.</summary>
     public byte[]? FragmentCode;
 
     /// <summary>How many colour locations the fragment stage writes (<see cref="FragmentOutputs.Count"/>).</summary>
     public int FragmentOutputCount;
 
     /// <summary>
-    /// M23 A7b: fragment modules for passes with fewer colour attachments than <see cref="FragmentOutputCount"/>, by
+    /// Fragment modules for passes with fewer colour attachments than <see cref="FragmentOutputCount"/>, by
     /// attachment count (0..3), made on first use with <see cref="FragmentOutputs.Prune"/>; null entries until then.
     /// </summary>
     public VkShaderModule[] FragmentsByCount = new VkShaderModule[4];
@@ -566,11 +566,11 @@ internal sealed class NativeProgram
     /// <summary>The reflection.</summary>
     public ShaderReflection Reflection = ShaderReflection.Empty;
 
-    /// <summary>A contract v2 program (M23 A5), drawn with the one pipeline layout; false for a v1 program, which has no modules.</summary>
+    /// <summary>A contract v2 program, drawn with the one pipeline layout; false for a v1 program, which has no modules.</summary>
     public bool V2;
 
     /// <summary>
-    /// A mesh-shader program (M23 A7): <see cref="Mesh"/> and <see cref="Fragment"/>, after <see cref="Task"/> when it has one;
+    /// A mesh-shader program: <see cref="Mesh"/> and <see cref="Fragment"/>, after <see cref="Task"/> when it has one;
     /// no vertex module, and its pipelines have no vertex input.
     /// </summary>
     public bool MeshProgram;

@@ -17,7 +17,7 @@ internal enum BufferUsage
     Uniform = 4,
 
     /// <summary>
-    /// A storage buffer (M22, D-076): read in any stage (<see cref="ICommandList.BindStorage"/>), written in compute
+    /// A storage buffer: read in any stage (<see cref="ICommandList.BindStorage"/>), written in compute
     /// passes (<see cref="ICommandList.BeginComputePass"/>). Needs <see cref="GpuCaps.StorageBuffers"/>. Storage buffers
     /// bind whole (SDL_gpu has no offsets for them), so transient slices can't be storage.
     /// </summary>
@@ -34,7 +34,7 @@ internal enum BufferUsage
 }
 
 /// <summary>
-/// The byte layouts of indirect arguments (M22, D-076), tightly packed 32-bit values, as SDL_gpu and Vulkan read them.
+/// The byte layouts of indirect arguments, tightly packed 32-bit values, as SDL_gpu and Vulkan read them.
 /// <c>firstInstance</c> must be 0: per-instance streams are offset on the CPU instead (as for direct draws), and
 /// Vulkan needs a feature for anything else.
 /// </summary>
@@ -82,7 +82,7 @@ internal enum TextureFormat
     /// <summary>32-bit float RGBA (the bone texture).</summary>
     Rgba32F,
 
-    /// <summary>16-bit float red-green (M22 S4: the motion-vector target).</summary>
+    /// <summary>16-bit float red-green (the motion-vector target).</summary>
     Rg16F,
 
     /// <summary>32-bit float, one channel.</summary>
@@ -116,7 +116,7 @@ internal enum TextureFormat
     Bc7,
 
     /// <summary>
-    /// 8-bit, one channel, unsigned integer (M23b B4): the variable-rate shading image (<see cref="TextureUsage.ShadingRate"/>),
+    /// 8-bit, one channel, unsigned integer: the variable-rate shading image (<see cref="TextureUsage.ShadingRate"/>),
     /// written by compute as storage and read by the rasterizer. The native device only.
     /// </summary>
     R8Uint,
@@ -144,7 +144,7 @@ internal static class TextureFormats
     public static bool IsDepth(this TextureFormat format) => format is TextureFormat.Depth24 or TextureFormat.Depth32F;
 
     /// <summary>
-    /// Whether the format is block-compressed (BC1/BC4/BC5/BC7, M21 CT1; docs/design/shipping-essentials.md 3.2). Such
+    /// Whether the format is block-compressed (BC1/BC4/BC5/BC7; docs/design/shipping-essentials.md 3.2). Such
     /// textures are sampled only: no render target, multisampling, <see cref="ICommandList.GenerateMipmaps"/> (mips come
     /// from the file), <see cref="ICommandList.CopyTexture"/> or <see cref="ICommandList.Readback"/>; uploads cover whole
     /// 4×4 blocks (<see cref="CompressedRegionError"/>).
@@ -213,7 +213,7 @@ internal enum TextureUsage
     RenderTarget = 2,
 
     /// <summary>
-    /// A storage texture (M22, D-076): written in compute passes, read with <c>imageLoad</c> in compute. Graphics stages
+    /// A storage texture: written in compute passes, read with <c>imageLoad</c> in compute. Graphics stages
     /// read it with <c>imageLoad</c> only without <see cref="Sampled"/> (SDL_gpu forbids both on one texture); with it,
     /// they sample it. Needs <see cref="GpuCaps.Compute"/> and a format the GPU can store (RGBA8, RGBA16F, RGBA32F, R32F
     /// everywhere).
@@ -221,7 +221,7 @@ internal enum TextureUsage
     Storage = 4,
 
     /// <summary>
-    /// A shading-rate attachment (M23b B4, <see cref="GpuFeatures2.VariableRateShading"/>): an <see cref="TextureFormat.R8Uint"/>
+    /// A shading-rate attachment (<see cref="GpuFeatures2.VariableRateShading"/>): an <see cref="TextureFormat.R8Uint"/>
     /// texture with one texel per <see cref="GpuCaps2.ShadingRateTexelSize"/>-pixel tile, each holding a <see cref="ShadingRate"/>;
     /// attached to render passes with <see cref="RenderPassDesc.ShadingRate"/>. The native full tier only.
     /// </summary>
@@ -237,7 +237,7 @@ internal enum TextureUsage
 /// <param name="SampleCount">Multisample count, 1 = none (render targets only; resolve into a 1-sample texture).</param>
 /// <param name="Name">A debug label.</param>
 /// <param name="Depth">
-/// Slices of a 3D texture (M22, D-076: froxel volumes); 1 = a 2D texture. A 3D texture needs
+/// Slices of a 3D texture (froxel volumes); 1 = a 2D texture. A 3D texture needs
 /// <see cref="GpuCaps.Textures3D"/>, is sampled (<c>sampler3D</c>) or storage, never a render target or multisampled,
 /// and is neither read back nor copied.
 /// </param>
@@ -323,12 +323,12 @@ internal enum CompareOp
 /// ignores it.
 /// </param>
 /// <param name="MipLodBias">
-/// Added to the mip level the hardware picks (negative: sharper, finer levels; M24, for temporal anti-aliasing, whose
+/// Added to the mip level the hardware picks (negative: sharper, finer levels; for temporal anti-aliasing, whose
 /// jitter averages the extra detail). Honoured with mipmaps (<see cref="UsesMipLodBias"/>), clamped to
 /// ±<see cref="MaxMipLodBias"/> and to the device's limit; GL ignores it.
 /// </param>
 /// <param name="MinLod">
-/// The finest mip level sampled, after the bias (0: all; M24 A7, texture streaming fades new mips in with it). The native
+/// The finest mip level sampled, after the bias (0: all; texture streaming fades new mips in with it). The native
 /// Vulkan backend honours it with mipmaps; SDL3 and GL ignore it, and streaming never sets it there.
 /// </param>
 internal readonly record struct SamplerDesc(
@@ -371,9 +371,9 @@ internal readonly record struct SamplerDesc(
 }
 
 /// <summary>
-/// A storage buffer or texture bound to a logical storage slot (M22, D-076): read-only by
-/// <see cref="ICommandList.BindStorage"/> (render and compute passes), read-write when a compute pass declares it as
-/// written (<see cref="ICommandList.BeginComputePass"/>). Buffers and textures number their slots separately, 0..
+/// A storage buffer or texture bound to a logical storage slot: read-only by <see cref="ICommandList.BindStorage"/>
+/// (render and compute passes), read-write when a compute pass declares it as written
+/// (<see cref="ICommandList.BeginComputePass"/>). Buffers and textures number their slots separately, 0..
 /// <see cref="StorageSlots.Count"/>-1; a shader names the slot with <c>layout(binding = N)</c>. Exactly one of
 /// <paramref name="Buffer"/> and <paramref name="Texture"/> is set.
 /// </summary>
@@ -393,7 +393,7 @@ internal readonly record struct StorageBinding(int Slot, GpuBuffer Buffer = defa
     public static StorageBinding Of(int slot, GpuTexture texture, int mipLevel = 0) => new(slot, Texture: texture, MipLevel: mipLevel);
 }
 
-/// <summary>The logical storage slots (M22): buffers and textures each have <see cref="Count"/>.</summary>
+/// <summary>The logical storage slots: buffers and textures each have <see cref="Count"/>.</summary>
 internal static class StorageSlots
 {
     /// <summary>Slots per kind (buffers, textures): 0..15. SDL3 lets one stage use at most <see cref="PerStage"/> of each.</summary>
@@ -412,7 +412,7 @@ internal readonly record struct TextureBinding(int Unit, GpuTexture Texture, Gpu
 /// <summary>
 /// An integer rectangle in a target's pixels. Viewports, scissors and clear rectangles use OpenGL window coordinates
 /// (origin at the bottom-left of the framebuffer, which for an off-screen target is its first row in memory), because
-/// C# keeps GL conventions (D-073); a backend with a top-left origin converts.
+/// C# keeps GL conventions; a backend with a top-left origin converts.
 /// </summary>
 /// <param name="X">Left.</param>
 /// <param name="Y">Bottom (GL window coordinates).</param>
@@ -465,13 +465,13 @@ internal sealed record ImageData(int Width, int Height, TextureFormat Format, by
 /// <param name="DebugGroups">Whether debug groups reach a capture tool (GL: KHR_debug).</param>
 /// <param name="Compute">
 /// Compute shaders and passes (<see cref="IGpuDevice.CreateComputeShader"/>, <see cref="ICommandList.BeginComputePass"/>)
-/// and storage textures (M22, D-076). SDL3: true; GL 3.3: false (the calls throw <see cref="NotSupportedException"/>).
+/// and storage textures. SDL3: true; GL 3.3: false (the calls throw <see cref="NotSupportedException"/>).
 /// </param>
 /// <param name="StorageBuffers">Storage buffers (<see cref="BufferUsage.Storage"/>, <see cref="ICommandList.BindStorage"/>). SDL3: true; GL 3.3: false.</param>
 /// <param name="IndirectDraws">Indirect draws and dispatches (<see cref="BufferUsage.Indirect"/>). SDL3: true; GL 3.3: false.</param>
 /// <param name="Textures3D">3D textures (<see cref="TextureDesc.Depth"/>). SDL3: true; GL 3.3 (here): false.</param>
 /// <param name="StorageTextures3D">
-/// M22 S8: RGBA16F 3D textures that compute passes write and graphics stages read as storage (<c>imageLoad</c>), and
+/// RGBA16F 3D textures that compute passes write and graphics stages read as storage (<c>imageLoad</c>), and
 /// sampled ones compute passes write: what volumetric fog's froxel volumes need. SDL3 asks
 /// <c>SDL_GPUTextureSupportsFormat</c> (true on Vulkan; Metal lacks 3D storage writes on some older GPUs); GL 3.3: false.
 /// </param>
@@ -493,7 +493,7 @@ internal readonly record struct GpuCaps(
 /// space; these say what the backend does differently, so shaders and passes can compensate.
 /// </summary>
 /// <remarks>
-/// SDL3 keeps GL's framebuffer layout (D-074 addendum, docs/design/sdl3-backend.md 2.1): its vertex wrapper negates clip
+/// SDL3 keeps GL's framebuffer layout (docs/design/sdl3-backend.md 2.1): its vertex wrapper negates clip
 /// Y, its pipelines invert the front face and the window is presented with a flipped blit, so memory rows,
 /// <c>gl_FragCoord</c>, viewports and depth values match GL and <c>yeti_platform.glsl</c> is GL's text.
 /// </remarks>
@@ -502,12 +502,12 @@ internal readonly record struct GpuCaps(
 /// <param name="FragCoordOriginTopLeft"><c>gl_FragCoord</c>'s origin is the top-left instead of the bottom-left (GL and SDL3: false).</param>
 /// <param name="FlipClipY">The vertex wrapper negates <c>gl_Position.y</c> (SDL3: true), so NDC -1 lands on memory row 0 as on GL.</param>
 /// <param name="WindowFlipY">
-/// M23 A6b (D-077): the window is drawn like an off-screen target (Y flipped, rectangles from its top row), so the back
+/// The window is drawn like an off-screen target (Y flipped, rectangles from its top row), so the back
 /// buffer is top-row-first and is presented without a flip (the native Vulkan backend). GL and SDL3: false, the window
 /// keeps GL's layout.
 /// </param>
 /// <param name="ReverseZ">
-/// M23 A6b (D-077): depth targets hold reverse-Z (near 1, far 0) although v1 programs and C# keep writing standard depth
+/// Depth targets hold reverse-Z (near 1, far 0) although v1 programs and C# keep writing standard depth
 /// tests and clear values: the device inverts the depth range, flips the compares and converts depth clear values and
 /// readbacks. Shaders that read a depth texture decode it with <c>yetiDepth</c> (<c>yeti_platform.glsl</c>, which also
 /// defines <c>YETI_V2_TARGET</c>). The native Vulkan backend: true.
@@ -522,7 +522,7 @@ internal readonly record struct GpuConventions(
     public static GpuConventions Sdl3 => new(true, true, false, FlipClipY: true);
 
     /// <summary>
-    /// The native Vulkan backend's v1 conventions on the full tier (M23 A6b, D-077 A6 answers): SDL3's toolchain and
+    /// The native Vulkan backend's v1 conventions on the full tier: SDL3's toolchain and
     /// off-screen layout, with the window drawn like an off-screen target (every camera image is top-row-first, the window
     /// presented without a flip) and reverse-Z depth.
     /// </summary>
@@ -558,7 +558,7 @@ internal readonly record struct GpuConventions(
 /// <see cref="DefaultTimestampsPerFrame"/>. Other devices ignore it.
 /// </param>
 /// <param name="HeapTextures">
-/// The native Vulkan device (M23 A5): texture slots in the bindless heap (sampled and storage images share them); 0 is
+/// The native Vulkan device: texture slots in the bindless heap (sampled and storage images share them); 0 is
 /// the default (16,384), clamped to the GPU's limits. Other devices ignore it.
 /// </param>
 /// <param name="HeapBuffers">The native device: storage buffer slots in the heap; 0 is the default (4,096).</param>
@@ -587,7 +587,7 @@ internal readonly record struct GpuTimestamp(long Frame, int Query, ulong Nanose
 internal readonly record struct ShaderDesc(string VertexSource, string FragmentSource, string? Name = null);
 
 /// <summary>
-/// A compute shader's source (M22, D-076): GLSL <c>#version 450</c>, after <see cref="ShaderPreprocessor.PrepareCompute"/>.
+/// A compute shader's source: GLSL <c>#version 450</c>, after <see cref="ShaderPreprocessor.PrepareCompute"/>.
 /// The workgroup size comes from its <c>layout(local_size_x = ...) in;</c>. Loose uniforms form its uniform block
 /// (<see cref="ICommandList.PushUniforms"/>), samplers read logical units (<see cref="ICommandList.BindTextures"/>), and
 /// storage buffers and images name their logical slot with <c>layout(binding = N)</c>: <c>readonly</c> ones are bound

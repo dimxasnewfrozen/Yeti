@@ -1,7 +1,7 @@
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// Fragment outputs a pass has no attachment for (M23 A7b, D-077). The engine's programs write the G-buffer-lite outputs
+/// Fragment outputs a pass has no attachment for. The engine's programs write the G-buffer-lite outputs
 /// (motion at location 1, surface at 2: <c>YETI_GBUFFER</c> in the v2 twins, the defaults <c>ShaderPreprocessor</c>
 /// injects into v1 programs) in every pass, and passes without the G-buffer have one colour attachment. Vulkan discards
 /// such writes, but the validation layers warn about each draw (<c>Inside the fragment shader, it writes to output

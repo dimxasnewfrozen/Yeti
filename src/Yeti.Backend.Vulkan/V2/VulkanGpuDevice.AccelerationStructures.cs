@@ -3,8 +3,8 @@ using Vortice.Vulkan;
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// Acceleration structures on the native device (M23b B1, D-077; docs/design/native-vulkan.md D4):
-/// <c>VK_KHR_acceleration_structure</c> with buffer device addresses, for ray queries (B2) and ray tracing pipelines.
+/// Acceleration structures on the native device (docs/design/native-vulkan.md D4):
+/// <c>VK_KHR_acceleration_structure</c> with buffer device addresses, for ray queries and ray tracing pipelines.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">

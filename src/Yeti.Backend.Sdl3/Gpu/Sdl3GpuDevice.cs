@@ -5,10 +5,10 @@ using SDL3;
 namespace Yeti.Backend.Sdl3;
 
 /// <summary>
-/// The SDL_gpu device over Vulkan (M20 G1, D-074; docs/design/sdl3-backend.md 2). Resources are created at once;
+/// The SDL_gpu device over Vulkan (docs/design/sdl3-backend.md 2). Resources are created at once;
 /// frame commands are recorded as compact structs with their native handles resolved, then replayed at
 /// <see cref="EndFrame"/> into one command buffer: a leading copy pass with the transient ring and every in-frame
-/// upload (legal because a region is written at most once per frame, before it is read: D-073), then the stream in
+/// upload (legal because a region is written at most once per frame, before it is read), then the stream in
 /// order (passes; mipmaps, copies and readbacks in place), the MSAA resolve and the flipped blit to the swapchain.
 /// Load-time uploads (<c>Upload*</c>) are batched into their own command buffer, submitted at the next frame, past a
 /// size threshold, or at <see cref="Dispose"/>.
@@ -20,13 +20,13 @@ namespace Yeti.Backend.Sdl3;
 /// they mean on GL, and pass straight through.</para>
 /// <para><b>Binding:</b> textures bind to logical units 0..15 (<see cref="TextureUnits"/>); at each draw the stage's
 /// sampler slots get the units its program reads (<see cref="Sdl3CompiledStage.SamplerUnits"/>). An unbound unit reads
-/// a 1×1 (0,0,0,1) texture, as an unbound GL unit does. A stale texture handle binds white, with a warning (M19's
-/// policy). Shader inputs no stream feeds read a constant buffer with pitch 0: white for <c>vertexColor</c> (raylib's
+/// a 1×1 (0,0,0,1) texture, as an unbound GL unit does. A stale texture handle binds white, with a
+/// warning. Shader inputs no stream feeds read a constant buffer with pitch 0: white for <c>vertexColor</c> (raylib's
 /// <c>DrawMesh</c> default, which the GL device's output matches), zeros for the <c>uvec4</c> bone indices, and
 /// (0,0,0,1) for any other float input (GL's initial current attribute value).</para>
 /// <para><b>Uniforms:</b> one block per program, shared by both stages: pushes merge into the program's CPU copy,
 /// which is pushed (each stage up to the bytes it reads) at the next draw with that program, once per pass.</para>
-/// <para><b>Compute (M22, D-076):</b> compute shaders are programs in the same pool (their uniforms push the same way); a
+/// <para><b>Compute:</b> compute shaders are programs in the same pool (their uniforms push the same way); a
 /// compute pass records its declared writes, and at each dispatch an SDL compute pass is (re)begun whose read-write
 /// bindings are ordered as the bound shader declares them (a pass whose pipelines write different slots becomes several
 /// SDL compute passes). Storage buffers and textures bind to logical slots (<see cref="StorageBinding"/>), mapped per
@@ -90,7 +90,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             "" => null,
             var path => path,
         };
-        // SPIR-V for Vulkan; MSL for Metal (M21 MO1), as the device says it takes.
+        // SPIR-V for Vulkan; MSL for Metal, as the device says it takes.
         var target = (api.ShaderFormats & SDL.GPUShaderFormat.SPIRV) != 0 ? Sdl3ShaderTarget.Spirv
             : (api.ShaderFormats & SDL.GPUShaderFormat.MSL) != 0 ? Sdl3ShaderTarget.Msl
             : throw new InvalidOperationException($"The SDL3 GPU device ({api.DriverName}) takes neither SPIR-V nor MSL shaders.");
@@ -119,13 +119,13 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             if (api.SupportsSampleCount(SDL.GPUTextureFormat.R8G8B8A8Unorm, Sdl3Formats.Samples(n)) && api.SupportsSampleCount(_depth24, Sdl3Formats.Samples(n)))
                 maxMsaa = n;
         // SDL 3.4 has no texture-size limit query (design 2.2, open item): 8192 is what every Vulkan desktop GPU allows.
-        // Block-compressed formats (M21 CT1): asked once (Vulkan's textureCompressionBC covers all of them on desktop GPUs;
+        // Block-compressed formats: asked once (Vulkan's textureCompressionBC covers all of them on desktop GPUs;
         // Metal answers supportsBCTextureCompression, true on Apple silicon with macOS 11+). Missing ones decode on the CPU.
         foreach (var format in (ReadOnlySpan<TextureFormat>)[TextureFormat.Bc1, TextureFormat.Bc4, TextureFormat.Bc5, TextureFormat.Bc7])
             if (api.SupportsFormat(Sdl3Formats.Texture(format, _depth24), SDL.GPUTextureUsageFlags.Sampler))
                 _compressedSupport |= 1 << (int)format;
-        // M22 (D-076): SDL_gpu has compute, storage buffers and textures, indirect draws and 3D textures on every driver.
-        // M22 S8: 3D storage textures (volumetric fog) are asked for: Metal lacks 3D storage writes on some older GPUs.
+        // SDL_gpu has compute, storage buffers and textures, indirect draws and 3D textures on every driver.
+        // 3D storage textures (volumetric fog) are asked for: Metal lacks 3D storage writes on some older GPUs.
         const SDL.GPUTextureUsageFlags computeStorage = SDL.GPUTextureUsageFlags.ComputeStorageRead | SDL.GPUTextureUsageFlags.ComputeStorageWrite;
         var storage3D = api.SupportsFormat(SDL.GPUTextureFormat.R16G16B16A16Float, computeStorage | SDL.GPUTextureUsageFlags.GraphicsStorageRead, SDL.GPUTextureType.TextureType3D)
             && api.SupportsFormat(SDL.GPUTextureFormat.R16G16B16A16Float, computeStorage | SDL.GPUTextureUsageFlags.Sampler, SDL.GPUTextureType.TextureType3D);
@@ -174,7 +174,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
 
     /// <summary>
     /// Creates the device for <paramref name="window"/> (already created): an SDL_gpu device that claims the window, on
-    /// Vulkan, or on Metal on macOS (M21 MO1). Debug devices ask SDL for Vulkan's validation layers (used when installed).
+    /// Vulkan, or on Metal on macOS. Debug devices ask SDL for Vulkan's validation layers (used when installed).
     /// </summary>
     /// <exception cref="InvalidOperationException">The window doesn't exist yet, or SDL has no Vulkan (or Metal) device.</exception>
     public static Sdl3GpuDevice Create(Sdl3WindowSurface window, in DeviceOptions options)
@@ -253,7 +253,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
 
     /// <summary>
     /// SDL's usage flags for a buffer. Uniforms are pushed, not buffers (design 2.7), and a plain buffer is usable as
-    /// vertices and indices. M22: a storage or indirect buffer gets only what it asks for, because SDL synchronizes a
+    /// vertices and indices. A storage or indirect buffer gets only what it asks for, because SDL synchronizes a
     /// buffer written by a compute pass (or an upload) for one "default usage", the first of vertex, index, indirect,
     /// graphics storage read: a vertex flag it didn't ask for would leave its indirect or storage readers unsynchronized.
     /// </summary>
@@ -658,7 +658,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
 
     /// <inheritdoc />
     /// <remarks>
-    /// SDL3 (M21, D-075): with no frames being submitted, SDL never runs the cleanup that really frees released objects,
+    /// SDL3: with no frames being submitted, SDL never runs the cleanup that really frees released objects,
     /// so this does it while minimized, without waiting:
     /// <list type="number">
     /// <item>If the previous idle submission hasn't completed (<c>SDL_QueryGPUFence</c>), nothing happens: earlier work
@@ -708,7 +708,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         _idleFence = 0;
     }
 
-    /// <summary>The texture to sample for <paramref name="texture"/>: white for a stale handle (M19), reported once per handle.</summary>
+    /// <summary>The texture to sample for <paramref name="texture"/>: white for a stale handle, reported once per handle.</summary>
     private Sdl3TextureRecord SampledTexture(GpuTexture texture)
     {
         if (_textures.TryGet(texture.Value, out var t)) return t;
@@ -732,7 +732,7 @@ internal sealed record Sdl3TextureRecord(nint Native, TextureDesc Desc, SDL.GPUT
 }
 
 /// <summary>
-/// A device program: both SDL shaders and the compiled program, or (M22) a compute shader; and the CPU copy of its
+/// A device program: both SDL shaders and the compiled program, or a compute shader; and the CPU copy of its
 /// uniform block.
 /// </summary>
 internal sealed class Sdl3ProgramRecord
@@ -798,5 +798,5 @@ internal sealed class Sdl3PipelineRecord(PipelineDesc desc, Sdl3ProgramRecord pr
     public int DefaultsSlot { get; set; } = -1;
 }
 
-/// <summary>A compute pipeline (M22): its description, compute shader record and SDL pipeline.</summary>
+/// <summary>A compute pipeline: its description, compute shader record and SDL pipeline.</summary>
 internal sealed record Sdl3ComputePipelineRecord(ComputePipelineDesc Desc, Sdl3ProgramRecord Program, nint Native);

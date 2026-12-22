@@ -5,10 +5,10 @@ using System.Text;
 namespace Yeti.Backend;
 
 /// <summary>
-/// Contract v2 and the render graph on a real device (D-077 A4), run after <see cref="DeviceSelfTest"/> by the same
+/// Contract v2 and the render graph on a real device, run after <see cref="DeviceSelfTest"/> by the same
 /// switch (<c>YETI_DEBUG_DEVICE_SELFTEST=1</c>, Sandbox3D's <c>--device-selftest</c>): natively at the full tier, and
 /// through the portable adapter on SDL3 and GL. Its programs are v2 programs (<see cref="ShaderInterface2"/>, values in
-/// push constants; since M23b B5c part 2, when the native device stopped drawing v1 programs). It renders 64×64 targets
+/// push constants;, when the native device stopped drawing v1 programs). It renders 64×64 targets
 /// and reads them back:
 /// <list type="bullet">
 /// <item>a chain of transients: a clear folded into the next pass's load operation, a draw, a pass that samples it, two

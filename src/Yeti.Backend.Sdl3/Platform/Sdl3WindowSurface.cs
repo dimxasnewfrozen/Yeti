@@ -15,7 +15,7 @@ namespace Yeti.Backend.Sdl3;
 /// the window is in points and the pixels are more. The content scale is relative to window coordinates (display scale
 /// ÷ pixel density), so <see cref="WindowOptions.ScaleWithDpi"/> doesn't scale a window the system already scales.
 /// <para>
-/// The SDL_gpu device (M20 G1) reaches the window through <see cref="Sdl3Platform.Surface"/>: <see cref="Handle"/> is
+/// The SDL_gpu device reaches the window through <see cref="Sdl3Platform.Surface"/>: <see cref="Handle"/> is
 /// the <c>SDL_Window*</c> to claim, and <see cref="VSync"/>, <see cref="MsaaSamples"/> and <see cref="Minimized"/> are
 /// the settings it applies to the swapchain and back buffer. The frame cap is applied here, in <see cref="Present"/>.
 /// </para>
@@ -71,7 +71,7 @@ internal sealed class Sdl3WindowSurface(Sdl3Platform platform) : IWindowSurface
         platform.Initialize(log);
         // Hidden until Show has its monitor and display-scaled size. The GPU device claims the window, and a window made
         // for its driver up front (Vulkan; Metal on macOS) isn't re-created then. Without a Vulkan loader that flag fails,
-        // so retry without it (G1 then reports the missing driver).
+        // so retry without it (creating the device then reports the missing driver).
         var flags = SDL.WindowFlags.Hidden | SDL.WindowFlags.HighPixelDensity;
         if (options.Resizable) flags |= SDL.WindowFlags.Resizable;
         var metal = SdlGpu.Platform.Driver == "metal";
@@ -216,7 +216,7 @@ internal sealed class Sdl3WindowSurface(Sdl3Platform platform) : IWindowSurface
 
     /// <inheritdoc />
     /// <remarks>
-    /// The GPU device presents at its end of frame (M20 G1); this waits for the frame cap, timed from the last
+    /// The GPU device presents at its end of frame; this waits for the frame cap, timed from the last
     /// <see cref="Present"/> as raylib's <c>EndDrawing</c> does (events, update and drawing all count), with
     /// <c>SDL_DelayPrecise</c>.
     /// </remarks>

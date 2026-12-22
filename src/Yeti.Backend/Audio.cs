@@ -128,7 +128,7 @@ internal interface IAudioBackend
     /// <summary>Seconds played.</summary>
     float GetTimePlayed(AudioStream stream);
 
-    // ---------------------------------------------------------------- send bus (M21)
+    // ---------------------------------------------------------------- send bus
 
     /// <summary>
     /// Hooks <paramref name="process"/> on the send bus. Once per device block, on the audio thread, after every voice is

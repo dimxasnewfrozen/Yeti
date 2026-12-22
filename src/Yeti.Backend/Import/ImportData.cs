@@ -61,7 +61,7 @@ internal sealed class MeshData
     public MeshGpu? Gpu;
 
     /// <summary>
-    /// The mesh's meshlets (D-077 A7): from the model's <c>YETI_meshlets</c> stream, or built at load by the renderer
+    /// The mesh's meshlets: from the model's <c>YETI_meshlets</c> stream, or built at load by the renderer
     /// on the native full tier; null for none (the classic path draws it). Shared with CPU-skinned copies.
     /// </summary>
     public MeshletData? Meshlets;
@@ -122,7 +122,7 @@ internal struct MaterialData
     /// <summary>The maps.</summary>
     public MaterialMaps Maps;
 
-    /// <summary>The PBR factors (M22 S2); <see cref="PbrFactors.FromFile"/> is false when the file had none.</summary>
+    /// <summary>The PBR factors; <see cref="PbrFactors.FromFile"/> is false when the file had none.</summary>
     public PbrFactors Pbr;
 }
 
@@ -162,7 +162,7 @@ internal sealed class ModelData
     /// <summary>The materials (index 0 is the importer's default material).</summary>
     public MaterialData[] Materials = [];
 
-    /// <summary>The material maps whose mips can stream (M24 A7): mipmapped, with an image that can be read again. Empty on importers that don't say.</summary>
+    /// <summary>The material maps whose mips can stream: mipmapped, with an image that can be read again. Empty on importers that don't say.</summary>
     public List<StreamedMap> Streamed = [];
 
     /// <summary>Per mesh, its material's index.</summary>

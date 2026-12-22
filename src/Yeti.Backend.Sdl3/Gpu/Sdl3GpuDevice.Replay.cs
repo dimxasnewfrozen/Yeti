@@ -129,7 +129,7 @@ internal sealed partial class Sdl3GpuDevice
     }
 
     /// <summary>
-    /// Window-pass planning before replay (M21), which saves the GPU whole passes over the (multisampled) back buffer:
+    /// Window-pass planning before replay, which saves the GPU whole passes over the (multisampled) back buffer:
     /// <list type="bullet">
     /// <item>An empty window pass (only a clear folded into its load ops, such as the runner's clear at the start of the
     /// frame) is skipped, and its load ops move to the next window pass, when nothing in between reads the window

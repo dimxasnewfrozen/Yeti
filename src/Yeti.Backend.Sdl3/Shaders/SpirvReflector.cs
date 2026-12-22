@@ -12,14 +12,14 @@ namespace Yeti.Backend.Sdl3;
 internal readonly record struct SpirvSampler(string Name, int SetWord, int BindingWord);
 
 /// <summary>
-/// A storage buffer or image a stage statically uses (M22): its name, the slot its <c>layout(binding = N)</c> gave, whether
+/// A storage buffer or image a stage statically uses: its name, the slot its <c>layout(binding = N)</c> gave, whether
 /// it is written (no <c>NonWritable</c> decoration; a read-only image is a separate sampled image, never written), and
 /// where its set and binding literals are in the words.
 /// </summary>
 internal readonly record struct SpirvStorage(string Name, int Binding, bool Texture, bool Writable, int SetWord, int BindingWord);
 
 /// <summary>
-/// A descriptor a stage statically uses, with its set and binding as the source declared them (M23 A5: the native
+/// A descriptor a stage statically uses, with its set and binding as the source declared them (the native
 /// toolchain checks contract v2's fixed layout with these; the SDL3 toolchain patches its own).
 /// </summary>
 /// <param name="Name">The variable's name (a block's instance or type name).</param>
@@ -62,7 +62,7 @@ internal sealed class SpirvStageInfo
     /// <summary>Resources SDL3 programs can't use (separate samplers, texel buffers, read-only storage images), by name.</summary>
     public List<string> UnsupportedResources { get; } = [];
 
-    /// <summary>The storage buffers and images (M22): buffers, then separate images (read-only storage textures), then storage images.</summary>
+    /// <summary>The storage buffers and images: buffers, then separate images (read-only storage textures), then storage images.</summary>
     public List<SpirvStorage> Storage { get; } = [];
 
     /// <summary>A compute stage's workgroup size (<c>LocalSize</c>); (0, 0, 0) for other stages.</summary>
@@ -71,10 +71,10 @@ internal sealed class SpirvStageInfo
     /// <summary>The samplers, in SPIR-V order.</summary>
     public List<SpirvSampler> Samplers { get; } = [];
 
-    /// <summary>Every descriptor the stage statically uses, with its declared set and binding (M23 A5).</summary>
+    /// <summary>Every descriptor the stage statically uses, with its declared set and binding.</summary>
     public List<SpirvBinding> Bindings { get; } = [];
 
-    /// <summary>The bytes of the push-constant block the stage declares (its declared size), 0 without one (M23 A5).</summary>
+    /// <summary>The bytes of the push-constant block the stage declares (its declared size), 0 without one.</summary>
     public int PushConstantBytes { get; set; }
 
     /// <summary>The stage inputs.</summary>
@@ -207,6 +207,8 @@ internal static unsafe class SpirvReflector
         return names;
     }
 
+    // The uniform block's members with the offsets SPIRV-Cross declares, and how many of its bytes the stage really reads
+    // (ActiveBytes). A member Yeti has no type for goes to Unsupported, which the caller reports.
     private static void ReflectBlock(spvc_compiler compiler, in spvc_reflected_resource block, SpirvStageInfo info)
     {
         info.BlockSetWord = Offset(compiler, block.id, SpvDecoration.DescriptorSet);

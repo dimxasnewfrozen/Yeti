@@ -6,7 +6,7 @@ using Yeti.Backend.Sdl3;
 namespace Yeti.Backend.Vulkan;
 
 /// <summary>
-/// The bindless heap and shader interface v2 on the native device (M23 A5, D-077; docs/design/native-vulkan.md D4, D8):
+/// The bindless heap and shader interface v2 on the native device (docs/design/native-vulkan.md D4, D8):
 /// every sampled or storage texture, storage buffer and sampler gets a heap slot when it is made (freed with the object,
 /// reused once the timeline passes the frame that freed it); v2 programs compile through <see cref="NativeShaderCompiler"/>
 /// into the one pipeline layout (set 0 the heap, set 1 the frame constants in the frame ring with a dynamic offset, 128 B
@@ -15,7 +15,7 @@ namespace Yeti.Backend.Vulkan;
 /// </summary>
 internal sealed unsafe partial class VulkanGpuDevice
 {
-    /// <summary>The stages contract v2's push constants and heap reach: vertex, fragment, compute, and task and mesh with mesh shaders (M23 A7).</summary>
+    /// <summary>The stages contract v2's push constants and heap reach: vertex, fragment, compute, and task and mesh with mesh shaders.</summary>
     private VkShaderStageFlags _pushStages = VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment | VkShaderStageFlags.Compute;
 
     private BindlessHeap _heap = null!;
@@ -29,16 +29,16 @@ internal sealed unsafe partial class VulkanGpuDevice
 
     // v2 state of the open pass: push constants and frame constants (zeros until set), what the command buffer has.
     private readonly byte[] _push = new byte[PushConstants.Bytes];
-    private readonly byte[] _frameConstants = new byte[ICommandEncoder.ViewConstantsBytes]; // the frame constants, or a program's view constants (A6c)
+    private readonly byte[] _frameConstants = new byte[ICommandEncoder.ViewConstantsBytes]; // the frame constants, or a program's view constants
     private int _frameLength = FrameConstants.Size;
     private bool _pushDirty = true, _frameDirty = true;
     private (int Chunk, uint Offset) _frameSlice = (-1, 0);
-    private VkDescriptorSet _recordSet; // M23b B0a: the draw record's chunk's uniform set (set 2), and its offset
+    private VkDescriptorSet _recordSet; // the draw record's chunk's uniform set (set 2), and its offset
     private uint _recordOffset;
     private bool _recordDirty;
     private GpuBuffer _recordBuffer;
     private bool _graphicsSetsV2, _computeSetsV2, _pushValid;
-    private bool _meshShaders; // M23 A7: VK_EXT_mesh_shader is on: task and mesh stages in the layout and barriers
+    private bool _meshShaders; // VK_EXT_mesh_shader is on: task and mesh stages in the layout and barriers
 
     /// <summary>The bindless heap (tests read its allocators).</summary>
     internal BindlessHeap Heap => _heap;
@@ -49,7 +49,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var meshShaders = _meshShaders = _device.Caps.Has(NativeCaps.MeshShaders);
         if (meshShaders) _pushStages |= VkShaderStageFlags.TaskEXT | VkShaderStageFlags.MeshEXT;
         _heap = new BindlessHeap(_api, HeapCapacity.For(_device.Features, options.HeapTextures, options.HeapSamplers, options.HeapBuffers), meshShaders);
-        // Set 1 the frame or view constants, set 2 the draw record (M23b B0a): both dynamic uniform buffers into the ring,
+        // Set 1 the frame or view constants, set 2 the draw record: both dynamic uniform buffers into the ring,
         // so each ring chunk's one uniform set serves either.
         var uniform = UniformSetLayout();
         var sets = stackalloc VkDescriptorSetLayout[3] { _heap.Layout, uniform, uniform };
@@ -58,7 +58,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         VkPipelineLayout layout;
         VulkanDevice.Check(_api.vkCreatePipelineLayout(&info, &layout), "vkCreatePipelineLayout (contract v2)");
         _layout2 = layout;
-        _native = new NativeShaderCompiler(_compiler.Cache, Sdl3ShaderSeed.Native); // M23 A6: the full tier's engine programs, seeded
+        _native = new NativeShaderCompiler(_compiler.Cache, Sdl3ShaderSeed.Native); // the full tier's engine programs, seeded
     }
 
     /// <summary>The heap's placeholders at slot 0 of each array: the white texture, a storage image, the nearest sampler, a zeroed buffer.</summary>
@@ -162,7 +162,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <summary>
-    /// A mesh-shader program (M23 A7): the task (optional), mesh and fragment stages compiled as one linked program by the
+    /// A mesh-shader program: the task (optional), mesh and fragment stages compiled as one linked program by the
     /// native toolchain (seeded and cached), with contract v2's one layout.
     /// </summary>
     private ShaderResult CreateMeshShader2(in ShaderDesc2 desc)
@@ -263,7 +263,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         t.CombinedOthers = null;
     }
 
-    // ------------------------------------------------------------------ ICommandListV2, ITransientMemory (M23 A6c)
+    // ------------------------------------------------------------------ ICommandListV2, ITransientMemory
 
     /// <inheritdoc />
     /// <remarks>The native device draws v2 programs in any of its passes (a frame drawn straight, without the graph).</remarks>
@@ -283,7 +283,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     void ICommandListV2.UseHeap(ReadOnlySpan<HeapUse> uses) => CheckHeapUses(uses);
 
     /// <inheritdoc />
-    /// <remarks>M23 A7: <c>vkCmdDrawMeshTasksEXT</c> with the bound mesh-shader program.</remarks>
+    /// <remarks><c>vkCmdDrawMeshTasksEXT</c> with the bound mesh-shader program.</remarks>
     public void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1)
     {
         if (!_meshShaders) throw new NotSupportedException("DrawMeshTasks: this device has no mesh shaders.");
@@ -293,7 +293,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <inheritdoc />
-    /// <remarks>M23 A7: <c>vkCmdDrawIndexedIndirectCount</c> (Vulkan 1.2, baseline on the native device).</remarks>
+    /// <remarks><c>vkCmdDrawIndexedIndirectCount</c> (Vulkan 1.2, baseline on the native device).</remarks>
     public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws)
     {
         var (buffer, offset) = IndirectBuffer(args, "DrawIndexedIndirectCount");
@@ -329,7 +329,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <summary>
-    /// The next v2 draws' uniform draw record (M23b B0a): the ring chunk's uniform set at the record's offset, bound as set 2
+    /// The next v2 draws' uniform draw record: the ring chunk's uniform set at the record's offset, bound as set 2
     /// at the next draw.
     /// </summary>
     private void SetDrawRecord(BufferSlice record)
@@ -379,7 +379,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         _frameDirty = true;
     }
 
-    /// <summary>Set 1's block as a program's own view constants (M23 A6c): <paramref name="data"/>, copied into the ring at the next v2 draw.</summary>
+    /// <summary>Set 1's block as a program's own view constants: <paramref name="data"/>, copied into the ring at the next v2 draw.</summary>
     private void SetFrameData(ReadOnlySpan<byte> data)
     {
         if (data.Length > ICommandEncoder.ViewConstantsBytes)
