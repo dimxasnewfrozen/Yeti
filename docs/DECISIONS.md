@@ -1582,3 +1582,11 @@ The human chose MIT, as Godot uses: free to use, change and sell, with no royalt
 
 ## D-082: One renderer, native Vulkan (2026-12-22, planned as M26)
 The human wants raylib removed and native Vulkan as the only renderer, to cut code and complexity. It comes after M25. Sound moves from raylib to SDL3 first. Whether SDL3's drawing goes too, and experimental macOS support with it, is still to be confirmed.
+
+## D-083: M25 step by step (2026-12-22)
+- **Step 1, settings that stick:**
+  - `SceneLook` (client) holds a scene's look beside `SceneSettings` (Core), on the same entity. Unset values leave the engine's or game's setting alone.
+  - Precedence, weakest first: engine defaults and the game's resources; the active scene, written on load and when its own value changes; code that sets the resource later; `TimeOfDay` and `Sky` for ambient light; quality tier and player settings.
+  - A `PostProcess` on the settings entity is the default for 3D cameras without their own.
+  - Inspector metadata is attributes in Core (`[Range]`, `[Unit]`, `[Step]`, `[Header]`, `[ShowIf]`, `[Tooltip]`); help text comes from XML docs by default.
+  - JPEG decoding is one vendored file from StbImageSharp (public domain or MIT), not a package. TGA and HDR are refused with a clear message.
