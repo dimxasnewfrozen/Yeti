@@ -502,7 +502,7 @@ internal static class LitInterface2
     /// <summary>The draw record's members copied from the v1 block: the surface's values (the rest the draw computes).</summary>
     public static readonly int[] DrawFromBlock = [.. SurfaceFromBlock.Select(DrawLayout.IndexOf)];
 
-    private static readonly Dictionary<string, Std430Layout> ViewLayouts = new(StringComparer.Ordinal);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Std430Layout> ViewLayouts = new(StringComparer.Ordinal); // shader toolchain tests fill it in parallel
 
     /// <summary>
     /// The view constants (<c>YetiLitViewBlock</c>, set 1's uniform block, std140: yeti_lighting.glsl's per-view uniforms in
