@@ -234,7 +234,14 @@ internal sealed class V2Twin
         Draw = new BlockTranscoder(DrawInterface.Layout, program.Reflection, DrawInterface.FromBlock);
         if (DrawInterface.Samplers is { } samplers)
             SamplerUnits = [.. samplers.Select(program.Reflection.FindTexture)];
+        NormalMatrix = kind == V2ProgramKind.Lit || program.Reflection.Find("matNormal") >= 0;
     }
+
+    /// <summary>
+    /// Whether its draws compute the normal matrix: lit twins, and (M23b B5b) any twin whose v1 program reads
+    /// <c>matNormal</c> (the impostor bake), as the v1 path computes it for such programs.
+    /// </summary>
+    public bool NormalMatrix { get; }
 
     /// <summary>
     /// A batch twin's v1 unit of each sampler slot (<see cref="V2DrawInterface.Samplers"/>), from the v1 program's own
@@ -667,6 +674,62 @@ internal static class LitInterface2
             "foliageInteractorStrength"],
         DrawTextures, DrawSkip);
 
+    /// <summary>
+    /// The decals' draw record (M23b B5b; decal.vert/frag): the mesh record, then the decal's box and the camera's
+    /// reconstruction values as <c>DecalRenderer</c> writes them into the v1 block. Its normal map on unit 1, the depth copy
+    /// on unit 2.
+    /// </summary>
+    public static readonly Std430Layout DecalDrawLayout = new("YetiDrawRecord",
+    [
+        .. DrawLayout.Members,
+        new("decalInverse", UniformType.Mat4),
+        new("invViewProj", UniformType.Mat4),
+        new("viewportPx", UniformType.Vec4),
+        new("decalX", UniformType.Vec3),
+        new("hasNormalMap", UniformType.Int),
+        new("decalY", UniformType.Vec3),
+        new("angleFade", UniformType.Vec2),
+        new("depthTexel", UniformType.Vec2),
+    ]);
+
+    private const string DecalTextures = DrawTextures + """
+        #define normalMap yetiDrawTexture(1)
+        #define depthCopy yetiDrawTexture(2)
+
+        """;
+
+    /// <summary>The decals' draw record (M23b B5b): <see cref="DecalDrawLayout"/>.</summary>
+    public static readonly V2DrawInterface Decal = new("decal", DecalDrawLayout,
+        [.. SurfaceFromBlock, "decalInverse", "invViewProj", "viewportPx", "decalX", "hasNormalMap", "decalY", "angleFade", "depthTexel"], DecalTextures, DrawSkip);
+
+    /// <summary>
+    /// The impostors' draw record (M23b B5b; impostor.vert with impostor.frag and impostor_depth.frag): the mesh record,
+    /// then the atlas's values as <c>ImpostorRenderer</c> writes them into the v1 block. The normal atlas on unit 1.
+    /// </summary>
+    public static readonly Std430Layout ImpostorDrawLayout = new("YetiDrawRecord",
+    [
+        .. DrawLayout.Members,
+        new("impostorCenter", UniformType.Vec3),
+        new("impostorRadius", UniformType.Float),
+        new("impostorGrid", UniformType.Vec4),
+        new("impostorViews", UniformType.Int),
+    ]);
+
+    private const string ImpostorTextures = DrawTextures + """
+        #define texture1 yetiDrawTexture(1)
+
+        """;
+
+    /// <summary>The impostors' draw record (M23b B5b): <see cref="ImpostorDrawLayout"/>.</summary>
+    public static readonly V2DrawInterface Impostor = new("impostor", ImpostorDrawLayout,
+        [.. SurfaceFromBlock, "impostorCenter", "impostorRadius", "impostorGrid", "impostorViews"], ImpostorTextures, DrawSkip);
+
+    /// <summary>The impostor bake's draw record (M23b B5b; impostor_bake.vert/frag): the mesh record and which atlas the pass bakes.</summary>
+    public static readonly Std430Layout ImpostorBakeDrawLayout = new("YetiDrawRecord", [.. DrawLayout.Members, new("bakeNormals", UniformType.Int)]);
+
+    /// <summary>The impostor bake's draw record (M23b B5b): <see cref="ImpostorBakeDrawLayout"/>.</summary>
+    public static readonly V2DrawInterface ImpostorBake = new("impostor bake", ImpostorBakeDrawLayout, [.. SurfaceFromBlock, "bakeNormals"], DrawTextures, DrawSkip);
+
     /// <summary>The terrain programs' draw record (M23 A6d): <see cref="TerrainDrawLayout"/>.</summary>
     public static readonly V2DrawInterface Terrain = new("terrain", TerrainDrawLayout,
         [.. SurfaceFromBlock, "terrainOrigin", "terrainBlend", "terrainBaseColor", "layerCount", "terrainCell", "terrainSamples", "terrainSplatScale",
@@ -870,6 +933,12 @@ internal static class LitInterface2
         list.Add(("foliage depth (v2)", Read("foliage.vert"), Read("shadow.frag"), Defines(lightDefines, false) + FoliagePrograms.ShadowDefine, Foliage.Include));
         list.Add(("foliage depth cutout (v2)", Read("foliage.vert"), Read("shadow_cutout.frag"), Defines(lightDefines, false) + FoliagePrograms.ShadowDefine,
             Foliage.Include));
+        // M23b B5b: the decals' (DecalRenderer) and the impostors' programs (ImpostorRenderer).
+        list.Add(("decal (v2)", Read("decal.vert"), Read("decal.frag"), Defines(lightDefines, false), Decal.Include));
+        list.Add(("impostor (v2)", Read(ImpostorRenderer.VertexFile), Read("impostor.frag"), Defines(lightDefines, false), Impostor.Include));
+        list.Add(("impostor depth (v2)", Read(ImpostorRenderer.VertexFile), Read("impostor_depth.frag"), Defines(lightDefines, false) + ImpostorRenderer.ShadowDefine,
+            Impostor.Include));
+        list.Add(("impostor bake (v2)", Read("impostor_bake.vert"), Read("impostor_bake.frag"), Defines("", false), ImpostorBake.Include));
         list.AddRange(BatchInterface2.Programs());
         return list;
     }
@@ -888,11 +957,28 @@ internal static class LitInterface2
     public static bool AttachTwin(GpuProgram program, V2ProgramKind kind, bool skinned, string vertexFile, string fragmentFile, string lightDefines,
         string name, Microsoft.Extensions.Logging.ILogger? log, V2DrawInterface? draw = null, string extraDefines = "", string offVariable = NoV2Variable)
     {
+        if (!program.Ok || !GpuInterop.HasDevice || GpuInterop.Device is not IGpuDevice2 { Caps2.IsFull: true }) return false;
+        if (V2Off(offVariable)) return false;
+        draw ??= Mesh;
+        if (!AttachTwinSource(program, kind, skinned, LitShader.ReadResourceRaw(vertexFile), LitShader.ReadResourceRaw(fragmentFile), lightDefines, name, log, draw,
+                extraDefines, offVariable))
+            return false;
+        if (kind == V2ProgramKind.Lit) program.V2!.Source = (vertexFile, fragmentFile, Defines(lightDefines, skinned) + extraDefines, draw.Include, name);
+        return true;
+    }
+
+    /// <summary>
+    /// <see cref="AttachTwin"/> with the v2 program's GLSL given as text (<paramref name="vertex"/>, <paramref name="fragment"/>:
+    /// M23b B5b, the editor's asset preview, whose sources live in the editor). A lit twin made this way has no ray-traced
+    /// variant (<see cref="V2Twin.Source"/> stays null).
+    /// </summary>
+    public static bool AttachTwinSource(GpuProgram program, V2ProgramKind kind, bool skinned, string vertex, string fragment, string lightDefines, string name,
+        Microsoft.Extensions.Logging.ILogger? log, V2DrawInterface? draw = null, string extraDefines = "", string offVariable = NoV2Variable)
+    {
         if (!program.Ok || !GpuInterop.HasDevice || GpuInterop.Device is not IGpuDevice2 { Caps2.IsFull: true } device) return false;
         if (V2Off(offVariable)) return false;
         draw ??= Mesh;
-        var result = device.CreateShader2(new ShaderDesc2(LitShader.ReadResourceRaw(vertexFile), LitShader.ReadResourceRaw(fragmentFile), name,
-            Defines(lightDefines, skinned) + extraDefines, draw.Include));
+        var result = device.CreateShader2(new ShaderDesc2(vertex, fragment, name, Defines(lightDefines, skinned) + extraDefines, draw.Include));
         if (!result.Ok)
         {
             if (log != null)
@@ -900,7 +986,6 @@ internal static class LitInterface2
             return false;
         }
         program.V2 = new V2Twin(result.Shader, kind, skinned, program, lightDefines, draw);
-        if (kind == V2ProgramKind.Lit) program.V2.Source = (vertexFile, fragmentFile, Defines(lightDefines, skinned) + extraDefines, draw.Include, name);
         return true;
     }
 

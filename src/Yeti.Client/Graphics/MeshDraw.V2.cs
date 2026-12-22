@@ -71,6 +71,19 @@ internal sealed partial class MeshDraw
         _passView = null;
     }
 
+    /// <summary>
+    /// Declares <paramref name="uses"/>, heap resources the next v2 draws' own textures name that earlier passes of the frame
+    /// wrote (M23b B5b: the decals' depth copy), in the open camera's section (opening one), so the graph orders the section
+    /// after their writers. Nothing where the camera doesn't draw v2 programs.
+    /// </summary>
+    public void UseHeapV2(ReadOnlySpan<HeapUse> uses)
+    {
+        if (_v2 == null || uses.IsEmpty) return;
+        if (!Active) throw new InvalidOperationException("MeshDraw needs a camera on the device (MeshDraw.Active).");
+        OpenSection();
+        _v2.UseHeap(uses);
+    }
+
     /// <summary>The camera's v2-side resources changed (shadow maps, IBL, clusters, fog, reflections, last frame's bones).</summary>
     private void CameraChangedV2()
     {
@@ -221,7 +234,7 @@ internal sealed partial class MeshDraw
         }
         else
         {
-            var (model, mvp, normal) = RaylibMath.MeshMatrices(transform, _view.View, projection, twin.Kind == V2ProgramKind.Lit);
+            var (model, mvp, normal) = RaylibMath.MeshMatrices(transform, _view.View, projection, twin.NormalMatrix);
             Matrix(data, OffMvp, mvp);
             Matrix(data, OffModel, model);
             Matrix(data, OffNormal, normal);

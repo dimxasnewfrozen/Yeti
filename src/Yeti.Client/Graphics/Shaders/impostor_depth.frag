@@ -5,9 +5,13 @@ in vec2 fragUv;
 flat in ivec2 fragViews;
 in float fragBlend;
 
+#ifdef YETI_V2
+#include "yeti_v2_draw.glsl" // M23b B5b: the engine's v2 program reads these from its draw record (LitInterface2.Impostor)
+#else
 uniform sampler2D texture0;
 uniform vec4 impostorGrid;
 uniform float alphaCutoff;
+#endif
 
 out vec4 finalColor;
 

@@ -12,13 +12,25 @@ in mat3 fragBasis;
 in float fragFade;
 in vec3 fragTint;
 
+#ifndef YETI_V2 // M23b B5b: the engine's v2 program reads these from its draw record (LitInterface2.Impostor)
 uniform sampler2D texture0;    // albedo atlas: rgb premultiplied by coverage, a = coverage
 uniform sampler2D texture1;    // normal atlas: model-space normal * 0.5 + 0.5, premultiplied the same way
 uniform vec4 colDiffuse;
 uniform vec4 impostorGrid;     // columns, rows, inset (fraction of a tile kept clear of its edge), unused
 uniform float alphaCutoff;
+#endif
 
+#ifdef YETI_V2
+// M23b B5b: the v2 program declares what the v1 toolchain injects: zero G-buffer-lite outputs (camera motion only, no
+// reflections) for camera passes with motion-vector and surface targets.
+layout(location = 0) out vec4 finalColor;
+#ifdef YETI_GBUFFER
+layout(location = 1) out vec4 yetiGBufferVelocity;
+layout(location = 2) out vec4 yetiGBufferSurface;
+#endif
+#else
 out vec4 finalColor;
+#endif
 
 // Dither threshold in [0, 1) for this pixel: interleaved gradient noise, the same as lit.frag's (LodMath.Dither).
 //
@@ -62,4 +74,10 @@ void main()
     vec3 n = normalize(fragBasis * (encoded.rgb / max(encoded.a, 1e-3) * 2.0 - 1.0));
     vec3 color = yetiLight(base, fragPosition, n);
     finalColor = vec4(yetiFog(color, fragPosition), 1.0);
+#ifdef YETI_V2
+#ifdef YETI_GBUFFER
+    yetiGBufferVelocity = vec4(0.0);
+    yetiGBufferSurface = vec4(0.0);
+#endif
+#endif
 }
