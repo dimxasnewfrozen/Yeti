@@ -43,6 +43,11 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   `Material.Wind`, `ModelRenderer.Wind` and `FoliagePrototype.Wind`: trunk sway, branch bend and leaf flutter from the
   height or from wind-painted vertex colours, in the motion vectors and the shadow maps. Off by default; native Vulkan
   only. See [Wind](guides/rendering-and-shadows.md#wind).
+- **Contact shadows** (M24 A4): `Lighting.ContactShadows` (a `ContactShadows` struct: length, thickness, steps,
+  intensity, distance) marches short screen-space rays towards the sun through last frame's depth and resolves the
+  small contacts the cascades miss (grass on the ground, feet, stones). The darker of it and the cascaded or ray-traced
+  shadow; translucent foliage keeps its back-lit glow. Off by default; native Vulkan only; off at the Low tier
+  (`QualityTier.ContactShadows`). See [Contact shadows](guides/rendering-and-shadows.md#contact-shadows).
 
 ## Unreleased (M23b)
 

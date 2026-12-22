@@ -313,6 +313,35 @@ One map is the right choice at the default 40 m: every extra cascade draws the s
 
 To see where the splits fall, set `DebugCascades`, or tick **Tint cascades** in **Window > Lighting**. Each cascade's area is tinted a different colour. If the nearest cascade (red) covers too little, lower `CascadeSplitLambda`; if close shadows are blurry, raise it.
 
+### Contact shadows
+
+Cascades are fitted to the whole view, so they can't resolve the small contacts close to the ground: a blade of grass meeting the soil, a character's boot, a stone half sunk into the terrain. Since M24, **contact shadows** fill them in on the native Vulkan backend: every lit pixel facing the sun marches a short ray towards the shadow-casting `DirectionalLight` through the camera's depth, and darkens where something stands in the way. The result is the darker of that and the cascaded (or ray-traced) shadow, for that one light; spot, point and other directional lights are unchanged.
+
+They are off by default (`Lighting.ContactShadows` starts with `Enabled = false`): they cost every lit pixel some time, and they are the game's look to choose. `new ContactShadows()` turns them on with the defaults below; the struct is a plain value, so set it whole or with `with`:
+
+```csharp
+var lighting = app.Resources.Get<Lighting>();
+lighting.ContactShadows = new ContactShadows();                                     // on, the defaults
+lighting.ContactShadows = lighting.ContactShadows with { Length = 0.5f, Steps = 16 }; // taller occluders, smoother
+```
+
+| Field | Default | What |
+|---|---|---|
+| `Enabled` | true (`new()`); false on `Lighting` | Master switch. |
+| `Length` | 0.3 | How far each ray reaches towards the sun, in meters, 0.01..2. Longer finds taller occluders but detaches from small ones. |
+| `Thickness` | 0.15 | How thick an occluder in the depth buffer is assumed to be, in meters, 0.005..2. A ray further behind a surface than this passes behind it. Small for grass, larger for rocks. |
+| `Steps` | 12 | Depth reads per ray, 1..32. |
+| `Intensity` | 1 | 0 none, 1 removes all of the sun's light at a contact. |
+| `Distance` | 40 | How far from the camera they reach, in meters; they fade out over the last 20%. |
+
+The quality tier may turn them off (`RenderQuality.ContactShadows`, `QualityTier.ContactShadows`: off at Low, on from Medium up). For an A/B check, `YETI_CONTACT_SHADOWS=1` turns them on with the defaults where the game left them off, and `0` turns them off.
+
+**How it works.** The rays read **last frame's** depth of the same camera, reprojected with last frame's view: after each 3D camera draws, one compute pass ("contact shadow depth") copies its depth as linear depth into a 32-bit float texture of the camera's size. Still and slowly moving surfaces line up exactly; a surface moving fast casts its contact shadow where it was a frame ago. Each pixel starts its ray at a jittered offset (interleaved gradient noise). With temporal anti-aliasing the offset changes every frame and the history averages it into a soft edge; without it the pattern stays still, so it doesn't crawl. Moving foliage needs no special care: the wind's displacement is in last frame's depth like everything else. A thin surface lit from behind (`Material.Translucency`) keeps its glow: only the light reflected off a lit side is shadowed, never the transmitted light.
+
+**Where it runs.** Native Vulkan (renderer v2), on 3D cameras that draw into a sampled, single-sampled depth target: a camera with a `PostProcess` stack or a render target, not the multisampled window directly. The built-in lit and terrain shaders, GPU foliage and surface shaders that light through `yeti_lighting.glsl` (`yetiDirectionalShadow`) all get them. SDL3 and OpenGL draw without them. The first frame of a camera, and the frame after it changes size, has none.
+
+**Cost** (Wildwood at noon, the hunter view, 1600×900, RTX 4060 Laptop, defaults; one `YETI_DEBUG_GPU_PASSES=300` reading each): the camera pass 5.7 ms off, 7.1 ms on (+1.4 ms; a screen full of sunlit ferns and grass, which the forward pass shades several times over), 6.7 ms with `Steps = 8` (+1.0 ms); the depth copy 0.04 ms. Pixels in full shadow, facing away from the sun or beyond `Distance` skip the rays. Memory: 4 bytes per pixel per camera (5.8 MB at 1600×900).
+
 ### Budgets and limits
 
 Shadows cost GPU time and a few fixed resources. The numbers, so you can plan:

@@ -27,6 +27,8 @@ public struct ForestLook : IComponent
     /// <summary>The sun's shadows: distance, cascades, resolution, softness.</summary>
     public ShadowSettings Shadows;
 
+    /// <summary>The sun's contact shadows (native Vulkan): grass, feet and stones meeting the ground.</summary>
+    public ContactShadows ContactShadows;
 
     /// <summary>How far (in terrain chunk sizes) the terrain keeps its full detail.</summary>
     public float TerrainLodDistance;

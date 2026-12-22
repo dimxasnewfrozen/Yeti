@@ -858,6 +858,14 @@ public sealed class Lighting
     public bool AntiAliasCutouts { get; set; } = true;
 
     /// <summary>
+    /// Screen-space contact shadows for the shadow-casting <see cref="DirectionalLight"/> (M24, see
+    /// <see cref="Graphics.ContactShadows"/>): short rays through the depth buffer that resolve the small contacts its
+    /// cascades miss, on the native Vulkan backend. Off by default (<c>new ContactShadows { Enabled = false }</c>); turn
+    /// them on with <c>new ContactShadows()</c>. Can change at any time.
+    /// </summary>
+    public ContactShadows ContactShadows { get; set; } = new() { Enabled = false };
+
+    /// <summary>
     /// The <c>vec4</c> uniform slots the light arrays may take together: 2 per directional light, 3 per point light, 5
     /// per spot light, 5 per shadowed spot light and 1 per shadowed point light (see the remarks). 160, which keeps a
     /// whole lit shader within about 215 of the 256 slots OpenGL 3.3 guarantees.

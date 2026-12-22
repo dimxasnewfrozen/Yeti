@@ -176,6 +176,9 @@ public sealed record QualityTier(string Name)
     /// </summary>
     public bool RayTracedShadows { get; init; } = true;
 
+    /// <summary>Whether screen-space contact shadows (<see cref="Lighting.ContactShadows"/>, M24) may run. Off at Low. Default true.</summary>
+    public bool ContactShadows { get; init; } = true;
+
     /// <summary>Whether ray-traced ambient occlusion in <see cref="RayTracedEffectMode.Auto"/> may run (High and Ultra among the default tiers). Default true.</summary>
     public bool RayTracedAmbientOcclusion { get; init; } = true;
 
@@ -262,6 +265,7 @@ public sealed record QualityTier(string Name)
 /// resolution on Ultra (each still runs only where a camera enables it).
 /// Volumetric fog: from High up, at half resolution on High and full on Ultra (it still runs only where
 /// <see cref="Lighting.VolumetricFog"/> enables it).
+/// Contact shadows (M24): from Medium up (they still run only where <see cref="Lighting.ContactShadows"/> enables them).
 /// Ray tracing (M23b B2; only while <see cref="RayTracing.Mode"/> turns the scene on, off by default): shadows and ambient
 /// occlusion from High up, at half resolution on High and full on Ultra, and reflections and global illumination (M23b
 /// B3a) on Ultra.
@@ -290,7 +294,7 @@ public sealed class QualityTiers
             IblSpecular = false, ReflectionProbes = false, GpuParticleCapacity = 0,
             GpuFoliageInstances = 0, FoliageDensity = 0.4f, FoliageDistance = 0.6f,
             RayTracedShadows = false, RayTracedAmbientOcclusion = false, RayTracedReflections = false, RayTracedGlobalIllumination = false,
-            Anisotropy = 2,
+            Anisotropy = 2, ContactShadows = false,
         },
         new("Medium")
         {
@@ -426,6 +430,9 @@ public sealed class RenderQuality
     /// <summary>Whether ray-traced shadows in <see cref="RayTracedEffectMode.Auto"/> may run (M23b B2). Default true.</summary>
     public bool RayTracedShadows { get; set; } = true;
 
+    /// <summary>Whether screen-space contact shadows (<see cref="Lighting.ContactShadows"/>, M24) may run. Default true.</summary>
+    public bool ContactShadows { get; set; } = true;
+
     /// <summary>Whether ray-traced ambient occlusion in <see cref="RayTracedEffectMode.Auto"/> may run. Default true.</summary>
     public bool RayTracedAmbientOcclusion { get; set; } = true;
 
@@ -503,6 +510,7 @@ public sealed class RenderQuality
         VolumetricFog = tier.VolumetricFog;
         VolumetricFogFullResolution = tier.VolumetricFogFullResolution;
         RayTracedShadows = tier.RayTracedShadows;
+        ContactShadows = tier.ContactShadows;
         RayTracedAmbientOcclusion = tier.RayTracedAmbientOcclusion;
         RayTracedReflections = tier.RayTracedReflections;
         RayTracedGlobalIllumination = tier.RayTracedGlobalIllumination;
@@ -528,7 +536,7 @@ public sealed class RenderQuality
         ShadowDistanceScale = 1;
         Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = Gtao = ExposureHistogram = DepthOfField = ClusteredLighting = Taa = Ssr = VolumetricFog = true;
         SsrFullResolution = VolumetricFogFullResolution = RayTracingFullResolution = false;
-        RayTracedShadows = RayTracedAmbientOcclusion = RayTracedReflections = RayTracedGlobalIllumination = VariableRateShading = true;
+        RayTracedShadows = RayTracedAmbientOcclusion = RayTracedReflections = RayTracedGlobalIllumination = VariableRateShading = ContactShadows = true;
         LodBias = ScatterDensity = CullDistanceScale = 1;
         MaxParticlesPerEmitter = int.MaxValue;
         MaxGpuParticles = int.MaxValue;

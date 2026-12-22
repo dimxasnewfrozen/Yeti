@@ -402,7 +402,9 @@ public class ShaderPipelineTests
     /// gained the wind (yeti_wind.glsl and its use, all behind <c>#ifdef YETI_V2</c>, which GL never defines); GL's text
     /// changes, its output doesn't. Updated for M24 crisp: terrain.frag gained the layers' anti-tiling, which GL draws with
     /// an amount of 0 (<c>TerrainKind.AntiTiling</c>), so each layer still reads its texture once; GL's text changes, its
-    /// output doesn't.
+    /// output doesn't. Updated for M24 A4: yeti_lighting.glsl gained the contact shadows (<c>yetiContactShadow</c>, behind
+    /// <c>#ifdef YETI_V2</c>) and split <c>yetiDirectionalShadowMapped</c> out of <c>yetiDirectionalShadow</c>, which on GL
+    /// returns it unchanged; GL's text changes, its output doesn't.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -427,7 +429,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "0388DFFAE16E88AE344C3EA5C7EBE25C133FAF13F2B6AA3D2CA730441C7A4CB6";
+    private const string GlEngineShadersHash = "3E833D65C58DEB3E15A052056DF7A52CE4DDA0B2E09633F4856119F1D802553B";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()

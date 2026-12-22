@@ -172,6 +172,7 @@ internal sealed partial class MeshDraw
             }
             CameraTexture(device, TextureUnits.Ssr, _ssr);
             DeclareRayTraced(); // M23b B2
+            DeclareContactShadows(); // M24 A4
         }
         Array.Clear(_cameraBuffers);
         _cameraFog = 0;
@@ -807,6 +808,7 @@ internal sealed partial class MeshDraw
             else Array.Clear(twin.ViewBytes);
             twin.View!.Copy(program.Block, twin.ViewBytes);
             if (_rtShadows || _rtGi) WriteRayTraced(layout, twin.ViewBytes, list.Device2); // M23b B2, B3a: no v1 uniform carries them
+            if (_contact) WriteContactShadows(layout, twin.ViewBytes, list.Device2); // M24 A4
             twin.ViewVersion = program.ViewVersion;
             twin.RtStamp = _rtStamp;
         }

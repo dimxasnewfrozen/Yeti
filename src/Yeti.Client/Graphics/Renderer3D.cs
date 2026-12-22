@@ -248,6 +248,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
     private readonly ShadowMap _shadows = new();
     private readonly LocalShadows _local = new();
+    private readonly ContactShadowDepth _contactDepth = new(); // M24 A4
     private RenderableKind3D[] _kinds = [];
     private RenderItem3D[] _opaque = new RenderItem3D[256];
     private RenderItem3D[] _transparent = new RenderItem3D[64];
@@ -535,6 +536,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         RayTracingDebug?.Unload();
         RayTraced?.Release();
         VariableRate?.Release();
+        _contactDepth.Release();
         Ibl?.Unload();
         Clusters?.Unload();
         Fog?.Unload();
@@ -934,6 +936,10 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
         if (RayTraced is { GlobalIllumination: true } gi && !_bakingProbe && lighting.Model == LightingModel.Pbr)
             meshes.SetRayTracedGlobalIllumination(gi.GlobalIlluminationView()); // M23b B3a: the probes' diffuse light
+        // M24 A4: the sun's contact shadows march through this camera's depth of last frame (copied after it drew).
+        var contact = _contactDepth.Effective(lighting.ContactShadows, Quality);
+        var contactCamera = contact.Active && !_bakingProbe && view.Entity.IsAlive ? view.Entity.Id : -1;
+        if (contactCamera >= 0) meshes.SetContactShadows(_contactDepth.View(contactCamera, viewState.Viewport, contact, temporal.Active));
 
         var projection = surface.Projection(view.Projection);
         var viewMatrix = view.View;
@@ -967,6 +973,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             pass.End();
             meshes.EndCamera();
         }
+        if (contactCamera >= 0) _contactDepth.Capture(GpuInterop.Device, contactCamera, depth, viewState); // M24 A4: for next frame (outside any pass)
     }
 
     /// <summary>

@@ -1137,7 +1137,22 @@ internal static class LitInterface2
         new(GiCells, UniformType.IVec4),
         new(GiAtlas, UniformType.IVec4),
         new(GiBias, UniformType.Vec4),
+        // M24 A4: the sun's contact shadows (yeti_lighting.glsl, v2 only); written by MeshDraw.
+        new(ContactVP, UniformType.Mat4),
+        new(Contact, UniformType.Vec4),
+        new(ContactFade, UniformType.Vec4),
+        new(ContactRow, UniformType.Vec4),
+        new(ContactDepth, UniformType.IVec4),
     ];
+
+    /// <summary>
+    /// The view constants of the sun's contact shadows (M24 A4; yeti_lighting.glsl's <c>yetiContactShadow</c>): last
+    /// frame's world-to-clip matrix as drawn; the length, thickness, intensity and steps; the fade start and end and the
+    /// frame's jitter offset; the row of last frame's view matrix that gives a linear depth; and last frame's linear depth
+    /// (its combined slot, width, height, and 1 while on). <see cref="MeshDraw"/> writes them; zero is off.
+    /// </summary>
+    public const string ContactVP = "yetiContactVP", Contact = "yetiContact", ContactFade = "yetiContactFade", ContactRow = "yetiContactRow",
+        ContactDepth = "yetiContactDepth";
 
     /// <summary>
     /// The view constants of ray-traced shadows (M23b B2; yeti_lighting.glsl): the top level's and the records' addresses;

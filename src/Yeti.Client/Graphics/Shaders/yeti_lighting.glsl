@@ -329,8 +329,52 @@ float yetiRtLocalVisibility(vec3 position, vec3 n, vec3 lightPosition)
 }
 #endif
 
-// 1 = fully lit, 0 = fully shadowed by the directional shadow light.
-float yetiDirectionalShadow(vec3 position, vec3 n, vec3 l)
+#ifdef YETI_V2
+// ---- M24 A4: the sun's contact shadows (ContactShadows): the view constants' yetiContact* members, set by MeshDraw ----
+// yetiContactVP: last frame's world-to-clip as drawn; yetiContact: length (m), thickness (m), intensity, steps;
+// yetiContactFade: fade start and end (m from the camera), the frame's jitter offset; yetiContactRow: last frame's view
+// row giving a linear depth; yetiContactDepth: last frame's linear depth (combined slot, width, height, 1 while on).
+//
+// A short ray from the surface towards the light, marched through last frame's depth: occluded where a step lands
+// behind a surface by less than the thickness. Static surfaces reproject exactly; moving ones lag a frame.
+float yetiContactShadow(vec3 position, vec3 n, vec3 l)
+{
+    if (yetiContactDepth.w == 0 || dot(n, l) <= 0.0) return 1.0;
+    float dist = length(viewPos - position);
+    float fade = 1.0 - smoothstep(yetiContactFade.x, yetiContactFade.y, dist);
+    if (fade <= 0.0) return 1.0;
+    int steps = int(yetiContact.w);
+    // Interleaved gradient noise (Jimenez 2014) shifted by the frame's offset: a different start each frame for the TAA.
+    float jitter = fract(fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) + yetiContactFade.z);
+    // Off the surface a little more with distance (depth precision, one texel's footprint).
+    vec3 origin = position + n * (0.004 + 0.0015 * dist);
+    // Projected once: clip position and linear depth are affine along the ray, so each step is a multiply-add.
+    vec4 clip0 = yetiContactVP * vec4(origin, 1.0);
+    vec4 clipStep = yetiContactVP * vec4(l * yetiContact.x, 0.0);
+    float depth0 = dot(yetiContactRow.xyz, origin) + yetiContactRow.w;
+    float depthStep = dot(yetiContactRow.xyz, l * yetiContact.x);
+    vec2 size = vec2(yetiContactDepth.yz);
+    uint slot = uint(yetiContactDepth.x);
+    float inv = 1.0 / float(steps);
+    for (int i = 0; i < 32; i++)
+    {
+        if (i >= steps) break;
+        float t = (float(i) + jitter) * inv;
+        vec4 clip = clip0 + clipStep * t;
+        if (clip.w <= 1e-4) break;
+        vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+        if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) break;
+        float scene = texelFetch(yetiHeapCombined[slot], ivec2(uv * size), 0).r;
+        float ray = depth0 + depthStep * t;
+        float behind = ray - scene;
+        if (behind > 0.001 * ray && behind < yetiContact.y) return 1.0 - yetiContact.z * fade;
+    }
+    return 1.0;
+}
+#endif
+
+// 1 = fully lit, 0 = fully shadowed by the directional shadow light (its cascades or rays, without the contact shadows).
+float yetiDirectionalShadowMapped(vec3 position, vec3 n, vec3 l)
 {
 #ifdef YETI_RT_SHADOWS
     if (yetiRtSunOn()) return mix(1.0, yetiRtSunVisibility(position, n, l), shadowStrength);
@@ -349,6 +393,17 @@ float yetiDirectionalShadow(vec3 position, vec3 n, vec3 l)
     }
     float fade = smoothstep(shadowDistance * 0.9, shadowDistance, length(viewPos - position));
     return mix(1.0, lit, shadowStrength * (1.0 - fade));
+}
+
+// 1 = fully lit, 0 = fully shadowed by the directional shadow light: its cascades or rays and (M24 A4, v2) the darker of
+// that and its contact shadows.
+float yetiDirectionalShadow(vec3 position, vec3 n, vec3 l)
+{
+    float lit = yetiDirectionalShadowMapped(position, n, l);
+#ifdef YETI_V2
+    if (lit > 0.0) lit = min(lit, yetiContactShadow(position, n, l));
+#endif
+    return lit;
 }
 
 // View-space distance along a local light's axis from a 0..1 depth-buffer value.
@@ -751,7 +806,16 @@ vec3 yetiShadePbrFoliage(vec3 albedo, float metallic, float roughness, float occ
         vec3 radiance = dirColor[i];
         // A translucent surface lit from behind takes the shadow on its lit side (the normal offset towards the light).
         bool transmits = translucent && dot(n, dirDirection[i]) > 0.0;
-        if (i == shadowLight && shadowed) radiance *= yetiDirectionalShadow(position, transmits ? -n : n, -dirDirection[i]);
+        // M24 A4: and no contact shadows there, so the leaf keeps its glow (its neighbours would shadow a ray towards the
+        // sun). The mapped shadow is called the same way in every pixel (the ray-traced variant's quad filter).
+        if (i == shadowLight && shadowed)
+        {
+            float sun = yetiDirectionalShadowMapped(position, transmits ? -n : n, -dirDirection[i]);
+#ifdef YETI_V2
+            if (!transmits && sun > 0.0) sun = min(sun, yetiContactShadow(position, n, -dirDirection[i]));
+#endif
+            radiance *= sun;
+        }
         yetiAddLightPbr(n, v, -dirDirection[i], yetiToLinear(radiance), diffuseColor, f0, a, total);
         if (translucent) total += yetiTransmission(n, v, -dirDirection[i], yetiToLinear(radiance), diffuseColor, translucency);
     }

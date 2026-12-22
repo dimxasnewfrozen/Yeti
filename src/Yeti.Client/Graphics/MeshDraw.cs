@@ -482,6 +482,8 @@ internal sealed partial class MeshDraw
         _rtShadows = _rtGi = false; // M23b B2, B3a: each camera sets its own
         _rt = default;
         _gi = default;
+        _contact = false; // M24 A4
+        _contactView = default;
         _rtStamp = 0;
         EndCameraShadingRate(); // M23b B4
     }

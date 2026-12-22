@@ -120,6 +120,7 @@ internal static class WorldBuilder
             },
             HazeColor = new Color(178, 196, 190), HazeStart = 55f, HazeEnd = 210f,
             Shadows = new ShadowSettings { Enabled = true, Distance = 60f, Cascades = 3, Resolution = 2048, Strength = 1f, Softness = 2, CascadeSplitLambda = 0.75f, CascadeBlend = 0.1f, DepthBias = 0.0005f, NormalBias = 0.02f },
+            ContactShadows = new ContactShadows(),
             TerrainLodDistance = 3f,
         }, new Name("Look")));
         var camera = world.CreateEntity(new Transform3D(new Vector3(-80, 8, -100)), new Camera3D { Far = 700f, FieldOfView = 55f },

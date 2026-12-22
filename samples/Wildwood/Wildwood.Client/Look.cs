@@ -40,6 +40,7 @@ internal sealed class LookSystem(ClientState state) : QuerySystem<ForestLook>
                 lighting.VolumetricFog = state.NoMist ? look.Mist with { Mode = VolumetricFogMode.Off } : look.Mist;
                 lighting.Fog = new Fog(look.HazeColor, look.HazeStart, look.HazeEnd);
                 lighting.Shadows = look.Shadows;
+                lighting.ContactShadows = look.ContactShadows;
                 Resources.Get<TerrainRendering>().LodDistance = look.TerrainLodDistance;
                 return;
             }
