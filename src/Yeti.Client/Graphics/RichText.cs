@@ -401,8 +401,10 @@ internal sealed class FontGlyphMetrics(Fonts fonts, RichText rich) : IRichMetric
     }
 }
 
+/// <summary>What a token of rich text is.</summary>
 internal enum RichTokenKind : byte { Glyph, Icon, Newline }
 
+/// <summary>The markup tags.</summary>
 internal enum RichTagKind : byte { None, Bold, Italic, Color, Size, Link }
 
 /// <summary>The style in effect at a point of rich text.</summary>
@@ -424,6 +426,7 @@ internal struct RichToken
     public RichTextIcon Icon;
 }
 
+/// <summary>The open tags with the style each one replaced, innermost last.</summary>
 [InlineArray(RichReader.MaxDepth)]
 internal struct RichStack
 {

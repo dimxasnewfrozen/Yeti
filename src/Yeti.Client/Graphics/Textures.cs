@@ -82,7 +82,7 @@ public enum TextureFilter
     Bilinear,
 
     /// <summary>
-    /// Trilinear (M24): bilinear within and between mip levels, with a full mip chain, generated on the GPU when an image
+    /// Trilinear: bilinear within and between mip levels, with a full mip chain, generated on the GPU when an image
     /// file loads (a KTX2 file brings its own levels; <see cref="Textures.SetFilter"/> on a loaded texture adds them).
     /// For tiling photo textures in 3D: no shimmer in the distance, and the levels let
     /// <see cref="RenderQuality.Anisotropy"/> and <see cref="TemporalAntiAliasing.MipBias"/> reach the texture. Costs a third
@@ -97,7 +97,7 @@ internal sealed class TextureAsset
     /// <summary>The decoded image (RGBA8 or float, rows top-down) until it is uploaded.</summary>
     public ImageData? Cpu;
 
-    /// <summary>The device texture (M19 S4); null for a render-target asset, whose texture <see cref="RenderTargets"/> owns.</summary>
+    /// <summary>The device texture; null for a render-target asset, whose texture <see cref="RenderTargets"/> owns.</summary>
     public GpuTexture Handle;
 
     /// <summary>The texture to draw and its size: <see cref="Handle"/>, or a render-target asset's colour texture.</summary>
@@ -107,7 +107,7 @@ internal sealed class TextureAsset
     public RenderTargetSettings? Target;
     public int RenderTarget;
 
-    /// <summary>For a KTX2 file (M21 CT2): the levels to upload, prepared on the worker, until they are uploaded.</summary>
+    /// <summary>For a KTX2 file: the levels to upload, prepared on the worker, until they are uploaded.</summary>
     public TextureLevels? Levels;
 
     /// <summary>For a KTX2 file: its header, kept for streaming (which re-reads levels from the file).</summary>
@@ -118,7 +118,7 @@ internal sealed class TextureAsset
 }
 
 /// <summary>
-/// Mip levels ready to upload (M21 CT2): <paramref name="Format"/> is what the device creates, compressed when it
+/// Mip levels ready to upload: <paramref name="Format"/> is what the device creates, compressed when it
 /// supports the file's format, else RGBA8 decoded on the worker by <see cref="Bcdec"/>.
 /// </summary>
 /// <param name="Format">The texture's device format.</param>
@@ -177,7 +177,7 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
     {
         var bytes = context.ReadAllBytes();
         var header = Ktx2Header.Parse(bytes, bytes.Length);
-        // Streaming (M21 CT4): only the smallest mips that fit its starting budget; the rest stream in later.
+        // Streaming: only the smallest mips that fit its starting budget; the rest stream in later.
         var top = streaming?.Invoke()?.StartTop(header, GpuInterop.SupportsFormat, context.Path) ?? 0;
         var levels = PrepareLevels(header, bytes, top, GpuInterop.SupportsFormat);
         var bit = 1 << (int)header.Format;
@@ -234,7 +234,7 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
         var image = asset.Cpu ?? throw new InvalidOperationException($"'{context.Path}' has no decoded image.");
         asset.Cpu = null;
         var mipmapped = imageFilter == TextureFilter.Trilinear && image.Format == TextureFormat.Rgba8 && Math.Max(image.Width, image.Height) > 1;
-        // M24 A7: with streaming, only the smallest mips (made on the CPU); the rest stream in later.
+        // With streaming, only the smallest mips (made on the CPU); the rest stream in later.
         asset.TopLevel = mipmapped ? streaming?.Invoke()?.StartTop(image.Width, image.Height, context.Path) ?? 0 : 0;
         if (asset.TopLevel > 0)
         {
@@ -373,7 +373,7 @@ public sealed class Textures
     }
 
     /// <summary>
-    /// Loads an image file (PNG, BMP, TGA, JPG, GIF, QOI, ...) as a texture now, or returns the handle of the same
+    /// Loads an image file (PNG, BMP, GIF or QOI) as a texture now, or returns the handle of the same
     /// file if it is already loaded. Adds a reference. Relative paths resolve against <see cref="AssetServer.Root"/>.
     /// </summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
@@ -546,7 +546,7 @@ public sealed class Textures
     }
 
     /// <summary>
-    /// <see cref="Resolve"/>, for drawing on the device (M19 S6): the texture if loaded or created, the missing texture
+    /// <see cref="Resolve"/>, for drawing on the device: the texture if loaded or created, the missing texture
     /// while it is loading or failed, default (draw nothing) otherwise.
     /// </summary>
     internal TextureView View(int id) => Resolve(id);
@@ -599,7 +599,7 @@ public sealed class Textures
         {
             asset.Handle = copy;
             asset.Gpu = replaced;
-            if (desc.Format == TextureFormat.Rgba8 && asset.Ktx == null && _assets.GetPath(id) is { } key) Streaming?.Loaded(asset, _assets.ResolvePath(key), TextureFilter.Trilinear); // M24 A7: it has mips to stream now
+            if (desc.Format == TextureFormat.Rgba8 && asset.Ktx == null && _assets.GetPath(id) is { } key) Streaming?.Loaded(asset, _assets.ResolvePath(key), TextureFilter.Trilinear); // it has mips to stream now
         }
         else _created[-id] = replaced;
         GpuInterop.Destroy(handle);

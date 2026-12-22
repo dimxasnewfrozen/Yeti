@@ -22,6 +22,7 @@ namespace Yeti.Graphics;
 /// </remarks>
 internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
 {
+    /// <summary>A tile layer to draw.</summary>
     internal struct Item
     {
         public MapCache Map;
@@ -41,6 +42,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         public int AnimationMs;
     }
 
+    /// <summary>A tileset's tiles, looked up once with their textures.</summary>
     internal sealed class TilesetCache(Tileset tileset)
     {
         public readonly Tileset Tileset = tileset;
@@ -51,6 +53,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         public readonly List<int> TextureRefs = [];
     }
 
+    /// <summary>What drawing a loaded map needs, built the first time it is drawn.</summary>
     internal sealed class MapCache(TileMap map)
     {
         public readonly TileMap Map = map;

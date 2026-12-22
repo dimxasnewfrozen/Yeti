@@ -9,7 +9,7 @@ using Yeti.Transforms;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Draws <see cref="Terrain"/>s (M18): one item per chunk, so the 3D renderer culls chunks against the camera and every
+/// Draws <see cref="Terrain"/>s: one item per chunk, so the 3D renderer culls chunks against the camera and every
 /// shadow tile on their own. Chunks share one vertex grid and one index buffer per chunk size (every level and seam
 /// variant, see <see cref="TerrainLod"/>); heights come from a float texture read in the vertex shader, so an edit only
 /// re-uploads the changed chunks' texels. The surface shader includes the engine's lighting, so terrains get every
@@ -17,6 +17,7 @@ namespace Yeti.Graphics;
 /// </summary>
 internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
 {
+    /// <summary>A terrain chunk to draw.</summary>
     internal struct Item
     {
         public int Terrain;
@@ -86,7 +87,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
     {
         public TerrainData Data = null!;
         public int Frame;
-        public GpuTexture HeightTexture, Splat0Texture, Splat1Texture; // on the device (S4)
+        public GpuTexture HeightTexture, Splat0Texture, Splat1Texture; // on the device
         public int[] HeightRevisions = [], SplatRevisions = [];
         public int LayersRevision = -1;
         public readonly Texture[] Albedo = new Texture[TerrainData.MaxLayers];
@@ -95,17 +96,18 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         public readonly string[] NormalPath = new string[TerrainData.MaxLayers];
         public ChunkMesh Mesh = null!;
         public float MinY, MaxY;
-        // M23b B1: the ray-tracing scene's grid (positions and 32-bit indices) and its geometry, made from the CPU heights.
+        // The ray-tracing scene's grid (positions and 32-bit indices) and its geometry, made from the CPU heights.
         public RayTracingGeometry? RayTracing;
         public GpuBuffer RayPositions, RayIndices;
         public int RayRevision = -1, RayStep;
     }
 
+    /// <summary>The grid every terrain chunk of one size draws with.</summary>
     private sealed class ChunkMesh
     {
         public int ChunkSize;
         public TerrainIndexTable Table = null!;
-        public GpuBuffer Vertices, Indices; // the chunk grid's position stream and 16-bit indices, on the device (S4)
+        public GpuBuffer Vertices, Indices; // the chunk grid's position stream and 16-bit indices, on the device
     }
 
     /// <summary>The uniform members of one terrain program (lit or depth), and whether it reads each texture.</summary>
@@ -411,7 +413,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
             _app.Log.LogWarning("The built-in terrain shader failed to compile; terrains aren't drawn. {Log}", glsl);
             return false;
         }
-        // M23 A6d: on the native device's full tier the built-in terrain programs draw through their v2 twins: one draw
+        // On the native device's full tier the built-in terrain programs draw through their v2 twins: one draw
         // record per terrain instance and pass (LitInterface2.Terrain), each chunk's corner in push constants.
         LitInterface2.AttachTwin(_builtIn, V2ProgramKind.Lit, false, "terrain.vert", "terrain.frag", defines, "terrain (v2)", _app.Log,
             LitInterface2.Terrain);
@@ -449,7 +451,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
     private int _bindingCount;
 
     /// <summary>
-    /// A run of chunks on the device (M19 S7d), in the camera's pass or a shadow atlas (<paramref name="lit"/> null:
+    /// A run of chunks on the device, in the camera's pass or a shadow atlas (<paramref name="lit"/> null:
     /// the depth program, heights only): per terrain data the chunk grid's position stream, its 16-bit indices and the
     /// height, splat and layer textures (layers through a repeat, trilinear sampler), then one indexed draw per chunk over
     /// the index range of its level and seams.
@@ -466,7 +468,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         ICommandList? cmd = null;
         var origin = Vector3.Zero;
         var count = 0;
-        // M23 A6d: a program with a v2 twin in a camera that draws v2 programs writes its values into the block only
+        // A program with a v2 twin in a camera that draws v2 programs writes its values into the block only
         // (Stage): the twin's draw record carries them, so no uniform goes out per terrain or per chunk.
         var v2 = shader.V2 != null && draws.DrawsV2;
         var view = shader.Begin();
@@ -527,7 +529,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
     }
 
     /// <summary>
-    /// The v2 counterpart of <see cref="BindChunks"/> (M23 A6d): binds the chunk grid for <paramref name="shader"/>'s v2 twin
+    /// The v2 counterpart of <see cref="BindChunks"/>: binds the chunk grid for <paramref name="shader"/>'s v2 twin
     /// (<see cref="MeshDraw.BindCustomV2"/>). False when the program or the camera stays on v1 (nothing is bound).
     /// </summary>
     internal static bool BindChunksV2(MeshDraw draws, GpuProgram shader, GpuBuffer vertices, int chunkSize, GpuBuffer indices, int indexCount,
@@ -538,7 +540,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
             new BufferSlice(indices, 0, indexCount * sizeof(ushort)), IndexFormat.UInt16);
     }
 
-    /// <summary>One chunk's v2 draw (M23 A6d): its corner (in samples) in push words 2–3, then the index range of its level and seams.</summary>
+    /// <summary>One chunk's v2 draw: its corner (in samples) in push words 2–3, then the index range of its level and seams.</summary>
     internal static void DrawChunkV2(MeshDraw draws, TerrainIndexTable table, int chunkSize, int cx, int cz, int level, int mask)
     {
         var (offset, indices) = table.Range(level, mask);
@@ -568,7 +570,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         var custom = Settings.Shader;
         var shader = custom.IsValid && _shaders.TryGetProgram(custom.Id, out _) && _shaders.TryGetShadow(custom.Id, out var own) ? own : _builtInDepth;
         if (shader == null) return;
-        DrawRunOnDevice(run, shader, null); // M19 S7d: the shadow atlas pass on the device (S7b)
+        DrawRunOnDevice(run, shader, null); // the shadow atlas pass on the device
     }
 
     /// <summary>The level and seam mask of a chunk for a camera (pure; see <see cref="TerrainLod"/>).</summary>
@@ -639,7 +641,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
 
     /// <summary>
     /// A layer's anti-tiling for the shader (<see cref="TerrainLayer.AntiTiling"/>), 0..1; 0 on the GL backend (no compute:
-    /// the frozen M19 backend keeps its look).
+    /// the frozen raylib backend keeps its look).
     /// </summary>
     internal static float AntiTiling(float amount) =>
         GpuInterop.HasDevice && GpuInterop.Device.Caps.Compute && float.IsFinite(amount) ? Math.Clamp(amount, 0f, 1f) : 0f;
@@ -655,7 +657,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
             tiled ? GpuInterop.Device.GetSampler(GpuInterop.TiledTrilinear with { MinLod = MinLod(texture) }) : default);
     }
 
-    /// <summary>The finest mip texture streaming lets <paramref name="texture"/> show while new ones fade in (M24 A7).</summary>
+    /// <summary>The finest mip texture streaming lets <paramref name="texture"/> show while new ones fade in.</summary>
     private static float MinLod(GpuTexture texture) => texture.IsNull ? 0f : GpuInterop.Device.TextureSampler(texture).MinLod;
 
     /// <summary>Binds a layer texture with the repeat, trilinear sampler.</summary>
@@ -685,7 +687,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
     }
 
     /// <summary>
-    /// Gives every loaded layer texture its mip chain now, while no render pass is open (M20 E1): <see cref="Ready"/>
+    /// Gives every loaded layer texture its mip chain now, while no render pass is open: <see cref="Ready"/>
     /// may replace a texture with a mipmapped copy, which copies and generates mipmaps, and SDL3 can't do either inside a
     /// pass. At draw time <see cref="Ready"/> then finds them prepared. Allocation-free.
     /// </summary>
@@ -744,7 +746,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
     /// triangles per cell, counter-clockwise seen from above.
     /// </summary>
     /// <remarks>
-    /// The triangles are the drawn ones (M24): a power-of-two step up to the chunk's size takes each chunk's indices from
+    /// The triangles are the drawn ones: a power-of-two step up to the chunk's size takes each chunk's indices from
     /// <see cref="TerrainLod.Build"/> at that level, border strips included. Splitting a twisted cell along the other
     /// diagonal puts the traced ground centimeters above the drawn one, and every ray from there starts under it. Any other
     /// step splits its cells along <see cref="TerrainData"/>'s diagonal, (x, z) to (x + 1, z + 1).

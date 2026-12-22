@@ -6,10 +6,11 @@ namespace Yeti.Graphics;
 /// <summary>
 /// Draws 3D <see cref="ParticleEmitter"/>s that have a <see cref="ParticleEmitter.Mesh"/>: every live particle becomes one
 /// instance of the mesh (scaled, spun around its axis, tinted), drawn with the lit shader in one instanced draw per
-/// emitter (D-054), in the opaque pass (or the transparent pass for a see-through material), optionally casting shadows.
+/// emitter, in the opaque pass (or the transparent pass for a see-through material), optionally casting shadows.
 /// </summary>
 internal sealed class MeshParticleKind3D : RenderableKind3D<MeshParticleKind3D.Item>
 {
+    /// <summary>A mesh-particle emitter to draw.</summary>
     internal struct Item
     {
         public ParticlePool Pool;
@@ -140,12 +141,12 @@ internal sealed class MeshParticleKind3D : RenderableKind3D<MeshParticleKind3D.I
                 var texture = m.Texture.IsValid ? _textures.Resolve(m.Texture.Id) : default;
                 material = _shader.Depth.CutoutMaterial(ref program, m.AlphaCutoff, texture.Handle, m.Albedo.A);
             }
-            Instanced(mesh, material, program.Program, program.CanInstance, n, m.TwoSided); // the pipeline's culling (M19 S7d)
+            Instanced(mesh, material, program.Program, program.CanInstance, n, m.TwoSided); // the pipeline's culling
         }
     }
 
     /// <summary>
-    /// The particles through <see cref="MeshDraw"/> (M19 S7d), as <see cref="LodDraw.Instanced"/> but every particle draws
+    /// The particles through <see cref="MeshDraw"/>, as <see cref="LodDraw.Instanced"/> but every particle draws
     /// (no crossfade) with its full tint; nothing outside a camera or atlas on the device.
     /// </summary>
     private void Instanced(MeshData mesh, in DrawMaterial material, GpuProgram program, bool canInstance, int count, bool twoSided)

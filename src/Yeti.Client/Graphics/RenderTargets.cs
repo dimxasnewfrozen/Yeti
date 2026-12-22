@@ -108,6 +108,7 @@ public sealed class RenderTargets
     private readonly List<Entry> _entries = [default]; // index = Id
     private int _count;
 
+    /// <summary>A render target and the texture handle that names it.</summary>
     private struct Entry
     {
         public DeviceTarget Native;
@@ -310,7 +311,7 @@ public sealed class RenderTargets
         var sampler = GpuInterop.WithFilter(new SamplerDesc(WrapU: WrapMode.Clamp, WrapV: WrapMode.Clamp), filter, 1);
         var native = GpuInterop.CreateTarget(width, height, TextureFormat.Rgba8, TextureFormat.Depth24, sampler, name: "render target");
         if (native.Color.IsNull) throw new InvalidOperationException($"Could not create a {width}x{height} render target.");
-        // Start transparent black rather than whatever the driver hands out (M19 S8: an upload of zeros, at load time or
+        // Start transparent black rather than whatever the driver hands out (an upload of zeros, at load time or
         // on the frame's command list; the depth needs nothing, since the first camera drawing on it clears it).
         ClearToTransparent(native.Color, width, height);
         return native;
@@ -382,14 +383,14 @@ public sealed class RenderTargetSettings
 /// culls front faces (see <see cref="Renderer3D"/>).
 /// </summary>
 /// <remarks>
-/// M23 A6b (D-077 A6 answer 1): on a device whose window is top row first (<see cref="GpuConventions.WindowFlipY"/>, the
+/// On a device whose window is top row first (<see cref="GpuConventions.WindowFlipY"/>, the
 /// native Vulkan backend) the window is drawn the same way (<see cref="FlipY"/>): projection flipped, rectangles counted
 /// from its top row, so the back buffer is presented without a flip.
 /// </remarks>
 /// <remarks>
 /// <para>Logical sizes are the camera's pixel space (the window's screen size); <see cref="Scale"/> maps them to
 /// framebuffer pixels (high DPI).</para>
-/// <para>M19 S8: a surface names its device target explicitly (<see cref="Pass"/>: the swapchain, or the colour and
+/// <para>A surface names its device target explicitly (<see cref="Pass"/>: the swapchain, or the colour and
 /// depth textures of an off-screen target), so device passes never ask the backend which framebuffer is bound. It may
 /// also carry a <see cref="Clear"/> that the first pass drawn on it applies as its load operation.</para>
 /// </remarks>
@@ -400,7 +401,7 @@ internal readonly struct RenderSurface
 
     /// <summary>
     /// Whether drawing on this surface flips Y (row 0 at the image's top): every off-screen surface, and the window where
-    /// the device draws it like one (<see cref="GpuConventions.WindowFlipY"/>, M23 A6b).
+    /// the device draws it like one (<see cref="GpuConventions.WindowFlipY"/>).
     /// </summary>
     public readonly bool FlipY;
 
@@ -419,7 +420,7 @@ internal readonly struct RenderSurface
     /// </summary>
     public readonly Color? Clear;
 
-    // M24: the vertical scale when it differs from the horizontal one (an upscaling camera's scene buffer); 0: Scale.
+    // The vertical scale when it differs from the horizontal one (an upscaling camera's scene buffer); 0: Scale.
     private readonly float _scaleY;
 
     private RenderSurface(bool offscreen, int pixelWidth, int pixelHeight, int width, int height, GpuTexture color, GpuTexture depth, Color? clear,
@@ -442,7 +443,7 @@ internal readonly struct RenderSurface
 
     /// <summary>
     /// Framebuffer pixels per logical unit vertically: <see cref="Scale"/>, except on a surface made with
-    /// <see cref="Scaled"/> (M24: a temporal-upscaling scene buffer, whose width and height are each rounded from the
+    /// <see cref="Scaled"/> (a temporal-upscaling scene buffer, whose width and height are each rounded from the
     /// output's), where it is <see cref="PixelHeight"/> / <see cref="Height"/>.
     /// </summary>
     public float ScaleY => _scaleY > 0f ? _scaleY : Scale;
@@ -464,7 +465,7 @@ internal readonly struct RenderSurface
         new(true, pixelWidth, pixelHeight, width, height, color, depth, null);
 
     /// <summary>
-    /// An off-screen target of device textures scaled on each axis on its own (M24: a temporal-upscaling camera's scene
+    /// An off-screen target of device textures scaled on each axis on its own (a temporal-upscaling camera's scene
     /// buffer): logical sizes map to pixels by <see cref="Scale"/> across and <see cref="ScaleY"/> down, so a viewport
     /// covering the logical size covers every pixel.
     /// </summary>
@@ -540,12 +541,12 @@ internal readonly struct RenderSurface
         pw = WholePixels(width * s);
         ph = WholePixels(height * sy);
         py = Offscreen ? WholePixels(y * sy) : PixelHeight - WholePixels((y + height) * sy);
-        if (!Offscreen && FlipY) py = PixelHeight - py - ph; // the window drawn like a target (A6b): GL's rows, counted from the top
+        if (!Offscreen && FlipY) py = PixelHeight - py - ph; // the window drawn like a target: GL's rows, counted from the top
     }
 
     /// <summary>
     /// Scaled logical units as whole pixels: truncated, but a value a rounding error below a whole pixel counts as that
-    /// pixel (M24: a render scale such as 1072/1600 maps a 900-unit viewport to 602.99997 pixels, which must be the
+    /// pixel (a render scale such as 1072/1600 maps a 900-unit viewport to 602.99997 pixels, which must be the
     /// buffer's 603 rows).
     /// </summary>
     internal static int WholePixels(float v) => (int)(v + 1e-3f);

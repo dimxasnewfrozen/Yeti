@@ -52,7 +52,7 @@ internal sealed class ParticlePool
         return (Vector3.Transform(center, Matrix), radius * RenderQueue3D.MaxScale(Matrix));
     }
 
-    // M22 S6: GPU simulation. The particles live on the GPU; Count is an estimate (see SpawnGpu).
+    // GPU simulation. The particles live on the GPU; Count is an estimate (see SpawnGpu).
     /// <summary>The emitter slot on the GPU, or -1 while simulated on the CPU.</summary>
     public int GpuSlot = -1;
     /// <summary>The GPU simulation holding the slot.</summary>
@@ -239,7 +239,7 @@ public sealed class Particles
     /// <summary>Where warnings go (a GPU emitter falling back to the CPU); set by the client plugin.</summary>
     internal Action<string>? Warning { get; set; }
 
-    /// <summary>The quality caps (M21), set by the client.</summary>
+    /// <summary>The quality caps, set by the client.</summary>
     internal RenderQuality? Quality { get; set; }
 
     /// <summary>
@@ -487,7 +487,7 @@ public sealed class Particles
                 pool.Matrix = matrices[i].Value;
                 pool.Is3D = entity.Has<Transform3D>();
                 pool.Order = entity.TryGet<DrawOrder>(out var order) ? order : default;
-                Route(pool); // M22 S6: CPU or GPU, and the cap that goes with it
+                Route(pool); // CPU or GPU, and the cap that goes with it
 
                 if (isNew) Prewarm(pool);
                 Step(pool, dt);
@@ -545,7 +545,7 @@ public sealed class Particles
                     : "This GPU backend has no compute shaders (raylib/OpenGL 3.3): emitters with Simulation = Gpu run on the CPU.");
             }
         }
-        pool.Limit = onGpu ? sim!.Capacity : Math.Min(_maxPerEmitter, Quality?.MaxParticlesPerEmitter ?? int.MaxValue); // M21: the quality tier's cap
+        pool.Limit = onGpu ? sim!.Capacity : Math.Min(_maxPerEmitter, Quality?.MaxParticlesPerEmitter ?? int.MaxValue); // the quality tier's cap
     }
 
     private static void Step(ParticlePool pool, float dt)

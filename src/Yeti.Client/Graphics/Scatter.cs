@@ -30,7 +30,7 @@ public struct ScatterPrototype
 
     /// <summary>
     /// The band (meters) before <see cref="DrawDistance"/> over which instances dither out instead of popping, with the
-    /// same screen-door dither as the LOD crossfade (D-054) and the occluder fade, which it combines with. 0 (the default)
+    /// same screen-door dither as the LOD crossfade and the occluder fade, which it combines with. 0 (the default)
     /// cuts off at once; ignored without a draw distance, and capped to it. Only the built-in shaders fade (custom surface
     /// shaders cut off at the draw distance). Shadows aren't faded: they stay until the draw distance.
     /// </summary>
@@ -40,7 +40,7 @@ public struct ScatterPrototype
     public bool CastShadows;
 
     /// <summary>
-    /// Beyond this distance from the camera (meters) instances still draw but cast no shadows (M24): far scatter's
+    /// Beyond this distance from the camera (meters) instances still draw but cast no shadows: far scatter's
     /// shadows cost whole shadow-map passes and are mostly lost in the farthest cascade. 0 (the default) casts as far
     /// as they are drawn (<see cref="DrawDistance"/>). Scaled with the draw distance by the quality tier, like it. Pair
     /// it with the LOD group's <see cref="LodGroup.Shadows"/> (shadows from a coarser level) and
@@ -92,7 +92,7 @@ public struct ScatterPrototype
     }
 
     /// <summary>
-    /// A prototype drawing <paramref name="model"/> through the LOD path (M24): the model out to
+    /// A prototype drawing <paramref name="model"/> through the LOD path: the model out to
     /// <paramref name="detailDistance"/> meters, then its <see cref="Impostors">impostor</see> (a billboard baked from the
     /// model) out to <paramref name="drawDistance"/>, dithering between them over a 10% band and out over the last 10%
     /// of the draw distance. The model casts shadows out to <paramref name="shadowDistance"/> (0: as far as it is drawn),
@@ -199,7 +199,7 @@ internal static class ScatterCulling
     /// <paramref name="eye"/>, and their bounding sphere (the prototype's, through <paramref name="matrices"/> times
     /// <paramref name="field"/>) touches <paramref name="frustum"/>. Returns how many were written.
     /// <paramref name="layerDistances"/> and <paramref name="layerBit"/> apply the camera's
-    /// <see cref="Camera3D.LayerCullDistances"/> per instance too (M18), so a field's chunk that is partly in range only
+    /// <see cref="Camera3D.LayerCullDistances"/> per instance too, so a field's chunk that is partly in range only
     /// draws its instances that are.
     /// </summary>
     public static int Cull(ReadOnlySpan<ScatterInstance> instances, ReadOnlySpan<Matrix4x4> matrices, in Matrix4x4 field, bool identity,
@@ -218,7 +218,7 @@ internal static class ScatterCulling
             var center = Vector3.Transform(proto.Center, world);
             var reach = shadows && proto.ShadowDistanceSquared > 0f ? proto.ShadowDistanceSquared : proto.DrawDistanceSquared;
             if (Vector3.DistanceSquared(center, eye) > reach * distanceScale * distanceScale) continue;
-            if (!RenderQuality.KeepInstance(i, density)) continue; // M21: the quality tier thins scatter evenly
+            if (!RenderQuality.KeepInstance(i, density)) continue; // the quality tier thins scatter evenly
             var radius = proto.Radius * (instance.Scale > 0 ? instance.Scale : 1f) * fieldScale;
             if (!frustum.Intersects(center, radius)) continue;
             if (!DistanceCulling.Visible(layerDistances, layerBit, eye, center, radius, distanceScale)) continue;
@@ -286,6 +286,7 @@ internal static class ScatterOccluders
 /// <summary>Gathers <see cref="ScatterRenderer"/> chunks and draws their instances with LOD and impostors.</summary>
 internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
 {
+    /// <summary>A chunk of a scatter field to draw.</summary>
     internal struct Item
     {
         public int Field;
@@ -331,7 +332,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
         _models = app.Resources.Get<Models>();
         _textures = app.Resources.Get<Textures>();
         _lods = app.Resources.Get<Lods>();
-        _view.Quality = app.Resources.TryGet<RenderQuality>(out var quality) ? quality : null; // M21
+        _view.Quality = app.Resources.TryGet<RenderQuality>(out var quality) ? quality : null;
         _impostors = app.Resources.Get<Impostors>().Renderer!;
         _pipeline = app.Resources.Get<RenderPipeline>();
         app.Resources.TryGet(out _occluders);
@@ -356,6 +357,8 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
         }
     }
 
+    // Resolves the prototypes' bounds and distances once, then queues each non-empty chunk as one item: the queue culls
+    // chunks, and the draw culls and picks levels per instance. A chunk's sphere is grown by the largest prototype's reach.
     private void AddField(RenderQueue3D queue, in Matrix4x4 world, in ScatterRenderer renderer, int entity)
     {
         var prototypes = renderer.Prototypes;
@@ -462,7 +465,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
         ref readonly var frustum = ref _pipeline.Pass.Frustum;
         _batches.Reset();
         _detail = 0f;
-        var streaming = !depth && _textures.Streaming is { Reporting: true } reporting ? reporting : null; // M24 A7
+        var streaming = !depth && _textures.Streaming is { Reporting: true } reporting ? reporting : null;
         var frame = _time.Frame;
         // The occluder fade's step this frame (lit pass only: shadows are kept), and the segments this camera sees.
         var fadeStep = 0;

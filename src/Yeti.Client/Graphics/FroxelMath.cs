@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The view a froxel volume is built for (M22 S8): the camera's matrices (System.Numerics, row vectors), its position and
+/// The view a froxel volume is built for: the camera's matrices (System.Numerics, row vectors), its position and
 /// forward axis, the grid and the depth slicing. The CPU reference (<see cref="FroxelMath"/>), the fog kernels
 /// (<c>fog_common.glsl</c>) and the surfaces' lookup (<c>yeti_fog.glsl</c>) read the same values.
 /// </summary>
@@ -40,7 +40,7 @@ internal readonly struct FroxelView
 }
 
 /// <summary>
-/// The math of volumetric fog (M22 S8, D-076; docs/design/advanced-visuals.md 3.7), pure and allocation-free: the depth
+/// The math of volumetric fog (docs/design/advanced-visuals.md 3.7), pure and allocation-free: the depth
 /// slicing (the light clusters' logarithmic slicing with the fog's own start and end), froxel coordinates to and from the
 /// world, the height fog, the Henyey-Greenstein phase and the front-to-back integration. The kernels
 /// (<c>fog_common.glsl</c>, <c>fog_*.comp</c>) and <c>yeti_fog.glsl</c> mirror it line for line; the tests check it.

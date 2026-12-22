@@ -33,7 +33,7 @@ public enum RayTracingResolution
 }
 
 /// <summary>
-/// Ray-traced shadows (M23b B2, D-077; <see cref="RayTracing.Shadows"/>): on the native Vulkan backend with ray queries,
+/// Ray-traced shadows (<see cref="RayTracing.Shadows"/>): on the native Vulkan backend with ray queries,
 /// the built-in lit and terrain shaders replace their shadow-map lookups with shadow rays through the frame's
 /// acceleration structures. They apply where the shadow maps would: the directional light that casts shadows, and (with
 /// <see cref="LocalLights"/>) the point and spot lights that cast shadows, on surfaces that receive them, with
@@ -150,7 +150,7 @@ public sealed class RayTracedShadows
 }
 
 /// <summary>
-/// Ray-traced ambient occlusion (M23b B2; <see cref="RayTracing.AmbientOcclusion"/>): for a camera whose
+/// Ray-traced ambient occlusion (<see cref="RayTracing.AmbientOcclusion"/>): for a camera whose
 /// <see cref="PostProcess.AmbientOcclusion"/> is on, short cosine-weighted rays from each pixel's surface through the
 /// acceleration structures replace GTAO or SSAO (which stay the fallback). The occlusion is accumulated over frames
 /// (reprojected with the camera's motion, started again on a cut) and blurred with the occlusion's bilateral blur, then
@@ -234,7 +234,7 @@ public sealed class RayTracedAmbientOcclusion
 }
 
 /// <summary>
-/// Ray-traced reflections (M23b B2; <see cref="RayTracing.Reflections"/>): for a camera whose
+/// Ray-traced reflections (<see cref="RayTracing.Reflections"/>): for a camera whose
 /// <see cref="PostProcess.ScreenSpaceReflections"/> are on, surfaces smoother than <see cref="MaxRoughness"/> trace a
 /// reflection ray (a GGX sample by roughness, picked by blue noise) through the acceleration structures, replacing the
 /// screen-space trace (the fallback). They reach what the screen doesn't show.
@@ -317,13 +317,13 @@ public sealed class RayTracedReflections
 }
 
 /// <summary>
-/// Ray-traced diffuse global illumination (M23b B3a, D-077; <see cref="RayTracing.GlobalIllumination"/>): a grid of
+/// Ray-traced diffuse global illumination (<see cref="RayTracing.GlobalIllumination"/>): a grid of
 /// irradiance probes (DDGI-style) around the camera, each tracing <see cref="RaysPerProbe"/> rays through the acceleration
 /// structures every frame and blending what they see into its irradiance (and its distances, for visibility) with
 /// <see cref="Hysteresis"/>. The built-in lit and terrain shaders (PBR) then take their diffuse indirect light from the
 /// eight probes around each pixel, in place of the image-based (or hemispheric) ambient; outside the volume it fades back
 /// to that ambient. Specular indirect light keeps its sources (the reflection probes, the sky, the reflections); the sky's
-/// share of it is darkened where the probes see less of the sky (<see cref="SpecularOcclusion"/>, M23b B7a).
+/// share of it is darkened where the probes see less of the sky (<see cref="SpecularOcclusion"/>).
 /// </summary>
 /// <remarks>
 /// <para><b>What a ray sees.</b> A hit is lit as the ray-traced reflections light theirs (base colour, the directional light
@@ -339,7 +339,7 @@ public sealed class RayTracedReflections
 /// down when that probe probably can't see it (a Chebyshev test) or lies behind it. Thin walls (thinner than about a
 /// tenth of <see cref="ProbeSpacing"/>) can still leak light; <see cref="NormalBias"/> and <see cref="ViewBias"/> trade
 /// leaks for contact darkening.</para>
-/// <para><b>Probes in geometry (M23b B3b).</b> A share of each probe's rays (its fixed rays: a
+/// <para><b>Probes in geometry.</b> A share of each probe's rays (its fixed rays: a
 /// quarter, 16 at the default 64) go the same way every frame and don't feed its light. From them,
 /// <see cref="ProbeRelocation"/> moves a probe out of walls and away from close surfaces, and
 /// <see cref="ProbeClassification"/> turns off the probes inside geometry or far from any surface; an off probe costs only
@@ -496,7 +496,7 @@ public sealed class RayTracedGlobalIllumination
     public System.Numerics.Vector3? Anchor { get; set; }
 
     /// <summary>
-    /// Whether probes move out of geometry (default true; M23b B3b): a probe whose fixed rays mostly see back faces moves
+    /// Whether probes move out of geometry (default true): a probe whose fixed rays mostly see back faces moves
     /// past the nearest one, and a probe closer to a surface than <see cref="ProbeClearance"/> moves away from it, within
     /// <see cref="MaxProbeOffset"/> of its grid point. Probes stuck inside walls and rocks then stop darkening (and
     /// tinting) the surfaces next to them.
@@ -504,7 +504,7 @@ public sealed class RayTracedGlobalIllumination
     public bool ProbeRelocation { get; set; } = true;
 
     /// <summary>
-    /// Whether probes inside geometry or with no surface within a cell of them turn off (default true; M23b B3b): an off
+    /// Whether probes inside geometry or with no surface within a cell of them turn off (default true): an off
     /// probe traces only its fixed rays (to notice when it is needed again), skips the update and doesn't light surfaces.
     /// </summary>
     public bool ProbeClassification { get; set; } = true;
@@ -540,7 +540,7 @@ public sealed class RayTracedGlobalIllumination
     }
 
     /// <summary>
-    /// Every how many frames each probe updates (default 1: all every frame), 1..8 (M23b B3b). At N, a different 1/N of
+    /// Every how many frames each probe updates (default 1: all every frame), 1..8. At N, a different 1/N of
     /// the probes (interleaved) traces and blends each frame, so the rays and the update cost about 1/N, and the light
     /// follows changes N times slower (<see cref="Hysteresis"/> applies per update). Probes that wrap around as the volume
     /// scrolls update at once.
@@ -559,13 +559,13 @@ public sealed class RayTracedGlobalIllumination
 
     /// <summary>
     /// Whether a probe ray's hit adds its material's emitted colour (<see cref="Material.EmissiveColor"/> times
-    /// <see cref="Material.EmissiveIntensity"/>, or a model material's emissive factor; default true; M23b B3b), so
+    /// <see cref="Material.EmissiveIntensity"/>, or a model material's emissive factor; default true), so
     /// glowing surfaces light their surroundings. Emission maps aren't read: the factor stands for the whole surface.
     /// </summary>
     public bool Emission { get; set; } = true;
 
     /// <summary>
-    /// How much the probes darken the sky's share of the reflected (specular) ambient, 0..1 (default 1; M23b B7a). Where the
+    /// How much the probes darken the sky's share of the reflected (specular) ambient, 0..1 (default 1). Where the
     /// probes give a surface less diffuse light than the sky would (under a canopy, in a room), that share stands for how
     /// much of the sky the surface sees; at 1 its reflection of the sky darkens accordingly (rough and grazing reflections
     /// by the same share, a mirror seen head-on less), at 0 not at all. Reflection probes' captures and ray-traced and
@@ -597,7 +597,7 @@ public sealed class RayTracedGlobalIllumination
     }
 }
 
-/// <summary>The settings' shared range check: comparisons let NaN through, so a NaN setting is refused up front (the M23b review).</summary>
+/// <summary>The settings' shared range check: comparisons let NaN through, so a NaN setting is refused up front.</summary>
 internal static class SettingChecks
 {
     /// <summary>Throws <see cref="ArgumentOutOfRangeException"/> when <paramref name="value"/> is NaN.</summary>

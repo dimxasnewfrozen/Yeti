@@ -42,26 +42,26 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
     public void Build(App app)
     {
         var config = window ?? new WindowConfig();
-        // M21 SR3: the player's saved graphics settings (GraphicsSettingsPlugin, added first) shape the window and backend.
+        // The player's saved graphics settings (GraphicsSettingsPlugin, added first) shape the window and backend.
         app.Resources.TryGet<GraphicsSettingsState>(out var graphicsSettings);
         if (graphicsSettings != null) config = graphicsSettings.Prepare(config);
         var features = config.Features;
         app.Resources.Insert(config);
-        // M19 (D-073): the backend's platform services (window, input, clipboard). Created now, opened by the runner.
+        // The backend's platform services (window, input, clipboard). Created now, opened by the runner.
         // An explicit backend (the game's, or the player's through the settings) is used as is and fails loudly; only the
         // default probes and falls back (native Vulkan, then SDL3, then raylib).
         var backend = config.Backend ?? (DefaultBackendFactory ?? DefaultBackend)(app.CreateLogger<ClientPlugin>());
         graphicsSettings?.Launched(config, backend.Name);
-        var quality = app.Resources.GetOrInsert(() => new RenderQuality()); // M21: quality caps the renderers read
+        var quality = app.Resources.GetOrInsert(() => new RenderQuality()); // quality caps the renderers read
         var platform = app.Resources.Insert(backend.CreatePlatform());
-        // M21 SR4: key names in the player's keyboard layout, where the backend knows it (SDL3), unless the game set its own.
+        // Key names in the player's keyboard layout, where the backend knows it (native Vulkan and SDL3), unless the game set its own.
         if (app.Resources.TryGet<Yeti.Input.InputNames>(out var inputNames)) inputNames.KeyNames ??= platform.KeyName;
         if (backend.CreateImporters() is { } importers) GpuInterop.Importers = importers; // images, fonts, models: the backend's decoders
         var win = app.Resources.Insert(new Window(config.Title ?? app.Config.Name, config.Width, config.Height));
         var assets = app.Resources.Require<AssetServer>("ClientPlugin",
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
         var textures = app.Resources.Insert(new Textures(win, assets));
-        // M21 CT4, M24 A7: off until the game, the quality tier or the player turns it on.
+        // Off until the game, the quality tier or the player turns it on.
         var streaming = app.Resources.Insert(new TextureStreaming(assets, assets.Log) { Quality = quality }); // the budget follows the tier
         streaming.ApplySwitch(Environment.GetEnvironmentVariable(TextureStreaming.Variable)); // an A/B switch
         textures.Streaming = streaming;
@@ -69,10 +69,10 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.AddSystem(Phase.First, new AnisotropySystem(quality, textures), SystemOrder.Late); // texture anisotropy follows the tier and the settings, live
         var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
-        var batch2D = app.Resources.Insert(new Batch2D()); // M19 S6: 2D drawing on the device (internal)
-        var batch3D = app.Resources.Insert(new Batch3D(batch2D)); // M19 S7d: billboards, ribbons, the sky and 3D debug shapes (internal)
+        var batch2D = app.Resources.Insert(new Batch2D()); // 2D drawing on the device (internal)
+        var batch3D = app.Resources.Insert(new Batch3D(batch2D)); // billboards, ribbons, the sky and 3D debug shapes (internal)
         var draw = app.Resources.Insert(new Draw(fonts, textures, batch2D));
-        app.Resources.Insert(draw.Markup); // RichText: icons, colors and font variants for inline markup (M18)
+        app.Resources.Insert(draw.Markup); // RichText: icons, colors and font variants for inline markup
         var targets = app.Resources.Insert(new RenderTargets(win, textures));
         var lighting = app.Resources.Insert(new Lighting());
         var shaders = app.Resources.Insert(new Shaders(win, assets, lighting));
@@ -83,23 +83,23 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var pass = new RenderPass(textures, fonts, meshes, models, shaders, app.Time);
         var pipeline = app.Resources.Insert(new RenderPipeline(pass, app.CreateLogger<RenderPipeline>()));
         var instancing = app.Resources.Insert(new Instancing());
-        // M23 A7 (D-077): GPU-driven meshlets on the native full tier; the meshlet buffers are made as meshes upload.
+        // GPU-driven meshlets on the native full tier; the meshlet buffers are made as meshes upload.
         var meshlets = app.Resources.GetOrInsert(() => new MeshletRendering());
         if (Environment.GetEnvironmentVariable(MeshletRendering.StatisticsVariable) == "1") meshlets.CpuStatistics = meshlets.GpuStatistics = true; // a profiling switch
-        if (Environment.GetEnvironmentVariable(MeshletRendering.EnableVariable) == "1") meshlets.Mode = MeshletRenderingMode.Auto; // an A/B switch (M23b B0)
+        if (Environment.GetEnvironmentVariable(MeshletRendering.EnableVariable) == "1") meshlets.Mode = MeshletRenderingMode.Auto; // an A/B switch
         GpuInterop.Meshlets = meshlets;
         var renderStats = app.Resources.Insert(new RenderStats());
         var lit = new LitShader(lighting, shaders, textures, app.Time, instancing, renderStats);
-        // M18: level of detail, billboard impostors and scatter (dense instances).
+        // Level of detail, billboard impostors and scatter (dense instances).
         app.Resources.Insert(new Lods());
         var impostors = app.Resources.Insert(new Impostors());
         impostors.Renderer = new ImpostorRenderer(impostors, lighting, models, meshes, textures, app.CreateLogger<Impostors>(), assets);
         pass.SetLit(lit);
         pass.SetBatch(batch2D);
         pass.SetBatch3D(batch3D);
-        var motion = app.Resources.Insert(new MotionVectors()); // M22 S4: the motion vectors of TAA and SSR
+        var motion = app.Resources.Insert(new MotionVectors()); // the motion vectors of TAA and SSR
         lit.Motion = motion;
-        var post = new PostProcessor(shaders, textures, app.Time, batch2D, lighting) { Quality = quality, Motion = motion }; // the fog fades SSAO (M20)
+        var post = new PostProcessor(shaders, textures, app.Time, batch2D, lighting) { Quality = quality, Motion = motion }; // the fog fades SSAO
         var shaderLog = app.CreateLogger<Shaders>();
         shaders.Warning = message => shaderLog.LogWarning("{Message}", message);
         shaders.Unloaded = program => lit.Forget(program);
@@ -107,20 +107,20 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         if (sceneSettings != null)
             app.AddSystem(Phase.First, new SceneSettingsClientSystem(sceneSettings, win, lighting, config.ClearColor), SystemOrder.Engine + 200);
         if ((features & ClientFeatures.Input) != 0) app.AddPlugin(new InputBackendPlugin());
-        if ((features & ClientFeatures.Audio) != 0) app.AddPlugin(new Yeti.Audio.AudioPlugin()); // Audio, Sounds, Musics (D-027)
+        if ((features & ClientFeatures.Audio) != 0) app.AddPlugin(new Yeti.Audio.AudioPlugin()); // Audio, Sounds, Musics
 
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
         // Game kinds (RenderPipeline.Add) come after these.
         var tileLayers = new TileLayerKind();
-        var tileMaps = new TileMap2DKind(); // Yeti-native maps (Yeti.Tilemaps, D-046)
+        var tileMaps = new TileMap2DKind(); // Yeti-native maps (Yeti.Tilemaps)
         List<RenderableKind> kinds = [tileLayers, tileMaps, new RectKind(), new CircleKind(), new SpriteKind()];
         List<RenderableKind3D> kinds3D = [new MeshRendererKind(), new ModelRendererKind { SkipAnimated = (features & ClientFeatures.Animation) != 0 }];
-        // M18: heightfield terrains (Yeti.Terrains), their own kind and surface shader; settings in the TerrainRendering resource.
+        // Heightfield terrains (Yeti.Terrains), their own kind and surface shader; settings in the TerrainRendering resource.
         var terrains = new TerrainKind { Settings = app.Resources.Insert(new TerrainRendering()) };
         kinds3D.Add(terrains);
-        kinds3D.Add(new LodRendererKind()); // M18
-        kinds3D.Add(new ScatterKind()); // M18
-        // M22 S7 (D-076): procedural foliage layers, placed on the CPU or, where they opt in and the device has compute, the GPU.
+        kinds3D.Add(new LodRendererKind());
+        kinds3D.Add(new ScatterKind());
+        // Procedural foliage layers, placed on the CPU or, where they opt in and the device has compute, the GPU.
         var foliageSettings = app.Resources.Insert(new FoliageSettings());
         var foliageLog = app.CreateLogger<FoliageSettings>();
         Action<string> foliageWarning = message => foliageLog.LogWarning("{Message}", message);
@@ -130,7 +130,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             Gpu = new GpuFoliage(foliageSettings) { Quality = quality, Warning = foliageWarning },
         };
         kinds3D.Add(foliage);
-        // M18 phase B: camera rigs, shake and occluder fades (PostUpdate, right after propagation), and trails.
+        // Camera rigs, shake and occluder fades (PostUpdate, right after propagation), and trails.
         var rigs = app.Resources.Insert(new CameraRigs());
         var occluders = app.Resources.Insert(new CameraOccluders());
         app.AddSystem(Phase.PostUpdate, new CameraRigSystem(rigs, occluders), SystemOrder.Engine + 50);
@@ -147,19 +147,19 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         if ((features & ClientFeatures.Particles) != 0)
         {
             particles = app.Resources.Insert(new Particles { Quality = quality });
-            // M22 S6 (D-076): GPU simulation for emitters that opt in, on devices with compute (SDL3).
+            // GPU simulation for emitters that opt in, on devices with compute.
             var particleLog = app.CreateLogger<Particles>();
             Action<string> particleWarning = message => particleLog.LogWarning("{Message}", message);
             gpuParticles = new GpuParticles(particles.Gpu) { Quality = quality, Warning = particleWarning };
             particles.GpuSim = gpuParticles;
             particles.Warning = particleWarning;
             var particleRenderer = new ParticleRenderer();
-            app.OnStartup(_ => particleRenderer.CreateLooks(textures)); // load time, before the first frame (M20 E1)
+            app.OnStartup(_ => particleRenderer.CreateLooks(textures)); // load time, before the first frame
             kinds.Add(new ParticleKind2D(particleRenderer));
             kinds3D.Add(particles3D = new ParticleKind3D(particleRenderer));
             kinds3D.Add(gpuParticles3D = new GpuParticleKind3D(particleRenderer));
-            kinds3D.Add(new MeshParticleKind3D()); // M18 phase B: ParticleEmitter.Mesh, instanced
-            // M9 (D-031): particles simulate after transforms propagate.
+            kinds3D.Add(new MeshParticleKind3D()); // ParticleEmitter.Mesh, instanced
+            // Particles simulate after transforms propagate.
             app.AddSystem(Phase.PostUpdate, new ParticleSystem(particles), SystemOrder.Late);
         }
         kinds.Add(new TextKind());
@@ -169,7 +169,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             animators = app.Resources.Insert(new Animators(models));
             trails.Animators = animators; // Trail.Bone
             var skinLog = app.CreateLogger<Animators>();
-            animators.Gpu = new GpuSkinning(lit) // D-056: skinning in the vertex shader, CPU as the fallback
+            animators.Gpu = new GpuSkinning(lit) // skinning in the vertex shader, CPU as the fallback
             {
                 Motion = motion, // last frame's bones for the motion vectors, where they can be drawn
                 Full = capacity => skinLog.LogWarning("The GPU skinning bone texture is full ({Capacity} bones this frame); further animated entities draw in their bind pose.", capacity),
@@ -178,9 +178,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimatorSystem(animators), SystemOrder.Late); // poses after gameplay, before PostUpdate
             // IK and skinning after propagation (Engine) and network smoothing (Engine + 1): IK reads RenderMatrix.
             app.AddSystem(Phase.PostUpdate, new AnimatorSkinSystem(animators), SystemOrder.Late);
-            // M19 S7c: the bone texture and CPU-skinned vertices go up first thing in Render, before any pass.
+            // The bone texture and CPU-skinned vertices go up first thing in Render, before any pass.
             app.AddSystem(Phase.Render, new SkinUploadSystem(animators), SystemOrder.Engine);
-            // M18: skeleton poses for headless readers and drivers (ragdolls), root motion moving transforms in fixed
+            // Skeleton poses for headless readers and drivers (ragdolls), root motion moving transforms in fixed
             // steps, and animation events toggling named hitboxes (when the game adds CombatPlugin).
             var poses = app.Resources.GetOrInsert(() => new Animation.SkeletonPoses());
             poses.Source = animators;
@@ -189,10 +189,10 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimationHitboxSystem(animators, app.Resources), SystemOrder.Late + 5);
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Quality = quality, Streaming = streaming };
-        // M24 A3 (D-078): the world wind for surfaces with a WindResponse (native Vulkan's v2 draws).
+        // The world wind for surfaces with a WindResponse (native Vulkan's v2 draws).
         renderer3D.Wind = app.Resources.GetOrInsert(() => new Wind());
         renderer3D.Clock = app.Time;
-        // M23b B1 (D-077): the ray-tracing scene (off by default; native Vulkan with ray queries).
+        // The ray-tracing scene (off by default; native Vulkan with ray queries).
         var rayTracing = app.Resources.GetOrInsert(() => new RayTracing());
         if (Environment.GetEnvironmentVariable(RayTracing.EnableVariable) == "1") rayTracing.Mode = RayTracingMode.Auto; // an A/B switch
         var rayTracingLog = app.CreateLogger<RayTracing>();
@@ -202,47 +202,47 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             Report = message => rayTracingLog.LogInformation("{Message}", message),
         };
         if (RayTracing.DebugView) renderer3D.RayTracingDebug = new RayTracingDebugView { Log = rayTracingLog };
-        // M23b B2: ray-traced shadows, occlusion and reflections (each falls back to its M22 feature where it can't run).
+        // Ray-traced shadows, occlusion and reflections (each falls back to its screen-space or shadow-map version where it can't run).
         rayTracing.ApplyEffectsSwitch(Environment.GetEnvironmentVariable(RayTracing.EffectsVariable)); // an A/B switch
         var rayTraced = new RayTracedFrame(rayTracing, renderer3D.RayTracing) { Quality = quality, Log = rayTracingLog };
         renderer3D.RayTraced = rayTraced;
         post.RayTraced = rayTraced;
         post.HitLighting = renderer3D.ReflectionLighting;
         lit.MeshDraw.Log = rayTracingLog;
-        // M23b B4: variable-rate shading (off by default; native Vulkan with VK_KHR_fragment_shading_rate).
+        // Variable-rate shading (off by default; native Vulkan with VK_KHR_fragment_shading_rate).
         var variableRate = app.Resources.GetOrInsert(() => new VariableRateShading());
         variableRate.ApplySwitch(Environment.GetEnvironmentVariable(VariableRateShading.EnableVariable)); // an A/B switch
         renderer3D.VariableRate = new ShadingRateImages(variableRate) { Quality = quality, Log = app.CreateLogger<VariableRateShading>() };
-        // M22 S5 (D-076): clustered lighting on devices with compute and storage buffers (SDL3); the uniform arrays elsewhere.
+        // Clustered lighting on devices with compute and storage buffers; the uniform arrays elsewhere.
         var lightingLog = app.CreateLogger<Lighting>();
         Action<string> lightingWarning = message => lightingLog.LogWarning("{Message}", message);
         renderer3D.Clusters = new ClusteredLights { Warning = lightingWarning };
         renderer3D.ClusterWarning = lightingWarning;
-        // M22 S8: volumetric fog on devices with compute and 3D storage textures (SDL3); the distance fog elsewhere.
+        // Volumetric fog on devices with compute and 3D storage textures; the distance fog elsewhere.
         var clock = app.Time;
         renderer3D.Fog = new FroxelFog { Warning = lightingWarning, Clock = () => clock.Elapsed };
         renderer3D.FogWarning = lightingWarning;
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
         if (gpuParticles3D != null) gpuParticles3D.Lights = renderer3D;
-        renderer3D.ParticlesWantDepth = () => (gpuParticles?.WantsDepth ?? false) || foliage.WantsDepth; // M22 S7: foliage Hi-Z too
+        renderer3D.ParticlesWantDepth = () => (gpuParticles?.WantsDepth ?? false) || foliage.WantsDepth; // foliage Hi-Z too
         trailKind.Lights = renderer3D;
         var renderProfiler = new RenderProfiler(app.Profiler);
-        // M18: the sky behind each camera, decals between the opaque passes, and the time of day that drives them.
+        // The sky behind each camera, decals between the opaque passes, and the time of day that drives them.
         var decals = app.Resources.Insert(new Decals());
         var sky = new SkyRenderer(textures);
         var decalRenderer = new DecalRenderer(decals, lighting, lit);
         renderer3D.Sky = sky;
-        var ibl = new IblRenderer(); // M22 S2: image-based lighting and reflection probes
+        var ibl = new IblRenderer(); // image-based lighting and reflection probes
         renderer3D.Ibl = ibl;
         renderer3D.Probes = app.Resources.Insert(new ReflectionProbes());
         renderer3D.Batch3D = batch3D;
-        impostors.Renderer.Draws = lit.MeshDraw; // M19 S7d: bakes through device passes
+        impostors.Renderer.Draws = lit.MeshDraw; // bakes through device passes
         renderer3D.Decals = decalRenderer;
         renderer3D.DecalReceivers = () => decals.ReceiverLayers;
         app.AddSystem(Phase.Update, new DecalAgingSystem(decals), SystemOrder.Late);
         app.AddSystem(Phase.Update, new TimeOfDaySystem(lighting), SystemOrder.Late + 100);
         app.AddSystem(Phase.Update, new SkyEnvironmentSystem(lighting), SystemOrder.Late + 101);
-        // D-014/D-017: the engine's output passes run last in their phases. They use SystemOrder.Final and are
+        // The engine's output passes run last in their phases. They use SystemOrder.Final and are
         // still added at startup, so they also come after any game or plugin system added at Final while building.
         app.OnStartup(a =>
         {
@@ -252,8 +252,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             if (win.IsOpen)
             {
                 post.Load(a.Log);
-                rayTracing.Supported = RayTracedFrame.DeviceSupports(GpuInterop.HasDevice ? GpuInterop.Device : null); // M23b B2
-                variableRate.Supported = ShadingRateImages.DeviceSupports(GpuInterop.HasDevice ? GpuInterop.Device : null); // M23b B4
+                rayTracing.Supported = RayTracedFrame.DeviceSupports(GpuInterop.HasDevice ? GpuInterop.Device : null);
+                variableRate.Supported = ShadingRateImages.DeviceSupports(GpuInterop.HasDevice ? GpuInterop.Device : null);
                 sky.Load(a.Log);
                 ibl.Load(a.Log);
                 decalRenderer.Attach(a, a.Log);
@@ -270,11 +270,11 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         {
             if (!win.IsOpen) return; // nothing reached the GPU (a backend without one)
             terrains.Shutdown();
-            renderProfiler.Unload(); // M18 phase B: GPU timer queries
+            renderProfiler.Unload(); // GPU timer queries
             renderer3D.Unload();
-            gpuParticles?.Unload(); // M22 S6
-            foliage.Unload(); // M22 S7
-            impostors.Renderer?.Unload(); // M18
+            gpuParticles?.Unload();
+            foliage.Unload();
+            impostors.Renderer?.Unload();
             animators?.UnloadAll(); // before models: instances share their data
             post.Unload();
             targets.UnloadAll();

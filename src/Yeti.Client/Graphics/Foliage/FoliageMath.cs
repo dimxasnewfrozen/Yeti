@@ -5,7 +5,7 @@ using Yeti.Terrains;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// One foliage layer's placement inputs, resolved for a frame (M22 S7): the terrain, the rules in the form both paths
+/// One foliage layer's placement inputs, resolved for a frame: the terrain, the rules in the form both paths
 /// use, the tile grid and the prototype weights. <see cref="FoliageMath.Place"/> and foliage_place.comp read the same.
 /// </summary>
 internal sealed class FoliagePlacementRules
@@ -63,7 +63,7 @@ internal sealed class FoliagePlacementRules
 }
 
 /// <summary>
-/// Pure foliage math (M22 S7), shared by the CPU path and the tests, and mirrored line by line in foliage_place.comp and
+/// Pure foliage math, shared by the CPU path and the tests, and mirrored line by line in foliage_place.comp and
 /// foliage.vert: the candidate hash, placement, the tile grid and the wind. No GPU, no allocation.
 /// </summary>
 internal static class FoliageMath
@@ -206,7 +206,7 @@ internal static class FoliageMath
     }
 }
 
-/// <summary>The wind and interaction displacement (M22 S7): the C# twin of foliage.vert's <c>foliageOffset</c>, for tests and tools.</summary>
+/// <summary>The wind and interaction displacement: the C# twin of foliage.vert's <c>foliageOffset</c>, for tests and tools.</summary>
 internal static class FoliageWind
 {
     /// <summary>The uniforms foliage.vert reads for the wind, from <paramref name="settings"/> at <paramref name="time"/>.</summary>
@@ -261,13 +261,14 @@ internal static class FoliageWind
 }
 
 /// <summary>
-/// The interactors foliage bends away from this frame (M22 S7): every <see cref="FoliageInteractor"/> where it is, and
+/// The interactors foliage bends away from this frame: every <see cref="FoliageInteractor"/> where it is, and
 /// behind each a trail of footprints whose push fades smoothly to nothing over
 /// <see cref="FoliageSettings.InteractionRecovery"/>, so grass springs back after it passed. Uploaded as at most
 /// <see cref="FoliageSettings.MaxInteractors"/> circles, the live ones first, then the freshest footprints.
 /// </summary>
 internal sealed class FoliageInteraction
 {
+    /// <summary>One place an interactor pressed the plants down, fading with age.</summary>
     private struct Footprint
     {
         public Vector3 Position;

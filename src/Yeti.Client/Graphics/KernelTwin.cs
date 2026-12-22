@@ -5,7 +5,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The v2 twin of an engine compute kernel on the full tier (M23 A6d): the same GLSL compiled against shader interface v2,
+/// The v2 twin of an engine compute kernel on the full tier: the same GLSL compiled against shader interface v2,
 /// dispatched with one draw record (the kernel's uniforms copied from its v1 block, its textures, buffers and storage
 /// images as heap indices) named by two push-constant words. In the frame recorder's graph compute passes the render
 /// graph orders the dispatch after the passes that wrote what it reads (declared through the heap uses) and before the
@@ -52,8 +52,8 @@ internal sealed class KernelTwin
     /// Compiles the v2 twin of the engine kernel <paramref name="file"/> (as written: its v2 branch) on
     /// <paramref name="device"/> at the full tier, planned from <paramref name="v1"/> (the v1 kernel's reflection). Null on
     /// other tiers (the kernel dispatches on v1 there) or when it fails (logged: the native device then skips the v1
-    /// kernel's dispatches, M23b B5c part 2). <paramref name="include"/> resolves the kernel's own includes as its v1
-    /// compile does (M23b B5a; <see cref="BatchInterface2.KernelFamily"/>).
+    /// kernel's dispatches). <paramref name="include"/> resolves the kernel's own includes as its v1
+    /// compile does (<see cref="BatchInterface2.KernelFamily"/>).
     /// </summary>
     public static KernelTwin? Create(IGpuDevice device, string file, ShaderReflection v1, ILogger? log,
         Func<string, string?>? include = null)
@@ -90,7 +90,7 @@ internal sealed class KernelTwin
 
     /// <summary>
     /// <see cref="Dispatch(ICommandList, ICommandListV2, ReadOnlySpan{byte}, ReadOnlySpan{TextureBinding}, ReadOnlySpan{StorageBinding}, ReadOnlySpan{StorageBinding}, int, int, int, long)"/>
-    /// with <paramref name="extra"/> in push words 2 and on (M23b B5a: a sampler's heap index, a pass parameter).
+    /// with <paramref name="extra"/> in push words 2 and on (a sampler's heap index, a pass parameter).
     /// </summary>
     public void Dispatch(ICommandList cmd, ICommandListV2 list, ReadOnlySpan<byte> block, ReadOnlySpan<TextureBinding> textures,
         ReadOnlySpan<StorageBinding> storage, ReadOnlySpan<StorageBinding> writes, int x, int y, int z, long frame, ReadOnlySpan<uint> extra) =>
@@ -98,7 +98,7 @@ internal sealed class KernelTwin
 
     /// <summary>
     /// <see cref="Dispatch(ICommandList, ICommandListV2, ReadOnlySpan{byte}, ReadOnlySpan{TextureBinding}, ReadOnlySpan{StorageBinding}, ReadOnlySpan{StorageBinding}, int, int, int, long)"/>
-    /// with the group counts read from <paramref name="args"/> (M23b B5a: the GPU particles' indirect dispatches).
+    /// with the group counts read from <paramref name="args"/> (the GPU particles' indirect dispatches).
     /// </summary>
     public void DispatchIndirect(ICommandList cmd, ICommandListV2 list, ReadOnlySpan<byte> block, ReadOnlySpan<TextureBinding> textures,
         ReadOnlySpan<StorageBinding> storage, ReadOnlySpan<StorageBinding> writes, BufferSlice args, long frame) =>

@@ -3,13 +3,14 @@ using System.Numerics;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Simulates and draws the GPU particle emitters (M22 S6, <see cref="GpuParticles"/>): the simulation is recorded once
+/// Simulates and draws the GPU particle emitters (<see cref="GpuParticles"/>): the simulation is recorded once
 /// per frame when the 3D renderables are gathered (outside any pass), the alpha sort once per camera before its passes
 /// (<see cref="PrepareView"/>), and each emitter draws as an item of the transparent pass, like
 /// <see cref="ParticleKind3D"/>'s billboards: depth-tested, not writing depth, lit and fogged the same way.
 /// </summary>
 internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableKind3D<GpuParticleKind3D.Item>
 {
+    /// <summary>A GPU-simulated emitter to draw.</summary>
     internal struct Item
     {
         public ParticlePool Pool;
@@ -60,7 +61,7 @@ internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableK
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
-        // M23b B4: particles shade at their own rate (VariableRateShading.ParticleRate; nothing unless the camera runs VRS).
+        // Particles shade at their own rate (VariableRateShading.ParticleRate; nothing unless the camera runs VRS).
         var draws = _shader.MeshDraw;
         draws.SetDrawShadingRate(draws.ParticleShadingRate);
         try
@@ -102,7 +103,7 @@ internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableK
         var result = new GpuParticles.DrawLighting
         {
             Lit = (mode & ParticleLighting.Lit) != 0,
-            // M22 S8: the camera's volumetric fog (read in the shader), else the distance fog.
+            // The camera's volumetric fog (read in the shader), else the distance fog.
             Fogged = (mode & ParticleLighting.Fog) != 0 && (_lighting.Fog.HasValue || Lights is { ViewFogged: true }),
         };
         if (result.Fogged && _lighting.Fog.HasValue)

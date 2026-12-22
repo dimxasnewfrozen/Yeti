@@ -13,7 +13,7 @@ namespace Yeti.UI;
 /// (right click: button 1); dragging a filled slot past <see cref="UiSlotGrids.DragThreshold"/> reports
 /// <see cref="UiSlotEventKind.DragStart"/>, and releasing it reports <see cref="UiSlotEventKind.Drop"/> on the slot under
 /// the pointer (any grid), or with a null target grid outside every grid.</para>
-/// <para><b>Gamepad and keys</b> (D-028's UI actions): the grid takes focus like a widget; <c>ui.navigate</c> moves the
+/// <para><b>Gamepad and keys</b> (the UI actions): the grid takes focus like a widget; <c>ui.navigate</c> moves the
 /// selected slot and leaves the grid at its edges, <c>ui.submit</c> picks up a filled slot (DragStart) and places it on
 /// the selected slot, possibly in another grid (Drop), and <c>ui.cancel</c> reports <see cref="UiSlotEventKind.Cancel"/>.</para>
 /// <para>The game decides what is valid and what moves: on <see cref="UiSlotEventKind.Drop"/> it updates its data (or
@@ -261,6 +261,7 @@ public readonly record struct UiSlotEvent(UiSlotEventKind Kind, Entity Grid, int
 /// </summary>
 public sealed class UiSlotGrids
 {
+    /// <summary>A grid's source and selection; <c>Cover</c> maps each cell to the item that covers it.</summary>
     private sealed class GridState
     {
         public IUiSlotSource? Source;

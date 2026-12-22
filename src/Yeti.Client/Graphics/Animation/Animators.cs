@@ -407,7 +407,7 @@ public sealed partial class Animators : ISkeletonPoseSource
         else if (instance.Dirty && instance.Meshes.Length > 0)
         {
             // raylib's skinning of a one-keyframe clip that is the pose, on the CPU; the device buffers are written in
-            // Upload, at the start of the frame's rendering (S7c).
+            // Upload, at the start of the frame's rendering.
             if (_normalMatrices.Length < instance.Pose.Length) _normalMatrices = new Matrix4x4[instance.Pose.Length];
             if (CpuSkinning.PoseBones(instance.Bind, instance.CurrentPose, instance.BoneMatrices, instance.Pose, _normalMatrices))
             {
@@ -426,7 +426,7 @@ public sealed partial class Animators : ISkeletonPoseSource
     }
 
     /// <summary>
-    /// Sends this frame's skinning to the device (M19 S7c, D-073), once at the start of the frame's rendering, before its
+    /// Sends this frame's skinning to the device, once at the start of the frame's rendering, before its
     /// first render pass: the bone texture (<see cref="GpuSkinning.Flush"/>), and the positions and normals CPU skinning
     /// changed into each such mesh's dynamic buffers, through the frame's command list. A CPU pose skinned in a frame
     /// that didn't render goes up in the next one that does.
@@ -718,7 +718,7 @@ internal sealed class AnimatorSkinSystem(Animators animators) : GameSystem
 
 /// <summary>
 /// Uploads the frame's skinning (<see cref="Animators.Upload"/>: the bone texture and CPU-skinned vertices) at the start
-/// of <see cref="Phase.Render"/>, inside the device's frame and before any render pass (M19 S7c).
+/// of <see cref="Phase.Render"/>, inside the device's frame and before any render pass.
 /// </summary>
 internal sealed class SkinUploadSystem(Animators animators) : GameSystem
 {

@@ -8,6 +8,7 @@ namespace Yeti.Graphics;
 /// <summary>Gathers and draws <see cref="MeshRenderer"/>s.</summary>
 internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
 {
+    /// <summary>A mesh to draw.</summary>
     internal struct Item
     {
         /// <summary>Model matrix in raylib's (transposed) order.</summary>
@@ -22,7 +23,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         /// <summary>Whether it casts no shadow in the cameras that see its fade (cut away, without <see cref="CameraOccluder.CastShadowsWhenHidden"/>).</summary>
         public bool HideShadow;
         /// <summary>
-        /// M22 S4: last frame's model matrix in this frame's motion data (<see cref="MotionVectors.Track"/>), or -1 when it
+        /// Last frame's model matrix in this frame's motion data (<see cref="MotionVectors.Track"/>), or -1 when it
         /// didn't move (<see cref="Moving"/> false). A moving renderer draws alone, with its motion.
         /// </summary>
         public int PreviousSlot;
@@ -71,14 +72,14 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         ushort viewers = 0;
         var fade = _occluders?.RawFadeOf(entity, out castShadows, out viewers) ?? 0;
         var motion = _shader?.Motion; // null when gathered without a renderer (tests)
-        var slot = motion is { Active: true } ? motion.Track(entity, m, -1, out _) : -1; // M22 S4
+        var slot = motion is { Active: true } ? motion.Track(entity, m, -1, out _) : -1;
         var payload = AddPayload(new Item
         {
             Transform = Matrix4x4.Transpose(m), Mesh = r.Mesh.Id, Material = r.Material, ReceiveShadows = r.ReceiveShadows,
             Fade = fade, FadeViewers = viewers, HideShadow = !castShadows,
             PreviousSlot = slot, Moving = slot >= 0,
         });
-        // M18 phase B: the occluder fade in the low bits, so faded renderers sort (and batch) apart from the rest.
+        // The occluder fade in the low bits, so faded renderers sort (and batch) apart from the rest.
         var batch = ((r.Material.Unlit ? 1UL : 0UL) << 57) | ((r.ReceiveShadows ? 0UL : 1UL) << 56)
                     | ((ulong)((uint)r.Material.Shader.Id & 0xFF) << 48)
                     | ((ulong)((uint)r.Material.Texture.Id & 0xFFF) << 36) | ((ulong)((uint)r.Mesh.Id & 0xFFFFF) << 16) | ((ulong)fade << 8);
@@ -122,10 +123,10 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                 i = end;
                 continue;
             }
-            var windy = _shader.MeshDraw.BeginWind(p.Material.Wind, WindMath.BoundsHeight(bounds)); // M24 A3: the batch shares it (SameBatch)
+            var windy = _shader.MeshDraw.BeginWind(p.Material.Wind, WindMath.BoundsHeight(bounds)); // the batch shares it (SameBatch)
             var texture = p.Material.Texture.IsValid ? _textures.Resolve(p.Material.Texture.Id) : default;
             var program = _shader.Resolve(p.Material.Shader);
-            _ = _shader.Material(program, p.Material, Color.White, texture, out var pbr); // M22 S2: the batch shares its PBR inputs (SameBatch)
+            _ = _shader.Material(program, p.Material, Color.White, texture, out var pbr); // the batch shares its PBR inputs (SameBatch)
             program.SetSurface(p.Material.Emissive, p.Material.Unlit, p.ReceiveShadows, pbr, p.Material.AlphaCutoff);
             var fade = ViewFade(p);
             if (fade != 0) program.SetOccluderFade(fade / 255f); // the whole batch has the same fade and viewers (SameBatch)
@@ -146,7 +147,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                     var material = _shader.Material(program, q.Material, q.Material.Albedo, texture, out _);
                     _shader.ApplyUniforms(program, q.Material.Uniforms, ref material);
                     var count = MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures);
-                    if (q.Moving) _shader.MeshDraw.BeginMotion(q.PreviousSlot); // M22 S4
+                    if (q.Moving) _shader.MeshDraw.BeginMotion(q.PreviousSlot);
                     _shader.MeshDraw.Draw(gpu, program.Program, q.Transform, q.Material.Albedo, textures[..count], twoSided);
                     if (q.Moving) _shader.MeshDraw.EndMotion();
                 }
@@ -179,7 +180,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public override void DrawDepth(ReadOnlySpan<RenderItem3D> run)
     {
-        if (!_shader.MeshDraw.Active) return; // M19 S7b: the atlas pass on the device
+        if (!_shader.MeshDraw.Active) return; // the atlas pass on the device
         var instancing = _shader.Instancing;
         var payloads = Payloads;
         Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps];
@@ -192,7 +193,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                 i = end; // the batch shares HideShadow and viewers (SameBatch)
                 continue;
             }
-            var windy = _shader.MeshDraw.BeginWind(p.Material.Wind, WindMath.BoundsHeight(bounds)); // M24 A3: shadows move with the surface
+            var windy = _shader.MeshDraw.BeginWind(p.Material.Wind, WindMath.BoundsHeight(bounds)); // shadows move with the surface
             var program = _shader.Depth.Resolve(p.Material.Shader);
             var material = _shader.Depth.Material(program, p.Material.Uniforms);
             if (p.Material.AlphaCutoff > 0)
@@ -263,7 +264,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             return false; // the cutout depth pass reads the texture and the albedo alpha
         if (a.HideShadow != b.HideShadow || ((a.HideShadow || a.Fade != 0) && a.FadeViewers != b.FadeViewers))
             return false; // the occluder fade (and a hidden shadow) applies per camera, to the whole batch
-        if (!depth && (a.Moving || b.Moving)) return false; // M22 S4: a moving renderer draws alone, with its motion
+        if (!depth && (a.Moving || b.Moving)) return false; // a moving renderer draws alone, with its motion
         return depth || (a.Material.Texture.Id == b.Material.Texture.Id && a.Material.Emissive.Equals(b.Material.Emissive)
                          && a.Material.Unlit == b.Material.Unlit && a.ReceiveShadows == b.ReceiveShadows && a.Fade == b.Fade
                          && a.Material.SamePbr(b.Material));

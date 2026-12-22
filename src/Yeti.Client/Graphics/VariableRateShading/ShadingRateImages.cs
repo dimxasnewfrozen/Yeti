@@ -7,7 +7,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Variable-rate shading's frame (M23b B4, D-077; <see cref="VariableRateShading"/>): decides once per frame whether it runs,
+/// Variable-rate shading's frame (<see cref="VariableRateShading"/>): decides once per frame whether it runs,
 /// keeps each 3D camera's rate image (and the debug view's), and records the compute pass that builds it before the
 /// camera's scene pass (vrs_rate.comp), from what the camera's targets still hold of last frame: its colour, motion
 /// vectors and depth, plus this frame's volumetric fog. Main thread only.
@@ -33,6 +33,7 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
         public sbyte[] Bias = [];
     }
 
+    /// <summary>The rate kernel's parameter block, byte for byte as the shader declares it.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct Params
     {

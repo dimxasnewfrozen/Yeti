@@ -27,7 +27,7 @@ internal sealed class UiRenderSystem(
         // Hand the capture flags back before the editor overlay assigns its own (see UiCapture).
         capture.Restore(devices);
 
-        // One 2D section on the window (M19 S6: Batch2D on the device).
+        // One 2D section on the window (Batch2D on the device).
         var surface = RenderSurface.Window(window);
         _fboHeight = surface.PixelHeight;
         _flipY = surface.FlipY;

@@ -8,8 +8,8 @@
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
     <!-- Renders tile layers spawned by Yeti.Tiled (headless map data). -->
     <ProjectReference Include="../Yeti.Tiled/Yeti.Tiled.csproj" />
-    <!-- M19 (D-073): the backend contracts (public: ClientBackend, for WindowConfig.Backend) and the backends games don't
-         see, picked when WindowConfig.Backend is null (DefaultBackend): since M23b B0a (D-077 Q4) native Vulkan on Windows
+    <!-- The backend contracts (public: ClientBackend, for WindowConfig.Backend) and the backends games don't
+         see, picked when WindowConfig.Backend is null (DefaultBackend): native Vulkan on Windows
          and Linux (falling back to SDL3's device below its baseline), SDL3 on macOS; raylib only on request. -->
     <ProjectReference Include="../Yeti.Backend/Yeti.Backend.csproj" />
     <ProjectReference Include="../Yeti.Backend.Raylib/Yeti.Backend.Raylib.csproj" PrivateAssets="compile" />
@@ -19,18 +19,18 @@
   <ItemGroup>
     <!-- Built-in shaders, loaded with GetManifestResourceStream("Yeti.Graphics.Shaders.<file>"). -->
     <EmbeddedResource Include="Graphics/Shaders/*.vert;Graphics/Shaders/*.frag;Graphics/Shaders/*.glsl;Graphics/Shaders/*.comp;Graphics/Shaders/*.task;Graphics/Shaders/*.mesh" LogicalName="Yeti.Graphics.Shaders.%(Filename)%(Extension)" />
-    <!-- M21 (D-075 A2): the C# port of bcdec (MIT or Unlicense) ships its licence. -->
+    <!-- The C# port of bcdec (MIT or Unlicense) ships its licence. -->
     <None Include="Graphics/Compression/LICENSE-bcdec.txt" Pack="true" PackagePath="licenses/LICENSE-bcdec.txt" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Client.Tests" />
-    <!-- M22 S6: the GPU particle tests run the kernels on a real SDL3 device. -->
+    <!-- The GPU particle tests run the kernels on a real SDL3 device. -->
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
     <!-- The raylib parity tests compare the client's GL matrices with raymath's. -->
     <InternalsVisibleTo Include="Yeti.Backend.Raylib.Tests" />
     <!-- The editor renders through its own camera (Cameras.Override) and picks with the renderers' bounds. -->
     <InternalsVisibleTo Include="Yeti.Editor" />
-    <!-- M23 A6c: the shader seed tool compiles the mesh programs' v2 twins (LitInterface2) into the native seed. -->
+    <!-- The shader seed tool compiles the mesh programs' v2 twins (LitInterface2) into the native seed. -->
     <InternalsVisibleTo Include="Sdl3ShaderSeed" />
   </ItemGroup>
 </Project>

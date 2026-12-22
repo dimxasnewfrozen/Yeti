@@ -88,6 +88,7 @@ public sealed class FloatingText
 {
     private const int DigitCapacity = 24;
 
+    /// <summary>One floating text; a number is kept as digits so spawning it allocates nothing.</summary>
     internal struct Entry
     {
         public bool Active;

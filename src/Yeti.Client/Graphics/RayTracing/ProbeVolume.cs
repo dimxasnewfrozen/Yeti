@@ -10,7 +10,7 @@ internal readonly record struct ProbeCell(int X, int Y, int Z)
 }
 
 /// <summary>
-/// The irradiance probe volume's math (M23b B3a, <see cref="RayTracedGlobalIllumination"/>), pure so the tests drive it,
+/// The irradiance probe volume's math (<see cref="RayTracedGlobalIllumination"/>), pure so the tests drive it,
 /// mirrored by yeti_gi.glsl and the GI kernels:
 /// <list type="bullet">
 /// <item>The volume is a box of probe counts centred on its anchor, snapped to whole cells of the spacing: probe (i, j, k)
@@ -132,7 +132,7 @@ internal static class ProbeVolume
     }
 
     /// <summary>
-    /// How many of a probe's <paramref name="rays"/> are fixed (M23b B3b): the same directions every frame (an unrotated
+    /// How many of a probe's <paramref name="rays"/> are fixed: the same directions every frame (an unrotated
     /// spherical Fibonacci set), so relocation and classification see a steady answer. They don't feed the probe's light
     /// (they would alias). A quarter of the rays, at least 4 (or half when that is fewer) and at most 32; none when
     /// neither relocation nor classification is on.
@@ -151,7 +151,7 @@ internal static class ProbeVolume
     public static int SubsetCount(int probes, int period, int subset) => period <= 1 ? probes : Math.Max(0, (probes - subset + period - 1) / period);
 
     /// <summary>
-    /// A probe's new offset from its grid point, in meters, after relocation (M23b B3b; DDGI, Majercik et al. 2021), from
+    /// A probe's new offset from its grid point, in meters, after relocation (DDGI, Majercik et al. 2021), from
     /// its fixed rays this frame (<paramref name="directions"/> and <paramref name="distances"/>: negative for a back face,
     /// its magnitude the distance): mostly back faces (more than <paramref name="backfaceThreshold"/>), it moves past the
     /// nearest one by half the clearance; a front face closer than <paramref name="clearance"/>, it moves towards the
@@ -184,7 +184,7 @@ internal static class ProbeVolume
     }
 
     /// <summary>
-    /// Whether a probe stays on (M23b B3b, classification): not inside geometry (back faces at most
+    /// Whether a probe stays on (classification): not inside geometry (back faces at most
     /// <paramref name="backfaceThreshold"/> of its fixed rays), and some fixed ray hits a front face within its cell (each
     /// axis of the hit's offset within <paramref name="spacing"/>), so a surface near enough to sample it exists.
     /// </summary>

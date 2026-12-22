@@ -6,7 +6,7 @@ using Yeti.Transforms;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The foliage programs (M22 S7): foliage.vert (wind and interaction) with lit.frag, and its depth variants with
+/// The foliage programs: foliage.vert (wind and interaction) with lit.frag, and its depth variants with
 /// shadow.frag and shadow_cutout.frag. Compiled on first use; a layer whose material has its own shader draws with that
 /// instead, without wind.
 /// </summary>
@@ -44,7 +44,7 @@ internal sealed class FoliagePrograms
             cutout?.Release();
             return false;
         }
-        // M23b B5a: on the native device's full tier the three programs draw through their v2 twins (LitInterface2.Foliage:
+        // On the native device's full tier the three programs draw through their v2 twins (LitInterface2.Foliage:
         // the mesh record plus the wind). Their lit twin has no ray-traced variant, so foliage keeps its shadow maps and
         // image-based ambient there, as on v1.
         if (LitInterface2.AttachTwin(lit, V2ProgramKind.Lit, false, VertexFile, "lit.frag", defines, "foliage (v2)", null, LitInterface2.Foliage))
@@ -65,10 +65,10 @@ internal sealed class FoliagePrograms
 
     /// <summary>
     /// Pushes the wind, the interactors and one prototype's bend to <paramref name="program"/> (a foliage program), or with
-    /// <paramref name="stage"/> (M23b B5a: a v2 twin draws it) only keeps them in its block for the twin's draw record.
+    /// <paramref name="stage"/> (a v2 twin draws it) only keeps them in its block for the twin's draw record.
     /// </summary>
     /// <remarks>
-    /// M24 A1: <paramref name="blade"/> is foliage.vert's <c>foliageBlade</c>: the blade width (m), the fewest pixels (0:
+    /// <paramref name="blade"/> is foliage.vert's <c>foliageBlade</c>: the blade width (m), the fewest pixels (0:
     /// no widening), the camera's pixels per meter at 1 m (<see cref="MeshDraw.PixelScale"/>) and the root occlusion.
     /// </remarks>
     public static void SetWind(GpuProgram program, in FoliageFrame frame, FoliageInteraction interaction, float response, float bendHeight, Vector4 blade,
@@ -77,7 +77,7 @@ internal sealed class FoliagePrograms
         var w = program.Begin();
         w.Set(program.Find("foliageWind"), frame.Wind);
         w.Set(program.Find("foliageWave"), frame.Wave);
-        w.Set(program.Find("foliageWindStep"), frame.Step); // M22 S4 (SDL3 programs only)
+        w.Set(program.Find("foliageWindStep"), frame.Step); // -1 on GL, whose program has no motion outputs
         w.Set(program.Find("foliageBend"), new Vector4(response, MathF.Max(bendHeight, 0.01f), frame.GustNumber, frame.MaxBend));
         w.Set(program.Find("foliageBlade"), blade);
         var count = interaction.Count;
@@ -110,24 +110,25 @@ internal sealed class FoliagePrograms
     }
 }
 
-/// <summary>The frame's wind uniforms (M22 S7).</summary>
+/// <summary>The frame's wind uniforms.</summary>
 internal struct FoliageFrame
 {
     public Vector4 Wind, Wave;
     public float GustNumber, MaxBend;
 
-    /// <summary>M22 S4: seconds since last frame's wind (its motion vectors); 0 on the first frame or after a jump in time.</summary>
+    /// <summary>Seconds since last frame's wind (its motion vectors); 0 on the first frame or after a jump in time.</summary>
     public float Step;
 }
 
 /// <summary>
-/// Gathers and draws <see cref="FoliageLayer"/>s (M22 S7, D-076): resolves each layer's rules and prototypes once per
+/// Gathers and draws <see cref="FoliageLayer"/>s: resolves each layer's rules and prototypes once per
 /// frame; GPU layers (<see cref="GpuFoliage"/>) are culled per camera in compute and drawn indirect, CPU layers keep
 /// placed tiles around the cameras and are culled per instance. Both draw through the foliage programs, in the lit
 /// pass and (casting layers) every shadow pass.
 /// </summary>
 internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
 {
+    /// <summary>A foliage layer to draw.</summary>
     internal struct Item
     {
         public FoliageLayerState Layer;
@@ -593,7 +594,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
             if (FoliageMath.Place(rules, x, z, c, out var world, out var prototype)) tile.Add(world, prototype);
     }
 
-    // ---------------------------------------------------------------- ray tracing (M23b B1)
+    // ---------------------------------------------------------------- ray tracing
 
     /// <inheritdoc />
     /// <remarks>
@@ -784,12 +785,12 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
         if (slot == proto.MeshLevels && proto.Atlas != null) _batches.Add(owner, LodBatchType.Impostor, proto.Atlas.Id, 0, proto.Atlas, world, color);
     }
 
-    /// <summary>Sets a foliage program's wind for <paramref name="proto"/> (staged for its v2 twin when the camera draws v2 programs, M23b B5a).</summary>
+    /// <summary>Sets a foliage program's wind for <paramref name="proto"/> (staged for its v2 twin when the camera draws v2 programs).</summary>
     private void SetWind(GpuProgram program, FoliageProto proto)
     {
         var draws = _shader.MeshDraw;
         var v2 = program.V2 != null && draws.DrawsV2;
-        // M24 A1: blades widen only where the dither is averaged (a v2 camera with temporal anti-aliasing, MeshDraw.CoverageMode).
+        // Blades widen only where the dither is averaged (a v2 camera with temporal anti-aliasing, MeshDraw.CoverageMode).
         var minPixels = v2 && draws.CoverageMode == MeshDraw.CoverageDither ? _settings.MinBladePixels : 0f;
         var source = proto.Source;
         var blade = new Vector4(float.IsFinite(source.BladeWidth) ? MathF.Max(source.BladeWidth, 0f) : 0f, minPixels, draws.PixelScale,
@@ -800,7 +801,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
     /// <summary>Draws one slot of a prototype: a mesh level, a model level or the impostor, from CPU instances or a GPU list.</summary>
     private void DrawSlot(FoliageProto proto, int slot, bool depth, ReadOnlySpan<InstanceData> items, in IndirectInstances indirect, bool gpu, ImpostorAtlas? atlas)
     {
-        // M24 A3: the prototype's branch bend and leaf flutter in the world wind (its trunk is the foliage bend).
+        // The prototype's branch bend and leaf flutter in the world wind (its trunk is the foliage bend).
         var wind = proto.Source.Wind;
         wind.Trunk = 0f;
         var windy = slot < proto.MeshLevels && _shader.MeshDraw.BeginWind(wind, proto.BendHeight);
@@ -829,6 +830,8 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
 
     private bool OwnShader(Shader shader) => shader.IsValid && _shader.TryUse(shader, out _);
 
+    // Draws one mesh level with the foliage's wind programs, or the material's own shader when it names one that compiled.
+    // The instances come from the CPU (items) or from the GPU's cull (indirect). DrawModel does the same per model part.
     private void DrawMesh(FoliageProto proto, MeshData mesh, bool depth, ReadOnlySpan<InstanceData> items, in IndirectInstances indirect, bool gpu)
     {
         ref readonly var material = ref proto.Prototype.Material;

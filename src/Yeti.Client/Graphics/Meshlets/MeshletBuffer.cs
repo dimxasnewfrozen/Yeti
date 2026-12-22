@@ -4,7 +4,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The meshlet buffer of a mesh (M23 A7, D-077; yeti_meshlet.glsl): one storage buffer, so one heap slot, holding a header,
+/// The meshlet buffer of a mesh (yeti_meshlet.glsl): one storage buffer, so one heap slot, holding a header,
 /// the meshlet records, the meshlets' vertex indices and triangles, and the vertex attributes the mesh shader fetches
 /// (positions, normals, texture coordinates, colours, tangents), and for the compute fallback the meshlets' triangles as
 /// mesh indices. The vertex buffers the classic path draws stay as they are.

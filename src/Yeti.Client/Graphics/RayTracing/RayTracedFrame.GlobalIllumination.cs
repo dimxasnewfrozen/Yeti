@@ -5,12 +5,13 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// What the open camera's lit draws need for ray-traced global illumination (M23b B3a, B3b,
-/// <see cref="RayTracedGlobalIllumination"/>): the probe atlases and the values of the view constants' <c>yetiGi*</c> members.
+/// What the open camera's lit draws need for ray-traced global illumination
+/// (<see cref="RayTracedGlobalIllumination"/>): the probe atlases and the values of the view constants' <c>yetiGi*</c>
+/// members.
 /// </summary>
 /// <param name="Irradiance">The irradiance atlas (sampled bilinearly through <paramref name="IrradianceSlot"/>).</param>
 /// <param name="Visibility">The visibility atlas (through <paramref name="VisibilitySlot"/>).</param>
-/// <param name="ProbeData">The probes' offsets and states, one texel per probe (M23b B3b; through <paramref name="ProbeDataSlot"/>).</param>
+/// <param name="ProbeData">The probes' offsets and states, one texel per probe (through <paramref name="ProbeDataSlot"/>).</param>
 /// <param name="Volume">The first probe's position (xyz) and the spacing (w).</param>
 /// <param name="Counts">Probes per axis.</param>
 /// <param name="TilesPerRow">Atlas tiles per row.</param>
@@ -19,7 +20,7 @@ namespace Yeti.Graphics;
 /// <param name="VisibilitySlot">The visibility atlas's combined heap slot.</param>
 /// <param name="ProbeDataSlot">The probe data's combined heap slot (read with texel fetches).</param>
 /// <param name="Bias">The normal bias, the view bias (m), the intensity, the visibility's maximum distance (m).</param>
-/// <param name="SpecularOcclusion">How much the probes darken the reflected ambient (M23b B7a, <see cref="RayTracedGlobalIllumination.SpecularOcclusion"/>).</param>
+/// <param name="SpecularOcclusion">How much the probes darken the reflected ambient (<see cref="RayTracedGlobalIllumination.SpecularOcclusion"/>).</param>
 internal readonly record struct RayTracedGiView(GpuTexture Irradiance, GpuTexture Visibility, GpuTexture ProbeData, Vector4 Volume, ProbeCell Counts, int TilesPerRow,
     ProbeCell Cells, int IrradianceSlot, int VisibilitySlot, int ProbeDataSlot, Vector4 Bias, float SpecularOcclusion);
 
@@ -48,6 +49,7 @@ internal sealed partial class RayTracedFrame
     /// <param name="Rows">The IBL atlas's rows.</param>
     public readonly record struct SkyLighting(GpuTexture Atlas, int Mode, float Diffuse, int Rows);
 
+    /// <summary>The global-illumination kernels' parameter block, byte for byte as the shaders declare it.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct GiParams
     {

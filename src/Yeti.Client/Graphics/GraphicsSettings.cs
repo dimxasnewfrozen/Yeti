@@ -68,7 +68,7 @@ public sealed class GraphicsSettings
     public int? Anisotropy;
 
     /// <summary>
-    /// The 3D render scale for temporal upscaling (M24, <see cref="TemporalAntiAliasing.RenderScale"/>): 1 native, down to
+    /// The 3D render scale for temporal upscaling (<see cref="TemporalAntiAliasing.RenderScale"/>): 1 native, down to
     /// 0.25; the presets are <see cref="TemporalAntiAliasing.QualityScale"/> (0.77), <see cref="TemporalAntiAliasing.BalancedScale"/>
     /// (0.67) and <see cref="TemporalAntiAliasing.PerformanceScale"/> (0.5). Null: the quality tier's
     /// <see cref="QualityTier.RenderScale"/>. It reaches cameras that run temporal anti-aliasing and leave their own
@@ -77,7 +77,7 @@ public sealed class GraphicsSettings
     public float? RenderScale;
 
     /// <summary>
-    /// Whether textures stream (<see cref="Graphics.TextureStreaming"/>, M24); null: the game's choice, or the quality tier's
+    /// Whether textures stream (<see cref="Graphics.TextureStreaming"/>); null: the game's choice, or the quality tier's
     /// <see cref="QualityTier.TextureStreaming"/>. Applied live on native Vulkan.
     /// </summary>
     public bool? TextureStreaming;
@@ -167,7 +167,7 @@ public sealed record QualityTier(string Name)
     /// <summary>Whether image-based lighting from the sky may light PBR surfaces (<see cref="Lighting.Ibl"/> must also enable it). Default true.</summary>
     public bool Ibl { get; init; } = true;
 
-    /// <summary>Whether the sky's and the probes' reflections may be used (D-076 D6: off at Low). Default true.</summary>
+    /// <summary>Whether the sky's and the probes' reflections may be used (off at Low). Default true.</summary>
     public bool IblSpecular { get; init; } = true;
 
     /// <summary>Whether baked <see cref="ReflectionProbe"/>s may light surfaces. Default true.</summary>
@@ -192,12 +192,12 @@ public sealed record QualityTier(string Name)
     public bool VolumetricFogFullResolution { get; init; }
 
     /// <summary>
-    /// Whether ray-traced shadows in <see cref="RayTracedEffectMode.Auto"/> may run (M23b B2; High and Ultra among the
+    /// Whether ray-traced shadows in <see cref="RayTracedEffectMode.Auto"/> may run (High and Ultra among the
     /// default tiers; the ray-tracing scene must be on, <see cref="RayTracing.Mode"/>). Default true.
     /// </summary>
     public bool RayTracedShadows { get; init; } = true;
 
-    /// <summary>Whether screen-space contact shadows (<see cref="Lighting.ContactShadows"/>, M24) may run. Off at Low. Default true.</summary>
+    /// <summary>Whether screen-space contact shadows (<see cref="Lighting.ContactShadows"/>) may run. Off at Low. Default true.</summary>
     public bool ContactShadows { get; init; } = true;
 
     /// <summary>Whether ray-traced ambient occlusion in <see cref="RayTracedEffectMode.Auto"/> may run (High and Ultra among the default tiers). Default true.</summary>
@@ -206,14 +206,14 @@ public sealed record QualityTier(string Name)
     /// <summary>Whether ray-traced reflections in <see cref="RayTracedEffectMode.Auto"/> may run (Ultra among the default tiers). Default true.</summary>
     public bool RayTracedReflections { get; init; } = true;
 
-    /// <summary>Whether ray-traced global illumination in <see cref="RayTracedEffectMode.Auto"/> may run (M23b B3a; Ultra among the default tiers). Default true.</summary>
+    /// <summary>Whether ray-traced global illumination in <see cref="RayTracedEffectMode.Auto"/> may run (Ultra among the default tiers). Default true.</summary>
     public bool RayTracedGlobalIllumination { get; init; } = true;
 
     /// <summary>Whether ray-traced effects at <see cref="RayTracingResolution.Auto"/> trace at full resolution (Ultra); else half. Default false.</summary>
     public bool RayTracingFullResolution { get; init; }
 
     /// <summary>
-    /// Whether variable-rate shading in <see cref="VariableRateShadingMode.Auto"/> may run (M23b B4; Low and Medium among
+    /// Whether variable-rate shading in <see cref="VariableRateShadingMode.Auto"/> may run (Low and Medium among
     /// the default tiers, where frame time matters more than the last detail). Default true.
     /// </summary>
     public bool VariableRateShading { get; init; } = true;
@@ -249,7 +249,7 @@ public sealed record QualityTier(string Name)
     public float FoliageDistance { get; init; } = 1;
 
     /// <summary>
-    /// Whether textures stream (<see cref="Graphics.TextureStreaming"/>, M24) unless the game sets
+    /// Whether textures stream (<see cref="Graphics.TextureStreaming"/>) unless the game sets
     /// <see cref="Graphics.TextureStreaming.Enabled"/> or the player <see cref="GraphicsSettings.TextureStreaming"/>. Default false, in
     /// every default tier.
     /// </summary>
@@ -270,7 +270,7 @@ public sealed record QualityTier(string Name)
     public int Anisotropy { get; init; } = RenderQuality.DefaultAnisotropy;
 
     /// <summary>
-    /// The 3D render scale for temporal upscaling (<see cref="RenderQuality.RenderScale"/>, M24): cameras that run temporal
+    /// The 3D render scale for temporal upscaling (<see cref="RenderQuality.RenderScale"/>): cameras that run temporal
     /// anti-aliasing and leave their own <see cref="TemporalAntiAliasing.RenderScale"/> at 0 render the scene at this
     /// fraction of their output's width and height and reconstruct it to the output. Default 1 (native; every default tier
     /// keeps 1, so upscaling is the game's or the player's choice). The player's <see cref="GraphicsSettings.RenderScale"/>
@@ -288,26 +288,24 @@ public sealed record QualityTier(string Name)
 /// component data is never rewritten.
 /// </summary>
 /// <remarks>
-/// The defaults (<see cref="Defaults"/>): <b>Low</b> (1024 shadows, 2 cascades, half shadow distance, no SSAO, GTAO or bloom,
-/// LOD bias 0.6, half scatter, 0.6 cull distance, 2 000 particles, 256 MiB, PBR with the sky's diffuse light but no
-/// image-based reflections or reflection probes), <b>Medium</b> (2048, 3 cascades, 0.75
-/// distance, no SSAO, bloom, LOD 0.8, 0.75 scatter, 0.8 cull, 10 000 particles, 512 MiB), <b>High</b> (2048, 4 cascades,
-/// everything at 1, 100 000 particles, 1 GiB) and <b>Ultra</b> (no shadow cap, 1.25 distance, LOD 1.25, 1.25 cull, 2 GiB).
-/// GPU particles: none on Low and Medium (their emitters run on the CPU), 1,000,000 on High, 2,000,000
-/// on Ultra. GPU foliage: none on Low and Medium (layers place on the CPU, at 0.4 and 0.7 density and 0.6 and 0.8
-/// distance), 524,288 instances on High, 1,048,576 on Ultra with 1.25 density and distance. The post stack: GTAO from Medium up, the auto-exposure histogram from High up (lower tiers
-/// meter with the fragment average), depth of field allowed on Ultra only (it still runs only where a camera enables it).
-/// Clustered lighting: from High up (<see cref="ClusteredLightingMode.Auto"/>; Low and Medium keep the uniform light arrays).
-/// Temporal effects: TAA from Medium up, screen-space reflections from High up, at half resolution, and at full
-/// resolution on Ultra (each still runs only where a camera enables it).
-/// Volumetric fog: from High up, at half resolution on High and full on Ultra (it still runs only where
-/// <see cref="Lighting.VolumetricFog"/> enables it).
-/// Contact shadows (M24): from Medium up (they still run only where <see cref="Lighting.ContactShadows"/> enables them).
-/// Ray tracing (M23b B2; only while <see cref="RayTracing.Mode"/> turns the scene on, off by default): shadows and ambient
-/// occlusion from High up, at half resolution on High and full on Ultra, and reflections and global illumination (M23b
-/// B3a) on Ultra.
-/// Anisotropic texture filtering: 2× Low, 4× Medium, 8× High, 16× Ultra.
-/// Render scale (temporal upscaling, M24): 1 (native) on every tier.
+/// The defaults (<see cref="Defaults"/>): <b>Low</b> (1024 shadows, 2 cascades, half shadow distance, no SSAO, GTAO or
+/// bloom, LOD bias 0.6, half scatter, 0.6 cull distance, 2 000 particles, 256 MiB, PBR with the sky's diffuse light but
+/// no image-based reflections or reflection probes), <b>Medium</b> (2048, 3 cascades, 0.75 distance, no SSAO, bloom,
+/// LOD 0.8, 0.75 scatter, 0.8 cull, 10 000 particles, 512 MiB), <b>High</b> (2048, 4 cascades, everything at 1, 100 000
+/// particles, 1 GiB) and <b>Ultra</b> (no shadow cap, 1.25 distance, LOD 1.25, 1.25 cull, 2 GiB). GPU particles: none
+/// on Low and Medium (their emitters run on the CPU), 1,000,000 on High, 2,000,000 on Ultra. GPU foliage: none on Low
+/// and Medium (layers place on the CPU, at 0.4 and 0.7 density and 0.6 and 0.8 distance), 524,288 instances on High,
+/// 1,048,576 on Ultra with 1.25 density and distance. The post stack: GTAO from Medium up, the auto-exposure histogram
+/// from High up (lower tiers meter with the fragment average), depth of field allowed on Ultra only (it still runs only
+/// where a camera enables it). Clustered lighting: from High up (<see cref="ClusteredLightingMode.Auto"/>; Low and
+/// Medium keep the uniform light arrays). Temporal effects: TAA from Medium up, screen-space reflections from High up,
+/// at half resolution, and at full resolution on Ultra (each still runs only where a camera enables it). Volumetric
+/// fog: from High up, at half resolution on High and full on Ultra (it still runs only where
+/// <see cref="Lighting.VolumetricFog"/> enables it). Contact shadows: from Medium up (they still run only where
+/// <see cref="Lighting.ContactShadows"/> enables them). Ray tracing (only while <see cref="RayTracing.Mode"/> turns the
+/// scene on, off by default): shadows and ambient occlusion from High up, at half resolution on High and full on Ultra,
+/// and reflections and global illumination on Ultra. Anisotropic texture filtering: 2× Low, 4× Medium, 8× High, 16×
+/// Ultra. Render scale (temporal upscaling): 1 (native) on every tier.
 /// </remarks>
 public sealed class QualityTiers
 {
@@ -484,10 +482,10 @@ public sealed class RenderQuality
     /// <summary>Whether volumetric fog in <see cref="VolumetricFogResolution.Auto"/> builds its full grid (the Ultra tier); else half. Default false.</summary>
     public bool VolumetricFogFullResolution { get; set; }
 
-    /// <summary>Whether ray-traced shadows in <see cref="RayTracedEffectMode.Auto"/> may run (M23b B2). Default true.</summary>
+    /// <summary>Whether ray-traced shadows in <see cref="RayTracedEffectMode.Auto"/> may run. Default true.</summary>
     public bool RayTracedShadows { get; set; } = true;
 
-    /// <summary>Whether screen-space contact shadows (<see cref="Lighting.ContactShadows"/>, M24) may run. Default true.</summary>
+    /// <summary>Whether screen-space contact shadows (<see cref="Lighting.ContactShadows"/>) may run. Default true.</summary>
     public bool ContactShadows { get; set; } = true;
 
     /// <summary>Whether ray-traced ambient occlusion in <see cref="RayTracedEffectMode.Auto"/> may run. Default true.</summary>
@@ -496,13 +494,13 @@ public sealed class RenderQuality
     /// <summary>Whether ray-traced reflections in <see cref="RayTracedEffectMode.Auto"/> may run. Default true.</summary>
     public bool RayTracedReflections { get; set; } = true;
 
-    /// <summary>Whether ray-traced global illumination in <see cref="RayTracedEffectMode.Auto"/> may run (M23b B3a). Default true.</summary>
+    /// <summary>Whether ray-traced global illumination in <see cref="RayTracedEffectMode.Auto"/> may run. Default true.</summary>
     public bool RayTracedGlobalIllumination { get; set; } = true;
 
     /// <summary>Whether ray-traced effects at <see cref="RayTracingResolution.Auto"/> trace at full resolution (the Ultra tier). Default false.</summary>
     public bool RayTracingFullResolution { get; set; }
 
-    /// <summary>Whether variable-rate shading in <see cref="VariableRateShadingMode.Auto"/> may run (M23b B4). Default true.</summary>
+    /// <summary>Whether variable-rate shading in <see cref="VariableRateShadingMode.Auto"/> may run. Default true.</summary>
     public bool VariableRateShading { get; set; } = true;
 
     /// <summary>Multiplies <see cref="Lods.Bias"/>. Default 1.</summary>
@@ -555,7 +553,7 @@ public sealed class RenderQuality
     internal int AnisotropyLevel => Math.Clamp(Anisotropy, 1, 16);
 
     /// <summary>
-    /// The 3D render scale for temporal upscaling (M24): cameras that run temporal anti-aliasing and leave their own
+    /// The 3D render scale for temporal upscaling: cameras that run temporal anti-aliasing and leave their own
     /// <see cref="TemporalAntiAliasing.RenderScale"/> at 0 render the scene at this fraction of their output's width and
     /// height (clamped to <see cref="TemporalAntiAliasing.MinRenderScale"/>..1), and the TAA resolve reconstructs it to the
     /// output. Native Vulkan and SDL3 only; the GL backend (no TAA) renders at the output size. Changes apply on the next
@@ -654,7 +652,7 @@ public sealed class RenderQuality
 
 /// <summary>
 /// The backends a game ships, by name, so a graphics setting can pick one at the next launch. Yeti's own three are
-/// registered by default (M23b B0a): <c>"vulkan"</c> (native, the default on Windows and Linux), <c>"sdl3"</c> (the
+/// registered by default: <c>"vulkan"</c> (native, the default on Windows and Linux), <c>"sdl3"</c> (the
 /// default on macOS) and <c>"raylib"</c> (OpenGL 3.3, frozen); register others, or replace these, with their factory,
 /// for example <c>backends.Register("mine", MyBackend.Create)</c>. A resource added by <see cref="GraphicsSettingsPlugin"/>.
 /// </summary>
@@ -666,7 +664,7 @@ public sealed class ClientBackends
     /// <summary>The SDL3 backend's name (SDL_gpu on Vulkan, Metal on macOS; the default on macOS).</summary>
     public const string Sdl3 = "sdl3";
 
-    /// <summary>The native Vulkan backend's name (the default on Windows and Linux since M23b).</summary>
+    /// <summary>The native Vulkan backend's name (the default on Windows and Linux).</summary>
     public const string Vulkan = "vulkan";
 
     /// <summary>

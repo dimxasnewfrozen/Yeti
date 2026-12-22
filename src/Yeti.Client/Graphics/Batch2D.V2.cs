@@ -5,11 +5,11 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// M23 A6d: batch draws on v2 programs on the full tier. A screen or 2D program with a batch twin
+/// Batch draws on v2 programs on the full tier. A screen or 2D program with a batch twin
 /// (<see cref="BatchInterface2"/>) flushed through a command list that draws v2 programs writes one draw record per draw
 /// call (the program's whole v1 block: the batch's matrices and the caller's staged values; the draw's texture and the
 /// engine textures as combined heap slots at their v1 units) in a per-frame arena of its family, and binds it as the draw's
-/// uniform record (M23b B0a, <see cref="ICommandListV2.SetDrawRecord"/>): no uniform pushes, texture units or per-draw
+/// uniform record (<see cref="ICommandListV2.SetDrawRecord"/>): no uniform pushes, texture units or per-draw
 /// descriptor writes. The textures are declared to the
 /// graph, which orders them after the passes that wrote them (a post pass reads the scene, the bloom chain, the AO).
 /// </summary>
@@ -30,7 +30,7 @@ internal sealed partial class Batch2D
     /// <summary>
     /// Compiles the default shader's v2 twin on <paramref name="device"/> at the full tier (sprites, text, UI and shapes then
     /// draw through it); nothing on other tiers. A twin that fails to compile leaves the default shader without a native
-    /// form: the native device skips its draws, with a warning (M23b B5c part 2).
+    /// form: the native device skips its draws, with a warning.
     /// </summary>
     private static void AttachDefaultTwin(IGpuDevice device, GpuProgram program)
     {
@@ -113,7 +113,7 @@ internal sealed partial class Batch2D
                     uses = 0;
                     declared = texture;
                 }
-                var lineQuads = d.Mode == Lines && ReferenceEquals(program, _default); // lines as triangles (M20)
+                var lineQuads = d.Mode == Lines && ReferenceEquals(program, _default); // lines as triangles
                 var vertices = 0;
                 if (lineQuads)
                 {
@@ -134,7 +134,7 @@ internal sealed partial class Batch2D
                     slots[k] = _v2Textures[unit];
                 }
                 var r = arena.Write(cmd, device2, device.Frame, record);
-                list.SetDrawRecord(r.Slice); // M23b B0a: read as a uniform by both stages
+                list.SetDrawRecord(r.Slice); // read as a uniform by both stages
 
                 var pipeline = _pipelines2[d.Mode == Lines && !lineQuads ? 0 : d.Mode == Triangles || lineQuads ? 1 : 2];
                 if (pipeline != bound)

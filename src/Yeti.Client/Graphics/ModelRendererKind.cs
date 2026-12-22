@@ -8,6 +8,7 @@ namespace Yeti.Graphics;
 /// <summary>Gathers and draws <see cref="ModelRenderer"/>s (each mesh with its own material).</summary>
 internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Item>
 {
+    /// <summary>A model to draw.</summary>
     internal struct Item
     {
         /// <summary>Model root transform times the entity's, in raylib's (transposed) order.</summary>
@@ -23,10 +24,10 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         public byte Fade;
         public ushort FadeViewers;
         public bool HideShadow;
-        /// <summary>M22 S4: last frame's transform in this frame's motion data (<see cref="MotionVectors.Track"/>) when <see cref="Moving"/>.</summary>
+        /// <summary>Last frame's transform in this frame's motion data (<see cref="MotionVectors.Track"/>) when <see cref="Moving"/>.</summary>
         public int PreviousSlot;
         public bool Moving;
-        /// <summary>M24 A3: how the model moves in the wind (<see cref="ModelRenderer.Wind"/>).</summary>
+        /// <summary>How the model moves in the wind (<see cref="ModelRenderer.Wind"/>).</summary>
         public WindResponse Wind;
     }
 
@@ -78,7 +79,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         var fade = _occluders?.RawFadeOf(entity, out castShadows, out viewers) ?? 0;
         var world = model.Transform * m;
         var motion = _shader?.Motion; // null when gathered without a renderer (tests)
-        var slot = motion is { Active: true } ? motion.Track(entity, world, -1, out _) : -1; // M22 S4
+        var slot = motion is { Active: true } ? motion.Track(entity, world, -1, out _) : -1;
         var payload = AddPayload(new Item
         {
             Transform = Matrix4x4.Transpose(world), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
@@ -121,8 +122,8 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         {
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset)) continue;
-            if (p.Moving) _shader.MeshDraw.BeginMotion(p.PreviousSlot); // M22 S4
-            var windy = _shader.MeshDraw.BeginWind(p.Wind, WindMath.BoundsHeight(asset.Bounds)); // M24 A3
+            if (p.Moving) _shader.MeshDraw.BeginMotion(p.PreviousSlot);
+            var windy = _shader.MeshDraw.BeginWind(p.Wind, WindMath.BoundsHeight(asset.Bounds));
             DrawModel(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms,
                 info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided, occluderFade: ViewFade(p) / 255f);
             if (windy) _shader.MeshDraw.WindResponse = Vector4.Zero;
@@ -138,7 +139,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// <remarks>
     /// With <paramref name="boneOffset"/> ≥ 0 the meshes <paramref name="skin"/> marks as skinned draw with the skinned
     /// variant of that shader, with their bone stream and the bone texture <paramref name="bones"/>, reading their bones
-    /// at that offset (GPU skinning, D-056).
+    /// at that offset (GPU skinning).
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     internal static void DrawModel(LitShader shader, ModelData model, MeshData[] meshes, in Matrix4x4 transform,
@@ -160,7 +161,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             var index = MaterialIndex(model, i);
             var meshCutoff = cutoff > 0 ? cutoff : info?.Cutoff(index) ?? 0f;
             var meshTwoSided = twoSided || (info?.TwoSided(index) ?? false);
-            program.SetSurface(0f, false, receiveShadows, PbrSurface.Of(material, White), meshCutoff); // M22 S2: the file's PBR inputs
+            program.SetSurface(0f, false, receiveShadows, PbrSurface.Of(material, White), meshCutoff); // the file's PBR inputs
             ref var map = ref material.Maps[DrawMaterial.Albedo];
             map.Color = Multiply(map.Color, tint);
             // Uniform textures go in maps 1..4 of the draw's copy of the material.
@@ -219,7 +220,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         {
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset) || (p.HideShadow && ViewFade(p) != 0)) continue;
-            var windy = _shader.MeshDraw.BeginWind(p.Wind, WindMath.BoundsHeight(asset.Bounds)); // M24 A3: shadows move with the model
+            var windy = _shader.MeshDraw.BeginWind(p.Wind, WindMath.BoundsHeight(asset.Bounds)); // shadows move with the model
             DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Shader, p.Uniforms,
                 info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided);
             if (windy) _shader.MeshDraw.WindResponse = Vector4.Zero;
@@ -228,7 +229,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
 
     /// <summary>
     /// Draws each mesh of <paramref name="model"/> into a shadow atlas on the device (<see cref="MeshDraw.Active"/>,
-    /// M19 S7b; nothing otherwise) with the depth program its lit draw's shader implies: the <paramref name="custom"/>
+    /// nothing otherwise) with the depth program its lit draw's shader implies: the <paramref name="custom"/>
     /// shader's shadow variant, else <see cref="Lighting.Shader"/>'s variant or the built-in, the cutout one for a
     /// cutout material. Skinned meshes draw with their bone stream and the bone texture <paramref name="bones"/>.
     /// </summary>

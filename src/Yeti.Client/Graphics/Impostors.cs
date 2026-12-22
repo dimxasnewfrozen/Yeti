@@ -187,7 +187,7 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
         public ImpostorAtlas? Atlas;
         public long Revision;
 
-        /// <summary>Baked while texture streaming still lacked mips the bake needs: baked again once they are there (M24 A7).</summary>
+        /// <summary>Baked while texture streaming still lacked mips the bake needs: baked again once they are there.</summary>
         public bool Coarse;
     }
 
@@ -221,7 +221,7 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
         }
     }
 
-    /// <summary>The quad impostors draw (M22 S7: GPU foliage's draw table needs its index count); null until <see cref="Ready"/>.</summary>
+    /// <summary>The quad impostors draw (GPU foliage's draw table needs its index count); null until <see cref="Ready"/>.</summary>
     internal MeshGpu? QuadGpu => Ready ? _quad?.Gpu : null;
 
     /// <summary>Whether the impostor shaders compiled (compiling them on first call).</summary>
@@ -263,10 +263,10 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
         _depthGrid = _depth.Find("impostorGrid");
         _bakeCutoff = _bake.Find("alphaCutoff");
         _bakeNormals = _bake.Find("bakeNormals");
-        // M23b B5b: on the native device's full tier the three programs draw through their v2 twins (the impostor records:
+        // On the native device's full tier the three programs draw through their v2 twins (the impostor records:
         // the mesh record plus the atlas's values; the bake's plus its page). The lit twin has no ray-traced variant:
-        // impostors keep the shadow maps and image-based ambient, as on v1. The atlas keeps v1's layout (D-077 A6b
-        // decision 2): the bake draws with the same unflipped projection in the same v1-convention passes.
+        // impostors keep the shadow maps and image-based ambient, as on v1. The atlas keeps v1's layout:
+        // the bake draws with the same unflipped projection in the same v1-convention passes.
         if (LitInterface2.AttachTwin(_lit, V2ProgramKind.Lit, false, VertexFile, "impostor.frag", defines, "impostor (v2)", log, LitInterface2.Impostor))
             _lit.V2!.Source = null;
         LitInterface2.AttachTwin(_depth, V2ProgramKind.Depth, false, VertexFile, "impostor_depth.frag", defines, "impostor depth (v2)", log,
@@ -416,11 +416,11 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
         return null;
     }
 
-    /// <summary>The 3D drawer the bake renders through on the device (set by the client plugin; M19 S7d).</summary>
+    /// <summary>The 3D drawer the bake renders through on the device (set by the client plugin).</summary>
     internal MeshDraw? Draws { get; set; }
 
     /// <summary>
-    /// The bake through device passes (M19 S7d): per atlas page one render pass that clears it (transparent, depth 1),
+    /// The bake through device passes: per atlas page one render pass that clears it (transparent, depth 1),
     /// then each view into its tile with the bake shader, both faces, depth-tested, as raylib drew it. The projection is
     /// not flipped: the atlas keeps the row order raylib's bake gave it, which the impostor shaders sample. False (nothing
     /// drawn) when there is no device frame or a camera is open.
@@ -497,12 +497,12 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
     {
         if (instances.IsEmpty || !Ready) return;
         var material = Setup(lit, atlas, depth, receiveShadows, out var program);
-        // M19 S7d: inside a camera or shadow atlas on the device, both faces (the pipeline's culling).
+        // Inside a camera or shadow atlas on the device, both faces (the pipeline's culling).
         LodDraw.Instanced(lit, _quad!, material, program, true, instances, twoSided: true);
     }
 
     /// <summary>
-    /// <see cref="Draw"/> with the instances and their count written on the GPU (M22 S7, GPU foliage): one indirect draw
+    /// <see cref="Draw"/> with the instances and their count written on the GPU (GPU foliage): one indirect draw
     /// of <paramref name="source"/>'s first entry.
     /// </summary>
     public void DrawIndirect(LitShader lit, ImpostorAtlas atlas, in IndirectInstances source, bool depth, bool receiveShadows)
@@ -551,7 +551,7 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
     }
 
     /// <summary>
-    /// Pushes an impostor program's atlas values, or (M23b B5b) keeps them in its block when its v2 twin draws them: the
+    /// Pushes an impostor program's atlas values, or keeps them in its block when its v2 twin draws them: the
     /// twin copies the block into each draw's record.
     /// </summary>
     private static void Push(LitShader lit, GpuProgram program, scoped in UniformWriter w)

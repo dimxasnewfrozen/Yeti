@@ -11,11 +11,11 @@ namespace Yeti.Graphics;
 internal readonly record struct Ktx2Level(int Width, int Height, long Offset, int Length);
 
 /// <summary>
-/// A parsed KTX 2.0 header and level index (M21 CT2), as <c>yeti-import</c> writes them (the product spec in
+/// A parsed KTX 2.0 header and level index, as <c>yeti-import</c> writes them (the product spec in
 /// docs/design/shipping-essentials.md 3.3): 2D, one layer and face, no supercompression, BC1/BC4/BC5/BC7 or RGBA8.
 /// </summary>
 /// <remarks>
-/// Parsing is bounded like the M20 importer hardening: the identifier, every field and every offset and length is
+/// Parsing is bounded, because files may be damaged or hostile: the identifier, every field and every offset and length is
 /// checked against the file's length before anything is read, sizes are capped at <see cref="MaxSize"/>, the level
 /// count at a full chain, and each level's byte length must be exactly its blocks. A file that breaks any rule throws
 /// <see cref="InvalidDataException"/>; nothing is allocated from a size the file claims until it has been checked.
@@ -48,7 +48,7 @@ internal sealed class Ktx2Header
     /// <summary>The device format (UNORM; an <c>_SRGB</c> vkFormat maps to the same format, with <see cref="Srgb"/>).</summary>
     public TextureFormat Format { get; }
 
-    /// <summary>Whether the file's vkFormat is an sRGB one (the import sidecar's <c>srgb</c> flag; for M22's PBR).</summary>
+    /// <summary>Whether the file's vkFormat is an sRGB one (the import sidecar's <c>srgb</c> flag).</summary>
     public bool Srgb { get; }
 
     /// <summary>Level 0's width.</summary>

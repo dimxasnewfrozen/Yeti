@@ -8,8 +8,10 @@ internal readonly record struct GraphMotion(int Clip, int Tree, bool Mirror)
     public static readonly GraphMotion None = new(-1, -1, false);
 }
 
+/// <summary>A transition condition: a parameter compared with a value.</summary>
 internal readonly record struct PlanCondition(string? Parameter, AnimationConditionOp Op, float Value);
 
+/// <summary>A transition with its states as indices.</summary>
 internal sealed class PlanTransition
 {
     public int From = -1; // -1: any state
@@ -22,6 +24,7 @@ internal sealed class PlanTransition
     public bool ToSelf;
 }
 
+/// <summary>A state with its motion resolved and its outgoing transitions listed.</summary>
 internal sealed class PlanState
 {
     public string Name = "";
@@ -33,6 +36,7 @@ internal sealed class PlanState
     public PlanTransition[] Out = [];
 }
 
+/// <summary>A layer: its states, transitions, weight and bone mask.</summary>
 internal sealed class PlanLayer
 {
     public string Name = "";
@@ -56,8 +60,10 @@ internal sealed class PlanLayer
     }
 }
 
+/// <summary>One motion of a blend tree and where it sits: on the 1D axis or in the 2D plane.</summary>
 internal readonly record struct PlanChild(GraphMotion Motion, float Threshold, Vector2 Position, float Speed);
 
+/// <summary>A blend tree with its children's motions resolved.</summary>
 internal sealed class PlanTree
 {
     public string Name = "";
@@ -87,6 +93,7 @@ internal sealed class GraphPlan
     /// <summary>Whether a state or child plays mirrored (the skeleton then needs its left/right pairs).</summary>
     public bool UsesMirror;
 
+    /// <summary>Resolves a graph's names and clip handles to indices, sanitises its numbers and collects its mistakes in <see cref="Problems"/>; a graph with mistakes still compiles and plays what it can.</summary>
     public static GraphPlan Compile(AnimationGraph graph, AnimationClipsAsset clips)
     {
         var plan = new GraphPlan { Source = graph, Clips = clips };

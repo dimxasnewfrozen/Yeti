@@ -66,6 +66,7 @@ public sealed class AudioSettingsPlugin : IPlugin
             if (audio.TryGetBus(name, out var bus)) audio.SetBusMuted(bus, muted);
     }
 
+    /// <summary>Applies the saved audio settings whenever they change.</summary>
     private sealed class ApplySystem(Settings<AudioSettings> settings, AudioPlayer audio) : GameSystem
     {
         private int _version = -1;

@@ -5,7 +5,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// What a camera's lit pass needs from its temporal effects this frame (M22 S4): the G-buffer-lite targets with the
+/// What a camera's lit pass needs from its temporal effects this frame: the G-buffer-lite targets with the
 /// camera's place in the motion data (last frame's view, and its reflections' mode and rect: <see cref="MotionVectors.AddView"/>),
 /// and last frame's screen-space reflections, or default for none.
 /// </summary>
@@ -15,7 +15,7 @@ internal readonly record struct TemporalFrame(GBufferTargets GBuffer, GpuTexture
     public bool Active => GBuffer.Active;
 }
 
-/// <summary>The maths of temporal anti-aliasing and motion vectors (M22 S4), shared with the tests.</summary>
+/// <summary>The maths of temporal anti-aliasing and motion vectors, shared with the tests.</summary>
 internal static class TemporalMath
 {
     /// <summary>The radical inverse of <paramref name="index"/> in <paramref name="radix"/> (index 1 → 1/radix): the Halton sequence, in 0..1.</summary>
@@ -57,7 +57,7 @@ internal static class TemporalMath
     }
 
     /// <summary>
-    /// The dither phase of a temporal anti-aliasing camera's frame (M24 A6b), 0..2^24-1: the screen-door patterns' thresholds
+    /// The dither phase of a temporal anti-aliasing camera's frame, 0..2^24-1: the screen-door patterns' thresholds
     /// (lit.frag's and impostor.frag's <c>yetiDither</c>) shift by it, modulo 1, so the history averages cut-out edges,
     /// widened blades and level crossfades. Steps of sqrt(2) - 1, whose multiples spread evenly over any run of frames, and
     /// not the golden ratio, which the contact shadows' jitter steps by on the same noise.
@@ -86,7 +86,7 @@ internal static class TemporalMath
     }
 
     /// <summary>
-    /// The motion vector a surface point writes (lit.frag, M22 S4): where it was last frame (<paramref name="previousWorld"/>)
+    /// The motion vector a surface point writes (lit.frag): where it was last frame (<paramref name="previousWorld"/>)
     /// minus where the camera's own motion would put it (<paramref name="world"/> through last frame's view-projection),
     /// in viewport uv. Zero for a static point, whatever the camera does.
     /// </summary>
@@ -103,7 +103,7 @@ internal static class TemporalMath
     }
 
     /// <summary>
-    /// The texture mip bias for a camera resolving with temporal anti-aliasing (M24): <paramref name="bias"/>
+    /// The texture mip bias for a camera resolving with temporal anti-aliasing: <paramref name="bias"/>
     /// (<see cref="TemporalAntiAliasing.MipBias"/>; not finite: its default) plus log2(<paramref name="renderWidth"/> /
     /// <paramref name="outputWidth"/>), so a camera that renders below its output size (temporal upscaling) samples
     /// the mips of the output size; clamped to -4..0 and rounded to
@@ -120,7 +120,7 @@ internal static class TemporalMath
     private const int MipBiasSteps = 8;
 
     /// <summary>
-    /// The render scale a TAA camera uses (M24 temporal upscaling): its own <paramref name="camera"/>
+    /// The render scale a TAA camera uses (temporal upscaling): its own <paramref name="camera"/>
     /// (<see cref="TemporalAntiAliasing.RenderScale"/>) when positive, else the quality's <paramref name="quality"/>
     /// (<see cref="RenderQuality.RenderScale"/>); not finite or not positive: 1. Clamped to
     /// <see cref="TemporalAntiAliasing.MinRenderScale"/>..1.
@@ -145,7 +145,7 @@ internal static class TemporalMath
     }
 
     /// <summary>
-    /// The jitter sequence's length (M24): <paramref name="samples"/> (1..64) times the square of the upscale ratio
+    /// The jitter sequence's length: <paramref name="samples"/> (1..64) times the square of the upscale ratio
     /// (<paramref name="outputWidth"/> / <paramref name="renderWidth"/>) when the camera renders below its output, rounded
     /// up, at most 64: each output pixel then sees about as many samples near its centre as without upscaling.
     /// </summary>
@@ -163,7 +163,7 @@ internal sealed partial class PostProcessor
     /// <summary>The reflections' depth pyramid levels (each its own storage texture; the trace reads all of them).</summary>
     internal const int SsrHiZLevels = 7;
 
-    /// <summary>The temporal kernels, named after their files: the shared Hi-Z builder (M22 S7) and the reflection trace.</summary>
+    /// <summary>The temporal kernels, named after their files: the shared Hi-Z builder and the reflection trace.</summary>
     internal static readonly string[] TemporalKernelFiles = ["foliage_hiz_depth.comp", "foliage_hiz_reduce.comp", "ssr_trace.comp"];
 
     private static readonly string[] HiZNames = ["ssr hi-z 0", "ssr hi-z 1", "ssr hi-z 2", "ssr hi-z 3", "ssr hi-z 4", "ssr hi-z 5", "ssr hi-z 6"];
@@ -172,7 +172,7 @@ internal sealed partial class PostProcessor
     private sealed class TemporalState
     {
         public GpuTexture HistoryA, HistoryB, SsrA, SsrB;
-        public GpuTexture RtRaw; // M23b B2: the ray-traced reflections' trace, before the denoiser
+        public GpuTexture RtRaw; // the ray-traced reflections' trace, before the denoiser
         public readonly GpuTexture[] HiZ = new GpuTexture[SsrHiZLevels];
         public int SsrWidth, SsrHeight, HiZWidth, HiZHeight, SsrScale;
         public bool Flip, HistoryValid, SsrValid, HasPrevious;
@@ -213,7 +213,7 @@ internal sealed partial class PostProcessor
     private readonly TextureBinding[] _ssrTextures = new TextureBinding[3];
 
     /// <summary>
-    /// <c>YETI_DEBUG_RENDER_SCALE</c> (M24): a render scale (e.g. 0.67) that replaces <see cref="RenderQuality.RenderScale"/>
+    /// <c>YETI_DEBUG_RENDER_SCALE</c>: a render scale (e.g. 0.67) that replaces <see cref="RenderQuality.RenderScale"/>
     /// for every TAA camera that leaves its own <see cref="TemporalAntiAliasing.RenderScale"/> at 0, to measure temporal
     /// upscaling in any game without changing it.
     /// </summary>
@@ -226,7 +226,7 @@ internal sealed partial class PostProcessor
     /// <summary>The quality's render scale (<see cref="RenderQuality.RenderScale"/>), or <c>YETI_DEBUG_RENDER_SCALE</c>'s.</summary>
     private float QualityRenderScale => DebugRenderScale ?? Quality?.RenderScale ?? 1f;
 
-    /// <summary>The motion vectors' entity history and the cameras' history resets (M22 S4); null: no resets.</summary>
+    /// <summary>The motion vectors' entity history and the cameras' history resets; null: no resets.</summary>
     internal MotionVectors? Motion { get; set; }
 
     /// <summary>Temporal passes recorded in the last frame (tests): TAA resolve and sharpen, Hi-Z levels, traces.</summary>
@@ -236,7 +236,7 @@ internal sealed partial class PostProcessor
     {
         _log = log;
         _temporalLoaded = true;
-        if (!device.Caps.Compute || !device.Caps.StorageBuffers) return; // D-076 D1: SDL3 only
+        if (!device.Caps.Compute || !device.Caps.StorageBuffers) return; // GL 3.3 has neither
         var vert = LitShader.ReadResource("post.vert");
         _taaResolve = Compile(vert, "taa_resolve.frag", out var resolveOk, log);
         _taaSharpen = Compile(vert, "taa_sharpen.frag", out var sharpenOk, log);
@@ -258,7 +258,7 @@ internal sealed partial class PostProcessor
             kernels[i] = new GpuKernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
         (_hizDepthKernel, _hizReduceKernel, _ssrKernel) = (kernels[0], kernels[1], kernels[2]);
-        // M23 A6d: on the native device's full tier the trace dispatches through its v2 twin (KernelTwin); since M23b B5a the
+        // On the native device's full tier the trace dispatches through its v2 twin (KernelTwin); the
         // Hi-Z kernels (shared with GPU foliage and meshlet occlusion) do too.
         for (var i = 0; i < kernels.Length; i++) kernels[i].V2 = KernelTwin.Create(device, TemporalKernelFiles[i], kernels[i].Reflection, log);
     }
@@ -298,10 +298,10 @@ internal sealed partial class PostProcessor
         }
     }
 
-    /// <summary>Whether TAA and SSR can run on this device at all (compute and storage: SDL3; D-076 D1).</summary>
+    /// <summary>Whether TAA and SSR can run on this device at all (compute and storage: not GL 3.3).</summary>
     private static bool TemporalSupported => GpuInterop.HasDevice && GpuInterop.Device.Caps is { Compute: true, StorageBuffers: true };
 
-    /// <summary>Whether a camera's settings ask for TAA and it runs (the shaders compiled, the tier allows it, SDL3).</summary>
+    /// <summary>Whether a camera's settings ask for TAA and it runs (the shaders compiled, the tier allows it).</summary>
     private bool TaaActive(in PostProcess p)
     {
         if (!p.TemporalAntiAliasing.Enabled || !(Quality?.Taa ?? true)) return false;
@@ -310,7 +310,7 @@ internal sealed partial class PostProcessor
         return false;
     }
 
-    /// <summary>Whether a camera's settings ask for SSR and it runs (the kernels compiled, the tier allows it, SDL3).</summary>
+    /// <summary>Whether a camera's settings ask for SSR and it runs (the kernels compiled, the tier allows it).</summary>
     private bool SsrActive(in PostProcess p)
     {
         if (!p.ScreenSpaceReflections.Enabled || !(Quality?.Ssr ?? true)) return false;
@@ -319,12 +319,12 @@ internal sealed partial class PostProcessor
         return false;
     }
 
-    /// <summary>On a device without them (GL), the first camera that asks for TAA or SSR logs one warning (D-076 D1).</summary>
+    /// <summary>On a device without them (GL), the first camera that asks for TAA or SSR logs one warning.</summary>
     private void WarnUnsupported()
     {
         if (_warnedUnsupported || !_temporalLoaded || TemporalSupported) return;
         _warnedUnsupported = true;
-        _log?.LogWarning("Temporal anti-aliasing and screen-space reflections need the SDL3 backend (compute); on {Device} cameras keep their usual anti-aliasing and reflections.",
+        _log?.LogWarning("Temporal anti-aliasing and screen-space reflections need compute shaders (the native Vulkan and SDL3 backends have them); on {Device} cameras keep their usual anti-aliasing and reflections.",
             GpuInterop.HasDevice ? GpuInterop.Device.Name : "this device");
     }
 
@@ -365,7 +365,7 @@ internal sealed partial class PostProcessor
         var intensity = float.IsFinite(p.ScreenSpaceReflections.Intensity) ? Math.Max(0f, p.ScreenSpaceReflections.Intensity) : 1f;
         state.MotionView = motion.AddView(previous, state.Reflections ? new Vector2(1f, intensity) : Vector2.Zero, state.SsrRect);
         state.Prepared = _frame;
-        // M24: textures sample finer mips while TAA's jitter averages them (the AnisotropySystem applies it next frame),
+        // Textures sample finer mips while TAA's jitter averages them (the AnisotropySystem applies it next frame),
         // plus log2 of the render scale when the camera upscales, so they sample the output size's mips.
         if (taa)
         {
@@ -387,7 +387,7 @@ internal sealed partial class PostProcessor
         var key = view.Entity.IsAlive ? view.Entity.Id : -1;
         if (!_temporal.TryGetValue(key, out var state) || state.Prepared != _frame || Motion is not { } motion) return;
         var b = _current!;
-        var o = _output ?? b; // M24: the output-size buffers when the camera upscales
+        var o = _output ?? b; // the output-size buffers when the camera upscales
         if (!EnsureGBuffer(b, taaOut: ReferenceEquals(o, b))) return;
         var taa = state.Taa;
         if (taa && state.TaaFrame != _frame - 1) state.HistoryValid = false; // TAA was off last frame: the history is stale
@@ -401,7 +401,7 @@ internal sealed partial class PostProcessor
         ref readonly var t = ref p.TemporalAntiAliasing;
         var s = _sceneSurface.Scale;
         int width = Math.Max(1, RenderSurface.WholePixels(view.ViewportWidth * s)), height = Math.Max(1, RenderSurface.WholePixels(view.ViewportHeight * _sceneSurface.ScaleY));
-        // M24: the sequence grows with the upscale ratio, so each output pixel still gets samples near its centre.
+        // The sequence grows with the upscale ratio, so each output pixel still gets samples near its centre.
         var samples = TemporalMath.JitterSamples(t.JitterSamples, b.Width, o.Width);
         var jitter = taa ? TemporalMath.Jitter(state.Frame, samples, t.JitterScale) : Vector2.Zero;
         if (jitter != Vector2.Zero) view.Projection = TemporalMath.Jittered(view.Projection, jitter, width, height);
@@ -410,7 +410,7 @@ internal sealed partial class PostProcessor
         // Before RunTemporal moves "last frame" on: where this frame's pixels were (the occlusion history reads them).
         state.Reprojection = TemporalMath.Reprojection(state.JitteredViewProjection, state.Reset ? state.ViewProjection : state.PreviousViewProjection);
         state.ToPreviousView = TemporalMath.Reprojection(state.JitteredViewProjection, state.Reset ? view.View : state.PreviousView);
-        var phase = taa ? TemporalMath.DitherPhase(state.Frame) : 0; // M24 A6b
+        var phase = taa ? TemporalMath.DitherPhase(state.Frame) : 0;
         state.Frame++;
         _temporalNow = state;
         temporal = new TemporalFrame(new GBufferTargets(b.Velocity, b.Surface, state.MotionView, motion.Texture, phase, taa),
@@ -439,9 +439,9 @@ internal sealed partial class PostProcessor
 
     /// <summary>
     /// TAA: the resolve into the next history, then the sharpening into the anti-aliased scene the rest of the stack reads.
-    /// M24 temporal upscaling: when <paramref name="o"/> is not <paramref name="b"/>, the resolve reads the render-size
+    /// Temporal upscaling: when <paramref name="o"/> is not <paramref name="b"/>, the resolve reads the render-size
     /// scene and writes the output-size history (taa_resolve.frag's reconstruction), and the sharpening writes
-    /// <paramref name="o"/>'s scene colour. M24 A6b: <paramref name="ao"/>, the frame's occlusion (or none), darkens the scene
+    /// <paramref name="o"/>'s scene colour. <paramref name="ao"/>, the frame's occlusion (or none), darkens the scene
     /// as the resolve reads it, so the history anti-aliases it with the surfaces.
     /// </summary>
     private void RunTaa(ICommandList cmd, in TemporalAntiAliasing t, Buffers b, Buffers o, TemporalState state, Rect src, Vector4 viewRect, Rect srcOut,
@@ -464,7 +464,7 @@ internal sealed partial class PostProcessor
         w.Set(r.Find("decode"), linear ? 1 : 0);
         w.Set(r.Find("historyValid"), state.HistoryValid ? 1 : 0);
         w.Set(r.Find("aoEnabled"), ao.IsNull ? 0 : 1);
-        // M24: the output's viewport and texel for the history, and the upscale ratio (0: the plain TAA path).
+        // The output's viewport and texel for the history, and the upscale ratio (0: the plain TAA path).
         w.Set(r.Find("outRect"), viewRectOut);
         w.Set(r.Find("outTexel"), outTexel);
         w.Set(r.Find("upscale"), upscale ? srcOut.Width / MathF.Max(src.Width, 1f) : 0f);
@@ -575,7 +575,7 @@ internal sealed partial class PostProcessor
     private void RunSsr(ICommandList cmd, in ScreenSpaceReflections r, Buffers b, TemporalState state, in CameraView view, Rect src,
         in Matrix4x4 projection, in Matrix4x4 inverse, bool linear)
     {
-        var traced = RayTraced is { Reflections: true }; // M23b B2: ray-traced reflections in place of the screen-space trace
+        var traced = RayTraced is { Reflections: true }; // ray-traced reflections in place of the screen-space trace
         var full = traced
             ? RayTracedEffectPolicy.FullResolution(RayTraced!.Settings.Reflections.Resolution, Quality?.RayTracingFullResolution ?? false)
             : r.Resolution == SsrResolution.Full || (r.Resolution == SsrResolution.Auto && (Quality?.SsrFullResolution ?? false));
@@ -587,7 +587,7 @@ internal sealed partial class PostProcessor
         // The pyramid: level 0 the nearest linear depth of each pixel, then 2x2 reductions.
         var depthKernel = _hizDepthKernel!;
         var reduce = _hizReduceKernel!;
-        var hiz2 = depthKernel.V2 != null && reduce.V2 != null && cmd is ICommandListV2 { DrawsV2: true } hizList ? hizList : null; // M23b B5a
+        var hiz2 = depthKernel.V2 != null && reduce.V2 != null && cmd is ICommandListV2 { DrawsV2: true } hizList ? hizList : null;
         ReadOnlySpan<StorageBinding> level0 = [StorageBinding.Of(0, state.HiZ[0])];
         cmd.BeginComputePass(level0, HiZNames[0]);
         TemporalPasses++;
@@ -646,7 +646,7 @@ internal sealed partial class PostProcessor
         ReadOnlySpan<StorageBinding> traceWrites = [StorageBinding.Of(0, next)];
         cmd.BeginComputePass(traceWrites, "ssr trace");
         TemporalPasses++;
-        var v2 = kernel.V2 != null && cmd is ICommandListV2 { DrawsV2: true } list ? list : null; // M23 A6d
+        var v2 = kernel.V2 != null && cmd is ICommandListV2 { DrawsV2: true } list ? list : null;
         if (v2 == null) cmd.BindComputePipeline(kernel.Pipeline);
         var n = 0;
         n = Bind(n, kernel.Reflection.FindTexture("sceneDepth"), b.SceneDepth, _pointClamp);
@@ -687,7 +687,7 @@ internal sealed partial class PostProcessor
     }
 
     /// <summary>
-    /// M23b B2: the camera's ray-traced reflections into its next reflection texture (trace, then the denoiser with last
+    /// The camera's ray-traced reflections into its next reflection texture (trace, then the denoiser with last
     /// frame's as the history); false when they can't run, and the screen-space trace runs instead.
     /// </summary>
     private bool TraceRayReflections(ICommandList cmd, Buffers b, TemporalState state, in CameraView view, int x, int y, int w, int h, int scale)
@@ -704,7 +704,7 @@ internal sealed partial class PostProcessor
         return true;
     }
 
-    /// <summary>The ray-traced reflections' trace texture at the reflections' size (M23b B2).</summary>
+    /// <summary>The ray-traced reflections' trace texture at the reflections' size.</summary>
     private static bool EnsureRtRaw(TemporalState state)
     {
         if (!state.RtRaw.IsNull)

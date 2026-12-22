@@ -9,9 +9,9 @@ public enum VolumetricFogMode
     Off,
 
     /// <summary>
-    /// Where the device can (compute and 3D storage textures: the SDL3 backend on Vulkan and on most Metal GPUs) and the
-    /// quality tier allows it (<see cref="RenderQuality.VolumetricFog"/>: High and Ultra). Elsewhere, quietly the distance
-    /// fog.
+    /// Where the device can (compute and 3D storage textures: native Vulkan, and SDL3 on Vulkan and on most Metal GPUs)
+    /// and the quality tier allows it (<see cref="RenderQuality.VolumetricFog"/>: High and Ultra). Elsewhere, quietly
+    /// the distance fog.
     /// </summary>
     Auto,
 
@@ -46,14 +46,14 @@ public enum VolumetricFogResolution
 /// scattered and absorbed between them and the camera.
 /// </summary>
 /// <remarks>
-/// <para><b>Where.</b> SDL3 only (D-076 D1: compute and 3D storage textures; <see cref="VolumetricFogMode"/>). Elsewhere,
+/// <para><b>Where.</b> Native Vulkan and SDL3 (compute and 3D storage textures; <see cref="VolumetricFogMode"/>). Elsewhere,
 /// and while it is off, surfaces keep the distance fog of <see cref="Lighting.Fog"/>; while it is on, it replaces the
 /// distance fog. CPU particles, trails and the 2D world keep the distance fog. Probe and impostor bakes see no fog.</para>
 /// <para><b>Physics, roughly.</b> Fog density (extinction, per meter) at height <c>y</c> is
 /// <see cref="Density"/> · exp(-<see cref="HeightFalloff"/> · max(y - <see cref="BaseHeight"/>, 0)), times noise; a
 /// <see cref="FogVolume"/> adds its own. A froxel scatters <see cref="Albedo"/> of what it removes, with a
 /// Henyey-Greenstein phase of <see cref="Anisotropy"/>: forward scattering makes the fog glow towards the sun. Lights scatter
-/// in linear light and the result is applied to each surface's colour in linear light (D-076 S3).</para>
+/// in linear light and the result is applied to each surface's colour in linear light.</para>
 /// <para><b>Temporal.</b> On a camera with temporal anti-aliasing (<see cref="PostProcess.TemporalAntiAliasing"/>), each
 /// frame samples a jittered point in every froxel and blends it with last frame's volume, reprojected
 /// (<see cref="TemporalBlend"/>), which smooths noise, shadow edges and banding. Without TAA every frame stands alone.</para>
@@ -226,7 +226,7 @@ public enum FogVolumeShape
 /// <see cref="Albedo"/>, and can glow by itself (<see cref="Emission"/>: a smouldering mist, a magic cloud).
 /// </summary>
 /// <remarks>
-/// Only drawn while volumetric fog runs (SDL3); the distance fog ignores it. At most <see cref="VolumetricFog.MaxVolumes"/>
+/// Only drawn while volumetric fog runs; the distance fog ignores it. At most <see cref="VolumetricFog.MaxVolumes"/>
 /// per frame, the nearest to the first 3D camera; every froxel tests every volume, so keep them few. Create it with
 /// <c>new FogVolume()</c> for the defaults; <c>default</c> is disabled.
 /// </remarks>

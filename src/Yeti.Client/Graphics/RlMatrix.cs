@@ -1,5 +1,5 @@
 // Matrix math ported line for line from raylib 6.0 (rlgl.h and raymath.h), so that the 2D batch produces the same
-// floats as raylib's immediate mode (D-073, M19 S6). Altered from the original: translated to C#.
+// floats as raylib's immediate mode. Altered from the original: translated to C#.
 //
 // Copyright (c) 2014-2026 Ramon Santamaria (@raysan5). zlib/libpng license:
 //   This software is provided "as-is", without any express or implied warranty. In no event will the authors be held

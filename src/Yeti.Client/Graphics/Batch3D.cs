@@ -1,6 +1,6 @@
 // The shape functions are ported line for line from raylib 6.0's rmodels.c (DrawLine3D, DrawCube, DrawCubeWires,
 // DrawSphereEx, DrawSphereWires, DrawGrid) and rlgl.h (rlColor3f), so that Yeti's 3D immediate drawing produces the same
-// vertices as raylib's (D-073, M19 S7d). Altered from the original: translated to C#, drawing into Yeti's batch.
+// vertices as raylib's. Altered from the original: translated to C#, drawing into Yeti's batch.
 //
 // Copyright (c) 2013-2026 Ramon Santamaria (@raysan5). zlib/libpng license:
 //   This software is provided "as-is", without any express or implied warranty. In no event will the authors be held
@@ -38,7 +38,7 @@ internal readonly record struct Batch3DTarget(RenderPassDesc Pass, RectI Viewpor
 }
 
 /// <summary>
-/// Yeti's 3D batcher on the GPU device (docs/design/backend-abstraction.md 2.6, D-073, M19 S7d): billboards, ribbons and
+/// Yeti's 3D batcher on the GPU device (docs/design/backend-abstraction.md 2.6): billboards, ribbons and
 /// raylib's 3D debug shapes, batched like raylib's immediate mode. It is <see cref="Batch2D"/>'s rlgl batch with 3D
 /// positions, so vertices, draw calls, flush points and uniforms are raylib's, drawn inside a 3D camera's render pass
 /// with the camera's view, depth-tested, and with a depth write, culling and blend chosen per section.

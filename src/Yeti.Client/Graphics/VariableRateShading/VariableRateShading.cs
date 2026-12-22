@@ -32,7 +32,7 @@ public enum ShadingRateLevel
 }
 
 /// <summary>
-/// Variable-rate shading (M23b B4, D-077; docs/design/native-vulkan.md, step B4), a resource the client plugin adds
+/// Variable-rate shading (docs/design/native-vulkan.md), a resource the client plugin adds
 /// (insert your own before <c>ClientPlugin</c> to change the defaults). Where it runs, each 3D camera's scene pass shades
 /// some regions at a coarser rate than one fragment per pixel: a compute pass before the camera builds a shading-rate image
 /// (one texel per 16×16 pixels on the RTX 4060; the device decides) from last frame's picture, and the rasterizer reads it.

@@ -73,7 +73,7 @@ internal sealed class FontAsset
     public FontData? Data;
     public GpuTexture Texture;
 
-    /// <summary>The glyphs as text is laid out and drawn with (M19 S6), once the atlas is on the device.</summary>
+    /// <summary>The glyphs as text is laid out and drawn with, once the atlas is on the device.</summary>
     public FontGlyphs? Glyphs;
 }
 
@@ -99,7 +99,7 @@ internal sealed class FontLoader(Window window, IAssetImporters importers) : IAs
         var bytes = context.ReadAllBytes(full);
         var codepoints = FontKey.Codepoints(key.Glyphs);
         // The importer's atlas is RGBA8 (255, 255, 255, coverage): the texels raylib's grey+alpha atlas sampled through
-        // its swizzle (the device has none, SDL3).
+        // its swizzle (the device contract has none).
         var data = importers.RasterizeFont(bytes, key.Size, codepoints, Padding)
             ?? throw new InvalidDataException($"Could not load font '{full}'.");
         return new FontAsset { BaseSize = key.Size, Filter = key.Filter, Data = data };

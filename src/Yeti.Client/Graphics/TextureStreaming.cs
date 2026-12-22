@@ -83,6 +83,7 @@ public sealed partial class TextureStreaming
         public int DropTo; // the top to demote to when a fade out ends, or -1
     }
 
+    /// <summary>What a worker read: the mip levels, or why it couldn't.</summary>
     private sealed record Result(int Index, int Version, int Top, TextureLevels? Levels, Exception? Error);
 
     internal TextureStreaming(AssetServer assets, ILogger log)

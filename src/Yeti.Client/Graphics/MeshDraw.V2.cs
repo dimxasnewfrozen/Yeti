@@ -6,17 +6,17 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// M23 A6c (D-077 A6 answer 2): mesh draws on v2 programs on the full tier. A program with a v2 twin
-/// (<see cref="GpuProgram.V2"/>: the built-in lit and shadow shaders) drawn through a command list that can draw v2
-/// programs (<see cref="ICommandListV2"/>: the frame recorder on the native device) writes one draw record in a per-frame
-/// arena carved from the frame ring (<see cref="RecordArena"/>) and binds it as the draw's uniform record (M23b B0a: set 2
-/// at a dynamic offset, read by the vertex and fragment stages through the uniform path; the meshlet stages follow its
-/// address in push words 0–1); lit programs read the view's lighting from set 1's uniform block, the view constants, set
-/// once per pass and view (design D4: set 1 holds the frame and view constants). Textures (combined heap slots, each with
-/// its sampler), the light clusters and the fog are heap indices in the draw record, so there are no per-draw texture
-/// bindings, uniform pushes or descriptor writes; the camera's resources other passes write are declared once per section
-/// (<see cref="ICommandListV2.UseHeap"/>).
-/// Everything else (the portable tier, custom user shaders, terrain, foliage) keeps the v1 path.
+/// Mesh draws on v2 programs on the full tier. A program with a v2 twin (<see cref="GpuProgram.V2"/>: the built-in lit
+/// and shadow shaders) drawn through a command list that can draw v2 programs (<see cref="ICommandListV2"/>: the frame
+/// recorder on the native device) writes one draw record in a per-frame arena carved from the frame ring
+/// (<see cref="RecordArena"/>) and binds it as the draw's uniform record (set 2 at a dynamic offset, read by the vertex
+/// and fragment stages through the uniform path; the meshlet stages follow its address in push words 0–1); lit programs
+/// read the view's lighting from set 1's uniform block, the view constants, set once per pass and view (design D4: set
+/// 1 holds the frame and view constants). Textures (combined heap slots, each with its sampler), the light clusters and
+/// the fog are heap indices in the draw record, so there are no per-draw texture bindings, uniform pushes or descriptor
+/// writes; the camera's resources other passes write are declared once per section
+/// (<see cref="ICommandListV2.UseHeap"/>). Everything else (the portable tier, custom user shaders, terrain, foliage)
+/// keeps the v1 path.
 /// </summary>
 internal sealed partial class MeshDraw
 {
@@ -30,7 +30,7 @@ internal sealed partial class MeshDraw
     private readonly HeapUse[] _heapUses = new HeapUse[20];
     private int _heapUseCount;
     private readonly byte[] _record = new byte[LitInterface2.DrawLayout.Size]; // built here, copied into the ring at once
-    private byte[] _familyData = []; // the record of a family that extends the mesh record (M23b B5a: foliage)
+    private byte[] _familyData = []; // the record of a family that extends the mesh record (foliage)
     private V2Twin? _passView; // the twin whose view constants the open pass has, and their version
     private int _passViewVersion;
 
@@ -48,15 +48,15 @@ internal sealed partial class MeshDraw
     private Vector4 _wind, _windGust, _windWave;
 
     /// <summary>
-    /// The response of the draws that follow (M24 A3, <see cref="WindMath.Pack"/>; zero, the default, for none): set by a
+    /// The response of the draws that follow (<see cref="WindMath.Pack"/>; zero, the default, for none): set by a
     /// kind around the draws of a surface that moves in the wind, and back to zero after them. v2 draws only.
     /// </summary>
     public Vector4 WindResponse { get; set; }
 
-    /// <summary>The trunk height a response without one and without known bounds gets (M24 A3, <see cref="Wind.DefaultHeight"/>).</summary>
+    /// <summary>The trunk height a response without one and without known bounds gets (<see cref="Wind.DefaultHeight"/>).</summary>
     public float WindDefaultHeight { get; set; } = 8f;
 
-    /// <summary>Sets the frame's world wind (M24 A3, <see cref="WindMath.Frame"/>), which every v2 draw record carries.</summary>
+    /// <summary>Sets the frame's world wind (<see cref="WindMath.Frame"/>), which every v2 draw record carries.</summary>
     public void SetWindFrame(Vector4 wind, Vector4 gust, Vector4 wave)
     {
         _wind = wind;
@@ -85,7 +85,7 @@ internal sealed partial class MeshDraw
     /// <summary>Mesh draws made with v2 programs (tests and stats).</summary>
     public int V2Draws { get; private set; }
 
-    /// <summary>The open camera's command list (M23 A6d: for transient vertex data of a custom v2 draw), or null outside a camera.</summary>
+    /// <summary>The open camera's command list (for transient vertex data of a custom v2 draw), or null outside a camera.</summary>
     public ICommandList? CameraCommands => _inCamera ? _cmd : null;
 
     /// <summary>Whether the open camera's list draws v2 programs (the native full tier): programs with a v2 twin take the v2 path there.</summary>
@@ -104,7 +104,7 @@ internal sealed partial class MeshDraw
 
     /// <summary>
     /// Declares <paramref name="uses"/>, heap resources the next v2 draws' own textures name that earlier passes of the frame
-    /// wrote (M23b B5b: the decals' depth copy), in the open camera's section (opening one), so the graph orders the section
+    /// wrote (the decals' depth copy), in the open camera's section (opening one), so the graph orders the section
     /// after their writers. Nothing where the camera doesn't draw v2 programs.
     /// </summary>
     public void UseHeapV2(ReadOnlySpan<HeapUse> uses)
@@ -139,7 +139,7 @@ internal sealed partial class MeshDraw
     private GpuPipeline Pipeline2(V2Twin twin, in PipelineDesc v1) =>
         _v2!.Device2.GetPipeline2(v1 with
         {
-            Shader = ShaderFor(twin, meshlet: false), // M23b B2: the ray-traced shadows variant while the camera traces
+            Shader = ShaderFor(twin, meshlet: false), // the ray-traced shadows variant while the camera traces
             FrontCcw = !v1.FrontCcw,
             Depth = v1.Depth with { Compare = GpuConventions2.Full.DepthCompare(v1.Depth.Compare) },
         });
@@ -168,8 +168,8 @@ internal sealed partial class MeshDraw
                 CameraTexture(device, TextureUnits.MotionData, _motionData);
             }
             CameraTexture(device, TextureUnits.Ssr, _ssr);
-            DeclareRayTraced(); // M23b B2
-            DeclareContactShadows(); // M24 A4
+            DeclareRayTraced();
+            DeclareContactShadows();
         }
         Array.Clear(_cameraBuffers);
         _cameraFog = 0;
@@ -227,13 +227,13 @@ internal sealed partial class MeshDraw
             list.UseHeap(_heapUses.AsSpan(0, _heapUseCount));
             _v2Declared = true;
         }
-        // M23b B5a: a family that extends the mesh record (foliage's wind) writes a longer record into its own arena.
+        // A family that extends the mesh record (foliage's wind) writes a longer record into its own arena.
         var family = twin.DrawInterface;
         var mesh0 = ReferenceEquals(family, LitInterface2.Mesh);
         if (!mesh0 && _familyData.Length != family.Layout.Size) _familyData = new byte[family.Layout.Size];
         var data = mesh0 ? _record.AsSpan() : _familyData.AsSpan();
         FillRecord(twin, program, device, data, transform, albedo, textures, skinned, instanced);
-        // M24 A1: a cut-out surface drawn into the multisampled window turns its sharpened alpha into coverage, opaque
+        // A cut-out surface drawn into the multisampled window turns its sharpened alpha into coverage, opaque
         // (no blending: the alpha is the coverage); FillRecord left those draws on the alpha test.
         if (CoverageMode == CoverageAlphaToCoverage && !_depthOnly && MemoryMarshal.Read<float>(data[OffCutoff..]) > 0f)
         {
@@ -248,7 +248,7 @@ internal sealed partial class MeshDraw
         var draw = (mesh0 ? _drawArena : ArenaFor(family)).Write(cmd, device, _device!.Frame, data);
 
         if (twin.Kind == V2ProgramKind.Lit) ViewConstants(twin, program, list);
-        list.SetDrawRecord(draw.Slice); // M23b B0a: the vertex and fragment stages read it as a uniform; no push constants
+        list.SetDrawRecord(draw.Slice); // the vertex and fragment stages read it as a uniform; no push constants
         V2Draws++;
         return cmd;
     }
@@ -288,9 +288,9 @@ internal sealed partial class MeshDraw
             : new Int4(_motionView, _motion && !instanced ? _previousSlot : -1, _motion && skinned && !instanced && !_previousBones.IsNull ? _previousBoneOffset : -1, 0);
         MemoryMarshal.Write(data[OffMotion..], in motion);
         MemoryMarshal.Write(data[OffFog..], _cameraFog);
-        // M24 A1: the dither needs no pipeline state; alpha-to-coverage does (BeginV2Draw sets it with the pipeline).
+        // The dither needs no pipeline state; alpha-to-coverage does (BeginV2Draw sets it with the pipeline).
         MemoryMarshal.Write(data[OffCoverage..], _depthOnly || CoverageMode != CoverageDither ? CoverageAlphaTest : CoverageDither);
-        // M24 A3: the world wind and this draw's response (zero: the vertex stage skips the wind).
+        // The world wind and this draw's response (zero: the vertex stage skips the wind).
         var response = WindResponse;
         if (response != Vector4.Zero)
         {
@@ -312,7 +312,7 @@ internal sealed partial class MeshDraw
         _cameraBuffers.CopyTo(MemoryMarshal.Cast<byte, int>(data.Slice(OffBuffers, LitInterface2.Buffers * 4)));
     }
 
-    // ---------------------------------------------------------------- custom geometry (M23 A6d: terrain chunks)
+    // ---------------------------------------------------------------- custom geometry (terrain chunks)
 
     private V2Twin? _customTwin;
     private GpuProgram? _customProgram;
@@ -333,7 +333,7 @@ internal sealed partial class MeshDraw
     }
 
     /// <summary>
-    /// The v2 counterpart of <see cref="BindCustom"/> (M23 A6d): when <paramref name="program"/> has a v2 twin and the open
+    /// The v2 counterpart of <see cref="BindCustom"/>: when <paramref name="program"/> has a v2 twin and the open
     /// camera's list draws v2 programs, binds the twin's pipeline for <paramref name="pipeline"/> (see <see cref="Pipeline2"/>),
     /// <paramref name="streams"/> from slot 0 and the indices, declares the camera's heap resources, and returns true; the
     /// caller then writes a record (<see cref="CustomRecordV2"/>) and draws (<see cref="DrawCustomV2(int, int, uint, uint)"/>). False: nothing is
@@ -400,7 +400,7 @@ internal sealed partial class MeshDraw
     }
 
     /// <summary>
-    /// Binds a v2 program that has no v1 <see cref="GpuProgram"/> (M23b B5a: the GPU particles' draw) for
+    /// Binds a v2 program that has no v1 <see cref="GpuProgram"/> (the GPU particles' draw) for
     /// <paramref name="pipeline"/> (its shader replaced, the full tier's depth compare and winding as <see cref="Pipeline2"/>
     /// gives them), no vertex streams and <paramref name="indices"/>, and declares the camera's heap resources. False where
     /// the open camera doesn't draw v2 programs (nothing is bound). The caller then writes a record
@@ -463,7 +463,7 @@ internal sealed partial class MeshDraw
     }
 
     /// <summary>
-    /// <see cref="DrawInstancedIndirect"/> with the program's v2 twin (M23b B5a, GPU foliage): one draw record, the instances
+    /// <see cref="DrawInstancedIndirect"/> with the program's v2 twin (GPU foliage): one draw record, the instances
     /// in their stream, the count (and on the native full tier the first instance) from the arguments.
     /// </summary>
     private int DrawInstancedIndirectV2(V2Twin twin, MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
@@ -486,11 +486,11 @@ internal sealed partial class MeshDraw
     {
         if (!skinned)
         {
-            // M23 A7: instances of a static mesh with meshlets: one task workgroup row per instance, the instances in storage.
+            // Instances of a static mesh with meshlets: one task workgroup row per instance, the instances in storage.
             var desc = Pipeline(program.Handle, mesh.LayoutFor(true, false), twoSided);
             if (UsesCulled(twin, mesh, desc, albedo, out var culled))
             {
-                // M23b B0: the compute fallback: the instances are read by the cull kernel and as the vertex stream.
+                // The compute fallback: the instances are read by the cull kernel and as the vertex stream.
                 var slice = _cmd!.Transient(instances.Length * InstanceStride, BufferUsage.Vertex | BufferUsage.Storage, out var bytes);
                 MemoryMarshal.AsBytes(instances).CopyTo(bytes);
                 var queued = 0;
@@ -541,7 +541,7 @@ internal sealed partial class MeshDraw
         return calls;
     }
 
-    // ---------------------------------------------------------------- meshlets (M23 A7)
+    // ---------------------------------------------------------------- meshlets
 
     /// <summary>The most instances one meshlet draw takes (the task workgroups' y dimension, at most 65,535 on every GPU).</summary>
     public const int MaxMeshletInstancesPerDraw = 65535;
@@ -554,7 +554,7 @@ internal sealed partial class MeshDraw
     /// <summary>The meshlet flags (yeti_meshlet.glsl).</summary>
     internal const uint MeshletFrustum = 1, MeshletCone = 2, MeshletInstanced = 4, MeshletEarly = 8, MeshletLate = 16, MeshletNoHistory = 32, MeshletStats = 64;
 
-    // M23b B0: two-pass Hi-Z occlusion. The open camera's view state (null: one pass), and its early draws waiting for
+    // Two-pass Hi-Z occlusion. The open camera's view state (null: one pass), and its early draws waiting for
     // their late pass (FinishOcclusion): pipeline, record, twin and program, dispatch size, and their push words.
     private MeshletOcclusion? _occlusion;
     private MeshletOcclusion.View? _occlusionView;
@@ -563,10 +563,11 @@ internal sealed partial class MeshDraw
     private uint[] _latePush = new uint[64 * (MeshletPushBytes / 4)];
     private readonly HeapUse[] _occlusionUses = new HeapUse[2 + MeshletOcclusion.MaxLevels];
 
+    /// <summary>A meshlet draw to test again in the late pass, for the meshlets hidden last frame.</summary>
     private readonly record struct LateMeshlets(GpuPipeline Pipeline, V2Twin Twin, GpuProgram Program, BufferSlice Record, int GroupsX, int Rows);
 
     /// <summary>
-    /// The occlusion key of the next camera (<see cref="BeginCamera"/>; M23b B0): its meshlet draws are culled against a
+    /// The occlusion key of the next camera (<see cref="BeginCamera"/>): its meshlet draws are culled against a
     /// Hi-Z pyramid of its own depth, with a visibility history kept under this key from frame to frame (the renderer
     /// gives each camera entity its id). -1 (the default, and again after each camera): no occlusion culling.
     /// </summary>
@@ -595,7 +596,7 @@ internal sealed partial class MeshDraw
     }
 
     /// <summary>
-    /// Ends the camera's early meshlet passes (M23b B0): when meshlet draws wait for their late pass (or, on the compute
+    /// Ends the camera's early meshlet passes: when meshlet draws wait for their late pass (or, on the compute
     /// fallback, for their cull pass), ends the open section, culls the fallback's queued draws and draws them in a new
     /// section, builds the camera's Hi-Z pyramid from its depth so far, then draws the late passes in a new section. The
     /// renderer calls it after the opaque geometry (and before decals, which read the depth); <see cref="EndCamera"/> calls
@@ -693,11 +694,11 @@ internal sealed partial class MeshDraw
     {
         meshlets = mesh.Meshlets!;
         return twin.Meshlet != null && meshlets != null && meshlets.OpaqueColors && albedo.A == 255 && pipeline.Primitive == Primitive.Triangles
-            && Meshlets is { Enabled: true } && WindResponse == Vector4.Zero; // M24 A3: the meshlet stages have no wind (and its bounds would cull wrongly)
+            && Meshlets is { Enabled: true } && WindResponse == Vector4.Zero; // the meshlet stages have no wind (and its bounds would cull wrongly)
     }
 
     /// <summary>
-    /// One meshlet draw (M23 A7): the draw record as the classic v2 path writes it, the mesh-shader pipeline, and push words
+    /// One meshlet draw: the draw record as the classic v2 path writes it, the mesh-shader pipeline, and push words
     /// 2–7 naming the meshlet buffer, the culling and (with <paramref name="instanceCount"/> above 0) the instances in
     /// <paramref name="instances"/>; then one task workgroup per 32 meshlets per instance.
     /// </summary>
@@ -733,7 +734,7 @@ internal sealed partial class MeshDraw
         var settings = Meshlets!;
         var flags = MeshletFlags(settings, v1, instanced);
         var rows = Math.Max(1, instanceCount);
-        // M23b B0: the camera's occlusion culling, for draws that test and write depth as the opaque geometry does.
+        // The camera's occlusion culling, for draws that test and write depth as the opaque geometry does.
         var view = _occlusionView;
         var occlude = view != null && Occludes(v1) && MeshletOcclusion.Allocate(view, (long)meshlets.Count * rows, out _);
         if (occlude) flags |= MeshletEarly | (view!.History ? 0 : MeshletNoHistory);
@@ -804,8 +805,8 @@ internal sealed partial class MeshDraw
             if (twin.ViewBytes.Length != layout.Size) twin.ViewBytes = new byte[layout.Size];
             else Array.Clear(twin.ViewBytes);
             twin.View!.Copy(program.Block, twin.ViewBytes);
-            if (_rtShadows || _rtGi) WriteRayTraced(layout, twin.ViewBytes, list.Device2); // M23b B2, B3a: no v1 uniform carries them
-            if (_contact) WriteContactShadows(layout, twin.ViewBytes, list.Device2); // M24 A4
+            if (_rtShadows || _rtGi) WriteRayTraced(layout, twin.ViewBytes, list.Device2); // no v1 uniform carries them
+            if (_contact) WriteContactShadows(layout, twin.ViewBytes, list.Device2);
             twin.ViewVersion = program.ViewVersion;
             twin.RtStamp = _rtStamp;
         }

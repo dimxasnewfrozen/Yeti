@@ -4,7 +4,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Two-pass Hi-Z occlusion culling for meshlet draws (M23b B0, D-077; yeti_meshlet.glsl, meshlet.task), per camera view
+/// Two-pass Hi-Z occlusion culling for meshlet draws (yeti_meshlet.glsl, meshlet.task), per camera view
 /// (a key the renderer gives each camera). Each view keeps a visibility buffer, one word per meshlet per instance of each
 /// meshlet draw, in the order the draws come (the same order frame to frame, normally; a changed order only costs
 /// culling, since both passes read the same word), and a Hi-Z pyramid of the view's own depth.
@@ -179,7 +179,7 @@ internal sealed class MeshletOcclusion
         }
         var kernel = _depth!;
         var reduce = _reduce!;
-        var v2 = kernel.V2 != null && reduce.V2 != null && cmd is ICommandListV2 { DrawsV2: true } list ? list : null; // M23b B5a
+        var v2 = kernel.V2 != null && reduce.V2 != null && cmd is ICommandListV2 { DrawsV2: true } list ? list : null;
         ReadOnlySpan<StorageBinding> level0 = [StorageBinding.Of(0, view.HiZ[0])];
         cmd.BeginComputePass(level0, LevelNames[0]);
         var unit = kernel.Reflection.FindTexture("sceneDepth");
@@ -294,7 +294,7 @@ internal sealed class MeshletOcclusion
                 return false;
             }
             programs[i] = new GpuKernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
-            // M23b B5a: on the native device's full tier the pyramid's kernels dispatch through their v2 twins.
+            // On the native device's full tier the pyramid's kernels dispatch through their v2 twins.
             programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null);
         }
         (_depth, _reduce) = (programs[0], programs[1]);

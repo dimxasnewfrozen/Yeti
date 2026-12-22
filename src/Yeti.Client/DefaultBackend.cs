@@ -35,7 +35,7 @@ internal readonly record struct BackendChoice(string Name, string Reason, bool D
 }
 
 /// <summary>
-/// The engine's default client backend, the one factory everything that needs it goes through (M23b B0a, D-077 Q4):
+/// The engine's default client backend, the one factory everything that needs it goes through:
 /// <see cref="ClientPlugin"/> when <c>WindowConfig.Backend</c> is null, the CPU importers loaders use without a plugin
 /// (<c>GpuInterop.Importers</c>), and the backends <see cref="ClientBackends"/> registers.
 /// </summary>

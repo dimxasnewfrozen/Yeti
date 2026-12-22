@@ -1,7 +1,7 @@
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The decisions of texture streaming (M21 CT4, M24 A7; docs/design/texture-streaming.md), with no GPU or files: which
+/// The decisions of texture streaming (docs/design/texture-streaming.md), with no GPU or files: which
 /// streamed texture should hold which mips, given what renderers asked for, a memory budget and an upload budget per
 /// frame. <see cref="TextureStreaming"/> carries the decisions out by re-creating textures. Main thread only;
 /// allocation-free once its arrays have grown.
@@ -73,6 +73,7 @@ internal sealed class StreamingPlanner
         double HoldSeconds = 0, double GraceSeconds = 0, int MaxPromotions = int.MaxValue, bool Whole = false, bool FreeDemotions = false,
         double LingerSeconds = 0);
 
+    /// <summary>A texture under the planner's budget: which mips it has and which it wants.</summary>
     private struct Entry
     {
         public bool Live;

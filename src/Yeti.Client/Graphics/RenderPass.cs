@@ -94,7 +94,7 @@ public sealed unsafe class RenderPass
 
     /// <summary>
     /// True when drawing into an off-screen buffer (a <see cref="RenderTarget"/> or the post-processing buffer), where Y is
-    /// flipped; also on the window where the backend draws it the same way (the native Vulkan backend, M23).
+    /// flipped; also on the window where the backend draws it the same way (the native Vulkan backend).
     /// </summary>
     public bool Offscreen { get; private set; }
 
@@ -116,7 +116,7 @@ public sealed unsafe class RenderPass
     /// <summary>
     /// The projection matrix (OpenGL clip space, row-vector order, before any off-screen Y flip). In the shadow pass, the
     /// light's. It is the one the GPU draws with: for a perspective camera on the native Vulkan backend its far plane is at
-    /// infinity (M23b B5c), so unproject depth with it rather than with <see cref="Camera3D.Far"/>.
+    /// infinity, so unproject depth with it rather than with <see cref="Camera3D.Far"/>.
     /// </summary>
     public Matrix4x4 Projection { get; private set; }
 
@@ -179,11 +179,11 @@ public sealed unsafe class RenderPass
 
     private void Common(in CameraView view, in RenderSurface surface, RenderStage stage)
     {
-        _surface = surface; // 2D calls in a 3D world-space stage draw on it (S6)
+        _surface = surface; // 2D calls in a 3D world-space stage draw on it
         _fullWindow = view.FullWindow;
         Camera = view.Entity;
         Stage = stage;
-        Offscreen = surface.FlipY; // the native backend's window too (A6b): drawn flipped like a target
+        Offscreen = surface.FlipY; // the native backend's window too: drawn flipped like a target
         Viewport = new Rect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
         _shadow = false;
         _active = true;
@@ -222,9 +222,9 @@ public sealed unsafe class RenderPass
         opened = !b.Active;
         if (opened)
         {
-            // M19 S7a: with the 3D camera on the device, 2D in its world-space stages draws inside the camera's section.
+            // With the 3D camera on the device, 2D in its world-space stages draws inside the camera's section.
             RenderPassDesc? cameraPass = null;
-            if (_shadow) _lit?.MeshDraw.EndSection(); // S7b: the atlas pass ends before the batch opens its own
+            if (_shadow) _lit?.MeshDraw.EndSection(); // the atlas pass ends before the batch opens its own
             if (Is3D && !IsScreenSpace && !_shadow && _lit?.MeshDraw is { InCamera: true } meshes)
             {
                 meshes.EnsureSection();
@@ -452,7 +452,7 @@ public sealed unsafe class RenderPass
             var depth = lit.Depth.Resolve(material.Shader);
             var dm = lit.Depth.Material(depth, material.Uniforms);
             if (material.AlphaCutoff > 0) dm = lit.Depth.CutoutMaterial(ref depth, material.AlphaCutoff, texture.Handle, material.Albedo.A);
-            var depthCount = MeshDraw.MaterialBindings(dm, MeshDraw.MaterialMaps, textures); // M19 S7b: the shadow atlas pass
+            var depthCount = MeshDraw.MaterialBindings(dm, MeshDraw.MaterialMaps, textures); // the shadow atlas pass
             lit.MeshDraw.Draw(gpu, depth.Program, transform, MeshDraw.Albedo(dm), textures[..depthCount], material.TwoSided);
             return;
         }
@@ -517,8 +517,8 @@ public sealed unsafe class RenderPass
             canInstance = program.CanInstance;
         }
 
-        // M19 S7a: lit instances go through the device, in one transient slice drawn with firstInstance per chunk (and
-        // S7b: shadow casters, in the atlas pass).
+        // Lit instances go through the device, in one transient slice drawn with firstInstance per chunk (and
+        // Shadow casters, in the atlas pass).
         Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps];
         var count = MeshDraw.MaterialBindings(m, canInstance ? MeshDraw.InstancedMaps : MeshDraw.MaterialMaps, textures);
         DrawInstancedOnDevice(lit, meshGpu, m, gpu, canInstance, textures[..count], material.TwoSided, worlds, tints, albedo, bounds, cull, max);
@@ -579,7 +579,7 @@ public sealed unsafe class RenderPass
     {
         Check3D();
         if (_shadow || _batch3D == null || _lit!.MeshDraw is not { InCamera: true } camera) return;
-        // In the camera's pass, depth-tested like the 3D Draw commands (M19 S11: Batch3D instead of raylib's batch).
+        // In the camera's pass, depth-tested like the 3D Draw commands (Batch3D instead of raylib's batch).
         _batch3D.Begin(Batch3DTarget.ForCamera(camera), DepthState.Default);
         _batch3D.Line(from, to, color);
         _batch3D.End();
@@ -749,8 +749,10 @@ public sealed class RenderPipeline
     private Hook[] _sorted = [];
     private int _count;
 
+    /// <summary>A registered camera pass; <c>Sequence</c> keeps registration order among equal orders.</summary>
     private readonly record struct Hook(RenderStage Stage, int Order, int Sequence, Action<RenderPass> Draw);
 
+    /// <summary>A game's 3D renderable and the kind that wraps it.</summary>
     internal readonly record struct CustomRenderable3D(Renderable3D Renderable, CustomKind3D Kind);
 
     private readonly ILogger _log;

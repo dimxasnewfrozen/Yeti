@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The view a light cluster grid is built for (M22 S5): the camera's matrices (System.Numerics, row vectors), its depth
+/// The view a light cluster grid is built for: the camera's matrices (System.Numerics, row vectors), its depth
 /// range and the grid's size. Built once per camera by <see cref="ClusteredLights"/>; the CPU reference
 /// (<see cref="ClusterMath"/>) and the compute kernel (<c>clusters_build.comp</c>) read the same values.
 /// </summary>
@@ -37,7 +37,7 @@ internal readonly struct ClusterView
 }
 
 /// <summary>
-/// The math of clustered lighting (M22 S5, D-076; docs/design/advanced-visuals.md 3.4), pure and allocation-free: the
+/// The math of clustered lighting (docs/design/advanced-visuals.md 3.4), pure and allocation-free: the
 /// logarithmic depth slices, each cluster's view-space box, the light tests, and a CPU reference of the whole cluster
 /// build that the GPU kernel (<c>clusters_build.comp</c>) mirrors line for line. View space looks down -z; depth is the
 /// distance along the camera's forward axis.

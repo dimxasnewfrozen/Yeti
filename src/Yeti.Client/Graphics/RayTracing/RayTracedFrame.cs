@@ -7,7 +7,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The frame's ray-traced effects (M23b B2, D-077; <see cref="RayTracedShadows"/>, <see cref="RayTracedAmbientOcclusion"/>,
+/// The frame's ray-traced effects (<see cref="RayTracedShadows"/>, <see cref="RayTracedAmbientOcclusion"/>,
 /// <see cref="RayTracedReflections"/>): decides once per frame which run (<see cref="RayTracedEffectPolicy"/>), owns the
 /// blue-noise texture and the compute kernels, and keeps each camera's occlusion history. The renderer asks it for a
 /// camera's shadow constants (<see cref="ShadowView"/>), the post-processor for the occlusion (<see cref="TraceOcclusion"/>)
@@ -80,7 +80,7 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
     /// <summary>Whether ray-traced reflections run this frame (for cameras with screen-space reflections).</summary>
     public bool Reflections { get; private set; }
 
-    /// <summary>Whether ray-traced global illumination runs this frame (M23b B3a: the probe volume updates and lit surfaces sample it).</summary>
+    /// <summary>Whether ray-traced global illumination runs this frame (the probe volume updates and lit surfaces sample it).</summary>
     public bool GlobalIllumination { get; private set; }
 
     /// <summary>
@@ -170,6 +170,7 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
 
     // ------------------------------------------------------------------ ambient occlusion
 
+    /// <summary>The occlusion kernel's parameter block, byte for byte as the shader declares it.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct OcclusionParams
     {
@@ -260,6 +261,7 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
 
     // ------------------------------------------------------------------ reflections
 
+    /// <summary>The reflection kernel's parameter block, byte for byte as the shader declares it.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct ReflectParams
     {
@@ -270,6 +272,7 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
         public Vector4 Frame, ToSun, SunColor, AmbientUp, AmbientDown;
     }
 
+    /// <summary>The reflection resolve's parameter block, byte for byte as the shader declares it.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct ResolveParams
     {

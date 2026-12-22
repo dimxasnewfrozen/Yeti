@@ -13,7 +13,7 @@ internal enum RenderPassTiming
 
 /// <summary>
 /// Times the client's render passes for the <see cref="FrameProfiler"/>: CPU time always (while profiling), and GPU time
-/// through the device's timestamps (<see cref="ICommandList.Timestamp"/>, M19 S9) when it has them
+/// through the device's timestamps (<see cref="ICommandList.Timestamp"/>) when it has them
 /// (<see cref="GpuCaps.TimestampQueries"/>; GL timer queries, none on SDL3). The device reads the results back a few
 /// frames later, without stalling, and the profiler reports each completed frame once. Nothing at all while profiling is
 /// off.

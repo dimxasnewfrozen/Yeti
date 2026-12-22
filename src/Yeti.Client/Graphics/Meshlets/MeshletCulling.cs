@@ -4,7 +4,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The CPU reference of the meshlet task stage's culling (M23 A7; meshlet.task and yeti_meshlet.glsl): the same tests in
+/// The CPU reference of the meshlet task stage's culling (meshlet.task and yeti_meshlet.glsl): the same tests in
 /// the same space, for the tests (which compare the GPU's choices with it) and for the optional CPU statistics
 /// (<see cref="MeshletRendering.CpuStatistics"/>). Matrices are in the engine's raylib order (column vectors; row i of the
 /// matrix is GLSL's <c>vec4(m[0][i], m[1][i], m[2][i], m[3][i])</c> of the matrix a draw record holds). Pure, no allocation.
@@ -70,7 +70,7 @@ internal static class MeshletCulling
     }
 
     /// <summary>
-    /// The two-pass occlusion's decision for one meshlet (M23b B0; meshlet.task): <paramref name="cull"/> is this frame's
+    /// The two-pass occlusion's decision for one meshlet (meshlet.task): <paramref name="cull"/> is this frame's
     /// frustum and cone test, <paramref name="history"/> whether it was drawn last frame (or the view has no history),
     /// <paramref name="occluded"/> the late pass's Hi-Z test. The early pass draws it when it has a history and passes the
     /// tests; the late pass when it is visible and the early pass didn't; it is remembered as visible when it passes all

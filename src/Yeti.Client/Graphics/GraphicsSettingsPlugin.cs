@@ -114,6 +114,7 @@ public sealed class GraphicsSettingsPlugin : IPlugin
             crashes.AddContext("client.backendTrial", () => state.TrialBackend);
     }
 
+    /// <summary>Applies the saved graphics settings when they change.</summary>
     private sealed class ApplySystem(GraphicsApplier applier) : GameSystem
     {
         protected override void OnUpdate() => applier.Update();
@@ -132,7 +133,7 @@ public sealed class GraphicsSettingsPlugin : IPlugin
 }
 
 /// <summary>
-/// The backend guard's marker and its link to crash reporting (CR3, D-075). The marker names the backend being tried,
+/// The backend guard's marker and its link to crash reporting. The marker names the backend being tried,
 /// the process and when it started, and, once crash reporting armed, says so. At the next launch, a marker from a
 /// tracked session counts as a failed launch only if the crash reports say that session ended uncleanly (a stale
 /// session marker, or a report from that process); a marker from an untracked session (crash reporting off, or the
@@ -220,8 +221,8 @@ internal sealed class GraphicsApplier(Settings<GraphicsSettings> settings, Graph
         if (s.VSync != _applied.VSync) w.VSync = s.VSync ?? config?.VSync ?? true;
         if (s.TargetFps != _applied.TargetFps) w.TargetFps = Math.Max(0, s.TargetFps ?? config?.TargetFps ?? 0);
         tiers.AnisotropyOverride = s.Anisotropy; // written over the tier's by Set
-        tiers.RenderScaleOverride = s.RenderScale; // M24: likewise
-        tiers.TextureStreamingOverride = (s.TextureStreaming, s.TextureBudgetMegabytes); // M24 A7
+        tiers.RenderScaleOverride = s.RenderScale; // likewise
+        tiers.TextureStreamingOverride = (s.TextureStreaming, s.TextureBudgetMegabytes);
         tiers.Set(s.Quality); // cheap, and the tier list may have changed
         _applied = s.Clone();
     }

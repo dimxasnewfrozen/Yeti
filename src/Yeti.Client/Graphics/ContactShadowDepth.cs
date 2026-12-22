@@ -5,7 +5,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The contact shadows' depth (M24 A4, <see cref="ContactShadows"/>): after each 3D camera draws, a compute pass copies
+/// The contact shadows' depth (<see cref="ContactShadows"/>): after each 3D camera draws, a compute pass copies
 /// its depth as linear view depth into a per-camera R32F texture (the shared Hi-Z kernel at one texel per block, as the
 /// reflections' level 0), with the view it was drawn with; the next frame's lit draws of that camera march their rays
 /// through it (<see cref="MeshDraw.SetContactShadows"/>). Native full tier only (the kernel's v2 twin).
@@ -18,6 +18,7 @@ internal sealed class ContactShadowDepth
     private const string Kernel = "foliage_hiz_depth.comp";
     private const int EvictFrames = 120;
 
+    /// <summary>A camera's copy of its depth, and the view it was drawn with.</summary>
     internal sealed class CameraState
     {
         public GpuTexture Depth;

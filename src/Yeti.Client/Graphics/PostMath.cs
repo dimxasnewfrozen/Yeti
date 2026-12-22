@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The exposure math of <see cref="AutoExposure"/> (M22 S3), mirrored by the exposure shaders (exposure_*.frag,
+/// The exposure math of <see cref="AutoExposure"/>, mirrored by the exposure shaders (exposure_*.frag,
 /// exposure_*.comp) and checked by the unit tests. EV here is EV100, a reflected-light meter's reading:
 /// <c>EV = log2(L · 100 / 12.5)</c>, so luminance 0.125 is EV 0 and each EV doubles the luminance.
 /// </summary>
@@ -104,7 +104,7 @@ internal static class ToneMapMath
         _ => c,
     };
 
-    /// <summary>Narkowicz's single-curve fit of ACES (the pre-M22 <see cref="ToneMapper.Aces"/>).</summary>
+    /// <summary>Narkowicz's single-curve fit of ACES (<see cref="ToneMapper.Aces"/>).</summary>
     public static Vector3 AcesNarkowicz(Vector3 x)
     {
         const float a = 2.51f, b = 0.03f, c = 2.43f, d = 0.59f, e = 0.14f;
@@ -166,7 +166,7 @@ internal static class ToneMapMath
     }
 }
 
-/// <summary>The circle-of-confusion and GTAO arithmetic of the post stack (M22 S3), mirrored by the shaders.</summary>
+/// <summary>The circle-of-confusion and GTAO arithmetic of the post stack, mirrored by the shaders.</summary>
 internal static class PostLensMath
 {
     /// <summary>

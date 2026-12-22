@@ -4,7 +4,7 @@ using Yeti.Input;
 namespace Yeti.UI;
 
 /// <summary>
-/// Retained game UI built on entities (D-027): layout, widgets, pointer and focus interaction, and the
+/// Retained game UI built on entities: layout, widgets, pointer and focus interaction, and the
 /// <see cref="ScreenFade"/> overlay. <see cref="Client.ClientPlugin"/> adds it, so games don't need to.
 /// </summary>
 /// <remarks>
@@ -93,13 +93,13 @@ public sealed class UiPlugin : IPlugin
         if (!actions.TryGet(KeyboardDone, out var done))
             done = actions.Button(KeyboardDone).Bind(GamepadButton.MiddleRight);
         var ui = new UiActions(navigate, submit, cancel, delete, shift, done);
-        // M21: the UI's actions conflict only among themselves when players rebind (unless the game grouped them itself).
+        // The UI's actions conflict only among themselves when players rebind (unless the game grouped them itself).
         foreach (var action in (ReadOnlySpan<InputAction>)[navigate, submit, cancel, delete, shift, done])
             if (action.ConflictGroup.Length == 0) action.ConflictGroup = "ui";
 
         app.AddSystem(Phase.First, new UiPointerSystem(frame, focus, capture, devices, keyboard, ui, links), SystemOrder.Late); // after the backend's poll
         app.AddSystem(Phase.PreUpdate, new UiInteractionSystem(frame, focus, events, capture, devices, ui, keyboard, grids, links, tooltip, theme));
-        // D-027: the scene manager's transition fade drives the screen fade (drawn above game UI, below the editor).
+        // The scene manager's transition fade drives the screen fade (drawn above game UI, below the editor).
         if (app.Resources.TryGet<Yeti.Scenes.SceneManager>(out var scenes))
             app.AddSystem(Phase.PostUpdate, new SceneFadeSystem(scenes, fade), SystemOrder.Late);
         app.AddSystem(Phase.PostUpdate, new FloatingTextUpdateSystem(floating), SystemOrder.Late);
@@ -108,7 +108,7 @@ public sealed class UiPlugin : IPlugin
             var window = a.Resources.Get<Window>();
             var fonts = a.Resources.Get<Fonts>();
             var textures = a.Resources.Get<Textures>();
-            var batch = a.Resources.TryGet<Batch2D>(out var b) ? b : a.Resources.Insert(new Batch2D()); // M19 S6: 2D on the device
+            var batch = a.Resources.TryGet<Batch2D>(out var b) ? b : a.Resources.Insert(new Batch2D()); // 2D on the device
             var rich = a.Resources.TryGet<RichText>(out var r) ? r : new RichText(fonts, textures, batch);
             a.Resources.TryGet<Cameras>(out var cameras);
             a.Resources.TryGet<Yeti.Localization.Localizer>(out var localizer); // optional: LocalizationPlugin

@@ -12,7 +12,7 @@ namespace Yeti.Graphics;
 internal readonly record struct RecordMember(string Name, UniformType Type, int Count = 1, string? CountMacro = null);
 
 /// <summary>
-/// A GLSL struct or uniform block laid out with std430's rules, or std140's (M23 A6c): the offsets and the size the C#
+/// A GLSL struct or uniform block laid out with std430's rules, or std140's: the offsets and the size the C#
 /// writers use, and the declaration, generated from the same member list so the two never disagree. Scalars align to 4,
 /// <c>vec2</c> to 8, <c>vec3</c>, <c>vec4</c> and <c>mat4</c> to 16; an array's stride is its element's size rounded up to
 /// its alignment under std430 (so <c>vec3[]</c> has 16, <c>float[]</c> 4) and to 16 under std140 (<c>float[]</c> 16 too);
@@ -98,7 +98,7 @@ internal sealed class Std430Layout
         UniformType.Vec2 or UniformType.IVec2 => (8, 8),
         UniformType.Vec3 or UniformType.IVec3 => (12, 16),
         UniformType.Vec4 or UniformType.IVec4 => (16, 16),
-        UniformType.Mat3 => (48, 16), // three vec3 columns, each aligned to 16 (M23b B5c: user shaders)
+        UniformType.Mat3 => (48, 16), // three vec3 columns, each aligned to 16 (user shaders)
         UniformType.Mat4 => (64, 16),
         _ => throw new NotSupportedException($"No std430 record member of type {type}."),
     };
@@ -125,7 +125,7 @@ internal sealed class Std430Layout
     public string Declaration() => Declare("struct " + Name, "};\n");
 
     /// <summary>The uniform block's GLSL declaration at <paramref name="set"/> and <paramref name="binding"/>, as <paramref name="instance"/>.</summary>
-    /// <remarks><paramref name="rename"/> gives members other GLSL names (M23b B5c: names a user shader's record macros take); the offsets don't change.</remarks>
+    /// <remarks><paramref name="rename"/> gives members other GLSL names (names a user shader's record macros take); the offsets don't change.</remarks>
     public string BlockDeclaration(int set, int binding, string instance, Func<string, string>? rename = null) => Declare(
         "layout(set = " + set.ToString(CultureInfo.InvariantCulture) + ", binding = " + binding.ToString(CultureInfo.InvariantCulture) + ", std140) uniform " + Name,
         "} " + instance + ";\n", rename);
@@ -148,7 +148,7 @@ internal sealed class Std430Layout
 }
 
 /// <summary>
-/// Copies the values of a v1 uniform block into a v2 record, member by member and by name (M23 A6c): the engine keeps
+/// Copies the values of a v1 uniform block into a v2 record, member by member and by name: the engine keeps
 /// writing its v1 programs' blocks as before (<see cref="LitShader"/>'s per-view upload, a surface's per-draw values), and
 /// a v2 draw carries the same values in its records, so both paths light a surface from the same numbers. Members the v1
 /// program doesn't have stay zero, as an unset uniform is. The copy plan is made once per program; copying allocates
@@ -203,12 +203,12 @@ internal enum V2ProgramKind
     /// <summary>A built-in shadow depth shader (shadow.vert with shadow.frag or shadow_cutout.frag): reads the draw's record.</summary>
     Depth,
 
-    /// <summary>An engine program that reads only its draw record (M23 A6d: the sky, its capture, the IBL filter).</summary>
+    /// <summary>An engine program that reads only its draw record (the sky, its capture, the IBL filter).</summary>
     Plain,
 }
 
 /// <summary>
-/// The v2 program an engine program draws with on the full tier (M23 A6c, D-077): the same GLSL compiled against shader
+/// The v2 program an engine program draws with on the full tier: the same GLSL compiled against shader
 /// interface v2 (<see cref="LitInterface2"/>), with the transcoders that carry the v1 program's per-view and per-draw
 /// uniform values into its view constants and draw records, and its view constants cached until the view changes.
 /// </summary>
@@ -217,7 +217,7 @@ internal sealed class V2Twin
     /// <summary>
     /// Makes the twin of <paramref name="program"/> (its v1 reflection plans the copies), compiled with the light limits
     /// in <paramref name="defines"/> (<c>Lighting.FreezeDefines</c>), which size the view constants' arrays, reading the
-    /// draw records of <paramref name="draw"/> (default: <see cref="LitInterface2.Mesh"/>; M23 A6d: the terrain's).
+    /// draw records of <paramref name="draw"/> (default: <see cref="LitInterface2.Mesh"/>; the terrain's).
     /// </summary>
     public V2Twin(GpuShader shader, V2ProgramKind kind, bool skinned, GpuProgram program, string defines, V2DrawInterface? draw = null)
     {
@@ -237,7 +237,7 @@ internal sealed class V2Twin
     }
 
     /// <summary>
-    /// Whether its draws compute the normal matrix: lit twins, and (M23b B5b) any twin whose v1 program reads
+    /// Whether its draws compute the normal matrix: lit twins, and any twin whose v1 program reads
     /// <c>matNormal</c> (the impostor bake), as the v1 path computes it for such programs.
     /// </summary>
     public bool NormalMatrix { get; }
@@ -275,26 +275,26 @@ internal sealed class V2Twin
     /// <summary>The v1 program's <see cref="GpuProgram.ViewVersion"/> <see cref="ViewBytes"/> hold; -1: not copied yet.</summary>
     public int ViewVersion = -1;
 
-    /// <summary>The camera's ray-traced shadows stamp <see cref="ViewBytes"/> hold (M23b B2; 0: none).</summary>
+    /// <summary>The camera's ray-traced shadows stamp <see cref="ViewBytes"/> hold (0: none).</summary>
     public int RtStamp;
 
     /// <summary>
-    /// The twin's mesh-shader variant (M23 A7, <see cref="MeshletRendering"/>): the same fragment stage after the meshlet
+    /// The twin's mesh-shader variant (<see cref="MeshletRendering"/>): the same fragment stage after the meshlet
     /// task and mesh stages, reading the same draw records; null where the device has no mesh shaders, meshlets are off, or
     /// for skinned and non-mesh twins.
     /// </summary>
     public GpuShader? Meshlet;
 
     /// <summary>
-    /// How a lit twin compiles (M23b B2): its vertex and fragment files, its defines and include resolver, and its name;
+    /// How a lit twin compiles: its vertex and fragment files, its defines and include resolver, and its name;
     /// what <see cref="RayTraced"/> compiles again with <see cref="LitInterface2.RayTracedDefines"/>. Null for other twins.
     /// </summary>
     public (string Vertex, string Fragment, string Defines, Func<string, string?> Include, string Name)? Source;
 
-    /// <summary>A ray-traced variant's bit: ray-traced shadows (M23b B2).</summary>
+    /// <summary>A ray-traced variant's bit: ray-traced shadows.</summary>
     public const int ShadowsVariant = 1;
 
-    /// <summary>A ray-traced variant's bit: the probe volume's diffuse light (M23b B3a).</summary>
+    /// <summary>A ray-traced variant's bit: the probe volume's diffuse light.</summary>
     public const int GlobalIlluminationVariant = 2;
 
     // Per variant (1..3: the bits above) and per meshlet or not: the shader, and 0 not compiled yet, 1 compiled, -1 failed.
@@ -302,7 +302,7 @@ internal sealed class V2Twin
     private readonly int[] _rayTracedState = new int[8];
 
     /// <summary>
-    /// The twin's ray-traced variant (M23b B2: <paramref name="variant"/> <see cref="ShadowsVariant"/>; B3a:
+    /// The twin's ray-traced variant (<paramref name="variant"/> <see cref="ShadowsVariant"/>,
     /// <see cref="GlobalIlluminationVariant"/>, or both; <paramref name="meshlet"/>: of its <see cref="Meshlet"/> variant),
     /// compiled on first use on <paramref name="device"/> (a device with ray queries for shadows); null for twins without
     /// a <see cref="Source"/>, or when it fails (logged once through <paramref name="log"/>: the twin keeps its shadow maps
@@ -347,7 +347,7 @@ internal sealed class V2Twin
 }
 
 /// <summary>
-/// The draw record of a family of v2 engine programs (M23 A6c/A6d): its std430 layout, the members a draw copies from the
+/// The draw record of a family of v2 engine programs: its std430 layout, the members a draw copies from the
 /// v1 program's block (<see cref="BlockTranscoder"/>), and the generated <c>yeti_v2_draw.glsl</c> its programs include
 /// (the struct, the accessor over push words 0–1 and a macro per v1 name). Every family's layout starts with
 /// <see cref="LitInterface2.DrawLayout"/>'s members at the same offsets, so the engine's includes (yeti_vertex.glsl,
@@ -410,10 +410,10 @@ internal sealed class V2DrawInterface
 }
 
 /// <summary>
-/// Shader interface v2 for the engine's mesh programs (M23 A6c, D-077 A6 answer 2; docs/design/native-vulkan.md D4, D8):
+/// Shader interface v2 for the engine's mesh programs (docs/design/native-vulkan.md D4, D8):
 /// the lit and shadow shaders compiled for the full tier read their per-draw values from a draw record, a std430 struct in
 /// the frame ring (<see cref="RecordArena"/>) that the vertex and fragment stages read as a uniform block at set 2 with a
-/// dynamic offset (M23b B0a: the uniform path, where storage loads cost the fragment stage; the meshlet stages follow its
+/// dynamic offset (the uniform path, where storage loads cost the fragment stage; the meshlet stages follow its
 /// address in push words 0–1), and their per-view lighting from the view constants, set 1's uniform block (std140, in the
 /// frame ring with a dynamic offset: design D4's frame and view constants). Textures come through the heap's combined
 /// image-sampler slots, the light clusters and the fog through its buffers and images, by indices in the draw record. The GLSL sources are the v1 ones: their uniform declarations sit under <c>#ifndef YETI_V2</c>, and the
@@ -424,16 +424,16 @@ internal sealed class V2DrawInterface
 /// <para><b>Conventions:</b> v2 programs keep the v1 renderer's matrices (raylib's order and arithmetic, the flipped
 /// camera projection of the native backend) and draw in the frame recorder's v1-convention passes through an upright
 /// viewport, so they land on the same pixels as their v1 twins. Their depth is the finite-far reverse-Z mapping v1 draws
-/// had (stored = 1 − standard, D-077 A6b decision 1), bit for bit: <c>yetiClipPosition</c> applies v1's 0..1
+/// had (stored = 1 − standard), bit for bit: <c>yetiClipPosition</c> applies v1's 0..1
 /// fix-up and the pass's inverted depth range stores it reversed, because depth-derived effects (AO, fog) amplify any
 /// rounding difference at 24-bit depth.</para>
-/// <para><b>Atlases</b> keep v1's layout (D-077 A6b decision 2): the shadow writer draws with the light's projection as
+/// <para><b>Atlases</b> keep v1's layout: the shadow writer draws with the light's projection as
 /// v1 does, so <c>yetiNdcToUv</c> stays as it is for every reader.</para>
 /// </remarks>
 internal static class LitInterface2
 {
     /// <summary>
-    /// The push-constant words of a v2 draw or dispatch: the draw record's address (words 0 and 1, low and high; M23b B0a),
+    /// The push-constant words of a v2 draw or dispatch: the draw record's address (words 0 and 1, low and high),
     /// which the stages that don't read it as a uniform (task, mesh, compute) follow.
     /// </summary>
     public const int DrawAddressWord = 0;
@@ -476,12 +476,12 @@ internal static class LitInterface2
         new("instancing", UniformType.Int),
         new("yetiBoneOffset", UniformType.Int),
         new("yetiFogImage", UniformType.Int),
-        new("yetiCoverage", UniformType.Int), // M24 A1: the camera's coverage mode for cut-out surfaces (MeshDraw.CoverageMode)
-        new("yetiTranslucency", UniformType.Vec4), // M24 A1: the material's translucency (PbrSurface.Translucency)
-        new("yetiWind", UniformType.Vec4), // M24 A3: the world wind (WindMath.Frame; yeti_wind.glsl)
+        new("yetiCoverage", UniformType.Int), // the camera's coverage mode for cut-out surfaces (MeshDraw.CoverageMode)
+        new("yetiTranslucency", UniformType.Vec4), // the material's translucency (PbrSurface.Translucency)
+        new("yetiWind", UniformType.Vec4), // the world wind (WindMath.Frame; yeti_wind.glsl)
         new("yetiWindGust", UniformType.Vec4),
         new("yetiWindWave", UniformType.Vec4),
-        new("yetiWindResponse", UniformType.Vec4), // M24 A3: the draw's response (WindMath.Pack); zero: no wind
+        new("yetiWindResponse", UniformType.Vec4), // the draw's response (WindMath.Pack); zero: no wind
         new("yetiTextures", UniformType.Int, Units),
         new("yetiBuffers", UniformType.Int, Buffers),
     ]);
@@ -551,7 +551,7 @@ internal static class LitInterface2
     public static readonly V2DrawInterface Mesh = new("mesh", DrawLayout, SurfaceFromBlock, DrawTextures, DrawSkip);
 
     /// <summary>
-    /// The push-constant words of a terrain chunk draw (M23 A6d): the chunk's first sample (x, z) as floats, after the
+    /// The push-constant words of a terrain chunk draw: the chunk's first sample (x, z) as floats, after the
     /// draw record's words. One record per terrain instance and pass; each chunk pushes its corner.
     /// </summary>
     public const int TerrainChunkWord = 2;
@@ -560,7 +560,7 @@ internal static class LitInterface2
     public const int TerrainPushBytes = 16;
 
     /// <summary>
-    /// The terrain's draw record (M23 A6d; terrain.vert/frag and the terrain depth program): the mesh record, then the
+    /// The terrain's draw record (terrain.vert/frag and the terrain depth program): the mesh record, then the
     /// terrain's per-instance values (as <c>TerrainKind</c> writes them into the v1 block).
     /// </summary>
     public static readonly Std430Layout TerrainDrawLayout = new("YetiDrawRecord",
@@ -603,7 +603,7 @@ internal static class LitInterface2
         """;
 
     /// <summary>
-    /// The sky's draw record (M23 A6d; sky.frag in a camera and as the IBL capture): the mesh record (so yeti_fog.glsl's
+    /// The sky's draw record (sky.frag in a camera and as the IBL capture): the mesh record (so yeti_fog.glsl's
     /// v2 branch finds the camera's fog), then sky.frag's uniforms as <c>SkyRenderer</c> writes them into the v1 block.
     /// </summary>
     public static readonly Std430Layout SkyDrawLayout = new("YetiDrawRecord",
@@ -632,13 +632,13 @@ internal static class LitInterface2
 
         """;
 
-    /// <summary>The sky programs' draw record (M23 A6d): <see cref="SkyDrawLayout"/>.</summary>
+    /// <summary>The sky programs' draw record: <see cref="SkyDrawLayout"/>.</summary>
     public static readonly V2DrawInterface Sky = new("sky", SkyDrawLayout,
         [.. SurfaceFromBlock, "invViewProj", "zenith", "mode", "horizon", "horizonCurve", "ground", "sunCos", "sunDir", "sunGlow", "sunColor", "rotation", "tint",
             "fog"],
         SkyTextures, DrawSkip);
 
-    /// <summary>The image-based lighting filter's draw record (M23 A6d; ibl_filter.frag): the mesh record, then its tile's uniforms.</summary>
+    /// <summary>The image-based lighting filter's draw record (ibl_filter.frag): the mesh record, then its tile's uniforms.</summary>
     public static readonly Std430Layout IblDrawLayout = new("YetiDrawRecord",
     [
         .. DrawLayout.Members,
@@ -648,12 +648,12 @@ internal static class LitInterface2
         new("samples", UniformType.Int),
     ]);
 
-    /// <summary>The image-based lighting filter's draw record (M23 A6d): <see cref="IblDrawLayout"/>; its source on unit 0 (<c>texture0</c>).</summary>
+    /// <summary>The image-based lighting filter's draw record: <see cref="IblDrawLayout"/>; its source on unit 0 (<c>texture0</c>).</summary>
     public static readonly V2DrawInterface Ibl = new("ibl", IblDrawLayout, [.. SurfaceFromBlock, "mode", "roughness", "sourceSize", "samples"], DrawTextures,
         DrawSkip);
 
     /// <summary>
-    /// The foliage programs' draw record (M23b B5a; foliage.vert with lit.frag, shadow.frag and shadow_cutout.frag): the
+    /// The foliage programs' draw record (foliage.vert with lit.frag, shadow.frag and shadow_cutout.frag): the
     /// mesh record, then the wind and the interactors as <c>FoliagePrograms.SetWind</c> writes them into the v1 block.
     /// </summary>
     public static readonly Std430Layout FoliageDrawLayout = new("YetiDrawRecord",
@@ -666,23 +666,23 @@ internal static class LitInterface2
         new("foliageInteractorCount", UniformType.Int),
         new("foliageInteractors", UniformType.Vec4, 32),
         new("foliageInteractorStrength", UniformType.Vec4, 8),
-        new("foliageBlade", UniformType.Vec4), // M24 A1: blade width, fewest pixels, pixel scale, root occlusion
+        new("foliageBlade", UniformType.Vec4), // blade width, fewest pixels, pixel scale, root occlusion
     ]);
 
     /// <summary>
-    /// The foliage programs' draw record (M23b B5a): <see cref="FoliageDrawLayout"/>. Its include also defines
-    /// <c>YETI_FOLIAGE</c> (M24 A1), so lit.frag reads the plant's occlusion from foliage.vert and shades it as foliage.
+    /// The foliage programs' draw record: <see cref="FoliageDrawLayout"/>. Its include also defines
+    /// <c>YETI_FOLIAGE</c>, so lit.frag reads the plant's occlusion from foliage.vert and shades it as foliage.
     /// </summary>
     public static readonly V2DrawInterface Foliage = new("foliage", FoliageDrawLayout,
         [.. SurfaceFromBlock, "foliageWind", "foliageWave", "foliageBend", "foliageWindStep", "foliageInteractorCount", "foliageInteractors",
             "foliageInteractorStrength", "foliageBlade"],
         DrawTextures + FoliageDefine, DrawSkip);
 
-    /// <summary>The line the foliage family's include adds (M24 A1): lit.frag shades the foliage programs as foliage.</summary>
+    /// <summary>The line the foliage family's include adds: lit.frag shades the foliage programs as foliage.</summary>
     internal const string FoliageDefine = "#define YETI_FOLIAGE 1\n";
 
     /// <summary>
-    /// The decals' draw record (M23b B5b; decal.vert/frag): the mesh record, then the decal's box and the camera's
+    /// The decals' draw record (decal.vert/frag): the mesh record, then the decal's box and the camera's
     /// reconstruction values as <c>DecalRenderer</c> writes them into the v1 block. Its normal map on unit 1, the depth copy
     /// on unit 2.
     /// </summary>
@@ -705,12 +705,12 @@ internal static class LitInterface2
 
         """;
 
-    /// <summary>The decals' draw record (M23b B5b): <see cref="DecalDrawLayout"/>.</summary>
+    /// <summary>The decals' draw record: <see cref="DecalDrawLayout"/>.</summary>
     public static readonly V2DrawInterface Decal = new("decal", DecalDrawLayout,
         [.. SurfaceFromBlock, "decalInverse", "invViewProj", "viewportPx", "decalX", "hasNormalMap", "decalY", "angleFade", "depthTexel"], DecalTextures, DrawSkip);
 
     /// <summary>
-    /// The impostors' draw record (M23b B5b; impostor.vert with impostor.frag and impostor_depth.frag): the mesh record,
+    /// The impostors' draw record (impostor.vert with impostor.frag and impostor_depth.frag): the mesh record,
     /// then the atlas's values as <c>ImpostorRenderer</c> writes them into the v1 block. The normal atlas on unit 1.
     /// </summary>
     public static readonly Std430Layout ImpostorDrawLayout = new("YetiDrawRecord",
@@ -727,17 +727,17 @@ internal static class LitInterface2
 
         """;
 
-    /// <summary>The impostors' draw record (M23b B5b): <see cref="ImpostorDrawLayout"/>.</summary>
+    /// <summary>The impostors' draw record: <see cref="ImpostorDrawLayout"/>.</summary>
     public static readonly V2DrawInterface Impostor = new("impostor", ImpostorDrawLayout,
         [.. SurfaceFromBlock, "impostorCenter", "impostorRadius", "impostorGrid", "impostorViews"], ImpostorTextures, DrawSkip);
 
-    /// <summary>The impostor bake's draw record (M23b B5b; impostor_bake.vert/frag): the mesh record and which atlas the pass bakes.</summary>
+    /// <summary>The impostor bake's draw record (impostor_bake.vert/frag): the mesh record and which atlas the pass bakes.</summary>
     public static readonly Std430Layout ImpostorBakeDrawLayout = new("YetiDrawRecord", [.. DrawLayout.Members, new("bakeNormals", UniformType.Int)]);
 
-    /// <summary>The impostor bake's draw record (M23b B5b): <see cref="ImpostorBakeDrawLayout"/>.</summary>
+    /// <summary>The impostor bake's draw record: <see cref="ImpostorBakeDrawLayout"/>.</summary>
     public static readonly V2DrawInterface ImpostorBake = new("impostor bake", ImpostorBakeDrawLayout, [.. SurfaceFromBlock, "bakeNormals"], DrawTextures, DrawSkip);
 
-    /// <summary>The terrain programs' draw record (M23 A6d): <see cref="TerrainDrawLayout"/>.</summary>
+    /// <summary>The terrain programs' draw record: <see cref="TerrainDrawLayout"/>.</summary>
     public static readonly V2DrawInterface Terrain = new("terrain", TerrainDrawLayout,
         [.. SurfaceFromBlock, "terrainOrigin", "terrainBlend", "terrainBaseColor", "layerCount", "terrainCell", "terrainSamples", "terrainSplatScale",
             "terrainSplatSize", "useNormals", "layerTint", "layerParams"],
@@ -745,7 +745,7 @@ internal static class LitInterface2
 
     internal const string DrawTextures = """
         // The draw's textures, by the v1 unit each name read (TextureUnits): combined heap slots, each with the sampler a v1
-        // unit gave it (M23b B0a: one descriptor fetch per sample).
+        // unit gave it (one descriptor fetch per sample).
         #define yetiDrawTexture(unit) yetiHeapCombined[yetiDraw.yetiTextures[unit]]
         #define texture0 yetiDrawTexture(0)
         #define yetiMetalnessMap yetiDrawTexture(1)
@@ -770,7 +770,7 @@ internal static class LitInterface2
     public static string LitGlsl => _litGlsl ??= ViewGlsl();
 
     /// <summary>
-    /// <see cref="LitGlsl"/> without the macros of <paramref name="skip"/> (M23b B5c: a user shader's twin, whose own
+    /// <see cref="LitGlsl"/> without the macros of <paramref name="skip"/> (a user shader's twin, whose own
     /// declarations of those names read its draw record, as its v1 program reads its own block).
     /// </summary>
     public static string LitGlslWithout(IReadOnlyCollection<string> skip) => skip.Count == 0 ? LitGlsl : ViewGlsl(skip);
@@ -779,7 +779,7 @@ internal static class LitInterface2
     {
         var layout = ViewLayout("");
         var b = new StringBuilder();
-        b.Append("// yetiLitView: generated by Yeti (M23 A6c), the view constants of shader interface v2's engine mesh programs (set 1).\n");
+        b.Append("// yetiLitView: generated by Yeti, the view constants of shader interface v2's engine mesh programs (set 1).\n");
         b.Append("#ifndef YETI_V2_LIT_GLSL\n#define YETI_V2_LIT_GLSL\n").Append(DefaultLimits);
         // A skipped name is a user record's macro already: its block member takes another name.
         b.Append(layout.BlockDeclaration(ShaderInterface2.FrameSet, 0, "yetiLitView", skip == null ? null : n => skip.Contains(n) ? "yetiUserView_" + n : n));
@@ -821,12 +821,12 @@ internal static class LitInterface2
     /// pass. <c>yetiNdcToUv</c> is the prelude's (the same text as the native v1 one).
     /// </summary>
     public const string Platform = """
-        // yeti_platform.glsl for the engine's v2 mesh programs (M23 A6c), generated by Yeti: the native backend's conventions.
+        // yeti_platform.glsl for the engine's v2 mesh programs, generated by Yeti: the native backend's conventions.
         #ifndef YETI_PLATFORM_GLSL
         #define YETI_PLATFORM_GLSL
         #include "yeti_v2_draw.glsl"
         #include "yeti_v2_lit.glsl"
-        // YETI_V2_TARGET: the native backend's full tier (M23): reverse-Z depth targets, every camera image top row first.
+        // YETI_V2_TARGET: the native backend's full tier: reverse-Z depth targets, every camera image top row first.
         #define YETI_V2_TARGET 1
         float yetiDepth(float stored)
         {
@@ -850,7 +850,7 @@ internal static class LitInterface2
 
     /// <summary>
     /// A record's include: the struct, how the stage reaches the draw's record, and a macro per member. The vertex and
-    /// fragment stages read it as a uniform block (M23b B0a: set <see cref="RecordSet"/>, binding 0, std430 under
+    /// fragment stages read it as a uniform block (set <see cref="RecordSet"/>, binding 0, std430 under
     /// <c>uniformBufferStandardLayout</c>, the record the draw binds with <see cref="ICommandListV2.SetDrawRecord"/>), which
     /// the GPU serves from its constant path; the other stages (task, mesh, compute) through a buffer reference at the
     /// address in push words <paramref name="addressWord"/> and the next.
@@ -858,7 +858,7 @@ internal static class LitInterface2
     internal static string RecordGlsl(Std430Layout layout, string guard, string accessor, int addressWord, string extra, string[] skip, string prefix = "")
     {
         var b = new StringBuilder();
-        b.Append("// ").Append(accessor).Append(": generated by Yeti (M23 A6c, M23b B0a), a record of shader interface v2's engine programs.\n");
+        b.Append("// ").Append(accessor).Append(": generated by Yeti, a record of shader interface v2's engine programs.\n");
         b.Append("#ifndef ").Append(guard).Append("\n#define ").Append(guard).Append('\n').Append(prefix);
         b.Append(layout.Declaration());
         b.Append("#if defined(YETI_VERTEX) || defined(YETI_FRAGMENT)\n");
@@ -880,7 +880,7 @@ internal static class LitInterface2
         return b.ToString();
     }
 
-    /// <summary>The descriptor set of the draw record's uniform block (M23b B0a; set 0 the heap, set 1 the frame or view constants).</summary>
+    /// <summary>The descriptor set of the draw record's uniform block (set 0 the heap, set 1 the frame or view constants).</summary>
     public const int RecordSet = ShaderInterface2.RecordSet;
 
     /// <summary>
@@ -911,7 +911,7 @@ internal static class LitInterface2
 
     /// <summary>
     /// Every v2 engine program of this interface at <paramref name="lightDefines"/> with its include resolver: the mesh
-    /// programs (<see cref="Programs"/>) and since A6d the terrain's (lit and depth), the sky's (camera and capture) and
+    /// programs (<see cref="Programs"/>) , the terrain's (lit and depth), the sky's (camera and capture) and
     /// the IBL filter. What the native seed holds.
     /// </summary>
     public static IReadOnlyList<(string Name, string Vertex, string Fragment, string Defines, Func<string, string?> Include)> AllPrograms(string lightDefines)
@@ -924,12 +924,12 @@ internal static class LitInterface2
         list.Add(("sky (v2)", Read("sky.vert"), Read("sky.frag"), Defines("", false), Sky.Include));
         list.Add(("sky capture (v2)", Read("sky.vert"), Read("sky.frag"), Defines("", false) + SkyRenderer.CaptureDefine, Sky.Include));
         list.Add(("ibl filter (v2)", Read("sky.vert"), Read("ibl_filter.frag"), Defines("", false), Ibl.Include));
-        // M23b B5a: the foliage programs (FoliagePrograms).
+        // The foliage programs (FoliagePrograms).
         list.Add(("foliage (v2)", Read("foliage.vert"), Read("lit.frag"), Defines(lightDefines, false), Foliage.Include));
         list.Add(("foliage depth (v2)", Read("foliage.vert"), Read("shadow.frag"), Defines(lightDefines, false) + FoliagePrograms.ShadowDefine, Foliage.Include));
         list.Add(("foliage depth cutout (v2)", Read("foliage.vert"), Read("shadow_cutout.frag"), Defines(lightDefines, false) + FoliagePrograms.ShadowDefine,
             Foliage.Include));
-        // M23b B5b: the decals' (DecalRenderer) and the impostors' programs (ImpostorRenderer).
+        // The decals' (DecalRenderer) and the impostors' programs (ImpostorRenderer).
         list.Add(("decal (v2)", Read("decal.vert"), Read("decal.frag"), Defines(lightDefines, false), Decal.Include));
         list.Add(("impostor (v2)", Read(ImpostorRenderer.VertexFile), Read("impostor.frag"), Defines(lightDefines, false), Impostor.Include));
         list.Add(("impostor depth (v2)", Read(ImpostorRenderer.VertexFile), Read("impostor_depth.frag"), Defines(lightDefines, false) + ImpostorRenderer.ShadowDefine,
@@ -948,7 +948,7 @@ internal static class LitInterface2
     /// program's embedded GLSL files, read as written (their v2 branches), compiled with <paramref name="extraDefines"/> too
     /// and reading <paramref name="draw"/>'s records (default <see cref="Mesh"/>). Nothing on other tiers (the program
     /// draws on v1 there) or for a fallback program. A twin that fails to compile is logged, and the program has no native
-    /// form: the native device skips its draws, with a warning (M23b B5c part 2).
+    /// form: the native device skips its draws, with a warning.
     /// </summary>
     public static bool AttachTwin(GpuProgram program, V2ProgramKind kind, bool skinned, string vertexFile, string fragmentFile, string lightDefines,
         string name, Microsoft.Extensions.Logging.ILogger? log, V2DrawInterface? draw = null, string extraDefines = "")
@@ -964,7 +964,7 @@ internal static class LitInterface2
 
     /// <summary>
     /// <see cref="AttachTwin"/> with the v2 program's GLSL given as text (<paramref name="vertex"/>, <paramref name="fragment"/>:
-    /// M23b B5b, the editor's asset preview, whose sources live in the editor). A lit twin made this way has no ray-traced
+    /// the editor's asset preview, whose sources live in the editor). A lit twin made this way has no ray-traced
     /// variant (<see cref="V2Twin.Source"/> stays null).
     /// </summary>
     public static bool AttachTwinSource(GpuProgram program, V2ProgramKind kind, bool skinned, string vertex, string fragment, string lightDefines, string name,
@@ -983,14 +983,14 @@ internal static class LitInterface2
         return true;
     }
 
-    /// <summary>The meshlet stages' shared include (M23 A7).</summary>
+    /// <summary>The meshlet stages' shared include.</summary>
     public const string MeshletInclude = "yeti_meshlet.glsl";
 
     /// <summary>The define of the meshlet mesh stage's depth-only variant (the shadow programs' meshlet twins).</summary>
     public const string MeshletDepthDefine = "#define YETI_MESHLET_DEPTH 1\n";
 
     /// <summary>
-    /// The engine's meshlet programs at <paramref name="lightDefines"/> (M23 A7: name, task, mesh, fragment, defines), as
+    /// The engine's meshlet programs at <paramref name="lightDefines"/> (name, task, mesh, fragment, defines), as
     /// <see cref="AttachMeshletTwin"/> compiles them: the lit, shadow and cutout shadow twins' mesh-shader variants. What the
     /// native seed holds, with <see cref="Include"/>.
     /// </summary>
@@ -1007,7 +1007,7 @@ internal static class LitInterface2
     }
 
     /// <summary>
-    /// Compiles the mesh-shader variant of <paramref name="program"/>'s v2 twin (M23 A7, <see cref="V2Twin.Meshlet"/>):
+    /// Compiles the mesh-shader variant of <paramref name="program"/>'s v2 twin (<see cref="V2Twin.Meshlet"/>):
     /// the meshlet task and mesh stages (the depth-only mesh stage for <see cref="V2ProgramKind.Depth"/>) with
     /// <paramref name="fragmentFile"/>, at <paramref name="lightDefines"/>. Only for a non-skinned mesh twin, on a device
     /// with mesh shaders, while meshlets are on (<see cref="GpuInterop.Meshlets"/>); a failed compile is logged and the twin
@@ -1030,11 +1030,11 @@ internal static class LitInterface2
         twin.Meshlet = result.Shader;
     }
 
-    /// <summary>The meshlet fallback's cull kernel (M23b B0).</summary>
+    /// <summary>The meshlet fallback's cull kernel.</summary>
     public const string MeshletCullFile = "meshlet_cull.comp";
 
     /// <summary>
-    /// Compiles the meshlet compute fallback's cull kernel (M23b B0, <see cref="MeshletCullFile"/>) on a full-tier device
+    /// Compiles the meshlet compute fallback's cull kernel (<see cref="MeshletCullFile"/>) on a full-tier device
     /// that draws meshlets without mesh shaders (no mesh shaders, or <see cref="MeshletRendering.FallbackVariable"/>), while
     /// meshlets are on: null elsewhere, or when it fails (logged; meshes then keep the classic path).
     /// </summary>
@@ -1113,19 +1113,19 @@ internal static class LitInterface2
         new("yetiProbeMin", UniformType.Vec4, 4, "MAX_PROBES"),
         new("yetiProbeMax", UniformType.Vec4, 4, "MAX_PROBES"),
         new("yetiProbeCenter", UniformType.Vec4, 4, "MAX_PROBES"),
-        // M23b B2: ray-traced shadows (yeti_lighting.glsl's YETI_RT_SHADOWS variant); no v1 uniform, written by MeshDraw.
+        // Ray-traced shadows (yeti_lighting.glsl's YETI_RT_SHADOWS variant); no v1 uniform, written by MeshDraw.
         new(RtScene, UniformType.IVec4),
         new(RtSun, UniformType.Vec4),
         new(RtLocal, UniformType.Vec4),
         new(RtFrame, UniformType.Vec4),
         new(RtFlags, UniformType.IVec4),
-        // M23b B3a: ray-traced global illumination (yeti_lighting.glsl's YETI_RT_GI variant, yeti_gi.glsl); written by MeshDraw.
+        // Ray-traced global illumination (yeti_lighting.glsl's YETI_RT_GI variant, yeti_gi.glsl); written by MeshDraw.
         new(GiVolume, UniformType.Vec4),
         new(GiCounts, UniformType.IVec4),
         new(GiCells, UniformType.IVec4),
         new(GiAtlas, UniformType.IVec4),
         new(GiBias, UniformType.Vec4),
-        // M24 A4: the sun's contact shadows (yeti_lighting.glsl, v2 only); written by MeshDraw.
+        // The sun's contact shadows (yeti_lighting.glsl, v2 only); written by MeshDraw.
         new(ContactVP, UniformType.Mat4),
         new(Contact, UniformType.Vec4),
         new(ContactFade, UniformType.Vec4),
@@ -1134,7 +1134,7 @@ internal static class LitInterface2
     ];
 
     /// <summary>
-    /// The view constants of the sun's contact shadows (M24 A4; yeti_lighting.glsl's <c>yetiContactShadow</c>): last
+    /// The view constants of the sun's contact shadows (yeti_lighting.glsl's <c>yetiContactShadow</c>): last
     /// frame's world-to-clip matrix as drawn; the length, thickness, intensity and steps; the fade start and end and the
     /// frame's jitter offset; the row of last frame's view matrix that gives a linear depth; and last frame's linear depth
     /// (its combined slot, width, height, and 1 while on). <see cref="MeshDraw"/> writes them; zero is off.
@@ -1143,23 +1143,23 @@ internal static class LitInterface2
         ContactDepth = "yetiContactDepth";
 
     /// <summary>
-    /// The view constants of ray-traced shadows (M23b B2; yeti_lighting.glsl): the top level's and the records' addresses;
+    /// The view constants of ray-traced shadows (yeti_lighting.glsl): the top level's and the records' addresses;
     /// the sun's cone, rays, distance and filter; the local lights' radius, rays and strength; the frame's noise offset; the
     /// blue-noise slot and which lights trace. No v1 program has them: <see cref="MeshDraw"/> writes them after the copy.
     /// </summary>
     public const string RtScene = "yetiRtScene", RtSun = "yetiRtSun", RtLocal = "yetiRtLocal", RtFrame = "yetiRtFrame", RtFlags = "yetiRtFlags";
 
-    /// <summary>The defines of a lit twin's ray-traced shadows variant (M23b B2).</summary>
+    /// <summary>The defines of a lit twin's ray-traced shadows variant.</summary>
     public const string RayTracedShadowsDefines = "#define YETI_RAY_QUERY 1\n#define YETI_RT_SHADOWS 1\n";
 
     /// <summary>
-    /// The view constants of ray-traced global illumination (M23b B3a; yeti_gi.glsl's <c>YetiGi</c>): the first probe's
+    /// The view constants of ray-traced global illumination (yeti_gi.glsl's <c>YetiGi</c>): the first probe's
     /// position and the spacing; the counts and atlas tiles per row; the first probe's world cell and 1 while on; the
     /// atlases' combined slots; the biases, the intensity and the visibility's distance. <see cref="MeshDraw"/> writes them.
     /// </summary>
     public const string GiVolume = "yetiGiVolume", GiCounts = "yetiGiCounts", GiCells = "yetiGiCells", GiAtlas = "yetiGiAtlas", GiBias = "yetiGiBias";
 
-    /// <summary>The defines a lit twin's ray-traced global illumination adds (M23b B3a): the probes, no ray queries.</summary>
+    /// <summary>The defines a lit twin's ray-traced global illumination adds: the probes, no ray queries.</summary>
     public const string RayTracedGlobalIlluminationDefines = "#define YETI_RT_GI 1\n";
 
     /// <summary>The defines of ray-traced variant <paramref name="variant"/> (<see cref="V2Twin.ShadowsVariant"/> and <see cref="V2Twin.GlobalIlluminationVariant"/> bits).</summary>

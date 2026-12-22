@@ -413,7 +413,7 @@ public sealed class AudioPlayer
     public Voice GetSourceVoice(Entity entity) =>
         _sources.TryGetValue(entity.Id, out var e) && e.Entity == entity && TryResolve(e.Voice, out _) ? e.Voice : default;
 
-    // ================================================================ zones (M18 phase B)
+    // ================================================================ zones
 
     /// <summary>Starts <paramref name="sound"/> looping on <paramref name="bus"/> (ambience loops); invalid while not loaded or without a device.</summary>
     internal Voice PlayLoop(Sound sound, float volume, AudioBus bus)
@@ -726,6 +726,8 @@ public sealed class AudioPlayer
         deck.Rate = seconds > 0f ? 1f / seconds : float.PositiveInfinity;
     }
 
+    // One frame of a music deck: start it once its asset has loaded, follow pauses, refill the stream, move the fade, and
+    // free the deck when it has faded out or a non-looping track has ended.
     private void UpdateDeck(Deck deck, float dt)
     {
         if (!deck.Active) return;
@@ -936,6 +938,7 @@ public sealed class AudioPlayer
 
     // ================================================================ data
 
+    /// <summary>A bus: its own settings, and <c>Effective</c>, the volume with its parents' applied.</summary>
     private sealed class BusData
     {
         public string Name = "";
@@ -948,6 +951,7 @@ public sealed class AudioPlayer
         public float EffectiveSend = 1f;
     }
 
+    /// <summary>A playing voice: which of the sound's aliases it uses and the values last asked for.</summary>
     private struct VoiceSlot
     {
         public int Generation;
@@ -964,6 +968,7 @@ public sealed class AudioPlayer
         public Vector3 Position;
     }
 
+    /// <summary>One of the music players a crossfade runs between.</summary>
     private sealed class Deck
     {
         public int Id;
@@ -972,6 +977,7 @@ public sealed class AudioPlayer
         public float Gain, Target, Rate;
     }
 
+    /// <summary>An <see cref="AudioSource"/> entity's voice, and whether it has been started.</summary>
     private struct SourceEntry
     {
         public Entity Entity;
@@ -996,13 +1002,13 @@ internal sealed class AudioPlugin : IPlugin
     {
         var assets = app.Resources.Require<AssetServer>("AudioPlugin (ClientFeatures.Audio)",
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or clear ClientFeatures.Audio in WindowConfig.Features.");
-        // M19 (D-073): the backend's audio device (raylib's raudio by default; SilentAudio on the null backend).
+        // The backend's audio device (raylib's raudio by default; SilentAudio on the null backend).
         var backend = app.Resources.TryGet<IPlatform>(out var platform) ? platform.Audio : new SilentAudio();
         var audio = app.Resources.Insert(new AudioPlayer(app.World, app.Time, assets,
             app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var sceneSettings) ? sceneSettings : null, backend));
         var sounds = app.Resources.Insert(new Sounds(assets, audio));
         var musics = app.Resources.Insert(new Musics(assets, audio));
-        // M18 phase B: ambience zones and reverb areas, right after the player's upkeep has found this frame's listener.
+        // Ambience zones and reverb areas, right after the player's upkeep has found this frame's listener.
         var ambience = app.Resources.Insert(new Ambience());
         var reverb = app.Resources.Insert(new AudioReverb(backend));
         audio.Reverb = reverb;

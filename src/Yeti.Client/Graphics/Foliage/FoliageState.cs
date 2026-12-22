@@ -4,7 +4,7 @@ using Yeti.Terrains;
 
 namespace Yeti.Graphics;
 
-/// <summary>One prototype of a foliage layer, resolved for the frame (M22 S7): bounds, levels, impostor, wind, GPU slots.</summary>
+/// <summary>One prototype of a foliage layer, resolved for the frame: bounds, levels, impostor, wind, GPU slots.</summary>
 internal sealed class FoliageProto
 {
     public bool Valid;
@@ -28,7 +28,7 @@ internal sealed class FoliageProto
     public ref readonly ScatterPrototype Prototype => ref Source.Prototype;
 }
 
-/// <summary>One placed tile of the CPU path (M22 S7): its instances, kept while it stays in range.</summary>
+/// <summary>One placed tile of the CPU path: its instances, kept while it stays in range.</summary>
 internal sealed class FoliageTile
 {
     public int X, Z;
@@ -53,7 +53,7 @@ internal sealed class FoliageTile
     }
 }
 
-/// <summary>One <see cref="FoliageLayer"/> entity's state across frames (M22 S7): its rules and prototypes for this frame, the CPU tile cache, the GPU buffers.</summary>
+/// <summary>One <see cref="FoliageLayer"/> entity's state across frames: its rules and prototypes for this frame, the CPU tile cache, the GPU buffers.</summary>
 internal sealed class FoliageLayerState
 {
     public FoliageLayer Layer;
@@ -78,7 +78,7 @@ internal sealed class FoliageLayerState
     public readonly Dictionary<(int X, int Z), FoliageTile> Tiles = [];
     public int Signature;
 
-    // M23b B1: the whole layer placed on the CPU for the ray-tracing scene (sparse layers only), kept while the signature holds.
+    // The whole layer placed on the CPU for the ray-tracing scene (sparse layers only), kept while the signature holds.
     public Matrix4x4[] RayWorlds = [];
     public byte[] RayPrototypes = [];
     public int RayCount;

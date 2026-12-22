@@ -39,9 +39,9 @@ public sealed record WindowConfig
 
     /// <summary>
     /// Multisample anti-aliasing samples for the window's framebuffer: 0 turns it off, 4 (the default) is 4x MSAA. The
-    /// SDL3 backend supports 2, 4 and 8, using the highest power of two the GPU allows up to this value. The raylib
-    /// backend can only request 4 samples, so there any positive value means 4x and a warning is logged for other
-    /// values. Render targets and post-processing buffers are not multisampled.
+    /// native Vulkan and SDL3 backends support 2, 4 and 8, using the highest power of two the GPU allows up to this
+    /// value. The raylib backend can only request 4 samples, so there any positive value means 4x and a warning is
+    /// logged for other values. Render targets and post-processing buffers are not multisampled.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Negative.</exception>
     public int MsaaSamples

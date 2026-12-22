@@ -9,6 +9,7 @@ namespace Yeti.UI;
 /// </summary>
 internal sealed class UiLinkHits : RichText.ILinkSink
 {
+    /// <summary>Where one piece of a link was drawn (a wrapped link has several), and the text that names it.</summary>
     internal struct Hit
     {
         public Rect Rect;

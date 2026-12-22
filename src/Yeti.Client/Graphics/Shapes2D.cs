@@ -1,7 +1,7 @@
 // Shapes and textured quads ported line for line from raylib 6.0's rshapes.c (DrawLineEx, DrawTriangleStrip,
 // DrawCircleSector, DrawCircleV, DrawCircleLinesV, DrawRing, DrawRectangle*, DrawRectangleLinesEx; quads mode, as
 // SUPPORT_QUADS_DRAW_MODE builds them) and rtextures.c (DrawTexturePro), with the same segment counts, vertex order and
-// float operations (D-073, M19 S6). Altered from the original: translated to C#, drawing into Yeti's Batch2D.
+// float operations. Altered from the original: translated to C#, drawing into Yeti's Batch2D.
 //
 // Copyright (c) 2013-2026 Ramon Santamaria (@raysan5). zlib/libpng license:
 //   This software is provided "as-is", without any express or implied warranty. In no event will the authors be held

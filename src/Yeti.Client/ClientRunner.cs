@@ -15,12 +15,12 @@ namespace Yeti.Client;
 /// device's end of frame) → present → clear the <see cref="Draw"/> buffers. On a platform without a GPU (the null
 /// backend) the render and screenshot steps are skipped.
 /// <para>
-/// The GPU device (<see cref="IGpuDevice"/>, M19 S3) is created right after the window and inserted into
+/// The GPU device (<see cref="IGpuDevice"/>) is created right after the window and inserted into
 /// <see cref="App.Resources"/>; each rendered frame is bracketed by its <c>BeginFrame</c>/<c>EndFrame</c>, and it is
-/// disposed after the shutdown callbacks, before the window closes. Since S4 the client's GPU resources are created and
-/// uploaded on it (<see cref="GpuInterop"/>); 2D (S6), 3D cameras, shadows, skinning and the world (S7) draw in render
-/// passes on it, and so do post-processing and render-target clears (S8). Screenshots are read back from it
-/// (<see cref="ICommandList.Readback"/>) and encoded as PNG here; pass timings use its timestamps (S9). Since S11 the
+/// disposed after the shutdown callbacks, before the window closes. The client's GPU resources are created and
+/// uploaded on it (<see cref="GpuInterop"/>); 2D, 3D cameras, shadows, skinning and the world draw in render
+/// passes on it, and so do post-processing and render-target clears. Screenshots are read back from it
+/// (<see cref="ICommandList.Readback"/>) and encoded as PNG here; pass timings use its timestamps. The
 /// window is cleared as the frame's first device pass and presented by the window (<see cref="IWindowSurface.Present"/>).
 /// </para>
 /// </remarks>
@@ -51,7 +51,7 @@ internal sealed class ClientRunner : IAppRunner
         var surface = platform.Window;
         surface.Create(new WindowOptions(_window.Title, _config.Width, _config.Height, _config.Resizable, _config.VSync,
             _config.MsaaSamples, _config.ExitOnEscape, _config.ScaleWithDpi, _config.Maximized), app.Log);
-        // M19 S3 (D-073): the GPU device, on the window's context. If it can't be made (no Vulkan driver on SDL3), the
+        // The GPU device, on the window's context. If it can't be made (no Vulkan driver), the
         // window closes and the platform shuts down (SDL quits) before the error propagates.
         IGpuDevice? device;
         try
@@ -69,14 +69,14 @@ internal sealed class ClientRunner : IAppRunner
             app.Resources.Insert(device);
             device.Warning = message => app.Log.LogWarning("GPU device: {Message}", message);
         }
-        // S4: GPU resources (textures, targets, meshes, buffers) live on the device, and everything draws on it (S11).
+        // GPU resources (textures, targets, meshes, buffers) live on the device, and everything draws on it.
         FrameRecorder? recorder = null;
         var reportFrame = int.TryParse(Environment.GetEnvironmentVariable(FrameGraphReportVariable), out var n) ? n : -1;
         var passTimes = GpuPassTimes.FromEnvironment();
         if (device != null && platform.HasGpu)
         {
             GpuInterop.Attach(device);
-            // M23 A6 (D-077): each frame's device work is recorded and runs as one render graph.
+            // Each frame's device work is recorded and runs as one render graph.
             if (Environment.GetEnvironmentVariable(NoFrameGraphVariable) != "1")
             {
                 // Pass labels and timings on GL/SDL3 only for the report: the default frame issues the renderer's commands alone.
@@ -135,7 +135,7 @@ internal sealed class ClientRunner : IAppRunner
                     app.Render();
                     if (_window.TakeScreenshotRequest() is { } path)
                     {
-                        // M19 S8: read back from the device (delivered at EndFrame), encoded here.
+                        // Read back from the device (delivered at EndFrame), encoded here.
                         if (frame != null) frame.Readback(default, image => SaveScreenshot(app, path, image));
                         else app.Log.LogWarning("Screenshot {Path} skipped: there is no GPU device frame.", path);
                     }
@@ -150,14 +150,14 @@ internal sealed class ClientRunner : IAppRunner
                         if (++recordedFrames == reportFrame)
                         {
                             app.Log.LogInformation("Frame graph at frame {Frame} on {Device}: {Report}", recordedFrames, device!.Name, recorder.Report());
-                            // M23 A7: the frame's meshlet counters (culled counts with YETI_DEBUG_MESHLET_STATS=1, the CPU reference).
+                            // The frame's meshlet counters (culled counts with YETI_DEBUG_MESHLET_STATS=1, the CPU reference).
                             if (app.Resources.TryGet<RenderStats>(out var stats) && stats.MeshletDraws > 0)
                                 app.Log.LogInformation("Meshlets at frame {Frame}: {Draws} draws, {Submitted} submitted, {Frustum} frustum-culled, {Cone} cone-culled (CPU reference)",
                                     recordedFrames, stats.MeshletDraws, stats.MeshletsSubmitted, stats.MeshletsFrustumCulled, stats.MeshletsConeCulled);
                         }
                     }
                     FinishDeviceFrame(device, commands);
-                    // M23b B0: the GPU's meshlet counters of the reported frame (YETI_DEBUG_MESHLET_STATS=1), read once it has run.
+                    // The GPU's meshlet counters of the reported frame (YETI_DEBUG_MESHLET_STATS=1), read once it has run.
                     if (recordedFrames == reportFrame && recorder != null && app.Resources.TryGet<RenderStats>(out var counted)
                         && counted.ReadMeshletCounters?.Invoke() is { } c)
                         app.Log.LogInformation("Meshlets at frame {Frame} (GPU): {Early} drawn early, {Late} drawn late, {Occluded} occluded, {Frustum} frustum-culled, {Cone} cone-culled; {Passes} occlusion passes",
@@ -184,7 +184,7 @@ internal sealed class ClientRunner : IAppRunner
     }
 
     /// <summary>
-    /// Client details for crash reports (D-075): the backend and device names are cached now, because a crash handler
+    /// Client details for crash reports: the backend and device names are cached now, because a crash handler
     /// must not call into the GPU; the window values are plain fields read when a report is written.
     /// </summary>
     private void AddCrashContext(App app, string backend, string? device)
@@ -200,13 +200,13 @@ internal sealed class ClientRunner : IAppRunner
 
     /// <summary>
     /// The debug switch <c>YETI_DEBUG_NO_FRAME_GRAPH=1</c>: no frame recorder; the renderer records straight into the
-    /// device's command list, as before M23 A6 (for A/B comparisons of the frame graph). Not a game setting.
+    /// device's command list (for A/B comparisons of the frame graph). Not a game setting.
     /// </summary>
     internal const string NoFrameGraphVariable = "YETI_DEBUG_NO_FRAME_GRAPH";
 
     /// <summary>
     /// The debug switch <c>YETI_DEBUG_FRAME_GRAPH=N</c>: at the N-th rendered frame, log the frame's render graph (passes,
-    /// declarations, barriers) and the GPU time of each pass of the latest completed frame (M23 A6). On GL and SDL3 it
+    /// declarations, barriers) and the GPU time of each pass of the latest completed frame. On GL and SDL3 it
     /// also turns on the graph's pass labels and timestamps (<see cref="FrameRecorder.PortableMarkers"/>), which the
     /// default frame doesn't issue. Not a game setting.
     /// </summary>
@@ -214,7 +214,7 @@ internal sealed class ClientRunner : IAppRunner
 
     /// <summary>
     /// The GPU device's options from <paramref name="config"/>: the shader cache, the timestamp capacity and the native
-    /// backend's bindless heap sizes (M23 A6, D-077 A5: settings, rule 10).
+    /// backend's bindless heap sizes (settings, rule 10).
     /// </summary>
     internal static DeviceOptions DeviceOptionsFor(WindowConfig config, string? appName) =>
         new(Debug: DebugBuild, AppName: appName, ShaderCacheDirectory: config.ShaderCacheDirectory, TimestampsPerFrame: config.GpuTimestampsPerFrame,
@@ -245,28 +245,28 @@ internal sealed class ClientRunner : IAppRunner
         app.Log.LogInformation("Device self-test on {Device} ({Caps}): {Verdict}\n{Report}",
             device.Name, device.Caps, result.Passed ? "PASS" : "FAIL", result.Report);
         if (!result.Passed) Environment.ExitCode = 1;
-        // M23 A4 (D-077): contract v2 and the render graph, natively at the full tier or through the portable adapter.
+        // Contract v2 and the render graph, natively at the full tier or through the portable adapter.
         var v2 = GpuDevice2.For(device);
         var graph = GraphSelfTest.Execute(v2, _window.Width, _window.Height);
         app.Log.LogInformation("Render graph self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
             device.Name, v2.Caps2.Tier, v2.Caps2.Features, graph.Passed ? "PASS" : "FAIL", graph.Report);
         if (!graph.Passed) Environment.ExitCode = 1;
-        // M23 A5 (D-077): the bindless heap and shader interface v2, on the same v2 device (the portable adapter keeps its programs).
+        // The bindless heap and shader interface v2, on the same v2 device (the portable adapter keeps its programs).
         var bindless = BindlessSelfTest.Execute(v2, _window.Width, _window.Height);
         app.Log.LogInformation("Bindless heap and shader interface v2 self-test on {Device} ({Tier} tier, {HeapTextures} heap textures): {Verdict}\n{Report}",
             device.Name, v2.Caps2.Tier, v2.Caps2.HeapTextures, bindless.Passed ? "PASS" : "FAIL", bindless.Report);
         if (!bindless.Passed) Environment.ExitCode = 1;
-        // M23 A7 (D-077): the GPU-driven meshlet paths: task and mesh shaders, draw counts from buffers (full tier).
+        // The GPU-driven meshlet paths: task and mesh shaders, draw counts from buffers (full tier).
         var meshlets = MeshletSelfTest.Execute(v2, _window.Width, _window.Height);
         app.Log.LogInformation("Meshlet self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
             device.Name, v2.Caps2.Tier, v2.Caps2.Features, meshlets.Passed ? "PASS" : "FAIL", meshlets.Report);
         if (!meshlets.Passed) Environment.ExitCode = 1;
-        // M23b B1 (D-077): acceleration structures and ray queries (devices with GpuFeatures2.RayQuery; skipped elsewhere).
+        // Acceleration structures and ray queries (devices with GpuFeatures2.RayQuery; skipped elsewhere).
         var rays = RayQuerySelfTest.Execute(v2, _window.Width, _window.Height);
         app.Log.LogInformation("Ray query self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
             device.Name, v2.Caps2.Tier, v2.Caps2.Features, rays.Passed ? "PASS" : "FAIL", rays.Report);
         if (!rays.Passed) Environment.ExitCode = 1;
-        // M23b B4 (D-077): variable-rate shading (devices with GpuFeatures2.VariableRateShading; skipped elsewhere).
+        // Variable-rate shading (devices with GpuFeatures2.VariableRateShading; skipped elsewhere).
         var vrs = ShadingRateSelfTest.Execute(v2, _window.Width, _window.Height);
         app.Log.LogInformation("Variable-rate shading self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
             device.Name, v2.Caps2.Tier, v2.Caps2.Features, vrs.Passed ? "PASS" : "FAIL", vrs.Report);

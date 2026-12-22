@@ -92,7 +92,7 @@ public sealed class RenderStats
     public int FogViews { get; internal set; }
 
     /// <summary>
-    /// Draws made as GPU-culled meshlets this frame (M23 A7, <see cref="MeshletRendering"/>; counted in
+    /// Draws made as GPU-culled meshlets this frame (<see cref="MeshletRendering"/>; counted in
     /// <see cref="MeshDraws"/> or <see cref="InstancedDraws"/> too): 0 where meshlets are off or unsupported.
     /// </summary>
     public int MeshletDraws { get; internal set; }
@@ -110,7 +110,7 @@ public sealed class RenderStats
     public long MeshletsConeCulled { get; internal set; }
 
     /// <summary>
-    /// Hi-Z pyramids built for meshlet occlusion culling this frame (M23b B0, <see cref="MeshletRendering.OcclusionCulling"/>):
+    /// Hi-Z pyramids built for meshlet occlusion culling this frame (<see cref="MeshletRendering.OcclusionCulling"/>):
     /// one per camera that drew meshlets (two where decals split its opaque work), each followed by a late meshlet pass.
     /// </summary>
     public int MeshletOcclusionPasses { get; internal set; }

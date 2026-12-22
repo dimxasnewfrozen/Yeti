@@ -67,7 +67,7 @@ internal sealed class ModelAsset
 
     /// <summary>
     /// Per material, the <see cref="TextureStreaming"/> entries of its maps (null for none), and per mesh its
-    /// <see cref="Graphics.UvDensity"/> in the model's space; null while nothing of the model can stream (M24 A7).
+    /// <see cref="Graphics.UvDensity"/> in the model's space; null while nothing of the model can stream.
     /// </summary>
     public int[]?[]? StreamedMaps;
 
@@ -413,7 +413,7 @@ internal sealed class ModelLoader(Window window, Func<TextureStreaming?>? stream
     }
 
     /// <summary>
-    /// Gives a model's mipmapped material textures (SDL3 and native Vulkan import them with a mip chain, M24) the
+    /// Gives a model's mipmapped material textures (SDL3 and native Vulkan import them with a mip chain) the
     /// current anisotropy and mip bias, and registers them in <see cref="GpuInterop.DetailTextures"/> so they follow
     /// later changes. Textures kept at one level (raylib's, or a glTF <c>NEAREST</c> sampler) aren't eligible and stay as
     /// they are.
@@ -556,7 +556,7 @@ public sealed partial class Models
         assets.Register(new AnimationClipsLoader(window, assets.Log));
     }
 
-    /// <summary>Texture streaming, which models' material maps load into when it is on (M24 A7); set by the client plugin.</summary>
+    /// <summary>Texture streaming, which models' material maps load into when it is on; set by the client plugin.</summary>
     internal TextureStreaming? Streaming { get; set; }
 
     /// <summary>The number of models currently loaded.</summary>
