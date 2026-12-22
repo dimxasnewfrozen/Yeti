@@ -41,6 +41,9 @@ internal sealed class ClientReplication
     private uint[] _runStart = [];
     private uint[] _lastSent = [];
 
+    /// <summary>Entries tracked per string; grows with the server's string table only. Read by reflection in the hostile-client tests.</summary>
+    public int TrackedStrings => _confirmed.Length;
+
     public void Ack(uint seq)
     {
         if (seq <= AckedSeq) return;
