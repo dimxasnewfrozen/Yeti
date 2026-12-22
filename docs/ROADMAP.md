@@ -517,4 +517,5 @@ A developer should be able to build most of a game by configuring it in the edit
 - [x] **Showcase `--record DIR`:** saves the tour as a frame sequence for the pitch video.
 
 ## Later
+- [ ] **A download instead of a clone (on the back burner, the human, 2026-12-22):** versioned zips of YetiEditor for Windows and Linux on GitHub Releases, with the engine packages inside, samples separate, and an update notice in the hub. For now, people clone the repository and run it.
 - [ ] **Character shading (parked by the human, 2026-12-22):** hair, skin scattering, eyes and cloth, until there is a realistic character to use it on. The unfinished work is on the local branch `parked/character-shading`, based on f075f5f.
