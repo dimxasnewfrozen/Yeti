@@ -3,7 +3,11 @@
 // Yeti built-in terrain shader (fragment): up to 8 splat-blended layers, each tiled in world space and tinted, with an
 // optional height blend (each texture's brightness sharpens the transitions), triplanar mapping per layer for cliffs,
 // and normal maps while the terrain has at most 4 layers. Per-pixel normals come from the height texture. Lit, shadowed
-// and fogged by yeti_lighting.glsl.
+// and fogged by yeti_lighting.glsl. M24: anti-tiling per layer (layerParams.w > 0): the layer's colour is read twice,
+// each read shifted by a random offset that changes smoothly across the ground (a value noise over a few repeats), and
+// the two are blended (Quilez's "texture repetition", technique 3), so the texture no longer repeats in a visible grid;
+// in the distance (from 16 to 64 repeats away) a third read at a rotated, about 6x larger scale is blended in, so far
+// slopes don't show the repeat's own pattern as a fine honeycomb.
 #include "yeti_lighting.glsl"
 
 in vec3 fragPosition;
@@ -26,7 +30,7 @@ uniform sampler2D layerNormal1;
 uniform sampler2D layerNormal2;
 uniform sampler2D layerNormal3;
 uniform vec4 layerTint[8];
-uniform vec4 layerParams[8];       // x: 1 / tiling, y: triplanar, z: has a normal map
+uniform vec4 layerParams[8];       // x: 1 / tiling, y: triplanar, z: has a normal map, w: anti-tiling (0 off .. 1)
 uniform int layerCount;
 uniform int useNormals;
 uniform float terrainBlend;        // height-blend sharpness, 0 for linear blending
@@ -54,19 +58,76 @@ float heightAt(vec2 s)
     return texture(terrainHeight, (s + 0.5) / terrainSamples).r;
 }
 
+// Anti-tiling (M24): a smooth value noise over the texture's repeats, which picks the offsets.
+float yetiTileHash(vec2 p)
+{
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float yetiTileNoise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(yetiTileHash(i), yetiTileHash(i + vec2(1.0, 0.0)), f.x), mix(yetiTileHash(i + vec2(0.0, 1.0)), yetiTileHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// The two offsets at uv (in repeats), scaled by amount, and the blend between them.
+void yetiTileOffsets(vec2 uv, float amount, out vec2 a, out vec2 b, out float f)
+{
+    float k = yetiTileNoise(uv * 0.125) * 8.0;
+    float i = floor(k);
+    f = k - i;
+    a = sin(vec2(3.0, 7.0) * i) * amount;
+    b = sin(vec2(3.0, 7.0) * (i + 1.0)) * amount;
+}
+
+// The two reads blended, with a contrast term that hides the crossfade (the brighter read wins sooner).
+vec3 yetiTileBlend(vec3 a, vec3 b, float f)
+{
+    return mix(a, b, smoothstep(0.2, 0.8, f - 0.1 * dot(a - b, vec3(1.0))));
+}
+
+// The distant scale: uv rotated by about 37 degrees and 6.3x larger (an odd ratio, so the two repeats never line up).
+vec2 yetiTileFar(vec2 uv)
+{
+    return mat2(0.1272, -0.0959, 0.0959, 0.1272) * uv;
+}
+
+// How much of the distant scale shows at p for a layer of 1 / tiling scale (0 near, up to 0.5 far), times amount.
+float yetiTileDistance(vec3 p, float scale, float amount)
+{
+    if (amount <= 0.0) return 0.0;
+    float repeats = length(p - viewPos) * scale;
+    return 0.5 * amount * smoothstep(16.0, 64.0, repeats);
+}
+
 #ifdef YETI_V2
 // M23 A6d: Vulkan GLSL builds a sampler at its point of use, so the v2 program passes the layer's v1 unit
 // (layerAlbedoN, layerNormalN are unit numbers there) and builds the sampler from the draw record here.
+vec3 tiled(int unit, vec2 uv, float amount, float far)
+{
+    if (amount <= 0.0) return texture(yetiDrawTexture(unit), uv).rgb;
+    vec2 a, b;
+    float f;
+    yetiTileOffsets(uv, amount, a, b, f);
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec3 c = yetiTileBlend(textureGrad(yetiDrawTexture(unit), uv + a, dx, dy).rgb, textureGrad(yetiDrawTexture(unit), uv + b, dx, dy).rgb, f);
+    vec2 uvFar = yetiTileFar(uv);
+    return mix(c, textureGrad(yetiDrawTexture(unit), uvFar, yetiTileFar(dx), yetiTileFar(dy)).rgb, far);
+}
+
 vec3 sampleLayer(int unit, int i, vec3 p, vec3 n)
 {
     vec4 prm = layerParams[i];
+    float far = yetiTileDistance(p, prm.x, prm.w);
     if (prm.y > 0.5)
     {
         vec3 w = pow(abs(n), vec3(4.0));
         w /= (w.x + w.y + w.z);
-        return texture(yetiDrawTexture(unit), p.zy * prm.x).rgb * w.x + texture(yetiDrawTexture(unit), p.xz * prm.x).rgb * w.y + texture(yetiDrawTexture(unit), p.xy * prm.x).rgb * w.z;
+        return tiled(unit, p.zy * prm.x, prm.w, far) * w.x + tiled(unit, p.xz * prm.x, prm.w, far) * w.y + tiled(unit, p.xy * prm.x, prm.w, far) * w.z;
     }
-    return texture(yetiDrawTexture(unit), p.xz * prm.x).rgb;
+    return tiled(unit, p.xz * prm.x, prm.w, far);
 }
 
 vec3 sampleNormal(int unit, int i, vec3 p)
@@ -77,16 +138,29 @@ vec3 sampleNormal(int unit, int i, vec3 p)
     return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
 }
 #else
+vec3 tiled(sampler2D tex, vec2 uv, float amount, float far)
+{
+    if (amount <= 0.0) return texture(tex, uv).rgb;
+    vec2 a, b;
+    float f;
+    yetiTileOffsets(uv, amount, a, b, f);
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec3 c = yetiTileBlend(textureGrad(tex, uv + a, dx, dy).rgb, textureGrad(tex, uv + b, dx, dy).rgb, f);
+    vec2 uvFar = yetiTileFar(uv);
+    return mix(c, textureGrad(tex, uvFar, yetiTileFar(dx), yetiTileFar(dy)).rgb, far);
+}
+
 vec3 sampleLayer(sampler2D tex, int i, vec3 p, vec3 n)
 {
     vec4 prm = layerParams[i];
+    float far = yetiTileDistance(p, prm.x, prm.w);
     if (prm.y > 0.5)
     {
         vec3 w = pow(abs(n), vec3(4.0));
         w /= (w.x + w.y + w.z);
-        return texture(tex, p.zy * prm.x).rgb * w.x + texture(tex, p.xz * prm.x).rgb * w.y + texture(tex, p.xy * prm.x).rgb * w.z;
+        return tiled(tex, p.zy * prm.x, prm.w, far) * w.x + tiled(tex, p.xz * prm.x, prm.w, far) * w.y + tiled(tex, p.xy * prm.x, prm.w, far) * w.z;
     }
-    return texture(tex, p.xz * prm.x).rgb;
+    return tiled(tex, p.xz * prm.x, prm.w, far);
 }
 
 vec3 sampleNormal(sampler2D tex, int i, vec3 p)

@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Hoofprints" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.Decal": { "Texture": "textures/hoofprint.png", "NormalMap": null, "Tint": "#463426FF", "Opacity": 1, "AngleFadeStart": 60, "AngleFadeEnd": 80 },
+        "Yeti.Name": { "Value": "Print 1" },
+        "Yeti.Transforms.Transform3D": { "Position": [-0.18, 0.3, -1.5], "Rotation": [0, -0.053973764, 0, 0.99854237], "Scale": [0.16, 0.8, 0.2] }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.Decal": { "Texture": "textures/hoofprint.png", "NormalMap": null, "Tint": "#463426FF", "Opacity": 1, "AngleFadeStart": 60, "AngleFadeEnd": 80 },
+        "Yeti.Name": { "Value": "Print 2" },
+        "Yeti.Transforms.Transform3D": { "Position": [0.18, 0.3, -0.88], "Rotation": [0, 0.053973764, 0, 0.99854237], "Scale": [0.16, 0.8, 0.2] }
+      }
+    },
+    {
+      "id": 4,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.Decal": { "Texture": "textures/hoofprint.png", "NormalMap": null, "Tint": "#463426FF", "Opacity": 1, "AngleFadeStart": 60, "AngleFadeEnd": 80 },
+        "Yeti.Name": { "Value": "Print 3" },
+        "Yeti.Transforms.Transform3D": { "Position": [-0.18, 0.3, -0.26], "Rotation": [0, -0.053973764, 0, 0.99854237], "Scale": [0.16, 0.8, 0.2] }
+      }
+    },
+    {
+      "id": 5,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.Decal": { "Texture": "textures/hoofprint.png", "NormalMap": null, "Tint": "#463426FF", "Opacity": 1, "AngleFadeStart": 60, "AngleFadeEnd": 80 },
+        "Yeti.Name": { "Value": "Print 4" },
+        "Yeti.Transforms.Transform3D": { "Position": [0.18, 0.3, 0.36], "Rotation": [0, 0.053973764, 0, 0.99854237], "Scale": [0.16, 0.8, 0.2] }
+      }
+    },
+    {
+      "id": 6,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.Decal": { "Texture": "textures/hoofprint.png", "NormalMap": null, "Tint": "#463426FF", "Opacity": 1, "AngleFadeStart": 60, "AngleFadeEnd": 80 },
+        "Yeti.Name": { "Value": "Print 5" },
+        "Yeti.Transforms.Transform3D": { "Position": [-0.18, 0.3, 0.98], "Rotation": [0, -0.053973764, 0, 0.99854237], "Scale": [0.16, 0.8, 0.2] }
+      }
+    },
+    {
+      "id": 7,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.Decal": { "Texture": "textures/hoofprint.png", "NormalMap": null, "Tint": "#463426FF", "Opacity": 1, "AngleFadeStart": 60, "AngleFadeEnd": 80 },
+        "Yeti.Name": { "Value": "Print 6" },
+        "Yeti.Transforms.Transform3D": { "Position": [0.18, 0.3, 1.5999999], "Rotation": [0, 0.053973764, 0, 0.99854237], "Scale": [0.16, 0.8, 0.2] }
+      }
+    }
+  ]
+}

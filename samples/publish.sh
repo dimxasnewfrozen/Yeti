@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publishes a sample (Platformer, Sandbox3D, Bounce or Forest): a ready-to-ship client per OS and the headless server, in
+# Publishes a sample (Platformer, Sandbox3D, Bounce, Forest or Wildwood): a ready-to-ship client per OS and the headless server, in
 # <repo>/dist/ (Linux, macOS or Git Bash; needs the .NET 10 SDK). Same flags as a template's publish.sh. A thin
 # wrapper over the YetiPublish MSBuild target (Yeti.Build), which does the work the same way on every OS and in the
 # Yeti editor (Game > Publish...).
@@ -27,7 +27,7 @@ need() { [ $# -ge 2 ] || fail "$1 needs a value"; }
 
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
-    ""|-*)     fail "usage: samples/publish.sh <Platformer|Sandbox3D|Bounce|Forest> [flags]" ;;
+    ""|-*)     fail "usage: samples/publish.sh <Platformer|Sandbox3D|Bounce|Forest|Wildwood> [flags]" ;;
 esac
 PROJECT="$HERE/$1.Client/$1.Client.csproj"
 # A sample in a folder of its own (samples/Forest/Forest.Client/...), like a game made from a template.

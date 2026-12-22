@@ -26,6 +26,8 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         /// <summary>M22 S4: last frame's transform in this frame's motion data (<see cref="MotionVectors.Track"/>) when <see cref="Moving"/>.</summary>
         public int PreviousSlot;
         public bool Moving;
+        /// <summary>M24 A3: how the model moves in the wind (<see cref="ModelRenderer.Wind"/>).</summary>
+        public WindResponse Wind;
     }
 
     private Models _models = null!;
@@ -81,12 +83,25 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         {
             Transform = Matrix4x4.Transpose(world), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
             Shader = r.Shader, Uniforms = r.Uniforms, Cutoff = r.AlphaCutoff, TwoSided = r.TwoSided, Fade = fade,
-            FadeViewers = viewers, HideShadow = !castShadows, PreviousSlot = slot, Moving = slot >= 0,
+            FadeViewers = viewers, HideShadow = !castShadows, PreviousSlot = slot, Moving = slot >= 0, Wind = r.Wind,
         });
         queue.Add(Id, payload, layer, ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)r.Shader.Id & 0xFF) << 48)
             | ((ulong)((uint)id & 0xFFFFF) << 16), r.IsTransparent,
             Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows); // HideShadow per camera
     }
+
+    /// <inheritdoc />
+    public override void ReportTextures(int payload, TextureStreaming streaming, float pixelsPerUnit)
+    {
+        ref readonly var p = ref Payloads[payload];
+        if (!_models.TryGet(p.Model, out var asset)) return;
+        streaming.ReportModel(asset, 0, pixelsPerUnit * Scale(asset, p.Transform));
+        streaming.ReportUniforms(p.Uniforms, pixelsPerUnit > 0f ? 0.5f / (MathF.Max(asset.Bounds.Radius, 1e-6f) * pixelsPerUnit) : 0f);
+    }
+
+    /// <summary>How much an entity scales its model, from its <paramref name="world"/> (the model's own transform included).</summary>
+    internal static float Scale(ModelAsset asset, in Matrix4x4 world) =>
+        RenderQueue3D.MaxScale(world) / MathF.Max(1e-6f, RenderQueue3D.MaxScale(asset.Transform));
 
     /// <summary>The occluder fade the current camera applies to a payload.</summary>
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
@@ -107,8 +122,10 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset)) continue;
             if (p.Moving) _shader.MeshDraw.BeginMotion(p.PreviousSlot); // M22 S4
+            var windy = _shader.MeshDraw.BeginWind(p.Wind, WindMath.BoundsHeight(asset.Bounds)); // M24 A3
             DrawModel(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms,
                 info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided, occluderFade: ViewFade(p) / 255f);
+            if (windy) _shader.MeshDraw.WindResponse = Vector4.Zero;
             if (p.Moving) _shader.MeshDraw.EndMotion();
         }
     }
@@ -202,8 +219,10 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         {
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset) || (p.HideShadow && ViewFade(p) != 0)) continue;
+            var windy = _shader.MeshDraw.BeginWind(p.Wind, WindMath.BoundsHeight(asset.Bounds)); // M24 A3: shadows move with the model
             DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Shader, p.Uniforms,
                 info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided);
+            if (windy) _shader.MeshDraw.WindResponse = Vector4.Zero;
         }
     }
 

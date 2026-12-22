@@ -27,6 +27,12 @@ internal interface IGpuDevice2
     GpuConventions2 Conventions2 { get; }
 
     /// <summary>
+    /// The window back buffer's sample count this frame (M24 A1): above 1 when the window is multisampled, so pipelines
+    /// drawing into it can turn on <see cref="PipelineDesc.AlphaToCoverage"/>. 1 by default.
+    /// </summary>
+    int WindowSamples => 1;
+
+    /// <summary>
     /// The heap index of <paramref name="texture"/> (step A5; D-077 A4: a device lookup, not part of the handle): what a v2
     /// shader passes to <c>yetiSample</c>. The full tier gives every sampled or storage texture a slot in the global heap
     /// when it is created; the portable tier names the texture's handle slot, resolved to a unit per draw. A texture with
@@ -61,6 +67,15 @@ internal interface IGpuDevice2
     /// answer <see cref="HeapIndexOf(GpuTexture)"/>.
     /// </summary>
     HeapIndex CombinedHeapIndexOf(GpuTexture texture, GpuSampler sampler = default) => HeapIndexOf(texture);
+
+    /// <summary>
+    /// A load-time copy (outside passes; like <see cref="IGpuDevice.UploadTexture"/>) of <paramref name="levels"/> whole mip
+    /// levels, from <paramref name="sourceLevel"/> of <paramref name="source"/> to <paramref name="destinationLevel"/> of
+    /// <paramref name="destination"/>: 2D, single-sample, the same format (block-compressed ones too), and matching level
+    /// sizes (M24 A7: texture streaming keeps the mips it has). Full tier only.
+    /// </summary>
+    void UploadMips(GpuTexture source, int sourceLevel, GpuTexture destination, int destinationLevel, int levels) =>
+        throw new NotSupportedException("Mip copies are the full tier's.");
 
     /// <summary>
     /// The GPU address of a storage buffer (buffer device addresses, <see cref="GpuFeatures2.DeviceAddress"/>, full tier),

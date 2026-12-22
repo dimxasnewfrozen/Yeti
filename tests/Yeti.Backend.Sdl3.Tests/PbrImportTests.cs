@@ -86,6 +86,47 @@ public class PbrImportTests
         }
     }
 
+    [Fact]
+    public void Material_textures_get_a_full_mip_chain_and_trilinear_sampling()
+    {
+        var device = new RecordingDevice();
+        var model = Sdl3Importers.Instance.ImportModel(Context(Fixture), null, device);
+        var albedo = model.Materials[1].Maps[0].Texture; // 4x4: three levels
+        Assert.Equal(3, device.Describe(albedo).MipLevels);
+        Assert.Equal(SamplerDesc.TiledTrilinear, device.TextureSampler(albedo));
+        var roughness = model.Materials[1].Maps[3].Texture; // split from metallicRoughnessTexture
+        Assert.Equal(3, device.Describe(roughness).MipLevels);
+        Assert.Equal(MipFilter.Linear, device.TextureSampler(roughness).MipFilter);
+    }
+
+    [Fact]
+    public void A_gltf_sampler_asking_for_nearest_keeps_exact_texels()
+    {
+        var dir = Directory.CreateTempSubdirectory("yeti-nearest-").FullName;
+        try
+        {
+            // The fixture with a NEAREST sampler on texture 0 (base colour and occlusion); textures 1 and 2 keep none.
+            var json = JsonNode.Parse(File.ReadAllText(Path.Combine(Root, Fixture)))!;
+            json["samplers"] = new JsonArray(new JsonObject { ["magFilter"] = 9728, ["minFilter"] = 9728 });
+            json["textures"]![0]!["sampler"] = 0;
+            File.WriteAllText(Path.Combine(dir, "fixture.gltf"), json.ToJsonString());
+            File.Copy(Path.Combine(Root, "tests/Yeti.Backend.Sdl3.Tests/Fixtures/fixture_mr.png"), Path.Combine(dir, "fixture_mr.png"));
+            var device = new RecordingDevice();
+            var model = Sdl3Importers.Instance.ImportModel(Context(Path.Combine(dir, "fixture.gltf")), null, device);
+            var maps = model.Materials[1].Maps;
+            foreach (var map in new[] { 0, 4 }) // base colour, occlusion: one level, point
+            {
+                Assert.Equal(1, device.Describe(maps[map].Texture).MipLevels);
+                Assert.Equal(new SamplerDesc(Filter.Nearest, Filter.Nearest), device.TextureSampler(maps[map].Texture));
+            }
+            Assert.Equal(3, device.Describe(maps[3].Texture).MipLevels); // roughness (texture 1): mipmapped
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     /// <summary>An asset load context for a file on disk (its constructor is internal to Yeti.Core).</summary>
     private static AssetLoadContext Context(string path)
     {

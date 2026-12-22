@@ -46,6 +46,40 @@ public class AdvancedVisualsGuideExampleTests
         Assert.Equal(4f, lantern.EmissiveIntensity);
         Assert.Equal(0f, default(Material).Roughness);
 
+        // rendering-and-shadows.md: foliage shading (M24).
+        {
+            Texture leafTexture = default;
+            Mesh grass = default;
+            var leaves = new Material(new Color(70, 110, 45), leafTexture)
+            {
+                AlphaCutoff = 0.5f,
+                TwoSided = true,
+                Translucency = 0.6f,                            // the sun shines through
+                TranslucencyColor = new Color(255, 236, 150),   // warm
+                Thickness = 0.2f,
+            };
+            var prototype = new FoliagePrototype(ScatterPrototype.ForMesh(grass, leaves, "grass")) { BladeWidth = 0.05f, RootOcclusion = 0.5f };
+            Assert.Equal(0.6f, leaves.Translucency);
+            Assert.Equal(0.05f, prototype.BladeWidth);
+            Assert.True(app.Resources.Get<Lighting>().AntiAliasCutouts);
+        }
+
+        // rendering-and-shadows.md: wind (M24).
+        {
+            Model oak = default;
+            Texture barkTexture = default;
+            ScatterPrototype crownPrototype = default;
+            var world = app.World;
+            var at = new Vector3(4f, 0f, 2f);
+            world.CreateEntity(new Transform3D(at), new ModelRenderer(oak) { Wind = new WindResponse(trunk: 0.25f, branch: 0.1f, flutter: 0.03f) });
+            var bark = new Material(Color.White, barkTexture) { Wind = new WindResponse(0.25f, 0.12f, 0.03f) { VertexColors = true } };
+            var crown = new FoliagePrototype(crownPrototype) { Stiffness = 12f, Wind = new WindResponse(0f, branch: 0.12f, flutter: 0.04f) };
+            app.Resources.Get<Wind>().Strength = 1.6f; // a storm
+            Assert.True(bark.Wind.VertexColors);
+            Assert.Equal(0.04f, crown.Wind.Flutter);
+            Assert.Equal(1.6f, app.Resources.Get<Wind>().Strength);
+        }
+
         // rendering-and-shadows.md: image-based lighting.
         {
             var lighting = app.Resources.Get<Lighting>();

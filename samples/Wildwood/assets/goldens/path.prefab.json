@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": {"Value": "Golden shot: path"},
+        "Yeti.Transforms.Transform3D": {"Position": [-83.1, 10.2, -87.4], "Rotation": [-0.0166, -0.9601, -0.0585, 0.273], "Scale": [1, 1, 1]},
+        "wildwood.golden-shot": {"FieldOfView": 55}
+      }
+    }
+  ]
+}

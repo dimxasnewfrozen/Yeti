@@ -22,9 +22,10 @@ internal static class Visuals
         {
             var lighting = a.Resources.Get<Lighting>();
             lighting.UseDefaultLight = false; // the day cycle's sun goes dark at night; no stand-in light
-            // Its colour follows the sky's horizon (and the hour). It ends past the far mountains (300-450 m), so they read as a
-            // hazy backdrop; the near forest keeps the 70 m start.
-            lighting.Fog = new Fog(Color.White, 70f, 600f);
+            // Its colour follows the sky's horizon (and the hour). A light haze: it starts past the clearing (120 m) and ends
+            // far beyond the mountains (300-450 m, about a fifth fogged), so their rock and snow keep their texture and the
+            // far peaks still fade a little into the sky.
+            lighting.Fog = new Fog(Color.White, 120f, 1300f);
             lighting.GroundAmbient = new AmbientLight(new Color(90, 84, 70), 0.3f); // the day cycle drives both from here on
             lighting.Shadows = lighting.Shadows with { Distance = 70f, Cascades = 4, Resolution = 1024 };
             a.Resources.Get<Impostors>().Resolution = 256;

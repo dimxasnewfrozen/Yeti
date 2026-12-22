@@ -249,6 +249,28 @@ internal sealed partial class MeshDraw
     private readonly TextureBinding[] _bindings = new TextureBinding[16];
     private readonly BufferSlice[] _slices = new BufferSlice[VertexLayout.MaxStreams];
 
+    /// <summary>The coverage modes of cut-out surfaces (M24 A1, lit.frag's <c>yetiCoverage</c>; <see cref="CoverageMode"/>).</summary>
+    public const int CoverageAlphaTest = 0, CoverageAlphaToCoverage = 1, CoverageDither = 2;
+
+    /// <summary>
+    /// Whether cameras smooth cut-out edges and thin foliage (M24 A1, <see cref="Lighting.AntiAliasCutouts"/>), read at
+    /// <see cref="BeginCamera"/>. On by default.
+    /// </summary>
+    public bool AntiAliasCutouts { get; set; } = true;
+
+    /// <summary>
+    /// How the open camera's v2 draws treat cut-out surfaces (M24 A1): <see cref="CoverageAlphaToCoverage"/> into the
+    /// multisampled window, <see cref="CoverageDither"/> on a camera whose temporal anti-aliasing runs this frame and
+    /// averages the dither (<see cref="GBufferTargets.Temporal"/>), else <see cref="CoverageAlphaTest"/>; always the alpha test with <see cref="AntiAliasCutouts"/> off.
+    /// </summary>
+    public int CoverageMode { get; private set; }
+
+    /// <summary>
+    /// The open camera's pixels per meter at 1 m along the view (M24 A1, distance-aware blade width): half the viewport's
+    /// height times the projection's vertical scale; negated for an orthographic projection (no division by depth).
+    /// </summary>
+    public float PixelScale { get; private set; }
+
     /// <summary>Whether mesh draws can happen now: a camera (or a shadow atlas) is being drawn on the device.</summary>
     public bool Active => _inCamera;
 
@@ -308,8 +330,13 @@ internal sealed partial class MeshDraw
         _cmd = cmd;
         _view = view;
         _inCamera = true;
+        CoverageMode = !AntiAliasCutouts ? CoverageAlphaTest
+            : color.IsNull ? (device is IGpuDevice2 { WindowSamples: > 1 } ? CoverageAlphaToCoverage : CoverageAlphaTest)
+            : _gbuffer && gbuffer.Temporal ? CoverageDither : CoverageAlphaTest;
+        var p = view.Projection;
+        PixelScale = view.Viewport.Height * 0.5f * MathF.Abs(p.M22) * (p.M34 != 0f ? 1f : -1f);
         TakeCameraShadingRate(color.IsNull); // M23b B4: the camera's rate image on every section
-        BeginV2(cmd, color.IsNull, target.Height); // M23 A6c
+        BeginV2(cmd, color.IsNull, target.Height, gbuffer.DitherPhase); // M23 A6c
         BeginOcclusion(device, cmd, color.IsNull ? default : depth); // M23b B0 (not the window's own depth)
         if (targetClear is { } whole)
         {
@@ -455,6 +482,8 @@ internal sealed partial class MeshDraw
         _rtShadows = _rtGi = false; // M23b B2, B3a: each camera sets its own
         _rt = default;
         _gi = default;
+        _contact = false; // M24 A4
+        _contactView = default;
         _rtStamp = 0;
         EndCameraShadingRate(); // M23b B4
     }
@@ -825,8 +854,11 @@ internal readonly record struct MeshUniformMembers(int Mvp, int Model, int Norma
 /// surface the screen-space reflections read (<see cref="TextureFormat.Rgba16F"/>: octahedral normal, roughness, a
 /// reflective flag), attached next to the scene colour while the camera draws (<see cref="MeshDraw.BeginCamera"/>);
 /// and the camera's motion data: its first texel in <paramref name="MotionData"/> (<see cref="MotionVectors.AddView"/>).
+/// <paramref name="DitherPhase"/> moves the v2 draws' screen-door dithers (<see cref="TemporalMath.DitherPhase"/>, M24 A6b); 0 keeps them still.
+/// <paramref name="Temporal"/>: temporal anti-aliasing resolves the camera this frame, not only reflections.
 /// </summary>
-internal readonly record struct GBufferTargets(GpuTexture Velocity, GpuTexture Surface, int MotionView = -1, GpuTexture MotionData = default)
+internal readonly record struct GBufferTargets(GpuTexture Velocity, GpuTexture Surface, int MotionView = -1, GpuTexture MotionData = default, int DitherPhase = 0,
+    bool Temporal = false)
 {
     /// <summary>Whether both targets are set.</summary>
     public bool Active => !Velocity.IsNull && !Surface.IsNull;

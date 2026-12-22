@@ -174,9 +174,31 @@ renderer's `Layer`); each visible instance picks its prototype's LOD level per c
 kept per camera, field and chunk), and the
 levels are drawn instanced. `ScatterPrototype` has the geometry and levels (`Lod`, a `LodGroup` whose `Level0` is
 required), the `Material` (its albedo also tints model levels and impostors), `DrawDistance` (0 for none), `FadeDistance` (a band before the draw distance over which instances dither out with the LOD
-crossfade's dither instead of popping; 0, the default, cuts off at once; shadows stay until the draw distance),
-`CastShadows`, `ReceiveShadows`, and `FadeAsOccluder` with `OccluderOpacity` (instances fade when they hide a camera
+crossfade's dither instead of popping; 0, the default, cuts off at once; shadows stay until the draw distance or `ShadowDistance`),
+`CastShadows`, `ShadowDistance`, `ReceiveShadows`, and `FadeAsOccluder` with `OccluderOpacity` (instances fade when they hide a camera
 rig's target, see [Cameras](cameras.md#occluders-fade-and-cutaway)).
+
+### Model prototypes and shadow cost
+
+A model prototype (rocks, stumps, logs from glTF files) takes the same LOD path as a mesh one: give its `Lod` more
+levels (the same model again for a file with `_LOD0`, `_LOD1`... nodes) and an impostor. `ScatterPrototype.ForModel`
+with distances sets that up in one call:
+
+```csharp
+var models = a.Resources.Get<Models>();
+// The model to 40 m, then a billboard impostor baked from it to 160 m; shadows only within 60 m.
+var rock = ScatterPrototype.ForModel(models.Load("rocks/boulder.glb"), detailDistance: 40f, drawDistance: 160f, shadowDistance: 60f, name: "Boulder");
+rock.Lod.Shadows = LodShadows.Coarsest; // with more levels: the lightest one casts
+```
+
+Dense scatter's shadows are often most of a forest's cost, since each instance draws again in every cascade it
+touches. Three settings cut that, all off by default:
+
+- **`ShadowDistance`** (meters): beyond it instances still draw but cast nothing. The far cascades are coarse, so far
+  rocks and trunks add little there. 0 casts as far as instances are drawn. It applies to `ScatterRenderer`s and
+  foliage layers alike, on the CPU and GPU paths, and the quality tier scales it with the draw distance.
+- **`Lod.Shadows`**: `OneCoarser` or `Coarsest` casts from a lighter mesh level than the camera sees.
+- **`Lod.ImpostorShadows`**: an impostor casts a billboard shadow by default, or `None`.
 
 ### Placing instances in code
 

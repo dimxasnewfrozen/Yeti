@@ -122,8 +122,9 @@ public class ImporterTests
         var albedo = model.Materials[1].Maps[0].Texture;
         Assert.False(albedo.IsNull);
         Assert.NotEqual(device.White, albedo);
-        Assert.Equal(new TextureDesc(4, 4, TextureFormat.Rgba8, TextureUsage.Sampled, Name: "model"), device.Describe(albedo));
-        Assert.Equal(new SamplerDesc(Filter.Nearest, Filter.Nearest), device.TextureSampler(albedo));
+        // M24: a full mip chain (the GPU writes the levels) and trilinear sampling, not raylib's one point-sampled level.
+        Assert.Equal(new TextureDesc(4, 4, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, 3, Name: "model"), device.Describe(albedo));
+        Assert.Equal(SamplerDesc.TiledTrilinear, device.TextureSampler(albedo));
         Assert.NotEqual(albedo, model.Materials[1].Maps[4].Texture); // occlusion: the same image, its own texture (as raylib)
         Assert.True(model.Materials[1].Maps[6].Texture.IsNull);
     }
@@ -199,6 +200,7 @@ public class ImporterTests
     {
         var expected = RaylibImporters.Instance.ImportAnimations(Context(relative)); // raylib's CPU loader: no window needed
         var actual = Sdl3Importers.Instance.ImportAnimations(Context(relative));
+        var ends = EarliestChannelEnds(relative);
         Assert.Equal(expected.Length, actual.Length);
         var mismatches = new List<string>();
         var worst = 0f;
@@ -207,7 +209,7 @@ public class ImporterTests
             Assert.Equal(expected[a].Name, actual[a].Name);
             Assert.Equal(expected[a].BoneCount, actual[a].BoneCount);
             Assert.Equal(expected[a].Frames.Length, actual[a].Frames.Length);
-            for (var f = 0; f < expected[a].Frames.Length; f++)
+            for (var f = 0; f < expected[a].Frames.Length && f / 60f < ends[a]; f++) // from a channel's last key on, M24 A8 differs
             {
                 for (var b = 0; b < expected[a].BoneCount; b++)
                 {
@@ -274,9 +276,42 @@ public class ImporterTests
             }
         }
         lines.Add($"bones={model.Bones.Length}");
-        for (var b = 0; b < model.Bones.Length; b++) lines.Add(ImportSnapshot.Bone(b, model.Bones[b], model.BindPose[b]));
+        // raylib's snapshot holds names as its 32-byte fields keep them; the importer keeps them whole (M24 A8, GltfSkinTests).
+        for (var b = 0; b < model.Bones.Length; b++)
+            lines.Add(ImportSnapshot.Bone(b, model.Bones[b] with { Name = RaylibName(model.Bones[b].Name) }, model.BindPose[b]));
         lines.Add($"bounds {ImportSnapshot.Bits(model.BoundsMin)} {ImportSnapshot.Bits(model.BoundsMax)}");
         return lines;
+    }
+
+    /// <summary>A name as raylib's 32-byte fields keep it: at most 31 UTF-8 bytes.</summary>
+    private static string RaylibName(string name)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(name);
+        return bytes.Length <= 31 ? name : System.Text.Encoding.UTF8.GetString(bytes, 0, 31);
+    }
+
+    /// <summary>
+    /// Per animation of the file, the earliest time one of its channels ends (its sampler input's last key). From there
+    /// on the importer holds each channel's last key, where raylib showed key 1 (M24 A8), so only earlier frames match.
+    /// </summary>
+    private static float[] EarliestChannelEnds(string relative)
+    {
+        var file = File.ReadAllBytes(Path.GetFullPath(relative, Root));
+        using var doc = System.Text.Json.JsonDocument.Parse(GltfMaterials.Json(file).ToArray());
+        var root = doc.RootElement;
+        var accessors = root.GetProperty("accessors");
+        float LastKey(int index)
+        {
+            var accessor = accessors[index];
+            if (accessor.TryGetProperty("max", out var max)) return max[0].GetSingle();
+            var view = root.GetProperty("bufferViews")[accessor.GetProperty("bufferView").GetInt32()];
+            var uri = root.GetProperty("buffers")[view.GetProperty("buffer").GetInt32()].GetProperty("uri").GetString()!;
+            var buffer = Convert.FromBase64String(uri[(uri.IndexOf(',', StringComparison.Ordinal) + 1)..]); // the fixtures' data URIs
+            var offset = view.GetProperty("byteOffset").GetInt32() + (accessor.TryGetProperty("byteOffset", out var o) ? o.GetInt32() : 0);
+            return BitConverter.ToSingle(buffer, offset + (accessor.GetProperty("count").GetInt32() - 1) * 4);
+        }
+        return [.. root.GetProperty("animations").EnumerateArray().Select(a =>
+            a.GetProperty("samplers").EnumerateArray().Select(s => LastKey(s.GetProperty("input").GetInt32())).DefaultIfEmpty(0f).Min())];
     }
 
     /// <summary>An asset load context for a file on disk (its constructor is internal to Yeti.Core).</summary>

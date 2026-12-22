@@ -81,6 +81,9 @@ internal static class GpuInterop
     internal static void Attach(IGpuDevice device)
     {
         _device = device;
+        Anisotropy = 1;
+        MipBias = 0f;
+        DetailTextures.Clear();
         var formats = 0;
         foreach (var format in Enum.GetValues<TextureFormat>())
             if (device.SupportsFormat(format)) formats |= 1 << (int)format;
@@ -210,8 +213,9 @@ internal static class GpuInterop
     /// <summary>The sampling raylib's <c>SetTextureFilter</c> sets for <paramref name="filter"/>, keeping <paramref name="current"/>'s wrapping.</summary>
     public static SamplerDesc WithFilter(in SamplerDesc current, TextureFilter filter, int mipLevels)
     {
-        var f = filter == TextureFilter.Bilinear ? Filter.Linear : Filter.Nearest;
-        return current with { MinFilter = f, MagFilter = f, MipFilter = mipLevels > 1 ? MipFilter.Nearest : MipFilter.None };
+        var f = filter == TextureFilter.Point ? Filter.Nearest : Filter.Linear;
+        var mip = mipLevels <= 1 ? MipFilter.None : filter == TextureFilter.Trilinear ? MipFilter.Linear : MipFilter.Nearest;
+        return current with { MinFilter = f, MagFilter = f, MipFilter = mip };
     }
 
     /// <summary>raylib's trilinear filter (<c>TEXTURE_FILTER_TRILINEAR</c>), keeping <paramref name="current"/>'s wrapping.</summary>
@@ -221,6 +225,60 @@ internal static class GpuInterop
         MagFilter = Filter.Linear,
         MipFilter = mipLevels > 1 ? MipFilter.Linear : MipFilter.None,
     };
+
+    /// <summary>
+    /// The anisotropic filtering level (1 off, up to 16) <see cref="Anisotropic"/> gives eligible samplers: the
+    /// <see cref="RenderQuality.Anisotropy"/> the <see cref="AnisotropySystem"/> applied last. 1 when a device is attached.
+    /// </summary>
+    public static int Anisotropy { get; set; } = 1;
+
+    /// <summary>
+    /// Whether <paramref name="desc"/> may be filtered anisotropically: a colour lookup with linear minification and
+    /// mipmaps that tiles (repeats or mirrors on both axes). Clamped lookups (post-processing, UI, atlases, LUTs) and
+    /// depth comparisons (shadows) never are.
+    /// </summary>
+    public static bool AnisotropyEligible(in SamplerDesc desc) =>
+        desc.MinFilter == Filter.Linear && desc.MipFilter != MipFilter.None && desc.Compare == CompareOp.Always
+        && desc.WrapU != WrapMode.Clamp && desc.WrapV != WrapMode.Clamp;
+
+    /// <summary>
+    /// The mip bias (M24, D-078 crisp addendum) <see cref="Anisotropic"/> gives eligible samplers: negative while a camera
+    /// resolves with temporal anti-aliasing (<see cref="TemporalAntiAliasing.MipBias"/>), whose jitter averages the finer
+    /// levels into detail instead of shimmer; 0 without it. The <see cref="AnisotropySystem"/> applies the
+    /// <see cref="TemporalMipBias"/> the post-processor asked for last frame. 0 when a device is attached.
+    /// </summary>
+    public static float MipBias { get; set; }
+
+    /// <summary>
+    /// The mip bias the post-processor asks for this frame: <see cref="TemporalAntiAliasing.MipBias"/> plus
+    /// log2(render / output size) of a camera that resolves with temporal anti-aliasing, the most negative of them; 0
+    /// when none does. Reset to 0 as each frame's post-processing starts.
+    /// </summary>
+    public static float TemporalMipBias { get; set; }
+
+    /// <summary>
+    /// Device textures outside <see cref="Textures"/> whose samplers follow <see cref="Anisotropy"/> and
+    /// <see cref="MipBias"/> too (imported models' material textures, M24): registered when they are made, removed when
+    /// they are destroyed. Main thread only.
+    /// </summary>
+    internal static HashSet<GpuTexture> DetailTextures { get; } = [];
+
+    /// <summary>
+    /// <paramref name="desc"/> with <see cref="Anisotropy"/> and <see cref="MipBias"/> when it is eligible
+    /// (<see cref="AnisotropyEligible"/>), else with neither.
+    /// </summary>
+    public static SamplerDesc Anisotropic(in SamplerDesc desc)
+    {
+        var eligible = AnisotropyEligible(desc);
+        return desc with
+        {
+            MaxAnisotropy = eligible ? Math.Clamp(Anisotropy, 1, SamplerDesc.MaxAnisotropyLimit) : 1,
+            MipLodBias = eligible && float.IsFinite(MipBias) ? Math.Clamp(MipBias, -SamplerDesc.MaxMipLodBias, SamplerDesc.MaxMipLodBias) : 0f,
+        };
+    }
+
+    /// <summary>The repeat, trilinear sampler for tiling textures (terrain layers) at the current <see cref="Anisotropy"/>.</summary>
+    public static SamplerDesc TiledTrilinear => Anisotropic(SamplerDesc.TiledTrilinear);
 
     /// <summary>Creates a sampled texture and uploads <paramref name="pixels"/> (rows top-down) into level 0 when given.</summary>
     public static GpuTexture CreateTexture(int width, int height, TextureFormat format, ReadOnlySpan<byte> pixels, in SamplerDesc sampler,
@@ -241,7 +299,7 @@ internal static class GpuInterop
     public static void SetFilter(GpuTexture texture, TextureFilter filter)
     {
         if (texture.IsNull || _device is not { } device) return;
-        device.SetTextureSampler(texture, WithFilter(device.TextureSampler(texture), filter, device.Describe(texture).MipLevels));
+        device.SetTextureSampler(texture, Anisotropic(WithFilter(device.TextureSampler(texture), filter, device.Describe(texture).MipLevels)));
     }
 
     /// <summary>Destroys a texture (deferred to the end of the frame); a null handle or no device is a no-op.</summary>

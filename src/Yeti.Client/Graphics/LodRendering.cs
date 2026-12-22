@@ -21,6 +21,9 @@ internal sealed class LodBatches
         public InstanceData[] Items = new InstanceData[64];
         public int Count;
 
+        /// <summary>The most pixels per unit of the asset's own space any instance shows at its nearest point (M24 A7, texture streaming).</summary>
+        public float PixelsPerUnit;
+
         public ReadOnlySpan<InstanceData> Instances => Items.AsSpan(0, Count);
     }
 
@@ -42,7 +45,7 @@ internal sealed class LodBatches
         _index.Clear();
     }
 
-    public void Add(int owner, LodBatchType type, int asset, int level, ImpostorAtlas? atlas, in Matrix4x4 world, uint color)
+    public void Add(int owner, LodBatchType type, int asset, int level, ImpostorAtlas? atlas, in Matrix4x4 world, uint color, float pixelsPerUnit = 0f)
     {
         var key = (owner, (int)type, asset, level);
         if (!_index.TryGetValue(key, out var index))
@@ -56,9 +59,11 @@ internal sealed class LodBatches
             created.Level = level;
             created.Atlas = atlas;
             created.Count = 0;
+            created.PixelsPerUnit = 0f;
             _index[key] = index;
         }
         var batch = _batches[index];
+        if (pixelsPerUnit > batch.PixelsPerUnit) batch.PixelsPerUnit = pixelsPerUnit;
         if (batch.Count == batch.Items.Length) Array.Resize(ref batch.Items, batch.Items.Length * 2);
         ref var item = ref batch.Items[batch.Count++];
         item.World = world;
@@ -81,11 +86,37 @@ internal static class LodDraw
         return keep >= 64;
     }
 
+    /// <summary>
+    /// Reports the textures <paramref name="batch"/> draws with, as finely as its nearest instance shows them (M24 A7): a
+    /// mesh's <paramref name="material"/>, or a model's own maps with the draw's <paramref name="uniforms"/>.
+    /// </summary>
+    public static void Report(TextureStreaming streaming, LodBatches.Batch batch, in Material material, in MaterialUniforms uniforms, Models models, Meshes meshes)
+    {
+        if (batch.Type == LodBatchType.Mesh)
+        {
+            if (meshes.TryGet(batch.Asset, out var mesh, out var bounds)) streaming.ReportMaterial(material, mesh, bounds.Radius, batch.PixelsPerUnit);
+        }
+        else if (batch.Type == LodBatchType.Model && models.TryGet(batch.Asset, out var asset))
+        {
+            streaming.ReportModel(asset, batch.Level, batch.PixelsPerUnit);
+            streaming.ReportUniforms(uniforms, 0.5f / (MathF.Max(asset.Bounds.Radius, 1e-6f) * batch.PixelsPerUnit));
+        }
+    }
+
+    /// <summary>Claims every texture <paramref name="prototype"/> can draw with (<see cref="TextureStreaming.Unclaimed"/>).</summary>
+    public static void Claim(TextureStreaming streaming, in ScatterPrototype prototype, Models models)
+    {
+        streaming.ReportMaterial(prototype.Material, null, 1f, 0f);
+        for (var slot = 0; slot < prototype.Lod.LevelCount; slot++)
+            if (models.TryGet(prototype.Lod.GetLevel(slot).Model.Id, out var asset)) streaming.ReportModel(asset, -1, 0f);
+    }
+
     public static void Mesh(LitShader lit, Textures textures, MeshData native, in Material material, bool receiveShadows,
         ReadOnlySpan<InstanceData> items, bool depth)
     {
         if (items.IsEmpty) return;
         var texture = material.Texture.IsValid ? textures.Resolve(material.Texture.Id) : default;
+        var windy = lit.MeshDraw.BeginWind(material.Wind, 0f); // M24 A3: Wind.DefaultHeight unless the response has its own
         if (depth)
         {
             var program = lit.Depth.Resolve(material.Shader);
@@ -102,6 +133,7 @@ internal static class LodDraw
             lit.ApplyUniforms(program, material.Uniforms, ref m);
             Instanced(lit, native, m, program.Program, program.CanInstance, items, material.TwoSided);
         }
+        if (windy) lit.MeshDraw.WindResponse = Vector4.Zero;
     }
 
     /// <summary>
@@ -229,9 +261,20 @@ internal sealed class LodView
     /// <summary>The quality tier's scatter density (M21).</summary>
     public float Density = 1f;
 
+    private float _pixels, _near;
+
+    /// <summary>
+    /// Pixels per world unit at the nearest point of a bounding sphere (<see cref="TextureStreaming.PixelsPerUnit"/>, for
+    /// the camera of <see cref="Begin"/>).
+    /// </summary>
+    public float PixelsPerUnit(Vector3 center, float radius) =>
+        Orthographic ? _pixels : _pixels / MathF.Max(Vector3.Distance(center, Position) - radius, _near);
+
     public void Begin(in CameraView view)
     {
         Position = view.Position;
+        _pixels = view.Projection.M22 * view.ViewportHeight * 0.5f;
+        _near = MathF.Max(view.Near, 1e-3f);
         var p = view.Projection;
         Orthographic = p.M44 != 0f;
         ProjScale = MathF.Abs(p.M22) > 0 ? MathF.Abs(p.M22) : 1f;
@@ -320,6 +363,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
     private readonly LodView _view = new();
     private readonly LodBatches _batches = new();
     private readonly float[] _thresholds = new float[LodMath.MaxSlots];
+    private float _detail; // the pixels per unit of the object being added (texture streaming)
 
     public override void Attach(App app, LitShader shader)
     {
@@ -439,6 +483,22 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         if (mesh.IsValid && _meshes.TryGet(mesh.Id, out var data, out _)) scene.Add(data, p.World, RayTracingScene.SurfaceOf(p.Material, _textures), Id);
     }
 
+    /// <inheritdoc />
+    /// <remarks>Only claims every level's textures: <see cref="DrawRun"/> reports the levels it draws.</remarks>
+    public override void ReportTextures(int payload, TextureStreaming streaming, float pixelsPerUnit)
+    {
+        if (!streaming.Unclaimed) return;
+        ref readonly var p = ref Payloads[payload];
+        streaming.ReportMaterial(p.Material, null, 1f, 0f);
+        streaming.ReportUniforms(p.Uniforms, 0f);
+        for (var slot = 0; slot < Math.Max(1, p.MeshLevels); slot++)
+        {
+            var level = p.Lod.GetLevel(slot);
+            var model = level.Model.IsValid ? level.Model : p.RendererModel;
+            if (_models.TryGet(model.Id, out var asset)) streaming.ReportModel(asset, -1, 0f);
+        }
+    }
+
     public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
 
     public override void DrawDepth(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, true);
@@ -447,6 +507,8 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
     {
         var payloads = Payloads;
         _batches.Reset();
+        _detail = 0f;
+        var streaming = !depth && _textures.Streaming is { Reporting: true } reporting ? reporting : null;
         var owner = -1;
         for (var i = 0; i < run.Length; i++)
         {
@@ -465,6 +527,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
                 AddSlot(owner, p, slot, 127);
                 continue;
             }
+            if (streaming != null) _detail = _view.PixelsPerUnit(p.Center, p.Radius) * RenderQueue3D.MaxScale(p.World);
             AddSlot(owner, p, choice.Slot, LodMath.WithOccluderFade(choice.PrimaryCode, fade));
             if (choice.Fade > 0 && choice.Next >= 0) AddSlot(owner, p, choice.Next, LodMath.WithOccluderFade(choice.NextCode, fade));
         }
@@ -472,6 +535,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         {
             var batch = _batches[b];
             ref readonly var p = ref payloads[batch.Owner];
+            if (streaming != null) LodDraw.Report(streaming, batch, p.Material, p.Uniforms, _models, _meshes);
             switch (batch.Type)
             {
                 case LodBatchType.Impostor:
@@ -501,11 +565,11 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
             {
                 var model = level.Model.IsValid ? level.Model : p.RendererModel;
                 if (!_models.TryGet(model.Id, out var asset)) return;
-                _batches.Add(owner, LodBatchType.Model, model.Id, slot, null, asset.Transform * p.World, color);
+                _batches.Add(owner, LodBatchType.Model, model.Id, slot, null, asset.Transform * p.World, color, _detail);
                 return;
             }
             var mesh = level.Mesh.IsValid ? level.Mesh : p.RendererMesh;
-            if (mesh.IsValid) _batches.Add(owner, LodBatchType.Mesh, mesh.Id, 0, null, p.World, color);
+            if (mesh.IsValid) _batches.Add(owner, LodBatchType.Mesh, mesh.Id, 0, null, p.World, color, _detail);
             return;
         }
         if (slot == p.MeshLevels && p.Atlas != null)
@@ -523,6 +587,6 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         ref readonly var y = ref b.Material;
         return x.Shader.Id == y.Shader.Id && x.Texture.Id == y.Texture.Id && x.Emissive.Equals(y.Emissive) && x.Unlit == y.Unlit
                && x.AlphaCutoff == y.AlphaCutoff && x.TwoSided == y.TwoSided && x.Albedo.A == y.Albedo.A && InstanceMath.SameUniforms(x.Uniforms, y.Uniforms)
-               && x.SamePbr(y);
+               && x.SamePbr(y) && WindMath.Same(x.Wind, y.Wind);
     }
 }

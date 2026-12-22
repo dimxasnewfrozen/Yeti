@@ -50,7 +50,14 @@ float yetiDither(vec2 p)
 {
     uvec2 c = uvec2(floor(p)) * 2u + 1u;                  // twice the pixel centre
     uint inner = (c.x * 4398u + c.y * 383u) & 131071u;    // fract(dot(centre, (0.06711056, 0.00583715))), 17-bit
+#ifdef YETI_V2
+    // M24 A6b: on a camera with temporal anti-aliasing the threshold moves on every frame (TemporalMath.DitherPhase, 24-bit),
+    // so its history averages the dither; 0 elsewhere. Every program of a crossfade adds the same phase.
+    uint phase = uint(yetiDraw.yetiFragCoordFlip.z);
+    return float(max(((((inner * 13564u) >> 1) & 16777215u) + phase) & 16777215u, 1u)) / 16777216.0;
+#else
     return float(((inner * 13564u) >> 1) & 16777215u) / 16777216.0; // fract(52.9829189 * inner), 24-bit
+#endif
 }
 
 bool yetiFadeDiscard(float code)

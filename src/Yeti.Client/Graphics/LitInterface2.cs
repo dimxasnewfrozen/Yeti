@@ -472,7 +472,7 @@ internal static class LitInterface2
         new("colDiffuse", UniformType.Vec4),
         new("yetiPbr", UniformType.Vec4),
         new("yetiEmission", UniformType.Vec4),
-        new("yetiFragCoordFlip", UniformType.Vec4), // xy: yetiFragCoord's y scale and offset (the window counts rows from its bottom)
+        new("yetiFragCoordFlip", UniformType.Vec4), // xy: yetiFragCoord's y scale and offset (the window counts rows from its bottom); z: the dither's phase (TemporalMath.DitherPhase)
         new("yetiMotion", UniformType.IVec4),
         new("emissive", UniformType.Float),
         new("unlit", UniformType.Int),
@@ -484,18 +484,25 @@ internal static class LitInterface2
         new("instancing", UniformType.Int),
         new("yetiBoneOffset", UniformType.Int),
         new("yetiFogImage", UniformType.Int),
+        new("yetiCoverage", UniformType.Int), // M24 A1: the camera's coverage mode for cut-out surfaces (MeshDraw.CoverageMode)
+        new("yetiTranslucency", UniformType.Vec4), // M24 A1: the material's translucency (PbrSurface.Translucency)
+        new("yetiWind", UniformType.Vec4), // M24 A3: the world wind (WindMath.Frame; yeti_wind.glsl)
+        new("yetiWindGust", UniformType.Vec4),
+        new("yetiWindWave", UniformType.Vec4),
+        new("yetiWindResponse", UniformType.Vec4), // M24 A3: the draw's response (WindMath.Pack); zero: no wind
         new("yetiTextures", UniformType.Int, Units),
         new("yetiBuffers", UniformType.Int, Buffers),
     ]);
 
     /// <summary>The names of the draw record's members copied from the v1 block: the surface's values (the rest the draw computes).</summary>
     internal static readonly string[] SurfaceFromBlock =
-        ["yetiPbr", "yetiEmission", "emissive", "unlit", "alphaCutoff", "occluderFade", "receiveShadows", "yetiPbrMaps", "lodFade", "yetiBoneOffset"];
+        ["yetiPbr", "yetiEmission", "emissive", "unlit", "alphaCutoff", "occluderFade", "receiveShadows", "yetiPbrMaps", "lodFade", "yetiBoneOffset",
+            "yetiTranslucency"];
 
     /// <summary>The draw record's members copied from the v1 block: the surface's values (the rest the draw computes).</summary>
     public static readonly int[] DrawFromBlock = [.. SurfaceFromBlock.Select(DrawLayout.IndexOf)];
 
-    private static readonly Dictionary<string, Std430Layout> ViewLayouts = new(StringComparer.Ordinal);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Std430Layout> ViewLayouts = new(StringComparer.Ordinal); // shader toolchain tests fill it in parallel
 
     /// <summary>
     /// The view constants (<c>YetiLitViewBlock</c>, set 1's uniform block, std140: yeti_lighting.glsl's per-view uniforms in
@@ -538,7 +545,8 @@ internal static class LitInterface2
         LitInclude => LitGlsl,
         ShaderPreprocessor.PlatformInclude => Platform,
         "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or ClusteredLights.IncludeFile or FroxelFog.IncludeFile or MeshletInclude
-            or RayTracedFrame.IncludeFile or RayTracedFrame.GiIncludeFile or FroxelFog.CommonFile or GpuParticles.IncludeFile => LitShader.ReadResourceRaw(name),
+            or RayTracedFrame.IncludeFile or RayTracedFrame.GiIncludeFile or FroxelFog.CommonFile or GpuParticles.IncludeFile
+            or GpuProgram.WindIncludeFile => LitShader.ReadResourceRaw(name),
         _ => null,
     };
 
@@ -669,13 +677,20 @@ internal static class LitInterface2
         new("foliageInteractorCount", UniformType.Int),
         new("foliageInteractors", UniformType.Vec4, 32),
         new("foliageInteractorStrength", UniformType.Vec4, 8),
+        new("foliageBlade", UniformType.Vec4), // M24 A1: blade width, fewest pixels, pixel scale, root occlusion
     ]);
 
-    /// <summary>The foliage programs' draw record (M23b B5a): <see cref="FoliageDrawLayout"/>.</summary>
+    /// <summary>
+    /// The foliage programs' draw record (M23b B5a): <see cref="FoliageDrawLayout"/>. Its include also defines
+    /// <c>YETI_FOLIAGE</c> (M24 A1), so lit.frag reads the plant's occlusion from foliage.vert and shades it as foliage.
+    /// </summary>
     public static readonly V2DrawInterface Foliage = new("foliage", FoliageDrawLayout,
         [.. SurfaceFromBlock, "foliageWind", "foliageWave", "foliageBend", "foliageWindStep", "foliageInteractorCount", "foliageInteractors",
-            "foliageInteractorStrength"],
-        DrawTextures, DrawSkip);
+            "foliageInteractorStrength", "foliageBlade"],
+        DrawTextures + FoliageDefine, DrawSkip);
+
+    /// <summary>The line the foliage family's include adds (M24 A1): lit.frag shades the foliage programs as foliage.</summary>
+    internal const string FoliageDefine = "#define YETI_FOLIAGE 1\n";
 
     /// <summary>
     /// The decals' draw record (M23b B5b; decal.vert/frag): the mesh record, then the decal's box and the camera's
@@ -1122,7 +1137,22 @@ internal static class LitInterface2
         new(GiCells, UniformType.IVec4),
         new(GiAtlas, UniformType.IVec4),
         new(GiBias, UniformType.Vec4),
+        // M24 A4: the sun's contact shadows (yeti_lighting.glsl, v2 only); written by MeshDraw.
+        new(ContactVP, UniformType.Mat4),
+        new(Contact, UniformType.Vec4),
+        new(ContactFade, UniformType.Vec4),
+        new(ContactRow, UniformType.Vec4),
+        new(ContactDepth, UniformType.IVec4),
     ];
+
+    /// <summary>
+    /// The view constants of the sun's contact shadows (M24 A4; yeti_lighting.glsl's <c>yetiContactShadow</c>): last
+    /// frame's world-to-clip matrix as drawn; the length, thickness, intensity and steps; the fade start and end and the
+    /// frame's jitter offset; the row of last frame's view matrix that gives a linear depth; and last frame's linear depth
+    /// (its combined slot, width, height, and 1 while on). <see cref="MeshDraw"/> writes them; zero is off.
+    /// </summary>
+    public const string ContactVP = "yetiContactVP", Contact = "yetiContact", ContactFade = "yetiContactFade", ContactRow = "yetiContactRow",
+        ContactDepth = "yetiContactDepth";
 
     /// <summary>
     /// The view constants of ray-traced shadows (M23b B2; yeti_lighting.glsl): the top level's and the records' addresses;

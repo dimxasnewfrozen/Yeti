@@ -312,9 +312,13 @@ internal readonly record struct TargetFormats(
 /// <param name="ColorWrite">Which channels are written.</param>
 /// <param name="Targets">The attachment formats.</param>
 /// <param name="SampleCount">The attachments' sample count.</param>
+/// <param name="AlphaToCoverage">
+/// M24 A1: the first colour output's alpha becomes the fragment's sample coverage where the pass is multisampled (the
+/// native backend; others ignore it, as does a single-sampled pass). Use it with <see cref="BlendState.None"/>.
+/// </param>
 internal readonly record struct PipelineDesc(
     GpuShader Shader, VertexLayout Layout, Primitive Primitive, BlendState Blend, DepthState Depth, CullMode Cull, bool FrontCcw,
-    ColorMask ColorWrite, TargetFormats Targets, int SampleCount = 1);
+    ColorMask ColorWrite, TargetFormats Targets, int SampleCount = 1, bool AlphaToCoverage = false);
 
 /// <summary>The groups of GL state that differ between two pipelines.</summary>
 [Flags]

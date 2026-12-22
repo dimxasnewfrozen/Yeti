@@ -76,6 +76,9 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         public Vector3 Origin;
         public int Layer;
         public bool ReceiveShadows, CastShadows;
+
+        /// <summary>The pixels per unit its layers were last reported with this frame (texture streaming); -1 for not yet.</summary>
+        public float Reported;
     }
 
     /// <summary>The GPU copy of one <see cref="TerrainData"/> (heights, splat, layer textures), keyed by the data.</summary>
@@ -181,6 +184,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
                         Layer = Math.Clamp(terrain.RenderLayer, 0, 31),
                         ReceiveShadows = terrain.ReceiveShadows,
                         CastShadows = terrain.CastShadows,
+                        Reported = -1f,
                     };
                 }
             }
@@ -211,6 +215,23 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 var payload = AddPayload(new Item { Terrain = index, Chunk = cz * data.ChunksX + cx });
                 queue.Add(Id, payload, layer, (ulong)(uint)index << 32 | (uint)payload, false, center, half.Length(), castShadows);
             }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Only the nearest chunk of a camera matters, so farther ones than the last report are skipped.</remarks>
+    public override void ReportTextures(int payload, TextureStreaming streaming, float pixelsPerUnit)
+    {
+        ref var instance = ref _instances[Payload(payload).Terrain];
+        if (pixelsPerUnit <= instance.Reported) return;
+        instance.Reported = pixelsPerUnit;
+        var gpu = instance.Gpu;
+        var layers = gpu.Data.Layers;
+        for (var i = 0; i < Math.Min(layers.Length, TerrainData.MaxLayers); i++)
+        {
+            var uvPerPixel = pixelsPerUnit > 0f ? 1f / (MathF.Max(layers[i].Tiling, 1e-3f) * pixelsPerUnit) : 0f;
+            streaming.ReportTexture(gpu.Albedo[i], uvPerPixel);
+            if (i < gpu.Normal.Length) streaming.ReportTexture(gpu.Normal[i], uvPerPixel);
+        }
     }
 
     /// <summary>Finds or creates the GPU copy of <paramref name="data"/> and uploads what changed. Null if it can't draw.</summary>
@@ -589,7 +610,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 _tints[i] = new Vector4(l.Tint.R, l.Tint.G, l.Tint.B, l.Tint.A) / 255f;
                 var normal = useNormals == 1 && i < 4 && !l.Triplanar ? Ready(gpu.Normal[i]) : default;
                 hasNormal = !normal.IsNull;
-                _params[i] = new Vector4(1f / MathF.Max(l.Tiling, 1e-3f), l.Triplanar ? 1f : 0f, hasNormal ? 1f : 0f, 0f);
+                _params[i] = new Vector4(1f / MathF.Max(l.Tiling, 1e-3f), l.Triplanar ? 1f : 0f, hasNormal ? 1f : 0f, AntiTiling(l.AntiTiling));
                 if (useNormals == 1 && i < 4) BindTiled(program.Normal[i], NormalUnit + i, hasNormal ? normal : white);
             }
             else
@@ -617,6 +638,13 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
     }
 
     /// <summary>
+    /// A layer's anti-tiling for the shader (<see cref="TerrainLayer.AntiTiling"/>), 0..1; 0 on the GL backend (no compute:
+    /// the frozen M19 backend keeps its look).
+    /// </summary>
+    internal static float AntiTiling(float amount) =>
+        GpuInterop.HasDevice && GpuInterop.Device.Caps.Compute && float.IsFinite(amount) ? Math.Clamp(amount, 0f, 1f) : 0f;
+
+    /// <summary>
     /// Adds <paramref name="texture"/> on <paramref name="unit"/> to the run's bindings when the program reads it (its
     /// sampler reads that unit already), with the repeat, trilinear sampler when <paramref name="tiled"/>.
     /// </summary>
@@ -624,8 +652,11 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
     {
         if (!read) return;
         _bindings[_bindingCount++] = new TextureBinding(unit, texture.IsNull ? GpuInterop.Device.White : texture,
-            tiled ? GpuInterop.Device.GetSampler(SamplerDesc.TiledTrilinear) : default);
+            tiled ? GpuInterop.Device.GetSampler(GpuInterop.TiledTrilinear with { MinLod = MinLod(texture) }) : default);
     }
+
+    /// <summary>The finest mip texture streaming lets <paramref name="texture"/> show while new ones fade in (M24 A7).</summary>
+    private static float MinLod(GpuTexture texture) => texture.IsNull ? 0f : GpuInterop.Device.TextureSampler(texture).MinLod;
 
     /// <summary>Binds a layer texture with the repeat, trilinear sampler.</summary>
     private void BindTiled(bool read, int unit, GpuTexture texture) => Bind(read, unit, texture, tiled: true);
@@ -648,7 +679,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
             _prepared[texture.Id] = revision;
             native = _textures.EnsureMipmaps(texture.Id); // a device texture's mip count is fixed: this may replace it
             if (!GpuInterop.Device.Caps.SamplerObjects && native.IsValid)
-                GpuInterop.Device.SetTextureSampler(native.Handle, SamplerDesc.TiledTrilinear);
+                GpuInterop.Device.SetTextureSampler(native.Handle, GpuInterop.TiledTrilinear);
         }
         return native.Handle;
     }
@@ -712,6 +743,12 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
     /// last one), in the terrain's own space (sample (0, 0) at the origin, as the vertex shader places it), and two
     /// triangles per cell, counter-clockwise seen from above.
     /// </summary>
+    /// <remarks>
+    /// The triangles are the drawn ones (M24): a power-of-two step up to the chunk's size takes each chunk's indices from
+    /// <see cref="TerrainLod.Build"/> at that level, border strips included. Splitting a twisted cell along the other
+    /// diagonal puts the traced ground centimeters above the drawn one, and every ray from there starts under it. Any other
+    /// step splits its cells along <see cref="TerrainData"/>'s diagonal, (x, z) to (x + 1, z + 1).
+    /// </remarks>
     internal static (Vector3[] Positions, uint[] Indices) TerrainGrid(TerrainData data, int step)
     {
         static int Count(int samples, int step) => (samples - 1 + step - 1) / step + 1;
@@ -727,6 +764,17 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
             }
         var indices = new uint[(nx - 1) * (nz - 1) * 6];
         var k = 0;
+        var n = data.ChunkSize;
+        if (BitOperations.IsPow2(step) && step <= n)
+        {
+            var chunk = new List<ushort>();
+            TerrainLod.Build(n, BitOperations.Log2((uint)step), 0, chunk);
+            for (var cz = 0; cz < data.ChunksZ; cz++)
+                for (var cx = 0; cx < data.ChunksX; cx++)
+                    foreach (var i in chunk) // z * (n + 1) + x, in samples of the chunk
+                        indices[k++] = (uint)((cz * n + i / (n + 1)) / step * nx + (cx * n + i % (n + 1)) / step);
+            return (positions, indices);
+        }
         for (var z = 0; z < nz - 1; z++)
             for (var x = 0; x < nx - 1; x++)
             {
@@ -734,13 +782,13 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 var b = a + 1;
                 var c = a + (uint)nx;
                 var d = c + 1;
-                // +Z is towards the viewer from above with +X right: (a, c, b) and (b, c, d) wind counter-clockwise seen from +Y.
+                // +Z is towards the viewer from above with +X right: (a, c, d) and (a, d, b) wind counter-clockwise seen from +Y.
                 indices[k++] = a;
                 indices[k++] = c;
-                indices[k++] = b;
-                indices[k++] = b;
-                indices[k++] = c;
                 indices[k++] = d;
+                indices[k++] = a;
+                indices[k++] = d;
+                indices[k++] = b;
             }
         return (positions, indices);
     }

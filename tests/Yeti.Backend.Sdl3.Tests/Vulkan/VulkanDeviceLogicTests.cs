@@ -163,6 +163,37 @@ public class VulkanDeviceLogicTests
     }
 
     [Fact]
+    public void The_mip_bias_reaches_mipmapped_samplers_within_the_device_limit()
+    {
+        var biased = SamplerDesc.TiledTrilinear with { MipLodBias = -1f };
+        Assert.Equal(-1f, NativeFormats.Sampler(biased, deviceMaxLodBias: 15).mipLodBias);
+        Assert.Equal(-0.5f, NativeFormats.Sampler(biased, deviceMaxLodBias: 0.5f).mipLodBias); // clamped to maxSamplerLodBias
+        Assert.Equal(-4f, NativeFormats.Sampler(biased with { MipLodBias = -10f }, deviceMaxLodBias: 15).mipLodBias); // and to 4
+        Assert.Equal(0f, NativeFormats.Sampler(biased with { MipFilter = MipFilter.None }).mipLodBias); // no mipmaps
+        Assert.Equal(0f, NativeFormats.Sampler(SamplerDesc.TiledTrilinear).mipLodBias);
+    }
+
+    [Fact]
+    public void Samplers_filter_anisotropically_when_asked_with_mipmaps_and_within_the_device_limit()
+    {
+        var tiled = SamplerDesc.TiledTrilinear with { MaxAnisotropy = 8 };
+        var on = NativeFormats.Sampler(tiled, deviceMaxAnisotropy: 16);
+        Assert.True(on.anisotropyEnable);
+        Assert.Equal(8f, on.maxAnisotropy);
+        Assert.Equal(4f, NativeFormats.Sampler(tiled, deviceMaxAnisotropy: 4).maxAnisotropy); // clamped to maxSamplerAnisotropy
+        Assert.Equal(16f, NativeFormats.Sampler(tiled with { MaxAnisotropy = 64 }, deviceMaxAnisotropy: 32).maxAnisotropy); // and to 16
+
+        // Off: no samplerAnisotropy feature (limit 1), not asked for, no mipmaps, point filtering or a depth comparison.
+        Assert.False(NativeFormats.Sampler(tiled, deviceMaxAnisotropy: 1).anisotropyEnable);
+        Assert.False(NativeFormats.Sampler(SamplerDesc.TiledTrilinear, deviceMaxAnisotropy: 16).anisotropyEnable);
+        Assert.False(NativeFormats.Sampler(tiled with { MipFilter = MipFilter.None }, 16).anisotropyEnable);
+        Assert.False(NativeFormats.Sampler(tiled with { MinFilter = Filter.Nearest }, 16).anisotropyEnable);
+        var shadow = NativeFormats.Sampler(tiled with { Compare = CompareOp.LessEqual }, 16);
+        Assert.False(shadow.anisotropyEnable);
+        Assert.Equal(1f, shadow.maxAnisotropy);
+    }
+
+    [Fact]
     public void Texture_and_buffer_usage_cover_what_the_device_does_with_them()
     {
         var storage = NativeFormats.Usage(new TextureDesc(4, 4, TextureFormat.Rgba8, TextureUsage.Storage));

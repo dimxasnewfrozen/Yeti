@@ -65,6 +65,15 @@ internal sealed class ModelAsset
     /// </summary>
     public string? StagedDirectory, StagedPath;
 
+    /// <summary>
+    /// Per material, the <see cref="TextureStreaming"/> entries of its maps (null for none), and per mesh its
+    /// <see cref="Graphics.UvDensity"/> in the model's space; null while nothing of the model can stream (M24 A7).
+    /// </summary>
+    public int[]?[]? StreamedMaps;
+
+    /// <summary>See <see cref="StreamedMaps"/>.</summary>
+    public float[] UvDensity = [];
+
     /// <summary>The bone index/weight buffers GPU skinning added to the meshes (<see cref="GpuSkinning.EnsureBoneAttributes"/>).</summary>
     public readonly BoneBuffers Bones = new();
 
@@ -243,7 +252,7 @@ internal sealed class GltfExtras
 /// importer reads the model and every side file through the asset server's <see cref="IFileProvider"/>, so models load
 /// from packed archives too; the meshes are then uploaded to the device.
 /// </summary>
-internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
+internal sealed class ModelLoader(Window window, Func<TextureStreaming?>? streaming = null) : IAssetLoader<ModelAsset>
 {
     public IReadOnlyList<string> Extensions { get; } = [".gltf", ".glb", ".obj", ".iqm", ".vox", ".m3d"];
 
@@ -343,7 +352,7 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
         {
             // The backend's importer (raylib: LoadModel, reading side files through the asset server's provider, or a
             // staged OBJ's copies on disk); its material textures are on the device already.
-            native = GpuInterop.Importers.ImportModel(context, asset.StagedPath, GpuInterop.Device);
+            native = GpuInterop.Importers.ImportModel(context, asset.StagedPath, GpuInterop.Device, streaming?.Invoke()?.ModelStartBytes(context.Path) ?? 0);
         }
         finally
         {
@@ -355,10 +364,12 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
         foreach (var mesh in native.Meshes)
             if (mesh.VertexCount > 0 && mesh.Vertices != null) GpuInterop.UploadMesh(mesh, dynamic: false);
         asset.Native = native;
+        DetailSampling(native);
         // The importer keeps raylib's (column-vector) order; System.Numerics is row-vector.
         asset.Transform = Matrix4x4.Transpose(native.Transform);
         asset.Bounds = BoundingSphere.FromBox(native.BoundsMin, native.BoundsMax); // includes the model transform
         ApplyGltf(asset);
+        streaming?.Invoke()?.Loaded(asset, context.Path);
         return true;
     }
 
@@ -395,9 +406,33 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
     public void Unload(ModelAsset asset)
     {
         Unstage(asset);
+        streaming?.Invoke()?.Unloaded(asset);
         asset.Bones.Release(GpuInterop.Destroy); // GPU skinning's buffers, made on the device
         Free(asset.Native);
         asset.Native = new ModelData();
+    }
+
+    /// <summary>
+    /// Gives a model's mipmapped material textures (SDL3 and native Vulkan import them with a mip chain, M24) the
+    /// current anisotropy and mip bias, and registers them in <see cref="GpuInterop.DetailTextures"/> so they follow
+    /// later changes. Textures kept at one level (raylib's, or a glTF <c>NEAREST</c> sampler) aren't eligible and stay as
+    /// they are.
+    /// </summary>
+    internal static void DetailSampling(ModelData model)
+    {
+        if (!GpuInterop.HasDevice) return;
+        var device = GpuInterop.Device;
+        var white = device.White;
+        for (var m = 0; m < model.MaterialCount; m++)
+            for (var i = 0; i < MaterialMaps.Count; i++)
+            {
+                var texture = model.Materials[m].Maps[i].Texture;
+                if (texture.IsNull || texture == white) continue;
+                var current = device.TextureSampler(texture);
+                if (!GpuInterop.AnisotropyEligible(current) || !GpuInterop.DetailTextures.Add(texture)) continue;
+                var wanted = GpuInterop.Anisotropic(current);
+                if (wanted != current) device.SetTextureSampler(texture, wanted);
+            }
     }
 
     /// <summary>
@@ -416,7 +451,9 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
                 var texture = model.Materials[m].Maps[i].Texture;
                 if (texture.IsNull || texture == white) continue;
                 freed ??= [];
-                if (freed.Add(texture)) GpuInterop.Destroy(texture);
+                if (!freed.Add(texture)) continue;
+                GpuInterop.DetailTextures.Remove(texture);
+                GpuInterop.Destroy(texture);
             }
     }
 
@@ -515,9 +552,12 @@ public sealed partial class Models
     {
         _window = window;
         _assets = assets;
-        assets.Register(new ModelLoader(window));
+        assets.Register(new ModelLoader(window, () => Streaming));
         assets.Register(new AnimationClipsLoader(window, assets.Log));
     }
+
+    /// <summary>Texture streaming, which models' material maps load into when it is on (M24 A7); set by the client plugin.</summary>
+    internal TextureStreaming? Streaming { get; set; }
 
     /// <summary>The number of models currently loaded.</summary>
     public int Count

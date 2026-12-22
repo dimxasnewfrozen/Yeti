@@ -60,7 +60,10 @@ graphics.Value.Quality = "Medium";
 graphics.NotifyChanged();      // a preview: applied now, saved later
 ```
 
-- **Applied live:** `Width`/`Height` (physical pixels), `Mode`, `Monitor`, `VSync`, `TargetFps` and `Quality`.
+- **Applied live:** `Width`/`Height` (physical pixels), `Mode`, `Monitor`, `VSync`, `TargetFps`, `Quality`, `Anisotropy`, `RenderScale`, `TextureStreaming` and `TextureBudgetMegabytes`.
+- **`Anisotropy`** (1 off, 2, 4, 8 or 16; `null` = the tier's) sets anisotropic texture filtering, which keeps textures seen at a grazing angle sharp: distant terrain, floors, roads. The player's value wins over the tier's `QualityTier.Anisotropy` (see [Anisotropic filtering](textures-and-import.md#anisotropic-filtering)).
+- **`TextureStreaming`** and **`TextureBudgetMegabytes`** (`null` = the game's or the tier's) turn [texture streaming](textures-and-import.md#streaming) on or off and set its memory budget (M24). They win over what the game sets. Applied live on native Vulkan; on SDL3 and OpenGL, turning it on or off affects textures loaded afterwards.
+- **`RenderScale`** (1 native, down to 0.25; `null` = the tier's) renders 3D at that fraction of the window's width and height and rebuilds the full image with temporal upscaling (M24; cameras with temporal anti-aliasing on native Vulkan and SDL3). A menu can offer the presets `TemporalAntiAliasing.QualityScale` (0.77), `BalancedScale` (0.67) and `PerformanceScale` (0.5). The player's value wins over `QualityTier.RenderScale` (see [Temporal upscaling](rendering-and-shadows.md#temporal-upscaling)).
 - **Applied at the next launch:** `MsaaSamples` and `Backend`. `GraphicsSettingsState.PendingRestart()` lists those that differ from what the app launched with, so your menu can say "applies after restart".
 
 If you build your own `WindowConfig` from the settings without the plugin, use `config.With(settings)`.
@@ -113,6 +116,9 @@ The M22 flags of the default tiers. A flag only **allows** a feature: it still r
 | `GpuFoliageInstances` | 0 | 0 | 524,288 | 1,048,576 | [GPU foliage](gpu-effects.md#gpu-foliage); 0 places every layer on the CPU |
 | `FoliageDensity` | 0.4 | 0.7 | 1 | 1.25 | multiplies every foliage layer's density |
 | `FoliageDistance` | 0.6 | 0.8 | 1 | 1.25 | multiplies foliage rings and draw distances |
+| `Anisotropy` | 2 | 4 | 8 | 16 | [anisotropic filtering](textures-and-import.md#anisotropic-filtering) of tiling, mipmapped textures; `GraphicsSettings.Anisotropy` overrides it |
+| `RenderScale` | 1 | 1 | 1 | 1 | [temporal upscaling](rendering-and-shadows.md#temporal-upscaling) for TAA cameras that leave theirs at 0; `GraphicsSettings.RenderScale` overrides it |
+| `TextureStreaming` | off | off | off | off | [texture streaming](textures-and-import.md#streaming), within `TextureBudgetBytes`; `GraphicsSettings.TextureStreaming` overrides it |
 
 PBR lighting itself is on at every tier; `Lighting.Model` is your choice, not the tier's. `ClusteredLightingMode.On` and `VolumetricFogMode.On` ignore their tier flags, so a game that wants a feature at every tier can say so.
 
@@ -226,6 +232,9 @@ Its texts are localization keys with English fallbacks: `settings.title`, `setti
 | Storage keys `settings/graphics.json`, `settings/audio.json`, `settings/input/<profile>.json` | `GraphicsSettingsPlugin.Key`, `AudioSettingsPlugin.Key`, the profile name |
 | Profile `"default"` | `new InputBindingsPlugin("p1")` |
 | Tiers Low/Medium/High/Ultra, default High | `GraphicsSettingsPlugin.Tiers`, `QualityTiers.DefaultTier` |
+| Anisotropic filtering 8× (the tier's: 2/4/8/16; 8 without tiers) | `GraphicsSettings.Anisotropy`, `QualityTier.Anisotropy`, `RenderQuality.Anisotropy` |
+| Render scale 1 (native; every default tier) | `GraphicsSettings.RenderScale`, `QualityTier.RenderScale`, `RenderQuality.RenderScale`, per camera `TemporalAntiAliasing.RenderScale` |
+| Texture streaming off; budget 256 MiB / 512 MiB / 1 GiB / 2 GiB (512 MiB without tiers) | `GraphicsSettings.TextureStreaming` and `TextureBudgetMegabytes`, `TextureStreaming.Enabled` and `BudgetBytes`, `QualityTier.TextureStreaming` and `TextureBudgetBytes` |
 | Backends: `"raylib"` | `GraphicsSettingsPlugin.Backends` |
 | Rebinding: all devices, Escape/Start cancel, axis threshold 0.6 | `RebindOptions` |
 | Conflicts: within a `ConflictGroup` (`""`; the UI's `"ui"`), the menu swaps | `InputAction.ConflictGroup`, `SettingsMenuOptions.ResolveConflict` |

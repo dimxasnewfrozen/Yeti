@@ -232,6 +232,45 @@ public struct Material
     /// <summary>Multiplies <see cref="EmissiveColor"/> (HDR). The constructors set 1.</summary>
     public float EmissiveIntensity;
 
+    /// <summary>
+    /// How much directional light (the sun) passes through the surface under <see cref="LightingModel.Pbr"/>, for thin
+    /// leaves, grass blades, paper and cloth (M24): 0 (the default) none, an opaque surface; 1 lets through as much as the
+    /// lit side reflects. The surface glows with the light behind it, softly through its back face and most when the
+    /// viewer looks towards the light through it, tinted by its albedo and <see cref="TranslucencyColor"/>, dimmed by
+    /// <see cref="Thickness"/>, and shadowed where its lit side is. Clamped to 0..<see cref="MaxTranslucency"/>. Point and
+    /// spot lights don't pass through; <see cref="LightingModel.Classic"/> and the OpenGL backend ignore it.
+    /// </summary>
+    /// <remarks>
+    /// A translucent surface (above 0) is also shaded as foliage: its <see cref="OcclusionMap"/> darkens its reflections
+    /// by view angle and roughness (specular occlusion), not only its ambient light. Pair it with <see cref="TwoSided"/>
+    /// for single-sheet geometry, so both faces draw and each is lit with the normal facing the viewer.
+    /// </remarks>
+    public float Translucency;
+
+    /// <summary>
+    /// Tints the light that passes through (<see cref="Translucency"/>), multiplied with the albedo: white (what the
+    /// constructors set) lets the albedo's colour through, a warm yellow-green makes sunlit leaves glow. Its alpha is
+    /// ignored.
+    /// </summary>
+    public Color TranslucencyColor;
+
+    /// <summary>
+    /// How thick the surface is for <see cref="Translucency"/>, 0..1: 0 (the default) paper-thin, all of it through; 1 lets
+    /// nothing through. The forward glow towards a viewer looking into the light fades twice as fast as the soft back
+    /// light.
+    /// </summary>
+    public float Thickness;
+
+    /// <summary>
+    /// How the surface moves in the world's <see cref="Graphics.Wind"/> (M24): trunk sway, branch bend and leaf flutter,
+    /// weighted by height or by the mesh's vertex colours (<see cref="WindResponse"/>). Off (the default) for ordinary
+    /// meshes. Native Vulkan backend only; shadows move with it, ray-traced effects see the surface at rest.
+    /// </summary>
+    public WindResponse Wind;
+
+    /// <summary>The largest <see cref="Translucency"/>: 4.</summary>
+    public const float MaxTranslucency = 4f;
+
     /// <summary>The roughness the constructors give a material: 0.8, a matte finish (the closest to the Classic look; set less for satin or gloss).</summary>
     public const float DefaultRoughness = 0.8f;
 
@@ -250,6 +289,7 @@ public struct Material
         NormalScale = 1f;
         OcclusionStrength = 1f;
         EmissiveIntensity = 1f;
+        TranslucencyColor = Color.White;
     }
 
     /// <summary>Whether the PBR inputs (everything <see cref="LightingModel.Pbr"/> adds) of two materials are equal.</summary>
@@ -257,7 +297,8 @@ public struct Material
         Metallic.Equals(other.Metallic) && Roughness.Equals(other.Roughness) && NormalMap.Id == other.NormalMap.Id
         && NormalScale.Equals(other.NormalScale) && MetallicRoughnessMap.Id == other.MetallicRoughnessMap.Id
         && OcclusionMap.Id == other.OcclusionMap.Id && OcclusionStrength.Equals(other.OcclusionStrength)
-        && EmissiveMap.Id == other.EmissiveMap.Id && EmissiveColor == other.EmissiveColor && EmissiveIntensity.Equals(other.EmissiveIntensity);
+        && EmissiveMap.Id == other.EmissiveMap.Id && EmissiveColor == other.EmissiveColor && EmissiveIntensity.Equals(other.EmissiveIntensity)
+        && Translucency.Equals(other.Translucency) && TranslucencyColor == other.TranslucencyColor && Thickness.Equals(other.Thickness);
 }
 
 /// <summary>The type of a <see cref="MaterialUniform"/>, which decides the GLSL type it is uploaded as.</summary>
@@ -473,6 +514,13 @@ public struct ModelRenderer : IComponent
     /// <c>"doubleSided"</c> is honoured on cutout (<c>MASK</c>) materials.
     /// </summary>
     public bool TwoSided;
+
+    /// <summary>
+    /// How the model's meshes move in the world's <see cref="Graphics.Wind"/> (M24): trunk sway, branch bend and leaf
+    /// flutter, weighted by height (up to the top of the model's bounds when <see cref="WindResponse.Height"/> is 0) or by
+    /// its vertex colours. Off (the default). Native Vulkan backend only; animated models and LOD groups ignore it.
+    /// </summary>
+    public WindResponse Wind;
 
     /// <summary>
     /// Whether the model draws in the transparent pass: tint alpha below 255 and no <see cref="AlphaCutoff"/>, the same
@@ -798,6 +846,24 @@ public sealed class Lighting
     /// runs it replaces <see cref="Fog"/>, which stays the fallback elsewhere. Can change at any time.
     /// </summary>
     public VolumetricFog VolumetricFog { get; set; } = new();
+
+    /// <summary>
+    /// Whether cut-out edges (<see cref="Material.AlphaCutoff"/>) and thin foliage are anti-aliased (M24) on the native
+    /// Vulkan backend. On (the default): a camera drawing into the multisampled window turns the cut-out's alpha into
+    /// sample coverage (alpha-to-coverage); a camera with temporal anti-aliasing
+    /// (<see cref="PostProcess.TemporalAntiAliasing"/>) dithers the edge, which it averages (the dither moves every frame), and widens
+    /// foliage blades that would be thinner than <see cref="FoliageSettings.MinBladePixels"/>
+    /// (<see cref="FoliagePrototype.BladeWidth"/>). Off, or on other backends and other cameras: the plain alpha test.
+    /// </summary>
+    public bool AntiAliasCutouts { get; set; } = true;
+
+    /// <summary>
+    /// Screen-space contact shadows for the shadow-casting <see cref="DirectionalLight"/> (M24, see
+    /// <see cref="Graphics.ContactShadows"/>): short rays through the depth buffer that resolve the small contacts its
+    /// cascades miss, on the native Vulkan backend. Off by default (<c>new ContactShadows { Enabled = false }</c>); turn
+    /// them on with <c>new ContactShadows()</c>. Can change at any time.
+    /// </summary>
+    public ContactShadows ContactShadows { get; set; } = new() { Enabled = false };
 
     /// <summary>
     /// The <c>vec4</c> uniform slots the light arrays may take together: 2 per directional light, 3 per point light, 5

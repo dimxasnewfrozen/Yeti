@@ -113,16 +113,16 @@ internal static unsafe class SpirvReflector
             if (blocks.Length > 0) ReflectBlock(compiler, blocks[0], info);
 
             foreach (var s in spvc_resources_get_resource_list_for_type(resources, ResourceType.SampledImage))
-                info.Samplers.Add(new SpirvSampler(s.GetName(), Offset(compiler, s.id, SpvDecoration.DescriptorSet), Offset(compiler, s.id, SpvDecoration.Binding)));
+                info.Samplers.Add(new SpirvSampler(NameOf(s), Offset(compiler, s.id, SpvDecoration.DescriptorSet), Offset(compiler, s.id, SpvDecoration.Binding)));
             // Inputs are the exception: Vulkan needs a vertex attribute for every input the entry point declares, used or
             // not (VUID-VkGraphicsPipelineCreateInfo-Input-07904, caught by lavapipe on an unused instanceColor), so the
             // device's defaults stream must see all of them.
             spvc_resources all;
             Check(spvc_compiler_create_shader_resources(compiler, &all), "list all the resources", context);
             foreach (var v in spvc_resources_get_resource_list_for_type(all, ResourceType.StageInput))
-                info.Inputs.Add(new SpirvVariable(v.GetName(), Location(compiler, v.id)));
+                info.Inputs.Add(new SpirvVariable(NameOf(v), Location(compiler, v.id)));
             foreach (var v in spvc_resources_get_resource_list_for_type(resources, ResourceType.StageOutput))
-                info.Outputs.Add(new SpirvVariable(v.GetName(), Location(compiler, v.id)));
+                info.Outputs.Add(new SpirvVariable(NameOf(v), Location(compiler, v.id)));
             // Loose uniforms of opaque types SDL can't bind (separate images and samplers, storage) are rejected by the
             // compiler from these counts.
             info.UnsupportedResources.AddRange(Names(resources, ResourceType.SeparateSamplers));
@@ -134,7 +134,7 @@ internal static unsafe class SpirvReflector
             foreach (var r in spvc_resources_get_resource_list_for_type(resources, ResourceType.SeparateImage))
             {
                 if (spvc_type_get_image_dimension(spvc_compiler_get_type_handle(compiler, r.type_id)) == SpvDim.Buffer)
-                    info.UnsupportedResources.Add(r.GetName() + " (texel buffer)");
+                    info.UnsupportedResources.Add(NameOf(r) + " (texel buffer)");
                 else
                     info.Storage.Add(StorageOf(compiler, r, texture: true, separate: true));
             }
@@ -143,13 +143,13 @@ internal static unsafe class SpirvReflector
                 var image = StorageOf(compiler, r, texture: true);
                 if (image.Writable) info.Storage.Add(image);
                 else
-                    info.UnsupportedResources.Add(r.GetName() + " (a read-only storage image SDL binds as a sampled image: declare it "
+                    info.UnsupportedResources.Add(NameOf(r) + " (a read-only storage image SDL binds as a sampled image: declare it "
                         + "'layout(format, binding = N) readonly uniform image2D/image3D name;' on one line and read it with imageLoad/imageSize)");
             }
             foreach (var kind in (ReadOnlySpan<ResourceType>)[ResourceType.UniformBuffer, ResourceType.StorageBuffer, ResourceType.SampledImage,
                 ResourceType.SeparateImage, ResourceType.SeparateSamplers, ResourceType.StorageImage, ResourceType.AccelerationStructure])
                 foreach (var r in spvc_resources_get_resource_list_for_type(resources, kind))
-                    info.Bindings.Add(new SpirvBinding(r.GetName(), kind, Decoration(compiler, r.id, SpvDecoration.DescriptorSet), Decoration(compiler, r.id, SpvDecoration.Binding)));
+                    info.Bindings.Add(new SpirvBinding(NameOf(r), kind, Decoration(compiler, r.id, SpvDecoration.DescriptorSet), Decoration(compiler, r.id, SpvDecoration.Binding)));
             foreach (var r in spvc_resources_get_resource_list_for_type(resources, ResourceType.PushConstant))
             {
                 nuint size;
@@ -187,15 +187,23 @@ internal static unsafe class SpirvReflector
         }
         var binding = spvc_compiler_has_decoration(compiler, r.id, SpvDecoration.Binding) ? (int)spvc_compiler_get_decoration(compiler, r.id, SpvDecoration.Binding) : 0;
         // A buffer's name is its block's (what the GLSL calls it); an image's is the variable's.
-        var name = texture ? r.GetName() : spvc_compiler_get_name(compiler, r.base_type_id);
-        if (string.IsNullOrEmpty(name)) name = r.GetName();
+        var name = texture ? NameOf(r) : Text(spvc_compiler_get_remapped_declared_block_name(compiler, r.id));
+        if (string.IsNullOrEmpty(name)) name = NameOf(r);
         return new SpirvStorage(name, binding, texture, writable, Offset(compiler, r.id, SpvDecoration.DescriptorSet), Offset(compiler, r.id, SpvDecoration.Binding));
     }
+
+    internal static string NameOf(in spvc_reflected_resource resource) => Text(resource.name);
+
+    /// <summary>
+    /// A native UTF-8 string. Not Vortice's own string helpers (<c>GetName</c>, the <c>string</c> overloads): they look for
+    /// the terminator with a span of unbounded length, which can read into the next page and crash when it isn't mapped.
+    /// </summary>
+    internal static string Text(byte* text) => Marshal.PtrToStringUTF8((nint)text) ?? "";
 
     private static List<string> Names(spvc_resources resources, ResourceType type)
     {
         var names = new List<string>();
-        foreach (var r in spvc_resources_get_resource_list_for_type(resources, type)) names.Add(r.GetName() + " (" + type + ")");
+        foreach (var r in spvc_resources_get_resource_list_for_type(resources, type)) names.Add(NameOf(r) + " (" + type + ")");
         return names;
     }
 

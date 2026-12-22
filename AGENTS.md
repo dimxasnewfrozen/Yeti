@@ -89,6 +89,7 @@ dotnet pack -c Release                                   # engine packages build
   - **Screenshots:** an agent looks at screenshots only when its step adds or changes a visual feature.
   - **Benchmarks:** only when a decision depends on the number, as one interleaved round (three only for a default flip), on a quiet machine. Don't bench while other agents share the GPU.
   - **Briefs** list only the checks the step can affect.
+- **No extra runs** (the human, 2026-12-22): a step runs the build and its own tests, and nothing else unless its brief names a decision that needs it. No full suites, repeat loops, re-runs after a clean rebase, or extra metrics. When a test already proves a fix, stop there.
 - **Clean up processes.** Stop every process you start (sample servers, login services, clients) before you hand off. Leftover processes lock `bin/` and break the next build.
 
 ## Workflow

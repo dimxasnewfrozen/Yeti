@@ -148,6 +148,16 @@ internal sealed class RecordingDevice2 : IGpuDevice2
     public HeapIndex CombinedHeapIndexOf(GpuTexture texture, GpuSampler sampler = default) =>
         sampler.IsNull ? HeapIndexOf(texture) : new(HeapIndexOf(texture).Value | (sampler.Value + 1) << 20);
 
+    /// <summary>M24 A7: whole mips copied between live textures, checked like the native device does.</summary>
+    public void UploadMips(GpuTexture source, int sourceLevel, GpuTexture destination, int destinationLevel, int levels)
+    {
+        var (from, to) = (Recording.Describe(source), Recording.Describe(destination));
+        if (from.Format != to.Format || sourceLevel + levels > from.MipLevels || destinationLevel + levels > to.MipLevels
+            || TextureFormats.LevelSize(from.Width, from.Height, sourceLevel) != TextureFormats.LevelSize(to.Width, to.Height, destinationLevel))
+            throw new ArgumentException($"UploadMips {from} {sourceLevel} to {to} {destinationLevel}, {levels} levels.");
+        Log.Add($"mips {sourceLevel} to {destinationLevel}, {levels} levels");
+    }
+
     public ulong DeviceAddressOf(GpuBuffer buffer) => 0;
 
     // ---- M23b B1: acceleration structures, faked: each has a recording-device buffer standing for its storage.

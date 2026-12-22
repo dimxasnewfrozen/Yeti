@@ -1,0 +1,568 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.Sky": {"Mode": "Procedural", "SunDisk": false, "SunGlow": 0, "FogFromSky": true, "FollowTimeOfDay": true},
+        "Yeti.Name": {"Value": "Golden shot: night"},
+        "Yeti.Transforms.Transform3D": {"Position": [25.8, 8.4, 45.6], "Rotation": [-0.0144, -0.9204, -0.0339, 0.3893], "Scale": [1, 1, 1]},
+        "wildwood.golden-shot": {"FieldOfView": 55, "Hour": 22, "ShadowDepthBias": 1, "ShadowNormalBias": 1.5, "HazeColor": "#121828FF", "HazeStart": 40, "HazeEnd": 300}
+      }
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": {"Radius": 1.6, "Mask": 4294967295},
+        "Yeti.Name": {"Value": "Fire ground"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.0, 6.99, 50.5], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.15&rings=10&slices=14", "Material": {"Albedo": "#6A655EFF", "Roughness": 0.9}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Stone"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.62, 7.03, 50.5], "Rotation": [0, 0, 0, 1], "Scale": [1.2, 0.8, 1]}
+      }
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.15&rings=10&slices=14", "Material": {"Albedo": "#6A655EFF", "Roughness": 0.9}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Stone"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.4749, 7.03, 50.8985], "Rotation": [0, 0, 0, 1], "Scale": [1.2, 0.8, 1]}
+      }
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.15&rings=10&slices=14", "Material": {"Albedo": "#6A655EFF", "Roughness": 0.9}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Stone"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.1077, 7.03, 51.1106], "Rotation": [0, 0, 0, 1], "Scale": [1.2, 0.8, 1]}
+      }
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.15&rings=10&slices=14", "Material": {"Albedo": "#6A655EFF", "Roughness": 0.9}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Stone"},
+        "Yeti.Transforms.Transform3D": {"Position": [30.69, 7.03, 51.0369], "Rotation": [0, 0, 0, 1], "Scale": [1.2, 0.8, 1]}
+      }
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.15&rings=10&slices=14", "Material": {"Albedo": "#6A655EFF", "Roughness": 0.9}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Stone"},
+        "Yeti.Transforms.Transform3D": {"Position": [30.4174, 7.03, 50.7121], "Rotation": [0, 0, 0, 1], "Scale": [1.2, 0.8, 1]}
+      }
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.15&rings=10&slices=14", "Material": {"Albedo": "#6A655EFF", "Roughness": 0.9}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Stone"},
+        "Yeti.Transforms.Transform3D": {"Position": [30.4174, 7.03, 50.2879], "Rotation": [0, 0, 0, 1], "Scale": [1.2, 0.8, 1]}
+      }
+    },
+    {
+      "id": 9,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.15&rings=10&slices=14", "Material": {"Albedo": "#6A655EFF", "Roughness": 0.9}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Stone"},
+        "Yeti.Transforms.Transform3D": {"Position": [30.69, 7.03, 49.9631], "Rotation": [0, 0, 0, 1], "Scale": [1.2, 0.8, 1]}
+      }
+    },
+    {
+      "id": 10,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.15&rings=10&slices=14", "Material": {"Albedo": "#6A655EFF", "Roughness": 0.9}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Stone"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.1077, 7.03, 49.8894], "Rotation": [0, 0, 0, 1], "Scale": [1.2, 0.8, 1]}
+      }
+    },
+    {
+      "id": 11,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.15&rings=10&slices=14", "Material": {"Albedo": "#6A655EFF", "Roughness": 0.9}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Stone"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.4749, 7.03, 50.1015], "Rotation": [0, 0, 0, 1], "Scale": [1.2, 0.8, 1]}
+      }
+    },
+    {
+      "id": 12,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cylinder?radius=0.07&height=0.95&slices=12", "Material": {"Albedo": "#4A3222FF", "Roughness": 0.95, "EmissiveColor": "#FF5A14FF", "EmissiveIntensity": 0.6}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Log"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.0, 7.13, 50.5], "Rotation": [0.108, 0.1667, 0.533, 0.8225], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 13,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cylinder?radius=0.07&height=0.95&slices=12", "Material": {"Albedo": "#4A3222FF", "Roughness": 0.95, "EmissiveColor": "#FF5A14FF", "EmissiveIntensity": 0.6}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Log"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.0, 7.13, 50.5], "Rotation": [0.4533, 0.6995, 0.3005, 0.4637], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 14,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cylinder?radius=0.07&height=0.95&slices=12", "Material": {"Albedo": "#4A3222FF", "Roughness": 0.95, "EmissiveColor": "#FF5A14FF", "EmissiveIntensity": 0.6}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Log"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.0, 7.13, 50.5], "Rotation": [0.533, 0.8225, -0.108, -0.1667], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 15,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cylinder?radius=0.07&height=0.95&slices=12", "Material": {"Albedo": "#4A3222FF", "Roughness": 0.95, "EmissiveColor": "#FF5A14FF", "EmissiveIntensity": 0.6}, "CastShadows": true, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Log"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.0, 7.13, 50.5], "Rotation": [0.3005, 0.4637, -0.4533, -0.6995], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 16,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.ParticleEmitter": {"Simulation": "Auto", "Prewarm": true, "Rate": 70, "MaxParticles": 200, "Shape": "Cone", "Radius": 0.25, "ConeAngle": 12, "Lifetime": {"Min": 0.5, "Max": 0.9}, "Speed": {"Min": 0.8, "Max": 1.6}, "Size": {"Min": 0.3, "Max": 0.5}, "SizeOverLifetime": {"Count": 2, "Key0": {"Time": 0, "Value": 1}, "Key1": {"Time": 1, "Value": 0.1}}, "Look": "Soft", "Blend": "Additive", "Turbulence": 2, "TurbulenceFrequency": 1.5, "ColorOverLifetime": {"Count": 3, "Key0": {"Time": 0, "Color": "#FFE68CFF"}, "Key1": {"Time": 0.45, "Color": "#FF781EFF"}, "Key2": {"Time": 1, "Color": "#78140000"}}, "Seed": 7},
+        "Yeti.Name": {"Value": "Flames"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.0, 7.14, 50.5], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 17,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.ParticleEmitter": {"Simulation": "Auto", "Prewarm": true, "Rate": 30, "MaxParticles": 200, "Shape": "Cone", "Radius": 0.3, "ConeAngle": 20, "Lifetime": {"Min": 2, "Max": 3.5}, "Speed": {"Min": 1, "Max": 2.4}, "Size": {"Min": 0.03, "Max": 0.06}, "Drag": 0.4, "Gravity": [0, 0.3, 0], "Turbulence": 3, "TurbulenceFrequency": 0.8, "Blend": "Additive", "ColorOverLifetime": {"Count": 3, "Key0": {"Time": 0, "Color": "#FFDC78FF"}, "Key1": {"Time": 0.5, "Color": "#FF6E14FF"}, "Key2": {"Time": 1, "Color": "#C8280000"}}, "Seed": 8},
+        "Yeti.Name": {"Value": "Embers"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.0, 7.29, 50.5], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 18,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.PointLight": {"Color": "#FF9646FF", "Intensity": 1.5, "Range": 14, "CastShadows": true},
+        "Yeti.Name": {"Value": "Fire light"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.0, 8.09, 50.5], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 19,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [36.8222, 7.8004, 61.6164], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 20,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [41.9691, 8.6305, 49.9937], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 21,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [25.6522, 7.7472, 60.1393], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 22,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [36.7182, 8.7921, 59.5401], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 23,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.9448, 9.1694, 62.0839], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 24,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [26.0807, 9.1189, 55.8041], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 25,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [37.3047, 8.0078, 54.4957], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 26,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [41.1546, 8.7829, 48.0321], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 27,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [39.1786, 8.0457, 49.3386], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 28,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [29.4964, 8.1139, 56.2576], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 29,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [40.0864, 8.0275, 63.1434], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 30,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [40.106, 7.6547, 47.753], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 31,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [35.9723, 8.8826, 60.8833], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 32,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [41.8556, 7.9429, 61.9751], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 33,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [37.3701, 7.6491, 63.1438], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 34,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [32.8997, 7.7333, 49.277], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 35,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [32.6319, 9.1454, 58.5669], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 36,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [26.3643, 9.1855, 55.598], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 37,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [37.7701, 7.9024, 56.0777], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 38,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [35.3574, 8.5847, 51.1973], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 39,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [35.6765, 8.8411, 53.5428], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 40,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.2636, 8.9038, 54.9399], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 41,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [28.5095, 8.4664, 49.8391], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 42,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.8224, 7.9132, 62.235], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 43,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [30.6838, 8.2565, 47.5397], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 44,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [29.6263, 8.7888, 54.5771], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 45,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [24.6745, 8.6995, 64.3064], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 46,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [38.6039, 8.4698, 56.1988], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 47,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.3722, 7.8654, 53.631], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 48,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [29.4538, 8.0614, 51.7892], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 49,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [40.3294, 8.5799, 60.8715], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 50,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [24.3095, 8.4135, 51.222], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 51,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [36.4578, 8.5656, 54.0467], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 52,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [40.292, 8.1395, 51.3152], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 53,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [37.6844, 8.7163, 52.2344], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 54,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [31.1485, 8.2764, 46.8491], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 55,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [25.226, 8.9266, 60.6249], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 56,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [33.5319, 7.8522, 62.6875], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 57,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [32.0229, 7.5727, 49.6616], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 58,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=0.02&rings=6&slices=8", "Material": {"Albedo": "#C8FF64FF", "EmissiveColor": "#C8FF64FF", "EmissiveIntensity": 2}, "CastShadows": false, "ReceiveShadows": false},
+        "Yeti.Graphics.PointLight": {"Color": "#C8FF64FF", "Intensity": 0.8, "Range": 2.6, "CastShadows": false},
+        "Yeti.Name": {"Value": "Firefly"},
+        "Yeti.Transforms.Transform3D": {"Position": [38.8403, 9.0786, 47.4399], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    }
+  ]
+}

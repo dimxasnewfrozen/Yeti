@@ -63,10 +63,14 @@ public class MeshDrawV2Tests
         Assert.Equal(384, d.OffsetOf("yetiMotion"));
         Assert.Equal(400, d.OffsetOf("emissive"));
         Assert.Equal(428, d.OffsetOf("instancing"));
-        Assert.Equal(440, d.OffsetOf("yetiTextures")); // int[16]: stride 4 under std430 (16 under std140)
+        Assert.Equal(440, d.OffsetOf("yetiCoverage")); // M24 A1: after the fog image's int
+        Assert.Equal(448, d.OffsetOf("yetiTranslucency")); // M24 A1: a vec4, aligned to 16
+        Assert.Equal(464, d.OffsetOf("yetiWind")); // M24 A3: the world wind and the draw's response, four vec4s
+        Assert.Equal(512, d.OffsetOf("yetiWindResponse"));
+        Assert.Equal(528, d.OffsetOf("yetiTextures")); // int[16]: stride 4 under std430 (16 under std140)
         Assert.Equal(-1, d.IndexOf("yetiSamplers")); // M23b B0a: combined heap slots carry the sampler
-        Assert.Equal(504, d.OffsetOf("yetiBuffers"));
-        Assert.Equal(528, d.Size);
+        Assert.Equal(592, d.OffsetOf("yetiBuffers"));
+        Assert.Equal(608, d.Size);
         Assert.Equal(4, d.Strides[d.IndexOf("yetiTextures")]);
     }
 
@@ -481,7 +485,7 @@ public class MeshDrawV2Tests
             var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
             s.Recorder.Begin(frame);
             Assert.True(draws.BeginCamera(s.Device, s.Color, s.DepthTarget, Target, CameraView(s.Device), fullTarget: true, clearColor: null,
-                gbuffer: new GBufferTargets(velocity, surface, MotionView: 8, MotionData: motion)));
+                gbuffer: new GBufferTargets(velocity, surface, MotionView: 8, MotionData: motion, DitherPhase: 6949351)));
             draws.PreviousBones = previous;
             Span<InstanceData> instances = stackalloc InstanceData[3];
             for (var i = 0; i < instances.Length; i++) instances[i] = new InstanceData { World = Matrix4x4.CreateTranslation(i, 0, 0), Color = InstanceData.Pack(Color.White) };
@@ -504,6 +508,7 @@ public class MeshDrawV2Tests
         var instanced = records[0].Draw;
         Assert.Equal(1, At<int>(instanced, "instancing"));
         Assert.Equal(new[] { 8, -1, -1, 0 }, Enumerable.Range(0, 4).Select(i => At<int>(instanced, "yetiMotion", i))); // the camera's motion only
+        Assert.Equal(new Vector4(1, 0, 6949351, 0), At<Vector4>(instanced, "yetiFragCoordFlip")); // the frame's dither phase (M24 A6b)
         var skinned = records[1].Draw;
         Assert.Equal(0, At<int>(skinned, "instancing"));
         Assert.Equal(42, At<int>(skinned, "yetiBoneOffset"));
@@ -513,6 +518,25 @@ public class MeshDrawV2Tests
         Assert.Equal(new[] { 8, 12, 7, 0 }, Enumerable.Range(0, 4).Select(i => At<int>(skinned, "yetiMotion", i)));
         Assert.Contains(s.V2.Log, l => l.StartsWith("render camera 3", StringComparison.Ordinal)); // the G-buffer pass: three colour targets
         Assert.Empty(s.Device.Validate());
+    }
+
+    [Fact]
+    public void Cutouts_dither_only_while_temporal_anti_aliasing_runs()
+    {
+        var s = Make();
+        var velocity = s.Device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Rg16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "velocity"));
+        var surface = s.Device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "surface"));
+        var draws = new MeshDraw();
+        var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
+        foreach (var temporal in new[] { true, false })
+        {
+            // Phase 0 both times: it also occurs with temporal anti-aliasing.
+            Assert.True(draws.BeginCamera(s.Device, s.Color, s.DepthTarget, Target, CameraView(s.Device), fullTarget: true, clearColor: null,
+                gbuffer: new GBufferTargets(velocity, surface, Temporal: temporal)));
+            Assert.Equal(temporal ? MeshDraw.CoverageDither : MeshDraw.CoverageAlphaTest, draws.CoverageMode);
+            draws.EndCamera();
+        }
+        s.Device.EndFrame(frame);
     }
 
     // ------------------------------------------------------------------ terrain (M23 A6d)
@@ -548,12 +572,12 @@ public class MeshDrawV2Tests
         var mesh = LitInterface2.DrawLayout;
         var terrain = LitInterface2.TerrainDrawLayout;
         for (var i = 0; i < mesh.Members.Count; i++) Assert.Equal(mesh.Offsets[i], terrain.Offsets[i]);
-        Assert.Equal(528, terrain.OffsetOf("terrainOrigin"));
-        Assert.Equal(540, terrain.OffsetOf("terrainBlend")); // packs into the vec3's last word
-        Assert.Equal(560, terrain.OffsetOf("terrainCell"));
-        Assert.Equal(608, terrain.OffsetOf("layerTint"));
-        Assert.Equal(736, terrain.OffsetOf("layerParams"));
-        Assert.Equal(864, terrain.Size);
+        Assert.Equal(608, terrain.OffsetOf("terrainOrigin"));
+        Assert.Equal(620, terrain.OffsetOf("terrainBlend")); // packs into the vec3's last word
+        Assert.Equal(640, terrain.OffsetOf("terrainCell"));
+        Assert.Equal(688, terrain.OffsetOf("layerTint"));
+        Assert.Equal(816, terrain.OffsetOf("layerParams"));
+        Assert.Equal(944, terrain.Size);
         var glsl = LitInterface2.Terrain.Glsl;
         Assert.Contains("#define terrainChunk vec2(yetiPushF32(2), yetiPushF32(3))", glsl, StringComparison.Ordinal);
         Assert.Contains("#define terrainCell (yetiDraw.terrainCell)", glsl, StringComparison.Ordinal);
@@ -691,11 +715,11 @@ public class MeshDrawV2Tests
     public void The_sky_and_ibl_records_are_the_mesh_record_then_their_uniforms()
     {
         var sky = LitInterface2.SkyDrawLayout;
-        Assert.Equal(528, sky.OffsetOf("invViewProj"));
-        Assert.Equal(604, sky.OffsetOf("mode"));
-        Assert.Equal(688, sky.OffsetOf("fog"));
-        Assert.Equal(704, sky.Size);
-        Assert.Equal(520, LitInterface2.IblDrawLayout.OffsetOf("mode")); // right after the mesh record's last word (its size rounds to 528)
+        Assert.Equal(608, sky.OffsetOf("invViewProj"));
+        Assert.Equal(684, sky.OffsetOf("mode"));
+        Assert.Equal(768, sky.OffsetOf("fog"));
+        Assert.Equal(784, sky.Size);
+        Assert.Equal(608, LitInterface2.IblDrawLayout.OffsetOf("mode")); // right after the mesh record's last word (M24 A1: it ends on 16 now)
         Assert.Contains("#define panorama yetiDrawTexture(5)", LitInterface2.Sky.Glsl, StringComparison.Ordinal);
         Assert.Contains("#define texture0 yetiDrawTexture(0)", LitInterface2.Ibl.Glsl, StringComparison.Ordinal);
         foreach (var file in new[] { "sky.vert", "sky.frag", "ibl_filter.frag" })

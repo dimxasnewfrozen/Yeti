@@ -72,7 +72,7 @@ public class TerrainTests
     public void A_terrain_file_round_trips_compactly()
     {
         var data = Make((x, z) => 3 + x * 0.3f + MathF.Cos(z * 0.4f));
-        data.Layers = [new TerrainLayer("grass.png", 3f), new TerrainLayer("rock.png") { Triplanar = true, Tint = new Color(200, 180, 160), NormalMap = "rock_n.png" }];
+        data.Layers = [new TerrainLayer("grass.png", 3f), new TerrainLayer("rock.png") { Triplanar = true, Tint = new Color(200, 180, 160), NormalMap = "rock_n.png", AntiTiling = 0.25f }];
         data.BlendSharpness = 0.35f;
         TerrainBrushes.Paint(data, new Vector2(30, 30), new TerrainBrush(8), 1, 0.7f);
         using var stream = new MemoryStream();
@@ -89,6 +89,7 @@ public class TerrainTests
         Assert.True(back.Layers[1].Triplanar);
         Assert.Equal(new Color(200, 180, 160), back.Layers[1].Tint);
         Assert.Equal(3f, back.Layers[0].Tiling);
+        Assert.Equal((TerrainLayer.DefaultAntiTiling, 0.25f), (back.Layers[0].AntiTiling, back.Layers[1].AntiTiling));
         var step = data.HeightScale / 65535f;
         for (var i = 0; i < data.Heights.Length; i++)
             Assert.True(MathF.Abs(data.Heights[i] - back.Heights[i]) <= step, $"height {i}: {data.Heights[i]} vs {back.Heights[i]}");
@@ -100,6 +101,28 @@ public class TerrainTests
         TerrainFile.Write(data, stream);
         stream.Position = 0;
         Assert.True(data.Heights.SequenceEqual(TerrainFile.Read(stream).Heights));
+    }
+
+    [Fact]
+    public void A_version_2_file_loads_its_layers_with_the_default_anti_tiling()
+    {
+        var data = Make((x, z) => 1f);
+        data.Layers = [new TerrainLayer("grass.png", 3f) { AntiTiling = 0f, Surface = new Yeti.Surfaces.SurfaceMaterial(7) }];
+        using var stream = new MemoryStream();
+        TerrainFile.Write(data, stream);
+        // Version 2: the same bytes without the layer's trailing anti-tiling float, and version 2 in the header.
+        var v3 = stream.ToArray();
+        // Header: magic, version, flags (8), five i32 (20), four f32 (16), layer count (1); the layer: "grass.png" (2 + 9),
+        // no normal map (2), tiling (4), tint (4), flags (1), surface (2). The anti-tiling float follows.
+        const int at = 8 + 20 + 16 + 1 + (2 + 9) + 2 + 4 + 4 + 1 + 2;
+        var v2 = v3[..at].Concat(v3[(at + 4)..]).ToArray();
+        BitConverter.GetBytes((ushort)2).CopyTo(v2, 4);
+        Assert.Equal(0f, BitConverter.ToSingle(v3, at)); // what the newer writer stored there
+
+        var back = TerrainFile.Read(new MemoryStream(v2));
+        Assert.Equal((3f, 7, TerrainLayer.DefaultAntiTiling), (back.Layers[0].Tiling, (int)back.Layers[0].Surface.Id, back.Layers[0].AntiTiling));
+        Assert.Equal(data.Heights.Length, back.Heights.Length); // the payload still lines up after the layers
+        foreach (var h in back.Heights) Assert.Equal(1f, h, 0.01f);
     }
 
     [Fact]
@@ -133,7 +156,7 @@ public class TerrainTests
             for (var i = 0; i < 8; i++)
             {
                 w.Write((ushort)0); w.Write((ushort)0); w.Write(4f);
-                w.Write(0xFFFFFFFFu); w.Write((byte)0); w.Write((ushort)0);
+                w.Write(0xFFFFFFFFu); w.Write((byte)0); w.Write((ushort)0); w.Write(1f); // version 3: anti-tiling
             }
             if (payload is not null) w.Write(payload);
         }

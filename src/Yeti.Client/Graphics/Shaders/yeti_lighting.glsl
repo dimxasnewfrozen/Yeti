@@ -7,6 +7,11 @@
 //                                                         current Lighting.Model (PBR: a dielectric of roughness 0.8)
 //     vec3 yetiLightPbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n)
 //                                                         the same with the PBR inputs (Classic ignores them)
+//     vec3 yetiShadePbrFoliage(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n,
+//                              vec4 translucency, bool foliage)
+//                                                         M24: yetiShadePbr (linear) with the sun's light through thin
+//                                                         surfaces (translucency: rgb the tint times the strength, linear;
+//                                                         a the thickness 0..1) and, with foliage, specular occlusion
 //     vec3 yetiFog(vec3 color, vec3 position)
 // It includes yeti_platform.glsl (flipFacing, yetiFragCoord, yetiFrontFacing, yetiNdcToUv, yetiDepth) and yeti_brdf.glsl (the
 // GGX terms, yetiToLinear, yetiToDisplay). Don't redeclare these uniforms in a shader that includes it.
@@ -324,8 +329,52 @@ float yetiRtLocalVisibility(vec3 position, vec3 n, vec3 lightPosition)
 }
 #endif
 
-// 1 = fully lit, 0 = fully shadowed by the directional shadow light.
-float yetiDirectionalShadow(vec3 position, vec3 n, vec3 l)
+#ifdef YETI_V2
+// ---- M24 A4: the sun's contact shadows (ContactShadows): the view constants' yetiContact* members, set by MeshDraw ----
+// yetiContactVP: last frame's world-to-clip as drawn; yetiContact: length (m), thickness (m), intensity, steps;
+// yetiContactFade: fade start and end (m from the camera), the frame's jitter offset; yetiContactRow: last frame's view
+// row giving a linear depth; yetiContactDepth: last frame's linear depth (combined slot, width, height, 1 while on).
+//
+// A short ray from the surface towards the light, marched through last frame's depth: occluded where a step lands
+// behind a surface by less than the thickness. Static surfaces reproject exactly; moving ones lag a frame.
+float yetiContactShadow(vec3 position, vec3 n, vec3 l)
+{
+    if (yetiContactDepth.w == 0 || dot(n, l) <= 0.0) return 1.0;
+    float dist = length(viewPos - position);
+    float fade = 1.0 - smoothstep(yetiContactFade.x, yetiContactFade.y, dist);
+    if (fade <= 0.0) return 1.0;
+    int steps = int(yetiContact.w);
+    // Interleaved gradient noise (Jimenez 2014) shifted by the frame's offset: a different start each frame for the TAA.
+    float jitter = fract(fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) + yetiContactFade.z);
+    // Off the surface a little more with distance (depth precision, one texel's footprint).
+    vec3 origin = position + n * (0.004 + 0.0015 * dist);
+    // Projected once: clip position and linear depth are affine along the ray, so each step is a multiply-add.
+    vec4 clip0 = yetiContactVP * vec4(origin, 1.0);
+    vec4 clipStep = yetiContactVP * vec4(l * yetiContact.x, 0.0);
+    float depth0 = dot(yetiContactRow.xyz, origin) + yetiContactRow.w;
+    float depthStep = dot(yetiContactRow.xyz, l * yetiContact.x);
+    vec2 size = vec2(yetiContactDepth.yz);
+    uint slot = uint(yetiContactDepth.x);
+    float inv = 1.0 / float(steps);
+    for (int i = 0; i < 32; i++)
+    {
+        if (i >= steps) break;
+        float t = (float(i) + jitter) * inv;
+        vec4 clip = clip0 + clipStep * t;
+        if (clip.w <= 1e-4) break;
+        vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+        if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) break;
+        float scene = texelFetch(yetiHeapCombined[slot], ivec2(uv * size), 0).r;
+        float ray = depth0 + depthStep * t;
+        float behind = ray - scene;
+        if (behind > 0.001 * ray && behind < yetiContact.y) return 1.0 - yetiContact.z * fade;
+    }
+    return 1.0;
+}
+#endif
+
+// 1 = fully lit, 0 = fully shadowed by the directional shadow light (its cascades or rays, without the contact shadows).
+float yetiDirectionalShadowMapped(vec3 position, vec3 n, vec3 l)
 {
 #ifdef YETI_RT_SHADOWS
     if (yetiRtSunOn()) return mix(1.0, yetiRtSunVisibility(position, n, l), shadowStrength);
@@ -344,6 +393,17 @@ float yetiDirectionalShadow(vec3 position, vec3 n, vec3 l)
     }
     float fade = smoothstep(shadowDistance * 0.9, shadowDistance, length(viewPos - position));
     return mix(1.0, lit, shadowStrength * (1.0 - fade));
+}
+
+// 1 = fully lit, 0 = fully shadowed by the directional shadow light: its cascades or rays and (M24 A4, v2) the darker of
+// that and its contact shadows.
+float yetiDirectionalShadow(vec3 position, vec3 n, vec3 l)
+{
+    float lit = yetiDirectionalShadowMapped(position, n, l);
+#ifdef YETI_V2
+    if (lit > 0.0) lit = min(lit, yetiContactShadow(position, n, l));
+#endif
+    return lit;
 }
 
 // View-space distance along a local light's axis from a 0..1 depth-buffer value.
@@ -697,10 +757,38 @@ void yetiAddLightPbr(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 diffuseColor, v
     total += (diffuseColor * (vec3(1.0) - f) + YETI_PI * specular) * radiance * nl;
 }
 
+// M24 A1 (D-078): the light a thin surface (a leaf, a blade of grass) lets through from a light behind it (linear):
+// diffuse transmission (the back face's N.L) plus a forward-scattering lobe towards the viewer looking into the light
+// (Barre-Brisebois and Bouchard 2011, the light bent 0.2 towards the normal, power 4), both scaled by how thin the
+// surface is (1 - thickness; the lobe twice), tinted by the surface's diffuse colour and translucency.rgb (the
+// material's tint times its strength). The caller applies the light's shadow (seen from the lit side).
+vec3 yetiTransmission(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 diffuseColor, vec4 translucency)
+{
+    float thin = 1.0 - clamp(translucency.a, 0.0, 1.0);
+    float back = max(-dot(n, l), 0.0);
+    float forward = pow(clamp(-dot(v, normalize(l + n * 0.2)), 0.0, 1.0), 4.0);
+    return diffuseColor * translucency.rgb * radiance * (thin * (back + forward * thin));
+}
+
+// Lagarde and de Rousiers 2014: the reflection's share of an ambient occlusion, by view angle and roughness (rough and
+// grazing reflections lose as much as the diffuse light, a mirror seen head-on less). 1 where occlusion is 1.
+float yetiSpecularOcclusion(float nv, float occlusion, float a)
+{
+    return clamp(pow(nv + occlusion, exp2(-16.0 * a - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
+}
+
 // PBR: every light, then the indirect light (image-based from the sky and the probes, or the hemispheric ambient), in
 // linear light. albedo is a display colour; occlusion darkens the indirect light only.
-vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n)
+vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n);
+
+// yetiShadePbr with the foliage inputs (M24 A1): translucency (rgb: the tint times the strength, linear, zero for an
+// opaque surface; a: the thickness 0..1) lets the directional lights through (yetiTransmission), their shadow then seen
+// from the lit side so a leaf doesn't shadow its own back; foliage turns the occlusion's darkening of the reflections
+// into specular occlusion (yetiSpecularOcclusion), so dense grass and leaves lose the open sky's sheen with their
+// occlusion. With translucency zero and foliage false, the same as yetiShadePbr.
+vec3 yetiShadePbrFoliage(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n, vec4 translucency, bool foliage)
 {
+    bool translucent = max(translucency.r, max(translucency.g, translucency.b)) > 0.0;
     vec3 c = yetiToLinear(albedo);
     metallic = clamp(metallic, 0.0, 1.0);
     float r = clamp(roughness, YETI_MIN_ROUGHNESS, 1.0);
@@ -716,8 +804,20 @@ vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion,
     {
         if (i >= dirCount) break;
         vec3 radiance = dirColor[i];
-        if (i == shadowLight && shadowed) radiance *= yetiDirectionalShadow(position, n, -dirDirection[i]);
+        // A translucent surface lit from behind takes the shadow on its lit side (the normal offset towards the light).
+        bool transmits = translucent && dot(n, dirDirection[i]) > 0.0;
+        // M24 A4: and no contact shadows there, so the leaf keeps its glow (its neighbours would shadow a ray towards the
+        // sun). The mapped shadow is called the same way in every pixel (the ray-traced variant's quad filter).
+        if (i == shadowLight && shadowed)
+        {
+            float sun = yetiDirectionalShadowMapped(position, transmits ? -n : n, -dirDirection[i]);
+#ifdef YETI_V2
+            if (!transmits && sun > 0.0) sun = min(sun, yetiContactShadow(position, n, -dirDirection[i]));
+#endif
+            radiance *= sun;
+        }
         yetiAddLightPbr(n, v, -dirDirection[i], yetiToLinear(radiance), diffuseColor, f0, a, total);
+        if (translucent) total += yetiTransmission(n, v, -dirDirection[i], yetiToLinear(radiance), diffuseColor, translucency);
     }
 #ifdef YETI_CLUSTERS
     if (yetiClustered != 0)
@@ -818,8 +918,14 @@ vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion,
 #ifdef YETI_SPECULAR_HOOK
     prefiltered = YETI_SPECULAR_HOOK(prefiltered, r); // M22 S4: lit.frag blends in last frame's screen-space reflections
 #endif
-    total += (diffuseColor * irradiance + prefiltered * (f0 * brdf.x + brdf.y)) * occlusion;
+    if (foliage) total += diffuseColor * irradiance * occlusion + prefiltered * (f0 * brdf.x + brdf.y) * yetiSpecularOcclusion(nv, occlusion, a);
+    else total += (diffuseColor * irradiance + prefiltered * (f0 * brdf.x + brdf.y)) * occlusion;
     return total;
+}
+
+vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n)
+{
+    return yetiShadePbrFoliage(albedo, metallic, roughness, occlusion, position, n, vec4(0.0), false);
 }
 
 // The debug overlays (the shadow cascades' tints, the clusters' heat map), in either model; the PBR path's name for them.

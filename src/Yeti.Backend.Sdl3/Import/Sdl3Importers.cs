@@ -43,10 +43,10 @@ internal sealed class Sdl3Importers : IAssetImporters
     public MeshData GenerateMesh(MeshPrimitive shape, float a, float b, float c, int i, int j) => MeshGen.Generate(shape, a, b, c, i, j);
 
     /// <inheritdoc />
-    public ModelData ImportModel(AssetLoadContext context, string? stagedPath, IGpuDevice device)
+    public ModelData ImportModel(AssetLoadContext context, string? stagedPath, IGpuDevice device, int startBytes = 0)
     {
         var cpu = LoadModel(context, stagedPath);
-        return Upload(cpu, device);
+        return Upload(cpu, device, startBytes);
     }
 
     /// <summary>The CPU half of <see cref="ImportModel"/>: meshes, materials, skeleton, and the decoded material images.</summary>
@@ -105,10 +105,15 @@ internal sealed class Sdl3Importers : IAssetImporters
         data.IsEmpty || !RaylibImporters.Instance.TryDecodeImage(data, extension, out var image, out _) ? null : image;
 
     /// <summary>
-    /// Creates the material textures on <paramref name="device"/>: each map gets its own texture, sampled as raylib's
-    /// <c>LoadTextureFromImage</c> leaves it (nearest, repeat); a default map gets the device's white texture.
+    /// Creates the material textures on <paramref name="device"/>: each map gets its own texture with a full mip chain
+    /// (generated on the GPU at load) and a repeat, trilinear sampler (M24: imported models used to be point sampled with
+    /// one level, as raylib's <c>LoadTextureFromImage</c> leaves them, and shimmered). A map whose glTF sampler asks for
+    /// <c>NEAREST</c> (<see cref="CpuModel.Nearest"/>), or an image that can't be mipmapped on the GPU, keeps one level
+    /// and point sampling. A default map gets the device's white texture. The client gives the mipmapped ones its
+    /// anisotropy and mip bias. With <paramref name="startBytes"/> (M24 A7, texture streaming), a mipmapped map whose image
+    /// can be read again (<see cref="CpuModel.Sources"/>) is created with only its smallest mips that fit it.
     /// </summary>
-    internal static ModelData Upload(CpuModel cpu, IGpuDevice device)
+    internal static ModelData Upload(CpuModel cpu, IGpuDevice device, int startBytes = 0)
     {
         var model = cpu.Model;
         var created = new List<GpuTexture>();
@@ -121,10 +126,37 @@ internal sealed class Sdl3Importers : IAssetImporters
                     model.Materials[material].Maps[map].Texture = device.White;
                     continue;
                 }
-                var texture = device.CreateTexture(new TextureDesc(image.Width, image.Height, image.Format, TextureUsage.Sampled, Name: "model"));
+                var levels = Mipmapped(cpu, material, map, image) ? MipLevels(image.Width, image.Height) : 1;
+                if (levels > 1 && cpu.Sources.TryGetValue((material, map), out var source))
+                {
+                    var top = startBytes > 0 ? MipChain.StartLevel(image.Width, image.Height, startBytes) : 0;
+                    model.Streamed.Add(new StreamedMap(material, map, source, image.Width, image.Height, top));
+                    if (top > 0)
+                    {
+                        var data = MipChain.Build(image, top, levels - top);
+                        var (w, h) = TextureFormats.LevelSize(image.Width, image.Height, top);
+                        var small = device.CreateTexture(new TextureDesc(w, h, image.Format, TextureUsage.Sampled, data.Length, Name: "model"));
+                        created.Add(small);
+                        for (var i = 0; i < data.Length; i++)
+                        {
+                            var (lw, lh) = TextureFormats.LevelSize(w, h, i);
+                            device.UploadTexture(small, new TextureRegion(0, 0, lw, lh, i), data[i]);
+                        }
+                        device.SetTextureSampler(small, SamplerDesc.TiledTrilinear);
+                        model.Materials[material].Maps[map].Texture = small;
+                        continue;
+                    }
+                }
+                var usage = levels > 1 ? TextureUsage.Sampled | TextureUsage.RenderTarget : TextureUsage.Sampled; // the GPU writes the levels
+                var texture = device.CreateTexture(new TextureDesc(image.Width, image.Height, image.Format, usage, levels, Name: "model"));
                 created.Add(texture);
                 device.UploadTexture(texture, new TextureRegion(0, 0, image.Width, image.Height), image.Pixels);
-                device.SetTextureSampler(texture, new SamplerDesc(Filter.Nearest, Filter.Nearest));
+                if (levels > 1)
+                {
+                    device.UploadMipmaps(texture);
+                    device.SetTextureSampler(texture, SamplerDesc.TiledTrilinear);
+                }
+                else device.SetTextureSampler(texture, new SamplerDesc(Filter.Nearest, Filter.Nearest));
                 model.Materials[material].Maps[map].Texture = texture;
             }
         }
@@ -135,6 +167,18 @@ internal sealed class Sdl3Importers : IAssetImporters
         }
         MeshTangents.Ensure(model, device.White); // M22 S2: normal-mapped meshes without tangents get generated ones
         return model;
+    }
+
+    /// <summary>Whether a material map's image gets a mip chain: not asked for exact texels, uncompressed RGBA8, larger than 1x1.</summary>
+    internal static bool Mipmapped(CpuModel cpu, int material, int map, ImageData image) =>
+        !cpu.Nearest.Contains((material, map)) && image.Format == TextureFormat.Rgba8 && Math.Max(image.Width, image.Height) > 1;
+
+    /// <summary>A full mip chain's level count: 1 + floor(log2(max(width, height))).</summary>
+    internal static int MipLevels(int width, int height)
+    {
+        var levels = 1;
+        for (var size = Math.Max(width, height); size > 1; size >>= 1) levels++;
+        return levels;
     }
 }
 
@@ -150,11 +194,25 @@ internal sealed class CpuModel
     /// <summary>Material maps with a texture: the image to create, or null for the device's white texture.</summary>
     public List<(int Material, int Map, ImageData? Image)> Textures { get; } = [];
 
-    /// <summary>Sets a map's texture: an image, or none (null, which also drops a default white texture).</summary>
-    public void SetTexture(int material, int map, ImageData? image)
+    /// <summary>Material maps whose texture must keep exact texels (a glTF sampler asking for <c>NEAREST</c>): one level, point sampled.</summary>
+    public HashSet<(int Material, int Map)> Nearest { get; } = [];
+
+    /// <summary>Where a map's image can be read from again (M24 A7, texture streaming); absent for data URIs and OBJ textures.</summary>
+    public Dictionary<(int Material, int Map), ImageSource> Sources { get; } = [];
+
+    /// <summary>
+    /// Sets a map's texture: an image, or none (null, which also drops a default white texture); <paramref name="nearest"/>
+    /// keeps its exact texels (<see cref="Nearest"/>); <paramref name="source"/> is where it was read from
+    /// (<see cref="Sources"/>).
+    /// </summary>
+    public void SetTexture(int material, int map, ImageData? image, bool nearest = false, ImageSource? source = null)
     {
+        if (image != null && source != null) Sources[(material, map)] = source;
+        else Sources.Remove((material, map));
         Textures.RemoveAll(t => t.Material == material && t.Map == map);
         if (image != null) Textures.Add((material, map, image));
+        if (nearest) Nearest.Add((material, map));
+        else Nearest.Remove((material, map));
     }
 }
 
@@ -167,7 +225,23 @@ internal sealed class SideFiles
 {
     private readonly Func<string, byte[]?> _read;
 
-    private SideFiles(Func<string, byte[]?> read) => _read = read;
+    private readonly Func<string, string?>? _path;
+
+    private SideFiles(Func<string, byte[]?> read, Func<string, string?>? path = null)
+    {
+        _read = read;
+        _path = path;
+    }
+
+    /// <summary>
+    /// The path of a side file in the asset server's provider, for reading it again later (M24 A7), as <see cref="Read"/>
+    /// finds it; null when it doesn't exist or the files are a staged copy.
+    /// </summary>
+    public string? PathOf(string name)
+    {
+        if (_path == null || string.IsNullOrEmpty(name)) return null;
+        return _path(name) ?? (Uri.UnescapeDataString(name) is var unescaped && unescaped != name ? _path(unescaped) : null);
+    }
 
     /// <summary>Files asked for that weren't found.</summary>
     public List<string> Missing { get; } = [];
@@ -183,7 +257,7 @@ internal sealed class SideFiles
         {
             return null;
         }
-    });
+    }, name => context.Exists(name) ? context.Resolve(name) : null);
 
     /// <summary>
     /// Side files from <paramref name="directory"/> on disk (a staged model's copies). A name that resolves outside it

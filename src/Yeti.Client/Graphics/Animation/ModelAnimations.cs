@@ -158,15 +158,8 @@ internal sealed class AnimationClipsAsset
         TableEvents = null;
     }
 
-    public int Find(string? name)
-    {
-        if (string.IsNullOrEmpty(name)) return Count > 0 ? 0 : -1;
-        for (var i = 0; i < Names.Length; i++)
-            if (string.Equals(Names[i], name, StringComparison.Ordinal)) return i;
-        for (var i = 0; i < Names.Length; i++)
-            if (string.Equals(Names[i], name, StringComparison.OrdinalIgnoreCase)) return i;
-        return -1;
-    }
+    /// <summary>A clip by name (see <see cref="Yeti.Animation.AnimationNames"/>); null or empty is the first clip.</summary>
+    public int Find(string? name) => string.IsNullOrEmpty(name) ? (Count > 0 ? 0 : -1) : Yeti.Animation.AnimationNames.Find(Names, name);
 }
 
 /// <summary>
@@ -274,7 +267,10 @@ public sealed partial class Models
     public string? ClipName(ModelAnimations animations, int index) =>
         _assets.TryGet<AnimationClipsAsset>(animations.Id, out var asset) && (uint)index < (uint)asset.Count ? asset.Names[index] : null;
 
-    /// <summary>The index of the clip named <paramref name="name"/> (exact match first, then ignoring case), or -1.</summary>
+    /// <summary>
+    /// The index of the clip named <paramref name="name"/> (exact match first, then ignoring case, then a name cut to 31
+    /// characters as before M24 matching the clip it begins), or -1.
+    /// </summary>
     public int FindClip(ModelAnimations animations, string name) =>
         _assets.TryGet<AnimationClipsAsset>(animations.Id, out var asset) ? asset.Find(name) : -1;
 

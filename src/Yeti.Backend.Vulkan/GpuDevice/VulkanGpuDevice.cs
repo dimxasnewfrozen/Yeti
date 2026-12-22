@@ -190,6 +190,9 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     /// <summary>The window back buffer's sample count (1 without MSAA), for tests.</summary>
     internal int BackBufferSamples => _backSamples;
 
+    /// <inheritdoc />
+    public int WindowSamples => Math.Max(1, _backSamples);
+
     /// <summary>The MSAA samples the back buffer asks for when there is no window (tests); a window's own setting wins.</summary>
     internal int WindowlessMsaa { get; set; }
 
@@ -334,7 +337,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     public GpuSampler GetSampler(in SamplerDesc desc)
     {
         if (_samplerByDesc.TryGetValue(desc, out var sampler)) return sampler;
-        var info = NativeFormats.Sampler(desc);
+        var info = NativeFormats.Sampler(desc, _device.MaxSamplerAnisotropy, _device.Limits.maxSamplerLodBias);
         VkSampler native;
         VulkanDevice.Check(_api.vkCreateSampler(&info, &native), "vkCreateSampler");
         sampler = new GpuSampler((uint)_samplerNatives.Count);
@@ -377,6 +380,10 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
 
     /// <inheritdoc />
     public void UploadCopy(in TextureCopy copy) => RecordCopy(UploadCommands(), copy);
+
+    /// <inheritdoc />
+    public void UploadMips(GpuTexture source, int sourceLevel, GpuTexture destination, int destinationLevel, int levels) =>
+        RecordMipCopy(UploadCommands(), source, sourceLevel, destination, destinationLevel, levels);
 
     /// <inheritdoc />
     public void Destroy(GpuBuffer buffer)

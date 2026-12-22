@@ -201,7 +201,9 @@ internal static unsafe class Sdl3MslTranslator
             foreach (var (set, binding, buffer, texture, sampler) in bindings)
                 Bind(compiler, context, model, set, binding, buffer, texture, sampler);
 
-            Check(spvc_compiler_compile(compiler, out var source), "translate to MSL", context);
+            byte* compiled;
+            Check(spvc_compiler_compile(compiler, &compiled), "translate to MSL", context);
+            var source = SpirvReflector.Text(compiled);
             if (string.IsNullOrEmpty(source)) throw new InvalidDataException($"SPIRV-Cross produced no MSL for the {model} stage.");
             for (var slot = 0; slot < samplers; slot++)
                 if (!spvc_compiler_msl_is_resource_used(compiler, model, (uint)samplerSet, (uint)slot))

@@ -64,6 +64,7 @@ $projects = @{
     'Platformer' = @{ Proj = 'samples/Platformer.Client/Platformer.Client.csproj'; Exe = 'samples/Platformer.Client/bin/{0}/net10.0/Platformer.Client.exe'; Shot = 'platformer-smoke.png' }
     'Sandbox3D'  = @{ Proj = 'samples/Sandbox3D.Client/Sandbox3D.Client.csproj'; Exe = 'samples/Sandbox3D.Client/bin/{0}/net10.0/Sandbox3D.Client.exe'; Shot = 'sandbox3d-smoke.png' }
     'Forest'     = @{ Proj = 'samples/Forest/Forest.Client/Forest.Client.csproj'; Exe = 'samples/Forest/Forest.Client/bin/{0}/net10.0/Forest.Client.exe'; Shot = 'forest-smoke.png' }
+    'Wildwood'   = @{ Proj = 'samples/Wildwood/Wildwood.Client/Wildwood.Client.csproj'; Exe = 'samples/Wildwood/Wildwood.Client/bin/{0}/net10.0/Wildwood.Client.exe'; Shot = 'wildwood-{0}.png' } # saved under the --golden name
 }
 $forestServer = @{ Proj = 'samples/Forest/Forest.Server/Forest.Server.csproj'; Exe = 'samples/Forest/Forest.Server/bin/Release/net10.0/Forest.Server.exe' }
 # Forest scenes load a navmesh baked ahead of time (written into the client's bin/<config>/net10.0/assets, not into git),
@@ -85,7 +86,11 @@ $golden = @(
     @('forest-forest', 'Forest', 'Release', 240, (@('--view', 'forest') + $forestNavMesh)),
     @('forest-night', 'Forest', 'Release', 240, (@('--hour', '21') + $forestNavMesh)),
     @('forest-topdown', 'Forest', 'Release', 240, (@('--top-down') + $forestNavMesh)),
-    @('forest-editor', 'Forest', 'Debug', 240, (@('--editor') + $forestNavMesh))
+    @('forest-editor', 'Forest', 'Debug', 240, (@('--editor') + $forestNavMesh)),
+    @('wildwood-path', 'Wildwood', 'Release', 240, @('--golden', 'path')),
+    @('wildwood-clearing', 'Wildwood', 'Release', 240, @('--golden', 'clearing')),
+    @('wildwood-night', 'Wildwood', 'Release', 240, @('--golden', 'night')),
+    @('wildwood-rain', 'Wildwood', 'Release', 240, @('--golden', 'rain'))
 )
 
 function Invoke-Sample([string]$exe, [string[]]$arguments, [string]$workDir, [hashtable]$envVars) {
@@ -144,7 +149,7 @@ try {
             $name, $sample, $config, $frames, $extra = $g
             $info = $projects[$sample]
             $exe = Join-Path $Root ($info.Exe -f $config)
-            $shot = Join-Path $work $info.Shot
+            $shot = Join-Path $work ($info.Shot -f ($name -replace '^wildwood-', ''))
             if (Test-Path $shot) { Remove-Item $shot }
             $arguments = @('--window', '1280x720', '--backend', $Backend, '--smoke-frames', "$frames") + $extra
             if ($Msaa -ge 0) { $arguments += @('--msaa', "$Msaa") }

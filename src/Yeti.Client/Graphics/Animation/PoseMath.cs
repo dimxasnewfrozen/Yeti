@@ -215,7 +215,10 @@ internal static class PoseMath
         return false;
     }
 
-    /// <summary>A bone index by name: exact first, then ignoring case; -1 if missing.</summary>
+    /// <summary>
+    /// A bone index by name: exact first, then ignoring case, then a name cut to 31 characters as before M24 matching the
+    /// bone it begins; -1 if missing.
+    /// </summary>
     public static int Find(ReadOnlySpan<string> names, string? name)
     {
         if (string.IsNullOrEmpty(name)) return -1;
@@ -223,6 +226,9 @@ internal static class PoseMath
             if (string.Equals(names[i], name, StringComparison.Ordinal)) return i;
         for (var i = 0; i < names.Length; i++)
             if (string.Equals(names[i], name, StringComparison.OrdinalIgnoreCase)) return i;
+        if (!Yeti.Animation.AnimationNames.WasCut(name)) return -1;
+        for (var i = 0; i < names.Length; i++)
+            if (names[i] is { } full && full.Length > name.Length && full.StartsWith(name, StringComparison.Ordinal)) return i;
         return -1;
     }
 

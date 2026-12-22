@@ -395,7 +395,16 @@ public class ShaderPipelineTests
     /// shadows variant); GL's text changes, its output doesn't (GL captures identical to B1's). Updated for M23b B3a:
     /// yeti_lighting.glsl gained the <c>YETI_RT_GI</c> blocks (the probe volume's include and its use in yetiShadePbr), which
     /// GL never defines; GL's text changes, its output doesn't. Updated for M23b B7a: the <c>YETI_RT_GI</c> blocks gained the
-    /// specular occlusion (and <c>yetiEnvSkyShare</c>); GL's text changes, its output doesn't.
+    /// specular occlusion (and <c>yetiEnvSkyShare</c>); GL's text changes, its output doesn't. Updated for M24 A1: yeti_lighting.glsl
+    /// gained <c>yetiShadePbrFoliage</c> (yetiShadePbr calls it with no translucency and no foliage), lit.frag its coverage
+    /// modes (behind <c>#ifdef YETI_V2</c>) and translucency (a zero constant on GL, which has no <c>YETI_CLUSTERS</c>), and
+    /// foliage.vert the blade width; GL's text changes, its output doesn't. Updated for M24 A3: lit.vert and shadow.vert
+    /// gained the wind (yeti_wind.glsl and its use, all behind <c>#ifdef YETI_V2</c>, which GL never defines); GL's text
+    /// changes, its output doesn't. Updated for M24 crisp: terrain.frag gained the layers' anti-tiling, which GL draws with
+    /// an amount of 0 (<c>TerrainKind.AntiTiling</c>), so each layer still reads its texture once; GL's text changes, its
+    /// output doesn't. Updated for M24 A4: yeti_lighting.glsl gained the contact shadows (<c>yetiContactShadow</c>, behind
+    /// <c>#ifdef YETI_V2</c>) and split <c>yetiDirectionalShadowMapped</c> out of <c>yetiDirectionalShadow</c>, which on GL
+    /// returns it unchanged; GL's text changes, its output doesn't.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -420,7 +429,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "C7F9634B25D1B13CBEE15B5EBB4A975BFF930D11B70A0278F9AC4D344051F232";
+    private const string GlEngineShadersHash = "3E833D65C58DEB3E15A052056DF7A52CE4DDA0B2E09633F4856119F1D802553B";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()
@@ -443,11 +452,12 @@ public class ShaderPipelineTests
     public void Every_depth_texture_read_decodes_through_yeti_depth()
     {
         // M23 A6b (D-077 A6 answer 3): depth targets hold reverse-Z on the native backend; each read of one (shadow atlases,
-        // the scene depth and its copies) goes through yetiDepth, the identity elsewhere.
+        // the scene depth and its copies) goes through yetiDepth, the identity elsewhere. M24: the TAA resolve reads it twice
+        // (plain TAA and the temporal-upscaling path).
         (string File, int Reads)[] sites =
         [
             ("yeti_lighting.glsl", 2), ("decal.frag", 1), ("dof_prepare.frag", 1), ("gtao.frag", 2), ("ssao.frag", 2), ("ssao_blur.frag", 1),
-            ("post_final.frag", 1), ("taa_resolve.frag", 1), ("fog_scatter.comp", 1), ("particles_simulate.comp", 2), ("ssr_trace.comp", 1),
+            ("post_final.frag", 1), ("taa_resolve.frag", 2), ("fog_scatter.comp", 1), ("particles_simulate.comp", 2), ("ssr_trace.comp", 1),
             ("foliage_hiz_depth.comp", 1),
         ];
         foreach (var (file, reads) in sites)

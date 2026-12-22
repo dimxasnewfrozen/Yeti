@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": {"Value": "Golden shot: rain"},
+        "Yeti.Transforms.Transform3D": {"Position": [-32.6, 8.9, -13.2], "Rotation": [-0.0253, 0.9487, 0.0785, 0.3053], "Scale": [1, 1, 1]},
+        "wildwood.golden-shot": {"FieldOfView": 55, "Reflections": true, "HazeColor": "#9AA4ACFF", "HazeStart": 15, "HazeEnd": 120}
+      }
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.ParticleEmitter": {"Simulation": "Auto", "Prewarm": true, "Rate": 9500, "MaxParticles": 16000, "Shape": "Box", "BoxSize": [36, 1, 36], "Direction": [0, -1, 0], "ConeAngle": 0, "Lifetime": {"Min": 1.6, "Max": 1.6}, "Speed": {"Min": 13, "Max": 16}, "Size": {"Min": 0.4, "Max": 0.6}, "Texture": "textures/rain-streak.png", "Tint": "#C8D2E1A0", "Collision": "Kill", "Lighting": "Fog", "Seed": 10},
+        "Yeti.Name": {"Value": "Rain"},
+        "Yeti.Transforms.Transform3D": {"Position": [-37, 20, -6], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1]}
+      }
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cylinder?radius=1&height=0.02&slices=48", "Material": {"Albedo": "#1E1A16FF", "Roughness": 0.04}, "CastShadows": false, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Puddle"},
+        "Yeti.Transforms.Transform3D": {"Position": [-36.9, 6.8, -8.1], "Rotation": [0, 0, 0, 1], "Scale": [1.1, 1, 0.8]}
+      }
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cylinder?radius=1&height=0.02&slices=48", "Material": {"Albedo": "#1E1A16FF", "Roughness": 0.04}, "CastShadows": false, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Puddle"},
+        "Yeti.Transforms.Transform3D": {"Position": [-38.3, 6.7, -6.0], "Rotation": [0, 0, 0, 1], "Scale": [0.7, 1, 0.9]}
+      }
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cylinder?radius=1&height=0.02&slices=48", "Material": {"Albedo": "#1E1A16FF", "Roughness": 0.04}, "CastShadows": false, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Puddle"},
+        "Yeti.Transforms.Transform3D": {"Position": [-39.8, 6.6, -3.9], "Rotation": [0, 0, 0, 1], "Scale": [1.3, 1, 1.0]}
+      }
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cylinder?radius=1&height=0.02&slices=48", "Material": {"Albedo": "#1E1A16FF", "Roughness": 0.04}, "CastShadows": false, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Puddle"},
+        "Yeti.Transforms.Transform3D": {"Position": [-39.0, 6.6, -4.4], "Rotation": [0, 0, 0, 1], "Scale": [0.8, 1, 0.7]}
+      }
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cylinder?radius=1&height=0.02&slices=48", "Material": {"Albedo": "#1E1A16FF", "Roughness": 0.04}, "CastShadows": false, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Puddle"},
+        "Yeti.Transforms.Transform3D": {"Position": [-41.6, 6.6, -1.0], "Rotation": [0, 0, 0, 1], "Scale": [1.0, 1, 1.3]}
+      }
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cylinder?radius=1&height=0.02&slices=48", "Material": {"Albedo": "#1E1A16FF", "Roughness": 0.04}, "CastShadows": false, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Puddle"},
+        "Yeti.Transforms.Transform3D": {"Position": [-37.5, 6.77, -8.5], "Rotation": [0, 0, 0, 1], "Scale": [0.8, 1, 0.6]}
+      }
+    },
+    {
+      "id": 9,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cylinder?radius=1&height=0.02&slices=48", "Material": {"Albedo": "#1E1A16FF", "Roughness": 0.04}, "CastShadows": false, "ReceiveShadows": true},
+        "Yeti.Name": {"Value": "Puddle"},
+        "Yeti.Transforms.Transform3D": {"Position": [-42.6, 6.6, 1.4], "Rotation": [0, 0, 0, 1], "Scale": [1.2, 1, 0.9]}
+      }
+    }
+  ]
+}

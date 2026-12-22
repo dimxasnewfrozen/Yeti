@@ -111,7 +111,12 @@ internal static class Sdl3Formats
         _ => SDL.GPUSamplerAddressMode.Repeat,
     };
 
-    /// <summary>The sampler for <paramref name="desc"/>: <see cref="MipFilter.None"/> samples level 0 only (max LOD 0).</summary>
+    /// <summary>
+    /// The sampler for <paramref name="desc"/>: <see cref="MipFilter.None"/> samples level 0 only (max LOD 0).
+    /// Anisotropic filtering is on when the description uses it (<see cref="SamplerDesc.UsesAnisotropy"/>), up to 16
+    /// (SDL clamps it to the device's limit). The mip bias (<see cref="SamplerDesc.MipLodBias"/>) is passed on, clamped to
+    /// <see cref="SamplerDesc.MaxMipLodBias"/>.
+    /// </summary>
     public static SDL.GPUSamplerCreateInfo Sampler(in SamplerDesc desc)
     {
         var info = new SDL.GPUSamplerCreateInfo
@@ -127,6 +132,10 @@ internal static class Sdl3Formats
             CompareOp = Compare(desc.Compare),
         };
         info.EnableCompare = desc.Compare != CompareOp.Always;
+        var anisotropy = desc.AnisotropyFor(SamplerDesc.MaxAnisotropyLimit);
+        info.EnableAnisotropy = anisotropy > 1;
+        info.MaxAnisotropy = anisotropy;
+        info.MipLodBias = desc.MipLodBiasFor(SamplerDesc.MaxMipLodBias);
         return info;
     }
 

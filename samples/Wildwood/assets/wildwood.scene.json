@@ -1,0 +1,775 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.DirectionalLight": { "Color": "#FFF0D6FF", "Intensity": 1, "CastShadows": true },
+        "Yeti.Name": { "Value": "Sun" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 40, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "components": {
+        "Yeti.Atmosphere.TimeOfDay": { "Hours": 8.25, "Profile": null, "Sun": 1 },
+        "Yeti.Name": { "Value": "Clock" }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Look" },
+        "wildwood.look": { "Mist": { "Mode": "On", "Resolution": "Auto", "TilesX": 160, "TilesY": 90, "Slices": 64, "Distance": 140, "FirstSliceDepth": 1, "Density": 0.0025, "HeightFalloff": 0.12, "BaseHeight": 2, "Albedo": "#ECF0E8FF", "Anisotropy": 0.8, "DirectIntensity": 0.45, "LocalLightIntensity": 1, "AmbientIntensity": 1, "NoiseScale": 0.07, "NoiseStrength": 0.4, "Wind": [0.5, 0.04, 0.3], "TemporalBlend": 0.9, "Shadows": true, "MaxVolumes": 64 }, "HazeColor": "#A8BCD0FF", "HazeStart": 140, "HazeEnd": 700, "Shadows": { "Enabled": true, "Distance": 60, "Resolution": 2048, "Strength": 1, "DepthBias": 1, "NormalBias": 1.5, "Softness": 2, "Cascades": 3, "CascadeSplitLambda": 0.75, "CascadeBlend": 0.1, "DebugCascades": false, "LocalResolution": 512, "LocalNear": 0.1 }, "ContactShadows": { "Enabled": true, "Length": 0.3, "Thickness": 0.15, "Steps": 8, "Intensity": 1, "Distance": 40 }, "TerrainLodDistance": 3 }
+      }
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.Camera3D": { "FieldOfView": 55, "Near": 0.1, "Far": 700, "Projection": "Perspective", "OrthoSize": 10, "Order": 0, "LayerMask": 4294967295, "Viewport": { "X": 0, "Y": 0, "Width": 1, "Height": 1 }, "ClearColor": null, "Target": null, "Shadows": "Auto", "LayerCullDistances": null, "IgnoreOccluderFades": false },
+        "Yeti.Graphics.PostProcess": { "Enabled": true, "Bloom": { "Enabled": true, "Threshold": 1.2, "Intensity": 0.04, "Radius": 1.1, "SoftKnee": 0.5, "EnergyConserving": true, "LensDirt": null, "LensDirtIntensity": 1 }, "Ssao": { "Enabled": false, "Radius": 0.5, "Intensity": 1, "Samples": 16, "Bias": 0.025, "HalfResolution": true, "Blur": true, "BlurSharpness": 40 }, "AmbientOcclusion": { "Enabled": true, "Method": "Gtao", "Radius": 0.9, "Intensity": 1.2, "HalfResolution": true, "Blur": true, "BlurSharpness": 40, "Slices": 2, "Steps": 4, "FalloffStart": 0.4, "MaxScreenRadius": 0.1, "Samples": 16, "Bias": 0.025, "TemporalFrames": 8 }, "AutoExposure": { "Enabled": true, "MinEv": -1.5, "MaxEv": 3, "SpeedUp": 1.2, "SpeedDown": 0.8, "Compensation": 0, "Metering": "CentreWeighted", "MeterMinEv": -10, "MeterMaxEv": 14, "LowPercent": 0.4, "HighPercent": 0.95 }, "DepthOfField": { "Enabled": false, "FocusDistance": 10, "FocusRange": 1, "Aperture": 0.1, "AutoFocus": false, "MaxBlur": 0.012 }, "TemporalAntiAliasing": { "Enabled": true }, "ScreenSpaceReflections": { "Enabled": false, "Resolution": "Auto", "MaxDistance": 60, "MaxSteps": 64, "Thickness": 0.5, "MaxRoughness": 0.6, "EdgeFade": 0.1, "Intensity": 1, "HiZLevels": 7, "Scatter": 0.35, "MaxBrightness": 4 }, "ToneMapping": { "Mode": "AcesFitted", "Exposure": 1 }, "ColorGrading": { "Enabled": true, "Contrast": 1.05, "Saturation": 1.05, "Brightness": 1, "Tint": "#FFFFFFFF", "Vignette": 0.2, "VignetteSmoothness": 0.5 }, "Effects": null },
+        "Yeti.Graphics.Sky": { "Enabled": true, "Mode": "Panorama", "Zenith": "#4682DCFF", "Horizon": "#B9D2EBFF", "Ground": "#605C54FF", "HorizonCurve": 0.5, "SunDisk": true, "SunSize": 2.4, "SunGlow": 0.7, "SunFromLight": true, "SunDirection": [-0.32444286, -0.81110716, -0.4866643], "SunColor": "#FFF6E6FF", "Panorama": "textures/kloofendal_28d_misty_2k.png", "Faces": { "PositiveX": null, "NegativeX": null, "PositiveY": null, "NegativeY": null, "PositiveZ": null, "NegativeZ": null }, "Rotation": -35.6, "Exposure": 0.85, "Tint": "#FFFFFFFF", "FogFromSky": true, "FogBelowHorizon": true, "AmbientFromSky": false, "AmbientIntensity": 0.4, "FollowTimeOfDay": true },
+        "Yeti.Name": { "Value": "Camera" },
+        "Yeti.Transforms.Transform3D": { "Position": [-80, 8, -100], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.hunt-camera": { "Distance": 4.2, "TargetHeight": 1.6, "Shoulder": 0.35, "AimDistance": 2.1, "AimTargetHeight": 1.6, "AimShoulder": 0.6, "FieldOfView": 55, "AimFieldOfView": 38, "MouseSensitivity": 0.18, "LookUp": 50, "LookDown": 60, "EndDistance": 4.5, "EndOrbitSpeed": 9 }
+      }
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Terrain" },
+        "Yeti.Transforms.Transform3D": { "Position": [-128, 0, -128], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.terrain": { "Data": "wildwood.terrain", "CastShadows": true, "ReceiveShadows": true, "RenderLayer": 0, "Collision": true, "Category": 1, "Mask": 4294967295, "Friction": 0.6, "Navigation": true }
+      }
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Woods" },
+        "Yeti.Physics3D.ScatterColliders": { "Data": "wildwood.scatter", "Prototypes": [{ "Shape": "Capsule", "Size": [1.1, 9, 1.1], "Radius": 0.55, "Height": 9, "Mesh": null, "Offset": [0, 4.5, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 32, "Mask": 4294967295, "Group": 0 }, { "Shape": "Capsule", "Size": [1.1, 9, 1.1], "Radius": 0.55, "Height": 9, "Mesh": null, "Offset": [0, 4.5, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 32, "Mask": 4294967295, "Group": 0 }, { "Shape": "Capsule", "Size": [1.1, 9, 1.1], "Radius": 0.55, "Height": 9, "Mesh": null, "Offset": [0, 4.5, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 32, "Mask": 4294967295, "Group": 0 }, { "Shape": "Box", "Size": [8.5, 1.6, 5.5], "Radius": 0.5, "Height": 1, "Mesh": null, "Offset": [0, 0.3, -0.3], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 32, "Mask": 4294967295, "Group": 0 }, { "Shape": "Capsule", "Size": [1.4, 0.8, 1.4], "Radius": 0.7, "Height": 0.8, "Mesh": null, "Offset": [0, 0.4, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 32, "Mask": 4294967295, "Group": 0 }, { "Shape": "Box", "Size": [3, 0.6, 0.5], "Radius": 0.5, "Height": 1, "Mesh": null, "Offset": [0, 0.2, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 32, "Mask": 4294967295, "Group": 0 }], "Radius": 45, "UnloadRadius": 50 },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.dressing": { "Set": "dressing.data.json" }
+      }
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "components": {
+        "Yeti.Audio.AmbienceZone": { "Shape": "Box", "Size": [256, 120, 256], "Radius": 10, "BlendDistance": 20, "Priority": 0, "Loop": "sounds/forest-wind.wav", "Volume": 0.4, "Bus": { "Id": 0 }, "Sprinkles": { "Count": 3, "Sound0": "sounds/bird-a.wav", "Sound1": "sounds/bird-b.wav", "Sound2": "sounds/bird-c.wav", "Sound3": null }, "SprinkleMinInterval": 1.5, "SprinkleMaxInterval": 5, "SprinkleMinVolume": 0.4, "SprinkleMaxVolume": 0.9, "SprinklePitchVariation": 0.1, "SprinkleSpread": 0.8, "Seed": 77 },
+        "Yeti.Name": { "Value": "Forest ambience" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 20, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Trail" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 9,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-82, 8.273205, -84], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 0 }
+      }
+    },
+    {
+      "id": 10,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-79.160255, 7.5690174, -79.887596], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 1 }
+      }
+    },
+    {
+      "id": 11,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-76.47466, 7.217696, -75.67007], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 2 }
+      }
+    },
+    {
+      "id": 12,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-73.72075, 7.206733, -71.497116], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 3 }
+      }
+    },
+    {
+      "id": 13,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-70.822105, 7.408076, -67.423805], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 4 }
+      }
+    },
+    {
+      "id": 14,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-67.62202, 7.652637, -63.585026], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 5 }
+      }
+    },
+    {
+      "id": 15,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-63.99025, 7.840107, -60.163734], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 6 }
+      }
+    },
+    {
+      "id": 16,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-59.565155, 7.970515, -57.956966], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 7 }
+      }
+    },
+    {
+      "id": 17,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-54.65805, 8.003428, -58.460075], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 8 }
+      }
+    },
+    {
+      "id": 18,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-50.124584, 7.945149, -60.547653], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 9 }
+      }
+    },
+    {
+      "id": 19,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-45.8763, 7.940209, -63.18307], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 10 }
+      }
+    },
+    {
+      "id": 20,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-41.67567, 8.071431, -65.89466], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 11 }
+      }
+    },
+    {
+      "id": 21,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-37.34152, 8.286243, -68.38338], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 12 }
+      }
+    },
+    {
+      "id": 22,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-32.625374, 8.482521, -69.983116], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 13 }
+      }
+    },
+    {
+      "id": 23,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-27.723644, 8.712606, -69.36374], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 14 }
+      }
+    },
+    {
+      "id": 24,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-23.230877, 9.0135, -67.18424], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 15 }
+      }
+    },
+    {
+      "id": 25,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-19.134775, 9.262832, -64.32559], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 16 }
+      }
+    },
+    {
+      "id": 26,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-15.402413, 9.300676, -61.005833], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 17 }
+      }
+    },
+    {
+      "id": 27,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-12.103053, 9.047695, -57.254044], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 18 }
+      }
+    },
+    {
+      "id": 28,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-9.464611, 8.58758, -53.017803], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 19 }
+      }
+    },
+    {
+      "id": 29,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-8.04076, 8.123776, -48.259937], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 20 }
+      }
+    },
+    {
+      "id": 30,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-9.082437, 7.8220267, -43.427753], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 21 }
+      }
+    },
+    {
+      "id": 31,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-11.6713915, 7.6438637, -39.158875], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 22 }
+      }
+    },
+    {
+      "id": 32,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-14.833628, 7.629972, -35.28782], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 23 }
+      }
+    },
+    {
+      "id": 33,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-18.187445, 7.781183, -31.579958], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 24 }
+      }
+    },
+    {
+      "id": 34,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-21.586176, 7.9849963, -27.912752], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 25 }
+      }
+    },
+    {
+      "id": 35,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-24.882483, 8.071979, -24.154377], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 26 }
+      }
+    },
+    {
+      "id": 36,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-27.886541, 7.9280353, -20.160755], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 27 }
+      }
+    },
+    {
+      "id": 37,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-30.752352, 7.5705433, -16.064463], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 28 }
+      }
+    },
+    {
+      "id": 38,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-33.773376, 7.129746, -12.080575], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 29 }
+      }
+    },
+    {
+      "id": 39,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-36.81281, 6.778156, -8.110499], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 30 }
+      }
+    },
+    {
+      "id": 40,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-39.699467, 6.620934, -4.0289946], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 31 }
+      }
+    },
+    {
+      "id": 41,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-42.208908, 6.64139, 0.28943717], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 32 }
+      }
+    },
+    {
+      "id": 42,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-43.83636, 6.724909, 4.993045], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 33 }
+      }
+    },
+    {
+      "id": 43,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-43.558575, 6.829529, 9.926217], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 34 }
+      }
+    },
+    {
+      "id": 44,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-41.38841, 6.9696894, 14.41331], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 35 }
+      }
+    },
+    {
+      "id": 45,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-38.354584, 7.144221, 18.380259], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 36 }
+      }
+    },
+    {
+      "id": 46,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-34.85173, 7.444375, 21.941944], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 37 }
+      }
+    },
+    {
+      "id": 47,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-31.005491, 7.9750996, 25.132969], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 38 }
+      }
+    },
+    {
+      "id": 48,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-26.81492, 8.738139, 27.855055], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 39 }
+      }
+    },
+    {
+      "id": 49,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-22.26481, 9.590365, 29.903414], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 40 }
+      }
+    },
+    {
+      "id": 50,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-17.327816, 10.248316, 29.986917], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 41 }
+      }
+    },
+    {
+      "id": 51,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-12.6235075, 10.573016, 28.325071], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 42 }
+      }
+    },
+    {
+      "id": 52,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-8.162437, 10.720255, 26.069067], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 43 }
+      }
+    },
+    {
+      "id": 53,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [-3.7269073, 10.891606, 23.762506], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 44 }
+      }
+    },
+    {
+      "id": 54,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [0.9588215, 11.173358, 22.067556], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 45 }
+      }
+    },
+    {
+      "id": 55,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [5.784693, 11.3275175, 22.734398], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 46 }
+      }
+    },
+    {
+      "id": 56,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [9.451417, 10.9346285, 26.082874], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 47 }
+      }
+    },
+    {
+      "id": 57,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [12.168527, 10.191827, 30.274073], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 48 }
+      }
+    },
+    {
+      "id": 58,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [14.567438, 8.823922, 34.66088], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 49 }
+      }
+    },
+    {
+      "id": 59,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [17.170761, 7.3136744, 38.924576], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 50 }
+      }
+    },
+    {
+      "id": 60,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [20.452332, 6.9907045, 42.69224], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 51 }
+      }
+    },
+    {
+      "id": 61,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [23.969044, 6.9907045, 46.24606], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 52 }
+      }
+    },
+    {
+      "id": 62,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 2.6, "Mask": 2 },
+        "Yeti.Name": { "Value": "Trail point" },
+        "Yeti.Transforms.Transform3D": { "Position": [27.586243, 6.9907045, 49.697838], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.trail-point": { "Order": 53 }
+      }
+    },
+    {
+      "id": 63,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FoliageExclusion": { "Radius": 14, "Mask": 2 },
+        "Yeti.Name": { "Value": "Clearing clear" },
+        "Yeti.Transforms.Transform3D": { "Position": [30, 6.9907045, 52], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 64,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FogVolume": { "Enabled": true, "Shape": "Sphere", "Density": 0.0015, "EdgeFalloff": 0.8, "Albedo": "#ECF0ECFF", "Emission": "#000000FF", "EmissionIntensity": 1 },
+        "Yeti.Name": { "Value": "Clearing mist" },
+        "Yeti.Transforms.Transform3D": { "Position": [36, 7.7907047, 52], "Rotation": [0, 0, 0, 1], "Scale": [16, 3, 14] }
+      }
+    },
+    {
+      "id": 65,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FogVolume": { "Enabled": true, "Shape": "Sphere", "Density": 0.0015, "EdgeFalloff": 0.8, "Albedo": "#ECF0ECFF", "Emission": "#000000FF", "EmissionIntensity": 1 },
+        "Yeti.Name": { "Value": "Clearing mist" },
+        "Yeti.Transforms.Transform3D": { "Position": [26.970924, 7.7907047, 57.179256], "Rotation": [0, 0, 0, 1], "Scale": [16, 3, 14] }
+      }
+    },
+    {
+      "id": 66,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.FogVolume": { "Enabled": true, "Shape": "Sphere", "Density": 0.0015, "EdgeFalloff": 0.8, "Albedo": "#ECF0ECFF", "Emission": "#000000FF", "EmissionIntensity": 1 },
+        "Yeti.Name": { "Value": "Clearing mist" },
+        "Yeti.Transforms.Transform3D": { "Position": [27.058434, 7.7907047, 46.770546], "Rotation": [0, 0, 0, 1], "Scale": [16, 3, 14] }
+      }
+    },
+    {
+      "id": 67,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Stag route" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 68,
+      "parent": 67,
+      "components": {
+        "Yeti.Name": { "Value": "Stop 1" },
+        "Yeti.Transforms.Transform3D": { "Position": [36.602684, 6.9907045, 56.51714], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.route-point": { "Next": 69, "Wait": 7, "Graze": true }
+      }
+    },
+    {
+      "id": 69,
+      "parent": 67,
+      "components": {
+        "Yeti.Name": { "Value": "Stop 2" },
+        "Yeti.Transforms.Transform3D": { "Position": [33.2679, 6.9907045, 59.302113], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.route-point": { "Next": 70, "Wait": 10, "Graze": true }
+      }
+    },
+    {
+      "id": 70,
+      "parent": 67,
+      "components": {
+        "Yeti.Name": { "Value": "Stop 3" },
+        "Yeti.Transforms.Transform3D": { "Position": [28.969244, 6.9907045, 59.93332], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.route-point": { "Next": 71, "Wait": 7, "Graze": false }
+      }
+    },
+    {
+      "id": 71,
+      "parent": 67,
+      "components": {
+        "Yeti.Name": { "Value": "Stop 4" },
+        "Yeti.Transforms.Transform3D": { "Position": [24.974611, 6.9907045, 58.224586], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.route-point": { "Next": 68, "Wait": 10, "Graze": true }
+      }
+    },
+    {
+      "id": 72,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Hunter" },
+        "Yeti.Transforms.Transform3D": { "Position": [-82, 8.273205, -84], "Rotation": [0, 0.29471993, 0, 0.9555837], "Scale": [1, 1, 1] },
+        "yeti.scene-link": { "Scene": "hunter.prefab.json" }
+      }
+    },
+    {
+      "id": 73,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Stag" },
+        "Yeti.Transforms.Transform3D": { "Position": [36.602684, 6.9907045, 56.51714], "Rotation": [0, 0.9489846, 0, 0.31532237], "Scale": [1, 1, 1] },
+        "wildwood.creature-route": { "Start": 69 },
+        "yeti.scene-link": { "Scene": "stag.prefab.json" }
+      }
+    },
+    {
+      "id": 74,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Track 1: Hoofprints" },
+        "Yeti.Transforms.Transform3D": { "Position": [-66.36964, 7.729525, -62.247215], "Rotation": [0, 0.40365356, 0, 0.9149119], "Scale": [1, 1, 1] },
+        "wildwood.track": { "Order": 1, "Kind": "Hoofprints", "Radius": 4.5, "Hint": "Hoofprints in the soft ground, heading north-east. Fresh.", "Found": false },
+        "yeti.scene-link": { "Scene": "hoofprints.prefab.json" }
+      }
+    },
+    {
+      "id": 75,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Track 2: BrokenBranch" },
+        "Yeti.Transforms.Transform3D": { "Position": [-24.709335, 8.909343, -69.81384], "Rotation": [0, 0.5126693, 0, 0.85858613], "Scale": [1, 1, 1] },
+        "wildwood.track": { "Order": 2, "Kind": "BrokenBranch", "Radius": 4.5, "Hint": "A branch snapped at shoulder height. Something tall pushed through here.", "Found": false },
+        "yeti.scene-link": { "Scene": "broken-branch.prefab.json" }
+      }
+    },
+    {
+      "id": 76,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Track 3: Hoofprints" },
+        "Yeti.Transforms.Transform3D": { "Position": [-18.69949, 7.807605, -31.030523], "Rotation": [0, -0.36635837, 0, 0.9304738], "Scale": [1, 1, 1] },
+        "wildwood.track": { "Order": 3, "Kind": "Hoofprints", "Radius": 4.5, "Hint": "The prints are closer together. It was walking, unhurried.", "Found": false },
+        "yeti.scene-link": { "Scene": "hoofprints.prefab.json" }
+      }
+    },
+    {
+      "id": 77,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Track 4: call" },
+        "Yeti.Transforms.Transform3D": { "Position": [-42.650703, 6.656695, 1.1881135], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.track": { "Order": 4, "Kind": "Call", "Radius": 4.5, "Hint": "A deep call, somewhere ahead. Close now.", "Found": false }
+      }
+    },
+    {
+      "id": 78,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Track 5: BrokenBranch" },
+        "Yeti.Transforms.Transform3D": { "Position": [-18.622408, 10.109971, 28.582882], "Rotation": [0, 0.75996524, 0, 0.64996374], "Scale": [1, 1, 1] },
+        "wildwood.track": { "Order": 5, "Kind": "BrokenBranch", "Radius": 4.5, "Hint": "Bark scraped from a sapling. Antlers did that.", "Found": false },
+        "yeti.scene-link": { "Scene": "broken-branch.prefab.json" }
+      }
+    },
+    {
+      "id": 79,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Track 6: the clearing" },
+        "Yeti.Transforms.Transform3D": { "Position": [19.99729, 6.9907045, 42.20825], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.track": { "Order": 6, "Kind": "Clearing", "Radius": 5, "Hint": "The clearing. Walk now, and keep downwind.", "Found": false }
+      }
+    }
+  ]
+}

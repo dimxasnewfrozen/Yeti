@@ -14,11 +14,12 @@ namespace Yeti.Terrains;
 /// </summary>
 /// <remarks>
 /// <code>
-/// "YTER" u16 version(2) u16 flags(bit 0: float heights)
+/// "YTER" u16 version(3) u16 flags(bit 0: float heights)
 /// i32 samplesX, samplesZ, chunkSize, splatWidth, splatDepth
 /// f32 sizeX, sizeZ, heightScale, blendSharpness
 /// u8 layerCount, per layer: str texture, str normalMap (u16 length + UTF-8), f32 tiling, u8 r g b a, u8 flags(bit 0 triplanar),
-///   u16 surface material (version 2+; version 1 files load with none)
+///   u16 surface material (version 2+; version 1 files load with none),
+///   f32 anti-tiling (version 3+; older files load with <see cref="TerrainLayer.DefaultAntiTiling"/>)
 /// deflate: heights row by row (u16 deltas, or f32), then planes × splatWidth × splatDepth × 4 bytes
 /// </code>
 /// A 257 × 257 terrain with 4 layers takes about 100–200 KB.
@@ -26,7 +27,7 @@ namespace Yeti.Terrains;
 public static class TerrainFile
 {
     /// <summary>The current format version; files up to it load.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     /// <summary>
     /// The default most samples (and splat texels) per side <see cref="Read"/> and the asset loader accept: 4097, a
@@ -75,6 +76,7 @@ public static class TerrainFile
             w.Write(l.Tint.A);
             w.Write((byte)(l.Triplanar ? 1 : 0));
             w.Write(l.Surface.Id); // version 2
+            w.Write(l.AntiTiling); // version 3
         }
         w.Flush();
 
@@ -152,6 +154,8 @@ public static class TerrainFile
                     Triplanar = (r.ReadByte() & 1) != 0,
                 };
                 if (version >= 2) layers[i].Surface = new Surfaces.SurfaceMaterial(r.ReadUInt16());
+                if (version >= 3) layers[i].AntiTiling = r.ReadSingle();
+                if (!float.IsFinite(layers[i].AntiTiling)) layers[i].AntiTiling = TerrainLayer.DefaultAntiTiling;
                 if (!(layers[i].Tiling > 0) || !float.IsFinite(layers[i].Tiling)) layers[i].Tiling = 4f;
             }
 

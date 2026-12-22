@@ -5,13 +5,15 @@ namespace Yeti.Graphics;
 /// shifted by a sub-pixel offset (a Halton(2,3) sequence), and a resolve pass blends the frame with the history of the
 /// frames before it, reprojected with the camera's motion and the motion vectors the surfaces write. Edges, thin grass
 /// and specular sparkle settle into a stable, anti-aliased image; a sharpening pass then restores the detail the blend
-/// softens.
+/// softens. M24 made it crisper: the history is read with a Catmull-Rom filter, textures take a negative mip bias
+/// (<see cref="MipBias"/>), the history is shorter and the sharpening stronger.
 /// </summary>
 /// <remarks>
 /// <para><b>Backends.</b> SDL3 only (D-076 D1): its motion vectors and history are tuned there. On the GL backend a
 /// camera that enables it logs one warning and keeps its usual anti-aliasing. It runs in linear HDR light, first in the
-/// post stack (before occlusion, exposure, depth of field and bloom), so everything after it sees the stable image. The
-/// quality tier may cap it (<see cref="RenderQuality.Taa"/>: Medium and up among the default tiers).</para>
+/// post stack (before exposure, depth of field and bloom), so everything after it sees the stable image. The camera's ambient
+/// occlusion darkens the frame as the resolve reads it, so the edges it draws are anti-aliased too (exposure still
+/// meters the scene without it). The quality tier may cap it (<see cref="RenderQuality.Taa"/>: Medium and up among the default tiers).</para>
 /// <para><b>MSAA.</b> A camera with post-processing draws into a single-sampled HDR buffer, so the window's MSAA never
 /// applied to it: with TAA on, the camera's anti-aliasing is TAA alone.</para>
 /// <para><b>Motion.</b> The camera's motion comes from the depth buffer. Meshes, models and skinned models drawn one by
@@ -23,6 +25,18 @@ namespace Yeti.Graphics;
 /// <para><b>History.</b> One history per camera, reset when the camera's buffer changes size, when it jumps further than
 /// <see cref="CutDistance"/> or turns more than <see cref="CutAngle"/> in a frame (a cut), and with
 /// <see cref="MotionVectors.ResetHistory"/>.</para>
+/// <para><b>Temporal upscaling (M24, D-078).</b> With a <see cref="RenderScale"/> below 1 (the camera's, or the quality's
+/// <see cref="RenderQuality.RenderScale"/>) the camera renders its 3D scene at that fraction of its output size and the
+/// resolve reconstructs the output: each output pixel gathers the 3x3 jittered render samples around it, weighted by
+/// their distance to its centre (a Blackman-Harris-like Gaussian), and blends them with the output-size history read
+/// with Catmull-Rom, with the same clipping and rejection; the sharpening then runs at the output size. At render size:
+/// the scene and everything it reads or writes (depth, motion vectors, the surface G-buffer, decals, contact-shadow depth,
+/// the shading-rate image, the Hi-Z and meshlet occlusion, foliage blade widening), the <see cref="RenderStage.BeforePostProcess"/>
+/// hooks, the ambient occlusion (GTAO, SSAO, ray traced) and the reflections (SSR, ray traced). At output size: the TAA
+/// history and resolve, the sharpening, then exposure, depth of field, bloom, the composite, user effects,
+/// <see cref="RenderStage.AfterPostProcess"/> hooks, and all 2D, text and UI. The texture mip bias adds log2 of the
+/// scale (<see cref="MipBias"/>) and the jitter sequence grows (<see cref="JitterSamples"/>). The GL backend has no TAA,
+/// so it renders at the output size.</para>
 /// <para>Create it with <c>new TemporalAntiAliasing()</c> for the defaults; it starts disabled.</para>
 /// </remarks>
 public struct TemporalAntiAliasing
@@ -33,14 +47,27 @@ public struct TemporalAntiAliasing
     /// <summary>Scales the sub-pixel jitter: 1 spans a whole pixel (offsets in -0.5..0.5), 0 turns it off. Defaults to 1.</summary>
     public float JitterScale;
 
-    /// <summary>How many offsets the Halton(2,3) sequence cycles through, 1..64. Defaults to 8.</summary>
+    /// <summary>
+    /// How many offsets the Halton(2,3) sequence cycles through, 1..64. Defaults to 8. With temporal upscaling it is
+    /// multiplied by the square of the upscale ratio (output / render size), so every output pixel still gets samples near
+    /// its centre: 8 becomes 14 at 0.77, 18 at 0.67 and 32 at 0.5.
+    /// </summary>
     public int JitterSamples;
 
-    /// <summary>The history's weight where this frame disagrees with it most (more responsive, less smooth), 0..1. Defaults to 0.88.</summary>
+    /// <summary>The history's weight where this frame disagrees with it most (more responsive, less smooth), 0..1. Defaults to <see cref="DefaultFeedbackMin"/>.</summary>
     public float FeedbackMin;
 
-    /// <summary>The history's weight where they agree (steadier, slower to react), 0..1. Defaults to 0.97.</summary>
+    /// <summary>The history's weight where they agree (steadier, slower to react), 0..1. Defaults to <see cref="DefaultFeedbackMax"/>.</summary>
     public float FeedbackMax;
+
+    /// <summary>The default <see cref="FeedbackMin"/>: 0.82 (M24; 0.88 before).</summary>
+    public const float DefaultFeedbackMin = 0.82f;
+
+    /// <summary>
+    /// The default <see cref="FeedbackMax"/>: 0.95 (M24; 0.97 before). A shorter history keeps detail under motion;
+    /// the Catmull-Rom history fetch and the variance clipping keep still grass as calm as before.
+    /// </summary>
+    public const float DefaultFeedbackMax = 0.95f;
 
     /// <summary>
     /// The size of the box the history is clipped into, in standard deviations of the 3x3 neighbourhood's colour (YCoCg):
@@ -48,11 +75,57 @@ public struct TemporalAntiAliasing
     /// </summary>
     public float VarianceClip;
 
-    /// <summary>The motion, in pixels per frame, at which the history's weight is halved (moving surfaces keep less of it). Defaults to 24.</summary>
+    /// <summary>The motion, in pixels per frame, at which the history's weight is halved (moving surfaces keep less of it). Defaults to <see cref="DefaultMotionRejection"/>.</summary>
     public float MotionRejection;
 
-    /// <summary>The contrast-adaptive sharpening after the resolve, 0 (none) to 1. Defaults to 0.25.</summary>
+    /// <summary>The default <see cref="MotionRejection"/>: 16 pixels per frame (M24; 24 before).</summary>
+    public const float DefaultMotionRejection = 16f;
+
+    /// <summary>
+    /// The contrast-adaptive sharpening after the resolve (AMD's CAS on the 3x3 neighbourhood: strongest on low-contrast
+    /// detail, none on edges at full contrast, so no halos), 0 (none) to 1. Defaults to <see cref="DefaultSharpness"/>.
+    /// </summary>
     public float Sharpness;
+
+    /// <summary>The default <see cref="Sharpness"/>: 0.75 (M24; 0.25 before, with a weaker, cross-only CAS).</summary>
+    public const float DefaultSharpness = 0.75f;
+
+    /// <summary>
+    /// The texture mip bias while this camera resolves with TAA (M24): textures sample finer mip levels, whose extra
+    /// detail the jitter averages instead of letting it shimmer. Negative is sharper; 0 turns it off; at most 4 levels
+    /// either way. It applies to mipmapped, tiling textures (materials, terrain layers, imported models: the samplers
+    /// <see cref="RenderQuality.Anisotropy"/> reaches), from the frame after TAA turns on until the frame after it turns
+    /// off. With several TAA cameras the most negative wins. A camera that renders below its output size
+    /// (<see cref="RenderScale"/>) adds log2(render / output) to it: -2 at a scale of 0.5. The sum is rounded to 1/8 level. Defaults to <see cref="DefaultMipBias"/>.
+    /// </summary>
+    public float MipBias;
+
+    /// <summary>The default <see cref="MipBias"/>: -1 level.</summary>
+    public const float DefaultMipBias = -1f;
+
+    /// <summary>
+    /// Temporal upscaling (TAAU, M24, D-078): the fraction of the output's width and height the camera renders its 3D
+    /// scene at, which the resolve reconstructs to the output from the jittered frames. 1 renders at the output size
+    /// (plain TAA); 0 (the default) follows the quality's <see cref="RenderQuality.RenderScale"/> (the tier's, or the
+    /// player's <see cref="GraphicsSettings.RenderScale"/>; 1 unless a game or player picks another). Clamped to
+    /// <see cref="MinRenderScale"/>..1. Presets: <see cref="QualityScale"/>, <see cref="BalancedScale"/>,
+    /// <see cref="PerformanceScale"/>. Only while TAA runs (native Vulkan and SDL3); see the remarks of
+    /// <see cref="TemporalAntiAliasing"/> for which passes run at which size. Meant to be set, not animated: every new size
+    /// allocates the camera's buffers again and restarts its history, so don't change it every frame (dynamic resolution).
+    /// </summary>
+    public float RenderScale;
+
+    /// <summary>The "quality" upscaling preset for <see cref="RenderScale"/>: 0.77 (1.3× each way).</summary>
+    public const float QualityScale = 0.77f;
+
+    /// <summary>The "balanced" upscaling preset for <see cref="RenderScale"/>: 0.67 (1.5× each way).</summary>
+    public const float BalancedScale = 0.67f;
+
+    /// <summary>The "performance" upscaling preset for <see cref="RenderScale"/>: 0.5 (2× each way, a quarter of the pixels).</summary>
+    public const float PerformanceScale = 0.5f;
+
+    /// <summary>The smallest <see cref="RenderScale"/>: 0.25.</summary>
+    public const float MinRenderScale = 0.25f;
 
     /// <summary>A camera that moves further than this in one frame (m) has cut: its history starts again. Defaults to 10.</summary>
     public float CutDistance;
@@ -65,11 +138,12 @@ public struct TemporalAntiAliasing
     {
         JitterScale = 1f;
         JitterSamples = 8;
-        FeedbackMin = 0.88f;
-        FeedbackMax = 0.97f;
+        FeedbackMin = DefaultFeedbackMin;
+        FeedbackMax = DefaultFeedbackMax;
         VarianceClip = 1f;
-        MotionRejection = 24f;
-        Sharpness = 0.25f;
+        MotionRejection = DefaultMotionRejection;
+        Sharpness = DefaultSharpness;
+        MipBias = DefaultMipBias;
         CutDistance = 10f;
         CutAngle = 45f;
     }

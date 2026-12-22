@@ -79,7 +79,7 @@ internal sealed partial class MeshDraw
     /// <summary>A new stamp for the camera's ray-traced values (0 while none are on), so the view constants are written again.</summary>
     private void RayTracedChanged()
     {
-        _rtStamp = _rtShadows || _rtGi ? ++_rtStamps : 0;
+        _rtStamp = _rtShadows || _rtGi || _contact ? ++_rtStamps : 0; // M24 A4: and the contact shadows
         if (_rtStamps == int.MaxValue) _rtStamps = 0;
         CameraChangedV2();
     }

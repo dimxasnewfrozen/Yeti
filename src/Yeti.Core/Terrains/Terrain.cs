@@ -36,13 +36,26 @@ public struct TerrainLayer
     /// </summary>
     public Surfaces.SurfaceMaterial Surface;
 
-    /// <summary>A layer with no texture, a tiling of 4 m and a white tint.</summary>
+    /// <summary>
+    /// Breaks up the texture's visible repeat (M24), 0 (off) to 1: the texture is read twice, each read shifted by a
+    /// random offset of up to this share of a repeat that changes smoothly across the ground, and the two are blended,
+    /// so distant slopes don't show a grid of the same pattern. Costs one more texture read for this layer (three on
+    /// <see cref="Triplanar"/> layers); normal maps aren't shifted. Clients on the GL backend draw without it. Defaults to
+    /// <see cref="DefaultAntiTiling"/>; set 0 for textures that must line up (paths, markings).
+    /// </summary>
+    public float AntiTiling;
+
+    /// <summary>The default <see cref="AntiTiling"/>: 1 (on).</summary>
+    public const float DefaultAntiTiling = 1f;
+
+    /// <summary>A layer with no texture, a tiling of 4 m, a white tint and <see cref="DefaultAntiTiling"/>.</summary>
     public TerrainLayer()
     {
         Texture = "";
         NormalMap = "";
         Tiling = 4f;
         Tint = Color.White;
+        AntiTiling = DefaultAntiTiling;
     }
 
     /// <summary>A layer showing <paramref name="texture"/> every <paramref name="tiling"/> meters.</summary>

@@ -220,6 +220,25 @@ public class TemporalTests
         Assert.Equal(expected.W, glsl.W, 4);
     }
 
+    [Fact]
+    public void The_dither_phase_spreads_its_thresholds_over_any_few_frames()
+    {
+        // M24 A6b: a pixel's threshold is its noise plus the phase, modulo 1; the history averages about 8 to 20 frames, so
+        // any 8 in a row must leave no gap much larger than an even spread's 1/8.
+        Assert.Equal(0, TemporalMath.DitherPhase(0));
+        foreach (var first in new long[] { 0, 1, 777, 123_456_789 })
+        {
+            var phases = Enumerable.Range(0, 8).Select(i => TemporalMath.DitherPhase(first + i)).Order().ToArray();
+            Assert.All(phases, p => Assert.InRange(p, 0, (1 << 24) - 1));
+            Assert.All(phases, p => Assert.Equal(p, (int)(float)p)); // exact in the draw record's float
+            var gaps = phases.Zip(phases.Skip(1).Append(phases[0] + (1 << 24)), (a, b) => (b - a) / (float)(1 << 24));
+            Assert.InRange(gaps.Max(), 0.125f, 0.25f);
+        }
+        // Both sides of a crossfade (lit.frag's meshes, impostor.frag) shift by the same phase, so they still complement.
+        foreach (var shader in new[] { "lit.frag", "impostor.frag" })
+            Assert.Contains("uint phase = uint(yetiDraw.yetiFragCoordFlip.z);", LitShader.ReadResourceRaw(shader));
+    }
+
     // ------------------------------------------------------------------ settings and tiers
 
     [Fact]
@@ -227,8 +246,8 @@ public class TemporalTests
     {
         var t = new TemporalAntiAliasing();
         Assert.False(t.Enabled);
-        Assert.Equal((1f, 8, 0.88f, 0.97f, 1f, 24f, 0.25f, 10f, 45f),
-            (t.JitterScale, t.JitterSamples, t.FeedbackMin, t.FeedbackMax, t.VarianceClip, t.MotionRejection, t.Sharpness, t.CutDistance, t.CutAngle));
+        Assert.Equal((1f, 8, 0.82f, 0.95f, 1f, 16f, 0.75f, -1f, 10f, 45f),
+            (t.JitterScale, t.JitterSamples, t.FeedbackMin, t.FeedbackMax, t.VarianceClip, t.MotionRejection, t.Sharpness, t.MipBias, t.CutDistance, t.CutAngle));
         var r = new ScreenSpaceReflections();
         Assert.False(r.Enabled);
         Assert.Equal((SsrResolution.Auto, 60f, 64, 0.5f, 0.6f, 0.1f, 1f, 7, 0.35f, 4f),
@@ -238,6 +257,17 @@ public class TemporalTests
         Assert.Equal(r, p.ScreenSpaceReflections);
         Assert.Equal(4f, new MotionVectors().TeleportDistance);
     }
+
+    [Theory]
+    [InlineData(-1f, 1280, 1280, -1f)] // native resolution: the setting as it is
+    [InlineData(0f, 1280, 1280, 0f)] // off
+    [InlineData(-1f, 640, 1280, -2f)] // half the width (temporal upscaling): one level finer still
+    [InlineData(-3f, 320, 1280, -4f)] // clamped to 4 levels
+    [InlineData(-1f, 670, 1000, -1.625f)] // -1.578 to the nearest 1/8 level: few samplers
+    [InlineData(0.5f, 1280, 1280, 0f)] // never positive (no blurrier than without TAA)
+    [InlineData(float.NaN, 1280, 1280, TemporalAntiAliasing.DefaultMipBias)] // not finite: the default
+    public void The_mip_bias_adds_the_render_scale_and_is_clamped(float bias, int render, int output, float expected) =>
+        Assert.Equal(expected, TemporalMath.MipBias(bias, render, output), 4);
 
     [Fact]
     public void The_tiers_allow_taa_from_medium_and_ssr_from_high_at_full_resolution_on_ultra()
@@ -588,14 +618,14 @@ public class TemporalTests
     }
 
     [Fact]
-    public void With_motion_vectors_the_occlusion_is_accumulated_after_its_blur_and_the_composite_reads_the_history()
+    public void With_taa_the_occlusion_is_accumulated_after_its_blur_and_the_resolve_reads_the_history()
     {
         foreach (var method in new[] { AmbientOcclusionMethod.Gtao, AmbientOcclusionMethod.Ssao })
         {
             using var c = Make(Sdl3Like);
             var (start, _, _) = Frame(c, Occluded(method: method), new Vector3(0, 1, 5));
             Assert.Empty(c.Device.Validate());
-            Assert.Equal(["post scene", "taa history B", "taa output", "ssao", "ssao blur", "ssao", "ao history B", "output"], Passes(c.Device, start));
+            Assert.Equal(["post scene", "ssao", "ssao blur", "ssao", "ao history B", "taa history B", "taa output", "output"], Passes(c.Device, start));
             Assert.Equal(2 + 1, c.Post.TemporalPasses);
             Assert.Equal(("none", "ao history B"), AoHistory(c, start)); // the first frame: nothing to blend
             // The history is the occlusion's size (half resolution by default), linear RGBA16F (visibility, view depth, frames).
@@ -604,9 +634,12 @@ public class TemporalTests
             var desc = c.Device.Describe(pass.Pass.Color0.Texture);
             Assert.Equal((W / 2, H / 2, TextureFormat.Rgba16F), (desc.Width, desc.Height, desc.Format));
             Assert.Equal(PostProcessor.AoHistoryPass, pass.Pass.Name);
-            // ...which the composite samples as the occlusion, with the motion vectors and the depth bound to the accumulation.
-            var composite = commands.FindLastIndex(x => x.Kind == RecordedKind.BeginPass);
-            Assert.Contains(commands.Skip(composite).Where(x => x.Kind == RecordedKind.BindTextures).SelectMany(x => x.Textures), t => t.Texture == pass.Pass.Color0.Texture);
+            // ...which TAA's resolve samples as the occlusion (M24 A6b: so its edges are anti-aliased), and not the composite
+            // again; with the motion vectors and the depth bound to the accumulation.
+            var resolve = commands.FindIndex(x => x.Kind == RecordedKind.BeginPass && c.Device.Describe(x.Pass.Color0.Texture).Name == "taa history B");
+            var sharpen = commands.FindIndex(resolve + 1, x => x.Kind == RecordedKind.BeginPass);
+            Assert.Contains(commands.Take(sharpen).Skip(resolve).Where(x => x.Kind == RecordedKind.BindTextures).SelectMany(x => x.Textures), t => t.Texture == pass.Pass.Color0.Texture);
+            Assert.DoesNotContain(commands.Skip(sharpen).Where(x => x.Kind == RecordedKind.BindTextures).SelectMany(x => x.Textures), t => t.Texture == pass.Pass.Color0.Texture);
             var bound = commands.SkipWhile(x => x != pass).First(x => x.Kind == RecordedKind.BindTextures).Textures.Select(t => c.Device.Describe(t.Texture).Name).ToList();
             Assert.Contains("motion vectors", bound);
             Assert.Contains("post scene depth", bound);
@@ -650,7 +683,7 @@ public class TemporalTests
             Assert.NotNull(AoHistory(c, Frame(c, Occluded(taa: false, ssr: true), new Vector3(0, 1, 5)).Start)); // motion vectors without TAA
             var (start, _, _) = Frame(c, Occluded(frames: 1), new Vector3(0, 1, 5)); // TemporalFrames 1: no history
             Assert.Null(AoHistory(c, start));
-            Assert.Equal(["post scene", "taa history A", "taa output", "ssao", "ssao blur", "ssao", "output"], Passes(c.Device, start));
+            Assert.Equal(["post scene", "ssao", "ssao blur", "ssao", "taa history A", "taa output", "output"], Passes(c.Device, start));
             Assert.False(c.Post.AoHistoryOf(-1)!.Value.Valid);
             // TAA and SSR off: no motion vectors, so no history.
             Assert.Equal(["post scene", "ssao", "ssao blur", "ssao", "output"], Passes(c.Device, Frame(c, Occluded(taa: false), new Vector3(0, 1, 5)).Start));

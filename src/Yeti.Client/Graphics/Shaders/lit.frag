@@ -19,6 +19,9 @@ in vec4 fragColor;
 in vec3 fragNormal;
 in float fragFade;
 in vec4 fragTangent;
+#ifdef YETI_FOLIAGE
+in float fragOcclusion;   // M24 A1 (foliage.vert): the plant's own occlusion towards its root, 1 at the bend height
+#endif
 
 #ifndef YETI_V2 // M23 A6c: the engine's v2 program reads these from the draw's record (yeti_v2_draw.glsl)
 uniform sampler2D texture0;
@@ -37,6 +40,11 @@ uniform sampler2D yetiEmissionMap;    // unit 5: emitted colour
 uniform vec4 yetiPbr;                 // metallic, roughness, normal scale, occlusion strength
 uniform vec4 yetiEmission;            // rgb: emitted colour (linear, times intensity)
 uniform int yetiPbrMaps;              // bit 1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission
+#ifdef YETI_CLUSTERS
+uniform vec4 yetiTranslucency;        // M24 A1: rgb the light let through (linear tint times strength, 0 opaque), a thickness
+#else
+const vec4 yetiTranslucency = vec4(0.0); // M24 A1: OpenGL (frozen, D-077) has no translucency
+#endif
 #endif
 
 #ifdef YETI_GBUFFER
@@ -88,7 +96,14 @@ float yetiDither(vec2 p)
 {
     uvec2 c = uvec2(floor(p)) * 2u + 1u;                  // twice the pixel centre
     uint inner = (c.x * 4398u + c.y * 383u) & 131071u;    // fract(dot(centre, (0.06711056, 0.00583715))), 17-bit
+#ifdef YETI_V2
+    // M24 A6b: on a camera with temporal anti-aliasing the threshold moves on every frame (TemporalMath.DitherPhase, 24-bit),
+    // so its history averages the dither; 0 elsewhere. Every program of a crossfade adds the same phase.
+    uint phase = uint(yetiDraw.yetiFragCoordFlip.z);
+    return float(max(((((inner * 13564u) >> 1) & 16777215u) + phase) & 16777215u, 1u)) / 16777216.0;
+#else
     return float(((inner * 13564u) >> 1) & 16777215u) / 16777216.0; // fract(52.9829189 * inner), 24-bit
+#endif
 }
 
 // LOD crossfade code (an RGBA8 alpha): 0..127 keeps the fraction a/127 of the pixels, 128..255 keeps (a-128)/127 of
@@ -151,10 +166,31 @@ void main()
     // The occluder fade samples the noise transposed and offset, so it doesn't correlate with a LOD crossfade's pattern.
     if (occluderFade > 0.0 && yetiDither(yetiFragCoord().yx + vec2(37.0, 17.0)) > 1.0 - occluderFade) YETI_DISCARD;
     vec4 albedo = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
+    bool coverageAlpha = false;
     if (alphaCutoff > 0.0)
     {
+#ifdef YETI_V2
+        // M24 A1 (D-078): the camera's coverage mode (MeshDraw). 1, a multisampled target with alpha-to-coverage on the
+        // pipeline: the alpha, sharpened to about a pixel's width around the cutoff, becomes the samples' coverage. 2, a
+        // camera with motion vectors (temporal anti-aliasing): the sharpened alpha is dithered, so the history averages the
+        // edge. 0: the plain alpha test.
+        if (yetiCoverage != 0)
+        {
+            float coverage = clamp((albedo.a - alphaCutoff) / max(fwidth(albedo.a), 1e-4) + 0.5, 0.0, 1.0);
+            if (yetiCoverage == 1)
+            {
+                if (coverage <= 0.0) YETI_DISCARD;
+                albedo.a = coverage;
+                coverageAlpha = true;
+            }
+            else if (coverage < yetiDither(yetiFragCoord().xy + vec2(23.0, 41.0))) YETI_DISCARD;
+        }
+        else if (albedo.a < alphaCutoff) YETI_DISCARD;
+        if (!coverageAlpha) albedo.a = 1.0;
+#else
         if (albedo.a < alphaCutoff) YETI_DISCARD;
         albedo.a = 1.0;
+#endif
     }
     vec3 color = albedo.rgb;
 
@@ -172,7 +208,13 @@ void main()
             if ((yetiPbrMaps & 2) != 0) metallic *= texture(yetiMetalnessMap, fragTexCoord).b;
             if ((yetiPbrMaps & 8) != 0) roughness *= texture(yetiRoughnessMap, fragTexCoord).g;
             float occlusion = (yetiPbrMaps & 16) != 0 ? mix(1.0, texture(yetiOcclusionMap, fragTexCoord).r, yetiPbr.w) : 1.0;
-            vec3 linear = yetiShadePbr(albedo.rgb, metallic, roughness, occlusion, fragPosition, n);
+#ifdef YETI_FOLIAGE
+            occlusion *= fragOcclusion;
+            const bool foliage = true;
+#else
+            bool foliage = max(yetiTranslucency.r, max(yetiTranslucency.g, yetiTranslucency.b)) > 0.0;
+#endif
+            vec3 linear = yetiShadePbrFoliage(albedo.rgb, metallic, roughness, occlusion, fragPosition, n, yetiTranslucency, foliage);
             vec3 emission = yetiEmission.rgb;
             if ((yetiPbrMaps & 32) != 0) emission *= yetiToLinear(texture(yetiEmissionMap, fragTexCoord).rgb);
             color = yetiCascadeDebug(yetiToDisplay(linear + emission), fragPosition);

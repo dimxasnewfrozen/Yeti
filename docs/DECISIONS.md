@@ -1501,3 +1501,60 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **Nits.** `GpuPassTimings.Supported` has an internal setter. The ray-traced effect settings refuse NaN (`SettingChecks.ThrowIfNaN`): comparisons let it through, and `IsNegative` lets through a positive-signed NaN. The SPIR-V layout repair test is renamed for the v1 shim's removal.
     - **GPU meshlet culling past `Far`: documented, not changed.** With the infinite projection, the far plane in `yeti_meshlet.glsl` is degenerate and skipped, so meshlets aren't culled at `Far`. Objects wholly past `Far` are culled on the CPU, and an object that reaches past `Far` draws whole (nothing clips it), so its meshlets draw too, as its classic draw would. Culling them at `Far` would cut such objects at meshlet granularity. So `CullingProjection` (B5c part 3) feeds every CPU path, and the meshlet task shader keeps the drawn projection on purpose.
   - **Checks:** no pixels changed (no goldens). Native self-test passes. Debug Showcase `--rt on --vrs on` with the layers: "validation on", 0 messages.
+
+## D-078: M24 foliage, characters and the Wildwood demo (2026-12-22)
+The human's choices when M24 started:
+- **Upscaling is Yeti's own temporal upscaler (TAAU)**, built on the existing TAA (jitter, motion vectors, history), on native and SDL3. AMD FSR stays out (it would be a vendored dependency, rule 8); DLSS stays out unless the human approves its SDK.
+- **The Wildwood demo's asset budget is 150 MB in the repo, with 2k textures at most**, CC0 only (Poly Haven, ambientCG, Quaternius), credited in the sample's CREDITS.md, in plain git (no LFS). It replaces the Showcase's 60 MB policy (D-076 D5) for this sample; the Showcase's assets are deleted with it.
+- **The demo is original.** It uses the reference's style (a sunlit, dense forest; a hunter with a bow), never characters, creatures, names, art, music or levels from an existing game.
+- **A1+A2 foliage shading (2026-12-22):**
+  - `Material.Translucency`/`TranslucencyColor`/`Thickness` add sun transmission through thin surfaces; at the defaults nothing changes.
+  - `Lighting.AntiAliasCutouts` (on) uses alpha-to-coverage on multisampled window cameras, a dithered edge on cameras with motion vectors, and the plain alpha test elsewhere.
+  - `FoliagePrototype.BladeWidth` (off by default) widens blades thinner than `FoliageSettings.MinBladePixels` on screen.
+  - `FoliagePrototype.RootOcclusion` darkens a plant's ambient light towards its root; foliage gets specular occlusion.
+  - SDL3 gets the translucency only. OpenGL gets none of it (a zero constant, so its output is unchanged).
+  - The still-camera flicker metric can't show the widening (0.091 % → 0.097 %; the far grass is under fog). It is measured again in Wildwood with a moving camera.
+- **Anisotropic filtering (2026-12-22, the human: "the distance looks super foggy and blurry"):** `SamplerDesc.MaxAnisotropy` on native Vulkan and SDL3 (GL skipped: it needs an extension check). `QualityTier.Anisotropy` defaults are Low 2, Medium 4, High 8, Ultra 16; the player's `GraphicsSettings.Anisotropy` wins over the tier. It applies to mipmapped, linear, repeat-wrapped colour textures, never to depth, shadow, post or UI. The Forest's fog moved from 70–600 m to 120–1300 m.
+- **A3 hierarchical wind (2026-12-22):**
+  - A `Wind` resource plus `WindResponse` on `Material`, `ModelRenderer` and `FoliagePrototype`; off by default.
+  - It runs on native v2 only: the lit, shadow and foliage vertex stages, with last frame's wind in the motion vectors. SDL3 and GL draw at rest.
+  - Vertex colours: R is the flutter mask, G the branch phase, B the branch stiffness and A the trunk weight. Without them, height weighting.
+  - Ray tracing keeps the rest pose. Windy draws skip meshlets.
+  - Open: merge `FoliageSettings`' wind into `Wind`. Skinned and LOD-group models ignore wind, and culling bounds aren't widened.
+- **Wildwood may use CC-BY assets (the human, 2026-12-22)**, besides CC0. Each is credited in `samples/Wildwood/CREDITS.md` with author, source URL and licence version. NC, ND and SA licences, and anything that recreates an existing game's characters or creatures, stay out. The 150 MB / 2k budget is unchanged.
+- **Crispness (2026-12-22, the human: "overall just seems blurry"):**
+  - Measured causes: bilinear TAA history, no mip bias under jitter, heavy feedback with weak sharpening, imported model textures without mips, terrain repeat, and the Showcase's strong DoF and bloom.
+  - Fixes: Catmull-Rom history; `TemporalAntiAliasing.MipBias` −1 while TAA runs (plus log2(render/output), ready for TAAU); feedback 0.82/0.95, motion rejection 16 px and CAS sharpening 0.7; imported glTF/OBJ textures get mips, trilinear and anisotropy (NEAREST samplers stay exact); `TextureFilter.Trilinear`; `TerrainLayer.AntiTiling` on by default (`.terrain` v3; GL draws with 0, so its output is unchanged).
+  - Results: the Showcase is 27 % sharper still and 39 % sharper panned (mean gradient). Grass flicker went from 0.097 % to 0.118 %, under the 0.15 % limit.
+- **A4 contact shadows (2026-12-22):**
+  - `Lighting.ContactShadows`, off by default; quality tiers allow it from Medium up.
+  - Inline in the native lit pass, marching last frame's linear depth (reprojected) towards the sun. It takes the darker of that and the cascade or RT term; back-lit translucent leaves skip it.
+  - Native v2 only.
+  - Cost: +1.4 ms at 12 steps, +1.0 ms at 8, on a screen of sunlit ferns at 1600×900.
+  - The engine default stays 12 steps; a game tunes `Steps` (Wildwood picks its own).
+  - Limits: one frame of lag on fast movers; none on a camera's first frame.
+- **A8 animation import and scatter cost (2026-12-22, gaps found by Wildwood):**
+  - glTF bind poses come from skin 0's `inverseBindMatrices` on every import path (files that agree with the rest pose stay bit-identical, within 1e-4).
+  - Clips hold their last key, and every root joint is placed by its parent node.
+  - Clip and bone names are kept whole; a name cut at 31 characters still resolves to the first longer name it begins, so old content loads.
+  - `ScatterPrototype.ShadowDistance` (0 = cast as far as drawn) and `ScatterPrototype.ForModel(model, detail, draw, shadow)`.
+  - Wildwood: 16.6 → 13.5 ms per frame with the new distances.
+  - raylib keeps its own animation sampling (frozen backend).
+- **A6 temporal upscaling (2026-12-22):**
+  - `TemporalAntiAliasing.RenderScale` per camera (0 follows quality), `RenderQuality`/`QualityTier.RenderScale`, and the player's `GraphicsSettings.RenderScale`, which wins over the tier. Every default is 1 (native). Presets: 0.77, 0.67, 0.5.
+  - Scene, occlusion and reflections run at render size; TAA resolves to output size; exposure, DoF, bloom, the composite, user effects and all 2D run at output size.
+  - Native Vulkan and SDL3. GL has no TAA, so it renders at native size.
+  - At 0.67, 1600×900: a still frame keeps 82–84 % of native sharpness, a panned one 68 %; the GPU frame is 19–32 % shorter.
+- **A6b foliage edges (2026-12-22):**
+  - Cause of the stair-steps: ambient occlusion was multiplied in after the TAA resolve, from the current frame's jittered depth. On TAA cameras the resolve now reads the scene with occlusion applied (native and SDL3); auto-exposure still meters without it.
+  - Cut-out, blade-width and LOD dithers move each frame while TAA runs (native only). `TemporalAntiAliasing.DefaultSharpness` is 0.75.
+  - Flicker 0.093 % → 0.009 %; sharpness within 3 % at native scale.
+  - Open: at 0.67, thin grass near a moving camera smears slightly; contact-shadow noise shows as a faint checker while the camera moves.
+- **Wildwood's developer panel (2026-12-22):** F1 carries the Showcase's switches, measurements and flags; golden shots are data (`path`, `clearing`, `night`, `rain`). The level uses the engine's default shadow bias (the human). Before the Showcase is deleted, its lost coverage (hundreds of clustered lights, baked reflection probes, SSR on large water) moves to Sandbox3D.
+- **A7 texture streaming (2026-12-22):** design in `docs/design/texture-streaming.md`.
+  - Native Vulkan streams mips of KTX2, trilinear PNG, terrain and glTF material textures within a budget, by screen size and UV density from the CPU. SDL3 and GL load whole (SDL3 keeps M21's KTX2 streaming).
+  - Off in every tier: it touches every texture, and Wildwood fits without it. PNG streaming saves GPU memory only, since the whole file is decoded each time.
+  - Wildwood at 64 MiB instead of 308 MiB: one mip softer, no measurable frame cost.
+  - Left out: KTX2 inside glTF, OBJ and data-URI textures.
+- **The Showcase is deleted (the human, 2026-12-22).** Wildwood's four golden shots, approved the same day, replace its goldens. No new test scenes were added for what only the Showcase covered (hundreds of clustered lights, baked reflection probes, SSR on large water): nothing uses them now. This replaces the plan above to move that coverage to Sandbox3D.
+- **Character shading is parked (the human, 2026-12-22)** until a realistic character needs it.

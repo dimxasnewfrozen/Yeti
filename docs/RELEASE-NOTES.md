@@ -2,6 +2,108 @@
 
 Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each removal or deprecation is listed here.
 
+## Unreleased (M24)
+
+### Samples
+
+- **`samples/Wildwood` replaces `samples/Showcase`:** a short playable forest hunt. The Showcase's feature switches,
+  measurements and reference shots are in its developer panel (F1) and flags. The guided tour is gone.
+
+### Behaviour changes
+
+- **Anisotropic texture filtering is on by default** (8× on the High tier). Terrain layers and mipmapped, linearly
+  filtered, tiling textures stay sharp at grazing angles on the native Vulkan and SDL3 backends; set
+  `GraphicsSettings.Anisotropy`, `QualityTier.Anisotropy` or `RenderQuality.Anisotropy` (1 turns it off). See
+  [Anisotropic filtering](guides/textures-and-import.md#anisotropic-filtering).
+
+- **A crisper image with temporal anti-aliasing** (M24, the human: "blurry"). The resolve reads its history with a
+  Catmull-Rom filter, textures take a mip bias of -1 level while TAA runs (`TemporalAntiAliasing.MipBias`), and the
+  defaults changed: `FeedbackMin`/`FeedbackMax` 0.88/0.97 → 0.82/0.95, `MotionRejection` 24 → 16 px, `Sharpness`
+  0.25 → 0.75 (now the full 3x3 contrast-adaptive sharpening, which adds no halos). Set the old values on
+  `TemporalAntiAliasing` for the previous look. See
+  [Temporal anti-aliasing](guides/rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections).
+- **Ambient occlusion is anti-aliased with the scene** (M24 A6b, native Vulkan and SDL3): on a camera with temporal
+  anti-aliasing it now darkens the frame before the resolve instead of the resolved image, so it no longer draws
+  stair-steps on near grass blades and other edges against dark, occluded backgrounds. Bloom, depth of field and
+  screen-space reflections therefore see the occluded scene; auto-exposure still meters it without the occlusion.
+  Cameras without temporal anti-aliasing are unchanged. Cut-out edges, widened blades and level crossfades also move
+  their dither every frame on those cameras (native Vulkan), so it averages out instead of staying as a pattern. See
+  [Temporal anti-aliasing](guides/rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections).
+- **Ray-traced ambient occlusion no longer leaves black patches** (M24, native Vulkan) on uneven terrain and on trunks
+  and limbs that sway in the wind. The ray-tracing scene split terrain cells along the other diagonal than the drawn
+  terrain and collision do, so the traced ground lay over the drawn one; it now has the drawn triangles, which corrects
+  every ray-traced effect there. Occlusion rays also pass through the back faces of one-sided surfaces. See
+  [What is in the scene](guides/ray-tracing.md#what-is-in-the-scene).
+- **Imported models' textures are mipmapped** on the native Vulkan and SDL3 backends: colour, normal and
+  metal/roughness/occlusion textures get a mip chain generated at load, trilinear sampling and the anisotropy, instead
+  of one point-sampled level, so models stop shimmering in the distance. glTF textures whose sampler asks for `NEAREST`
+  keep their exact texels. See [Textures](guides/textures-and-import.md#mipmaps-for-loaded-images-and-models).
+- **Terrain layers break up their repeat** (`TerrainLayer.AntiTiling`, on by default; GL excepted): two offset reads
+  and a distant, larger scale, so far slopes lose their honeycomb. Set it to 0 on a layer to keep the old look. The
+  `.terrain` format is version 3 (older files load). See [Anti-tiling](guides/terrain.md#anti-tiling).
+- **glTF skins bind with their inverse bind matrices** (M24 A8) on every backend, as the spec says, instead of at the
+  joints' rest pose. Characters whose rest pose differs from their bind pose no longer stay in a T-pose or twist; files
+  whose two poses agree import as before. See [How a glTF skin is read](guides/animation.md#how-a-gltf-skin-is-read).
+- **Animation clips end on their last key, and every root bone is placed by its parent node** (M24 A8, native Vulkan
+  and SDL3). raylib's sampler, which the importer had ported, showed a channel's second key at and past its last one, so
+  a one-shot clip such as a death snapped back towards its start (Wildwood's stag stood back up), and it placed only
+  joint 0 in the armature's space, so IK and helper bones beside the hip collapsed. See
+  [How a glTF skin is read](guides/animation.md#how-a-gltf-skin-is-read).
+- **Animation clip and bone names are no longer cut to 31 bytes** (M24 A8, every backend and `AnimationTiming`):
+  `CharacterArmature|Idle_Gun_Pointing` is found by that name. Names saved cut to exactly 31 characters (scenes,
+  animation graphs, event tables) still find the first clip or bone they begin, so older assets keep loading.
+  `AnimationTiming.MaxNameLength` now documents that old cut length.
+- **Cut-out edges are anti-aliased** (M24 A1, native Vulkan): `Lighting.AntiAliasCutouts` is on by default. Surfaces with
+  a `Material.AlphaCutoff` use alpha-to-coverage on cameras drawing into the multisampled window, and a dither that
+  temporal anti-aliasing averages on cameras that run it; other cameras keep the plain alpha test. Set
+  `Lighting.AntiAliasCutouts = false` for the old hard edges (it also turns blade widening off). See
+  [Foliage](guides/rendering-and-shadows.md#foliage-translucency-cut-out-edges-and-thin-blades).
+
+- **Texture streaming keeps unneeded mips for 10 seconds** (`TextureStreaming.EvictAfterSeconds`) while the budget has room,
+  instead of dropping them at once, and picks mips from the meshes' UVs instead of their bounding spheres. Only games
+  that had turned streaming on see a difference.
+
+### Added
+
+- **Texture streaming for whole scenes** (M24 A7): on native Vulkan `TextureStreaming` now also streams PNG textures with
+  `Trilinear` filtering, terrain layers and glTF models' material maps, with uploads split at the frame cap, new mips
+  fading in, and a budget that softens everything in view evenly. New: `QualityTier.TextureStreaming`,
+  `RenderQuality.TextureStreaming`, the player's `GraphicsSettings.TextureStreaming` and `TextureBudgetMegabytes`, and on
+  `TextureStreaming` `Stats`, `Settled`, `Synchronous`, `Filter`, `EvictAfterSeconds`, `FadeSeconds` and
+  `MaxConcurrentReads`. Still off by default. In a Wildwood playthrough a 64 MiB budget held 308 MiB of textures at the
+  same frame time. See [Streaming](guides/textures-and-import.md#streaming).
+- **Temporal upscaling** (M24, D-078): Yeti's own TAAU. `TemporalAntiAliasing.RenderScale` (per camera; 0 follows
+  the quality), `RenderQuality.RenderScale`, `QualityTier.RenderScale` and the player's `GraphicsSettings.RenderScale`
+  render the 3D scene below the output size and rebuild it in the TAA resolve; presets `QualityScale` 0.77,
+  `BalancedScale` 0.67, `PerformanceScale` 0.5. Native Vulkan and SDL3; GL renders at the output size. Every default
+  is 1, so nothing changes unless a game or player picks a scale. At 0.67 the Showcase's GPU frame drops from 10.7 to
+  7.3 ms at 1600x900. `YETI_DEBUG_RENDER_SCALE` overrides the quality's scale for measurements. See
+  [Temporal upscaling](guides/rendering-and-shadows.md#temporal-upscaling).
+- **`TextureFilter.Trilinear`** (M24): a full mip chain generated on the GPU as an image loads, sampled trilinear, so
+  tiling photo textures stay calm in the distance and anisotropic filtering and the TAA mip bias reach them.
+- **`TemporalAntiAliasing.MipBias`** and the `Default*` constants for the TAA settings; **`TerrainLayer.AntiTiling`**.
+
+- **Foliage shading** (M24 A1): `Material.Translucency` (0, the default, to `Material.MaxTranslucency`, 4),
+  `TranslucencyColor` and `Thickness` let sunlight through leaves and blades under PBR (native Vulkan and SDL3). On
+  native Vulkan, `FoliagePrototype.RootOcclusion` darkens the base of dense plants, and `FoliagePrototype.BladeWidth` with
+  `FoliageSettings.MinBladePixels` (1) widens distant blades to at least that many pixels on cameras with temporal
+  anti-aliasing. All off until a material or prototype sets them. See
+  [Foliage](guides/rendering-and-shadows.md#foliage-translucency-cut-out-edges-and-thin-blades).
+- **Hierarchical wind** (M24 A3): the `Wind` resource (direction, strength, travelling gusts) and `WindResponse` on
+  `Material.Wind`, `ModelRenderer.Wind` and `FoliagePrototype.Wind`: trunk sway, branch bend and leaf flutter from the
+  height or from wind-painted vertex colours, in the motion vectors and the shadow maps. Off by default; native Vulkan
+  only. See [Wind](guides/rendering-and-shadows.md#wind).
+- **Contact shadows** (M24 A4): `Lighting.ContactShadows` (a `ContactShadows` struct: length, thickness, steps,
+  intensity, distance) marches short screen-space rays towards the sun through last frame's depth and resolves the
+  small contacts the cascades miss (grass on the ground, feet, stones). The darker of it and the cascaded or ray-traced
+  shadow; translucent foliage keeps its back-lit glow. Off by default; native Vulkan only; off at the Low tier
+  (`QualityTier.ContactShadows`). See [Contact shadows](guides/rendering-and-shadows.md#contact-shadows).
+- **`ScatterPrototype.ShadowDistance`** (M24 A8): beyond it scatter and foliage instances still draw but cast no
+  shadows (CPU and GPU paths; 0, the default, casts as far as they are drawn). **`ScatterPrototype.ForModel(model,
+  detailDistance, drawDistance, shadowDistance)`** puts a model prototype on the LOD path in one call: the model, then
+  an impostor baked from it, dithered in between and out at the draw distance. See
+  [Model prototypes and shadow cost](guides/large-scenes.md#model-prototypes-and-shadow-cost).
+
 ## Unreleased (M23b)
 
 ### Behaviour changes

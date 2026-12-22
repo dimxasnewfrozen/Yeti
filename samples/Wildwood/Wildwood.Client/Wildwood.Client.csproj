@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The windowed game: the forest's look, the camera, the keys, the HUD, sounds, the smoke flow and the build-world
+       tool. Gameplay is Wildwood.Shared. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Single player: no server to publish. -->
+    <YetiPublishServer>false</YetiPublishServer>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Wildwood.Shared/Wildwood.Shared.csproj" />
+    <ProjectReference Include="../../../src/Yeti.Client/Yeti.Client.csproj" />
+    <ProjectReference Include="../../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
+    <ProjectReference Include="../../../src/Yeti.Backend.Vulkan/Yeti.Backend.Vulkan.csproj" />
+    <!-- Debug only: the editor (F2, or the editor flag). -->
+    <ProjectReference Include="../../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../assets/**/*" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
+    <Compile Include="../../Shared/SmokeFrames.cs" Link="Shared/SmokeFrames.cs" />
+  </ItemGroup>
+  <Import Project="../../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
+  <Import Project="../../../src/Yeti.Backend.Vulkan/buildTransitive/Yeti.Backend.Vulkan.targets" />
+</Project>

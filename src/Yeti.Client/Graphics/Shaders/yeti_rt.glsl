@@ -37,6 +37,11 @@ const uint YETI_RT_CASTS_SHADOWS = 16u;
 const uint YETI_RT_SHADOW_RAYS = YETI_RT_CASTS_SHADOWS;
 const uint YETI_RT_SURFACE_RAYS = YETI_RT_OPAQUE | YETI_RT_ALPHA_TESTED | YETI_RT_TERRAIN;
 
+// Occlusion rays pass through the back faces of one-sided surfaces (two-sided instances disable the culling). The drawn
+// surface can lie just under the traced one (wood swaying in the wind against its rest pose, a coarser level of detail):
+// from there every ray would hit the traced surface's inside, a black patch. A solid's outside always shows front faces.
+const uint YETI_RT_OCCLUSION_FLAGS = gl_RayFlagsCullBackFacingTrianglesEXT;
+
 const float YETI_RT_PI = 3.14159265;
 
 YetiRtRecord yetiRtRecord(uvec2 records, uint index)

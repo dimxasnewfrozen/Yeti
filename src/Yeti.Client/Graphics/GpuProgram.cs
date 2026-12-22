@@ -201,6 +201,9 @@ internal sealed class GpuProgram
     /// </summary>
     public static string? EngineInclude(string name) => EngineInclude(name, storageBuffers: false);
 
+    /// <summary>The hierarchical wind's include (M24 A3, D-078): the v2 programs' <c>yetiWindOffset</c>.</summary>
+    internal const string WindIncludeFile = "yeti_wind.glsl";
+
     /// <summary>
     /// The engine's GLSL includes for a device with or without <see cref="GpuCaps.StorageBuffers"/>: with them,
     /// <c>yeti_clusters.glsl</c> (M22 S5: the light clusters' storage buffers, which turn on clustered lighting in
@@ -220,6 +223,7 @@ internal sealed class GpuProgram
         FroxelFog.IncludeFile => storageBuffers && fogVolume ? LitShader.ReadResource(name) : "",
         RayTracedFrame.IncludeFile => "", // M23b B2: ray-traced shadows are the native v2 twins' (LitInterface2.Include), never a v1 program's
         RayTracedFrame.GiIncludeFile => "", // M23b B3a: so is the probe volume
+        WindIncludeFile => "", // M24 A3: the wind is the v2 twins' (LitInterface2.Include), never a v1 program's
         _ => null,
     };
 

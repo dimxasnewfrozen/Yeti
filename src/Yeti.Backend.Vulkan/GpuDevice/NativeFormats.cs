@@ -145,8 +145,14 @@ internal static class NativeFormats
         _ => VkSamplerAddressMode.Repeat,
     };
 
-    /// <summary>The sampler for <paramref name="desc"/>: <see cref="MipFilter.None"/> samples level 0 only (max LOD 0), W wraps as V (SDL's mapping).</summary>
-    public static VkSamplerCreateInfo Sampler(in SamplerDesc desc) => new()
+    /// <summary>
+    /// The sampler for <paramref name="desc"/>: <see cref="MipFilter.None"/> samples level 0 only (max LOD 0), W wraps as V
+    /// (SDL's mapping). Anisotropic filtering is on when the description uses it (<see cref="SamplerDesc.UsesAnisotropy"/>)
+    /// and the device allows more than 1 (<paramref name="deviceMaxAnisotropy"/>: <c>maxSamplerAnisotropy</c>, or 1 without
+    /// the <c>samplerAnisotropy</c> feature), clamped to it. The mip bias (<see cref="SamplerDesc.MipLodBias"/>) is clamped
+    /// to <paramref name="deviceMaxLodBias"/> (<c>maxSamplerLodBias</c>).
+    /// </summary>
+    public static VkSamplerCreateInfo Sampler(in SamplerDesc desc, float deviceMaxAnisotropy = 1, float deviceMaxLodBias = SamplerDesc.MaxMipLodBias) => new()
     {
         magFilter = desc.MagFilter == Filter.Linear ? VkFilter.Linear : VkFilter.Nearest,
         minFilter = desc.MinFilter == Filter.Linear ? VkFilter.Linear : VkFilter.Nearest,
@@ -154,12 +160,12 @@ internal static class NativeFormats
         addressModeU = Wrap(desc.WrapU),
         addressModeV = Wrap(desc.WrapV),
         addressModeW = Wrap(desc.WrapV),
-        mipLodBias = 0,
-        anisotropyEnable = false,
-        maxAnisotropy = 1,
+        mipLodBias = desc.MipLodBiasFor(deviceMaxLodBias),
+        anisotropyEnable = desc.AnisotropyFor(deviceMaxAnisotropy) > 1,
+        maxAnisotropy = desc.AnisotropyFor(deviceMaxAnisotropy),
         compareEnable = desc.Compare != CompareOp.Always,
         compareOp = Compare(desc.Compare),
-        minLod = 0,
+        minLod = desc.MipFilter != MipFilter.None && float.IsFinite(desc.MinLod) ? Math.Max(0f, desc.MinLod) : 0f,
         maxLod = desc.MipFilter == MipFilter.None ? 0 : 1000,
         borderColor = VkBorderColor.FloatTransparentBlack,
         unnormalizedCoordinates = false,

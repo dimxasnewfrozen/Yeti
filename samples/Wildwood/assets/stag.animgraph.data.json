@@ -1,0 +1,38 @@
+{
+  "type": "yeti.animation-graph",
+  "version": 1,
+  "data": {
+    "Layers": [
+      {
+        "Name": "Base",
+        "Entry": "Locomotion",
+        "States": [
+          { "Name": "Locomotion", "Tree": "Move" },
+          { "Name": "Graze", "Clip": "AnimalArmature|Eating" },
+          { "Name": "Alert", "Clip": "AnimalArmature|Idle_2" },
+          { "Name": "Down", "Clip": "AnimalArmature|Death", "Loop": false }
+        ],
+        "Transitions": [
+          { "From": "*", "To": "Down", "Conditions": [ { "Parameter": "down", "Op": "True" } ], "Duration": 0.15 },
+          { "From": "Locomotion", "To": "Alert", "Conditions": [ { "Parameter": "alert", "Op": "True" } ], "Duration": 0.25 },
+          { "From": "Graze", "To": "Alert", "Conditions": [ { "Parameter": "alert", "Op": "True" } ], "Duration": 0.25 },
+          { "From": "Alert", "To": "Locomotion", "Conditions": [ { "Parameter": "alert", "Op": "False" } ], "Duration": 0.3 },
+          { "From": "Locomotion", "To": "Graze", "Conditions": [ { "Parameter": "graze", "Op": "True" } ], "Duration": 0.5 },
+          { "From": "Graze", "To": "Locomotion", "Conditions": [ { "Parameter": "graze", "Op": "False" } ], "Duration": 0.5 }
+        ]
+      }
+    ],
+    "BlendTrees": [
+      {
+        "Name": "Move",
+        "Kind": "Simple1D",
+        "ParameterX": "speed",
+        "Children": [
+          { "Clip": "AnimalArmature|Idle", "Threshold": 0 },
+          { "Clip": "AnimalArmature|Walk", "Threshold": 1.1 },
+          { "Clip": "AnimalArmature|Gallop", "Threshold": 7.5 }
+        ]
+      }
+    ]
+  }
+}

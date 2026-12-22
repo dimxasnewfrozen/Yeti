@@ -40,7 +40,41 @@ internal sealed partial class MeshDraw
         OffFlip = LitInterface2.DrawLayout.OffsetOf("yetiFragCoordFlip"), OffMotion = LitInterface2.DrawLayout.OffsetOf("yetiMotion"),
         OffInstancing = LitInterface2.DrawLayout.OffsetOf("instancing"), OffFog = LitInterface2.DrawLayout.OffsetOf("yetiFogImage"),
         OffTextures = LitInterface2.DrawLayout.OffsetOf("yetiTextures"),
-        OffBuffers = LitInterface2.DrawLayout.OffsetOf("yetiBuffers");
+        OffBuffers = LitInterface2.DrawLayout.OffsetOf("yetiBuffers"),
+        OffCutoff = LitInterface2.DrawLayout.OffsetOf("alphaCutoff"), OffCoverage = LitInterface2.DrawLayout.OffsetOf("yetiCoverage"),
+        OffWind = LitInterface2.DrawLayout.OffsetOf("yetiWind"), OffWindGust = LitInterface2.DrawLayout.OffsetOf("yetiWindGust"),
+        OffWindWave = LitInterface2.DrawLayout.OffsetOf("yetiWindWave"), OffWindResponse = LitInterface2.DrawLayout.OffsetOf("yetiWindResponse");
+
+    private Vector4 _wind, _windGust, _windWave;
+
+    /// <summary>
+    /// The response of the draws that follow (M24 A3, <see cref="WindMath.Pack"/>; zero, the default, for none): set by a
+    /// kind around the draws of a surface that moves in the wind, and back to zero after them. v2 draws only.
+    /// </summary>
+    public Vector4 WindResponse { get; set; }
+
+    /// <summary>The trunk height a response without one and without known bounds gets (M24 A3, <see cref="Wind.DefaultHeight"/>).</summary>
+    public float WindDefaultHeight { get; set; } = 8f;
+
+    /// <summary>Sets the frame's world wind (M24 A3, <see cref="WindMath.Frame"/>), which every v2 draw record carries.</summary>
+    public void SetWindFrame(Vector4 wind, Vector4 gust, Vector4 wave)
+    {
+        _wind = wind;
+        _windGust = gust;
+        _windWave = wave;
+    }
+
+    /// <summary>
+    /// Sets <see cref="WindResponse"/> for the draws that follow from <paramref name="response"/>, its height defaulting to
+    /// <paramref name="boundsHeight"/> (the top of the mesh's bounds; 0: unknown). Returns whether it moves (then the
+    /// caller sets <see cref="WindResponse"/> back to zero after its draws).
+    /// </summary>
+    public bool BeginWind(in WindResponse response, float boundsHeight)
+    {
+        if (!response.IsEnabled) return false;
+        WindResponse = WindMath.Pack(response, boundsHeight, WindDefaultHeight);
+        return WindResponse != Vector4.Zero;
+    }
 
     /// <summary>
     /// What an unbound v1 unit reads in a v2 draw: a 1×1 (0, 0, 0, 1) texture, as an unbound GL or SDL3 unit does (set by
@@ -61,11 +95,11 @@ internal sealed partial class MeshDraw
     internal RecordArena DrawArena => _drawArena;
 
     /// <summary>A camera or atlas begins on <paramref name="cmd"/>: whether its draws can use v2 twins, and where its window rows count from.</summary>
-    private void BeginV2(ICommandList cmd, bool onWindow, int targetHeight)
+    private void BeginV2(ICommandList cmd, bool onWindow, int targetHeight, int ditherPhase = 0)
     {
         _v2 = cmd is ICommandListV2 { DrawsV2: true } v2 ? v2 : null;
         // yetiFragCoord counts the window's rows from its bottom, as on GL (the native v1 conventions' yetiFragCoordFlip).
-        _fragCoordFlip = onWindow ? new Vector4(-1f, targetHeight, 0, 0) : new Vector4(1f, 0f, 0, 0);
+        _fragCoordFlip = onWindow ? new Vector4(-1f, targetHeight, ditherPhase, 0) : new Vector4(1f, 0f, ditherPhase, 0);
         _v2CameraDirty = true;
         _v2Declared = false;
         _passView = null;
@@ -138,6 +172,7 @@ internal sealed partial class MeshDraw
             }
             CameraTexture(device, TextureUnits.Ssr, _ssr);
             DeclareRayTraced(); // M23b B2
+            DeclareContactShadows(); // M24 A4
         }
         Array.Clear(_cameraBuffers);
         _cameraFog = 0;
@@ -195,18 +230,24 @@ internal sealed partial class MeshDraw
             list.UseHeap(_heapUses.AsSpan(0, _heapUseCount));
             _v2Declared = true;
         }
-        cmd.BindPipeline(Pipeline2(twin, v1));
-        nextSlot = mesh.Bind(_slices, skinned);
-        cmd.BindVertexBuffers(0, _slices.AsSpan(0, nextSlot));
-        if (mesh.IndexCount > 0 && !mesh.Indices.IsNull)
-            cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
-
         // M23b B5a: a family that extends the mesh record (foliage's wind) writes a longer record into its own arena.
         var family = twin.DrawInterface;
         var mesh0 = ReferenceEquals(family, LitInterface2.Mesh);
         if (!mesh0 && _familyData.Length != family.Layout.Size) _familyData = new byte[family.Layout.Size];
         var data = mesh0 ? _record.AsSpan() : _familyData.AsSpan();
         FillRecord(twin, program, device, data, transform, albedo, textures, skinned, instanced);
+        // M24 A1: a cut-out surface drawn into the multisampled window turns its sharpened alpha into coverage, opaque
+        // (no blending: the alpha is the coverage); FillRecord left those draws on the alpha test.
+        if (CoverageMode == CoverageAlphaToCoverage && !_depthOnly && MemoryMarshal.Read<float>(data[OffCutoff..]) > 0f)
+        {
+            MemoryMarshal.Write(data[OffCoverage..], CoverageAlphaToCoverage);
+            cmd.BindPipeline(Pipeline2(twin, v1 with { Blend = BlendState.None, AlphaToCoverage = true }));
+        }
+        else cmd.BindPipeline(Pipeline2(twin, v1));
+        nextSlot = mesh.Bind(_slices, skinned);
+        cmd.BindVertexBuffers(0, _slices.AsSpan(0, nextSlot));
+        if (mesh.IndexCount > 0 && !mesh.Indices.IsNull)
+            cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
         var draw = (mesh0 ? _drawArena : ArenaFor(family)).Write(cmd, device, _device!.Frame, data);
 
         if (twin.Kind == V2ProgramKind.Lit) ViewConstants(twin, program, list);
@@ -250,6 +291,17 @@ internal sealed partial class MeshDraw
             : new Int4(_motionView, _motion && !instanced ? _previousSlot : -1, _motion && skinned && !instanced && !_previousBones.IsNull ? _previousBoneOffset : -1, 0);
         MemoryMarshal.Write(data[OffMotion..], in motion);
         MemoryMarshal.Write(data[OffFog..], _cameraFog);
+        // M24 A1: the dither needs no pipeline state; alpha-to-coverage does (BeginV2Draw sets it with the pipeline).
+        MemoryMarshal.Write(data[OffCoverage..], _depthOnly || CoverageMode != CoverageDither ? CoverageAlphaTest : CoverageDither);
+        // M24 A3: the world wind and this draw's response (zero: the vertex stage skips the wind).
+        var response = WindResponse;
+        if (response != Vector4.Zero)
+        {
+            MemoryMarshal.Write(data[OffWind..], in _wind);
+            MemoryMarshal.Write(data[OffWindGust..], in _windGust);
+            MemoryMarshal.Write(data[OffWindWave..], in _windWave);
+            MemoryMarshal.Write(data[OffWindResponse..], in response);
+        }
 
         var units = MemoryMarshal.Cast<byte, int>(data.Slice(OffTextures, LitInterface2.Units * 4));
         _cameraTextures.CopyTo(units);
@@ -644,7 +696,7 @@ internal sealed partial class MeshDraw
     {
         meshlets = mesh.Meshlets!;
         return twin.Meshlet != null && meshlets != null && meshlets.OpaqueColors && albedo.A == 255 && pipeline.Primitive == Primitive.Triangles
-            && Meshlets is { Enabled: true };
+            && Meshlets is { Enabled: true } && WindResponse == Vector4.Zero; // M24 A3: the meshlet stages have no wind (and its bounds would cull wrongly)
     }
 
     /// <summary>
@@ -756,6 +808,7 @@ internal sealed partial class MeshDraw
             else Array.Clear(twin.ViewBytes);
             twin.View!.Copy(program.Block, twin.ViewBytes);
             if (_rtShadows || _rtGi) WriteRayTraced(layout, twin.ViewBytes, list.Device2); // M23b B2, B3a: no v1 uniform carries them
+            if (_contact) WriteContactShadows(layout, twin.ViewBytes, list.Device2); // M24 A4
             twin.ViewVersion = program.ViewVersion;
             twin.RtStamp = _rtStamp;
         }

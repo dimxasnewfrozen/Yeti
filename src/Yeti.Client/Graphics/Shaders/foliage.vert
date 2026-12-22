@@ -5,14 +5,21 @@
 // of the vertex's object-space height over the prototype's bend height, and the vertex sinks a little to keep the
 // length. Wind is a travelling wave along the wind direction plus gusts; interactors (FoliageInteractor) push the
 // instance away from them within their radius. FoliageWind.Offset is the same math in C#. Compiled a second time with
-// SHADOW_PASS defined for the shadow maps (with shadow.frag or shadow_cutout.frag), so shadows sway too.
+// SHADOW_PASS defined for the shadow maps (with shadow.frag or shadow_cutout.frag), so shadows sway too. M24 A3: the v2
+// twins add the world wind's branch bend and leaf flutter (yeti_wind.glsl, FoliagePrototype.Wind).
 #ifndef SHADOW_PASS
 #define YETI_MOTION_OUTPUTS 1 // M22 S4 (with YETI_GBUFFER): the motion vector and reflection inputs of lit.frag
 #endif
 #include "yeti_vertex.glsl"
+#ifdef YETI_V2
+#include "yeti_wind.glsl" // M24 A3: branch bend and leaf flutter (FoliagePrototype.Wind) on top of the bend below
+#endif
 
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;
+#if defined(YETI_V2) && defined(SHADOW_PASS)
+in vec4 vertexColor;      // M24 A3: the wind's vertex-colour weights
+#endif
 #ifndef SHADOW_PASS
 in vec3 vertexNormal;
 in vec4 vertexColor;
@@ -30,6 +37,7 @@ uniform vec4 foliageBend;      // x: wind response (1 / stiffness), y: bend heig
 uniform int foliageInteractorCount;
 uniform vec4 foliageInteractors[32];       // xyz position, w radius
 uniform vec4 foliageInteractorStrength[8]; // the 32 strengths (m), four per vec4
+uniform vec4 foliageBlade;     // M24 A1: x blade width (m, 0 off), y fewest pixels (0 off), z pixels per meter at 1 m (< 0: orthographic, no depth), w root occlusion
 #if defined(YETI_GBUFFER) && !defined(SHADOW_PASS)
 uniform float foliageWindStep;             // M22 S4: seconds since last frame's wind (0: no history, camera motion only)
 #endif
@@ -41,6 +49,7 @@ out vec4 fragColor;
 out vec3 fragNormal;
 out float fragFade;       // the crossfade code, or -1 for none
 out vec4 fragTangent;     // world tangent and the bitangent's sign; zero when the mesh has no tangents
+out float fragOcclusion;  // M24 A1: the plant's own occlusion (lit.frag reads it in the foliage programs, YETI_FOLIAGE)
 #endif
 out vec2 fragTexCoord;
 
@@ -82,6 +91,21 @@ void main()
     yetiDeform(position, normal);
 #endif
     mat4 model = yetiModelMatrix();
+#ifndef SHADOW_PASS
+    // M24 A1 (D-078): distance-aware blade width. Where a blade (FoliagePrototype.BladeWidth at the instance's scale) would
+    // be thinner on screen than FoliageSettings.MinBladePixels, the instance widens across (object-space X and Z, at most
+    // 8 times) and keeps only that fraction of its pixels (the dither crossfade below), so its coverage stays and thin
+    // blades stop falling between pixels. Off (y = 0) unless the camera has motion vectors to average the dither.
+    float coverage = 1.0;
+    if (foliageBlade.x > 0.0 && foliageBlade.y > 0.0 && foliageBlade.z != 0.0)
+    {
+        float depth = foliageBlade.z > 0.0 ? max(-(matView * vec4(model[3].xyz, 1.0)).z, 1e-3) : 1.0;
+        float pixels = foliageBlade.x * length(model[0].xyz) * abs(foliageBlade.z) / depth;
+        float widen = clamp(foliageBlade.y / max(pixels, 1e-6), 1.0, 8.0);
+        position.xz *= widen;
+        coverage = 1.0 / widen;
+    }
+#endif
     vec4 world = model * vec4(position, 1.0);
 
     // Wind and interaction: bend the instance from its root, more towards its top.
@@ -103,6 +127,18 @@ void main()
         before.y -= min(dot(last, last) / (2.0 * height), height * 0.9);
 #endif
     }
+#ifdef YETI_V2
+    // M24 A3 (D-078): the prototype's branch bend and leaf flutter in the world wind (its trunk is the bend above).
+    if (yetiWindOn())
+    {
+        vec3 root = model[3].xyz;
+        vec3 ywNow = yetiWindOffset(position, vertexColor, root, yetiWind.w);
+        world.xyz += ywNow;
+#if defined(YETI_GBUFFER) && !defined(SHADOW_PASS)
+        before.xyz += yetiWindGust.w > 0.0 ? yetiWindOffset(position, vertexColor, root, yetiWind.w - yetiWindGust.w) : ywNow;
+#endif
+    }
+#endif
 #if defined(YETI_GBUFFER) && !defined(SHADOW_PASS)
     yetiWriteMotion(world.xyz, before.xyz);
 #endif
@@ -115,6 +151,15 @@ void main()
         fragFade = tint.a;
         tint.a = 1.0;
     }
+    if (coverage < 1.0)
+    {
+        // Keep the coverage's fraction of the pixels: the crossfade code's kept fraction (lit.frag's yetiFadeDiscard)
+        // times the coverage, on the same side of its pattern.
+        float code = fragFade < 0.0 ? 127.0 : floor(fragFade * 255.0 + 0.5);
+        float side = code >= 128.0 ? 128.0 : 0.0;
+        fragFade = (floor((code - side) * coverage + 0.5) + side) / 255.0;
+    }
+    fragOcclusion = mix(1.0 - clamp(foliageBlade.w, 0.0, 1.0), 1.0, h);
     fragPosition = world.xyz;
     fragColor = vertexColor * tint;
     fragNormal = normalize(yetiNormalMatrix() * normal);

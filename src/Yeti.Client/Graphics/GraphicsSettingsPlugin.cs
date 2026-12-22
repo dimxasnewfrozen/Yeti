@@ -219,6 +219,9 @@ internal sealed class GraphicsApplier(Settings<GraphicsSettings> settings, Graph
             w.MonitorIndex = monitor;
         if (s.VSync != _applied.VSync) w.VSync = s.VSync ?? config?.VSync ?? true;
         if (s.TargetFps != _applied.TargetFps) w.TargetFps = Math.Max(0, s.TargetFps ?? config?.TargetFps ?? 0);
+        tiers.AnisotropyOverride = s.Anisotropy; // written over the tier's by Set
+        tiers.RenderScaleOverride = s.RenderScale; // M24: likewise
+        tiers.TextureStreamingOverride = (s.TextureStreaming, s.TextureBudgetMegabytes); // M24 A7
         tiers.Set(s.Quality); // cheap, and the tier list may have changed
         _applied = s.Clone();
     }

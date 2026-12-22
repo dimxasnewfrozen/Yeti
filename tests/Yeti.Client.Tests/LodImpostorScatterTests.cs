@@ -302,6 +302,46 @@ public class LodImpostorScatterTests
     }
 
     [Fact]
+    public void Scatter_shadows_stop_at_the_shadow_distance_and_the_instances_still_draw()
+    {
+        var view = CameraView.From3D(default, new Camera3D { Far = 500 }, new Transform3D(Vector3.Zero).ToMatrix(), 800, 600); // looks down -Z
+        var frustum = Frustum.From(view.ViewProjection);
+        ScatterInstance[] instances = [new(new Vector3(0, 0, -10), Quaternion.Identity, 1, 0), new(new Vector3(0, 0, -60), Quaternion.Identity, 1, 0)];
+        var matrices = instances.Select(i => i.ToMatrix()).ToArray();
+        var shadow = ScatterBounds.ShadowReach(40f, 100f);
+        ScatterBounds[] prototypes =
+        [
+            new ScatterBounds { Valid = true, Radius = 1, DrawDistanceSquared = 100 * 100, CastShadows = true, ShadowDistance = shadow, ShadowDistanceSquared = shadow * shadow },
+        ];
+        var visible = new int[4];
+        Assert.Equal(2, ScatterCulling.Cull(instances, matrices, Matrix4x4.Identity, true, 1, prototypes, frustum, Vector3.Zero, false, visible));
+        Assert.Equal(1, ScatterCulling.Cull(instances, matrices, Matrix4x4.Identity, true, 1, prototypes, frustum, Vector3.Zero, true, visible));
+        Assert.Equal(0, visible[0]);
+        // The quality tier's distance scale stretches it like the draw distance.
+        Assert.Equal(2, ScatterCulling.Cull(instances, matrices, Matrix4x4.Identity, true, 1, prototypes, frustum, Vector3.Zero, true, visible, distanceScale: 1.6f));
+        // 0, or one at or past the draw distance, casts as far as drawn.
+        Assert.Equal(0f, ScatterBounds.ShadowReach(0f, 100f));
+        Assert.Equal(0f, ScatterBounds.ShadowReach(150f, 100f));
+        Assert.True(prototypes[0].CastsAt(40f));
+        Assert.False(prototypes[0].CastsAt(41f));
+        Assert.True(default(ScatterBounds).CastsAt(1e6f));
+    }
+
+    [Fact]
+    public void A_model_prototype_can_take_the_lod_path_in_one_call()
+    {
+        var p = ScatterPrototype.ForModel(default, detailDistance: 30f, drawDistance: 150f, shadowDistance: 60f, name: "rock");
+        Assert.Equal((LodMetric.Distance, 30f, true, 150f), (p.Lod.Metric, p.Lod.Level0.Threshold, p.Lod.Impostor, p.Lod.ImpostorThreshold));
+        Assert.Equal((150f, 15f, 60f, 0.1f), (p.DrawDistance, p.FadeDistance, p.ShadowDistance, p.Lod.FadeBand));
+        Assert.Equal(("rock", true, true), (p.Name, p.CastShadows, p.ReceiveShadows));
+        Span<float> thresholds = stackalloc float[LodMath.MaxSlots];
+        Assert.Equal(2, LodMath.Thresholds(p.Lod, p.Lod.LevelCount, impostors: true, thresholds)); // the model, then its impostor
+        Assert.Equal(0f, new ScatterPrototype().ShadowDistance); // the default: as far as drawn
+        Assert.Throws<ArgumentOutOfRangeException>(() => ScatterPrototype.ForModel(default, 0f, 10f));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ScatterPrototype.ForModel(default, 20f, 10f));
+    }
+
+    [Fact]
     public void Lod_selection_and_scatter_culling_allocate_nothing()
     {
         var view = CameraView.From3D(default, new Camera3D(), new Transform3D(Vector3.Zero).ToMatrix(), 800, 600);

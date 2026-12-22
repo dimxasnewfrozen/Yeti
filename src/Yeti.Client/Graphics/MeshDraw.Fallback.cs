@@ -65,7 +65,8 @@ internal sealed partial class MeshDraw
     {
         meshlets = mesh.Meshlets!;
         return !_cullShader.IsNull && !_depthOnly && twin.Kind == V2ProgramKind.Lit && ReferenceEquals(twin.DrawInterface, LitInterface2.Mesh) && meshlets is { IndexOffset: >= 0, OpaqueColors: true } && albedo.A == 255
-            && pipeline.Primitive == Primitive.Triangles && Meshlets is { Enabled: true } && _v2!.Device2.Caps2.Has(GpuFeatures2.DrawIndirectCount);
+            && pipeline.Primitive == Primitive.Triangles && Meshlets is { Enabled: true } && _v2!.Device2.Caps2.Has(GpuFeatures2.DrawIndirectCount)
+            && WindResponse == Vector4.Zero; // M24 A3: the meshlet cones and bounds don't know the wind
     }
 
     /// <summary>

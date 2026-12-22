@@ -201,10 +201,12 @@ internal abstract class RenderableKind3D
     public virtual void CollectRayTracing(int payload, RayTracingScene scene) { }
 
     /// <summary>
-    /// The texture asset id a payload draws with, reported to <see cref="TextureStreaming"/> with its projected size when
-    /// it is visible (M21 CT4); 0 for none. The default reports nothing.
+    /// Reports the textures payload <paramref name="payload"/> draws with to <paramref name="streaming"/> (M21 CT4, M24 A7):
+    /// <paramref name="pixelsPerUnit"/> is the camera's pixels per world unit at the nearest point of the item's bounds, or 0
+    /// when it isn't in view and only claims them. Kinds that pick a level per instance only claim here and report as they
+    /// draw. The default does nothing: textures only such kinds use load in full.
     /// </summary>
-    public virtual int StreamedTexture(int payload) => 0;
+    public virtual void ReportTextures(int payload, TextureStreaming streaming, float pixelsPerUnit) { }
 }
 
 /// <inheritdoc cref="RenderableKind3D"/>
@@ -248,6 +250,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
     private readonly ShadowMap _shadows = new();
     private readonly LocalShadows _local = new();
+    private readonly ContactShadowDepth _contactDepth = new(); // M24 A4
     private RenderableKind3D[] _kinds = [];
     private RenderItem3D[] _opaque = new RenderItem3D[256];
     private RenderItem3D[] _transparent = new RenderItem3D[64];
@@ -535,6 +538,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         RayTracingDebug?.Unload();
         RayTraced?.Release();
         VariableRate?.Release();
+        _contactDepth.Release();
         Ibl?.Unload();
         Clusters?.Unload();
         Fog?.Unload();
@@ -545,13 +549,41 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         shader.Unload();
     }
 
+    /// <summary>The world wind (M24 A3) the v2 draws carry; null: none.</summary>
+    internal Wind? Wind { get; set; }
+
+    /// <summary>The clock the wind's time comes from (M24 A3, <see cref="Time.Elapsed"/>); null: none.</summary>
+    internal Time? Clock { get; set; }
+
+    private float _lastWindTime = float.NaN;
+
+    /// <summary>Gives the mesh draws this frame's world wind (M24 A3): its values, the time and the step since last frame's.</summary>
+    private void PrepareWind()
+    {
+        if (Wind == null || Clock == null) return;
+        var time = (float)(Clock.Elapsed % 100_000.0);
+        var step = float.IsNaN(_lastWindTime) ? 0f : time - _lastWindTime;
+        _lastWindTime = time;
+        var (wind, gust, wave) = WindMath.Frame(Wind, time, step);
+        shader.MeshDraw.SetWindFrame(wind, gust, wave);
+        shader.MeshDraw.WindDefaultHeight = Wind.DefaultHeight;
+    }
+
+    /// <summary>Once per frame, whatever draws: frees the contact shadows' depth of cameras that stopped using it.</summary>
+    internal void EvictContactDepth()
+    {
+        if (GpuInterop.HasDevice) _contactDepth.Evict(GpuInterop.Device);
+    }
+
     /// <summary>Gathers renderables and lights once per frame (only when a 3D camera exists).</summary>
     public void Gather()
     {
         SyncCustomKinds();
+        PrepareWind();
         _queue.Clear();
         foreach (var kind in _kinds)
             kind.Gather(_queue);
+        if (Streaming is { Reporting: true } streaming) streaming.Gathered(_queue.Items);
 
         _dirCount = 0;
         _shadowLight = -1;
@@ -913,6 +945,10 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
         if (RayTraced is { GlobalIllumination: true } gi && !_bakingProbe && lighting.Model == LightingModel.Pbr)
             meshes.SetRayTracedGlobalIllumination(gi.GlobalIlluminationView()); // M23b B3a: the probes' diffuse light
+        // M24 A4: the sun's contact shadows march through this camera's depth of last frame (copied after it drew).
+        var contact = _contactDepth.Effective(lighting.ContactShadows, Quality);
+        var contactCamera = contact.Active && !_bakingProbe && view.Entity.IsAlive ? view.Entity.Id : -1;
+        if (contactCamera >= 0) meshes.SetContactShadows(_contactDepth.View(contactCamera, viewState.Viewport, contact, temporal.Active));
 
         var projection = surface.Projection(view.Projection);
         var viewMatrix = view.View;
@@ -946,6 +982,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             pass.End();
             meshes.EndCamera();
         }
+        if (contactCamera >= 0) _contactDepth.Capture(GpuInterop.Device, contactCamera, depth, viewState); // M24 A4: for next frame (outside any pass)
     }
 
     /// <summary>
@@ -983,6 +1020,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var meshes = shader.MeshDraw;
         // M23b B0: each camera entity keeps its own meshlet occlusion history (not the probe bakes' six faces).
         meshes.OcclusionKey = !_bakingProbe && view.Entity.IsAlive ? view.Entity.Id : -1;
+        meshes.AntiAliasCutouts = lighting.AntiAliasCutouts; // M24 A1
         var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor,
             surface.Clear, color.IsNull ? default : gbuffer);
         if (ok) meshes.SetShadowMaps(shadowed ? _shadows.Atlas.Target.Depth : default, localShadowed ? _local.Atlas.Target.Depth : default);
@@ -1097,6 +1135,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             return;
         }
         probes.Running = -1;
+        SharpenProbes(probes);
         if (!ibl.SkyReady) return; // the probe's views light their surfaces with the sky's IBL: wait for its first bake
         for (var id = probes.Dequeue(); id >= 0; id = probes.Dequeue())
         {
@@ -1106,8 +1145,29 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             RenderProbeFaces(device, ibl, probes, skyView, position + probe.CaptureOffset, draw);
             ibl.CaptureProbe(cmd, device, row);
             probes.Running = id;
+            if (!_sharpening && Streaming is { Reporting: true } && !_coarseProbes.Contains(id)) _coarseProbes.Add(id);
             return;
         }
+        _sharpening = false; // the queue is empty
+    }
+
+    private readonly List<int> _coarseProbes = []; // baked while textures may have lacked mips, to bake once more
+    private bool _sharpening;
+    private int _settledFrames;
+
+    /// <summary>
+    /// A probe is baked when the game asks, once, but texture streaming only learns which mips it shows by drawing it (M24
+    /// A7): when streaming has settled after the bake, the probe is baked a second time.
+    /// </summary>
+    private void SharpenProbes(ReflectionProbes probes)
+    {
+        if (_coarseProbes.Count == 0) return;
+        _settledFrames = Streaming is { Settled: true } ? _settledFrames + 1 : 0;
+        if (_settledFrames < 4) return; // a frame for the bake's reports, one for the plan that follows, and some for assets still loading
+        foreach (var id in _coarseProbes) probes.Enqueue(id);
+        _coarseProbes.Clear();
+        _settledFrames = 0;
+        _sharpening = true;
     }
 
     private bool FindProbe(int id, out Vector3 position, out ReflectionProbe probe)
@@ -1333,12 +1393,16 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var items = _queue.Items;
         if (_opaque.Length < items.Length) _opaque = new RenderItem3D[Math.Max(items.Length, _opaque.Length * 2)];
         int opaque = 0, transparent = 0;
-        var streaming = Streaming is { StreamedCount: > 0 } s ? s : null;
+        var streaming = Streaming is { Reporting: true } s ? s : null;
+        var claim = streaming is { Unclaimed: true };
         foreach (ref readonly var item in items)
         {
-            if (!Visible(item, view, frustum, CullScale)) continue;
-            if (streaming != null && _kinds[item.Kind].StreamedTexture(item.Payload) is > 0 and var texture)
-                streaming.ReportId(texture, ProjectedDiameter(view, item.Center, item.Radius));
+            if (!Visible(item, view, frustum, CullScale))
+            {
+                if (claim) _kinds[item.Kind].ReportTextures(item.Payload, streaming!, 0f);
+                continue;
+            }
+            if (streaming != null) _kinds[item.Kind].ReportTextures(item.Payload, streaming, TextureStreaming.PixelsPerUnit(view, item.Center, item.Radius));
             if (!item.Transparent)
             {
                 _opaque[opaque++] = item;

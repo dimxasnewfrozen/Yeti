@@ -1,0 +1,36 @@
+{
+  "type": "yeti.animation-graph",
+  "version": 1,
+  "data": {
+    "Layers": [
+      {
+        "Name": "Base",
+        "Entry": "Locomotion",
+        "States": [
+          { "Name": "Locomotion", "Tree": "Move" },
+          { "Name": "Aim", "Clip": "CharacterArmature|Idle_Gun_Pointing" },
+          { "Name": "Loose", "Clip": "CharacterArmature|Gun_Shoot", "Loop": false }
+        ],
+        "Transitions": [
+          { "From": "*", "To": "Loose", "Conditions": [ { "Parameter": "shoot", "Op": "True" } ], "Duration": 0.05 },
+          { "From": "Loose", "To": "Aim", "Conditions": [ { "Parameter": "aim", "Op": "True" } ], "ExitTime": 0.7, "Duration": 0.15 },
+          { "From": "Loose", "To": "Locomotion", "ExitTime": 0.9, "Duration": 0.2 },
+          { "From": "Locomotion", "To": "Aim", "Conditions": [ { "Parameter": "aim", "Op": "True" } ], "Duration": 0.15 },
+          { "From": "Aim", "To": "Locomotion", "Conditions": [ { "Parameter": "aim", "Op": "False" } ], "Duration": 0.2 }
+        ]
+      }
+    ],
+    "BlendTrees": [
+      {
+        "Name": "Move",
+        "Kind": "Simple1D",
+        "ParameterX": "speed",
+        "Children": [
+          { "Clip": "CharacterArmature|Idle", "Threshold": 0 },
+          { "Clip": "CharacterArmature|Walk", "Threshold": 1.7 },
+          { "Clip": "CharacterArmature|Run", "Threshold": 4.2 }
+        ]
+      }
+    ]
+  }
+}

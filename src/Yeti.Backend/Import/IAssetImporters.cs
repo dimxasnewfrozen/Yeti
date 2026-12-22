@@ -33,10 +33,12 @@ internal interface IAssetImporters
     /// <summary>
     /// Imports a model file (glTF/GLB, OBJ, IQM, VOX, M3D) with its side files read through <paramref name="context"/>
     /// (or from <paramref name="stagedPath"/> on disk when given). Material textures are created on
-    /// <paramref name="device"/> and owned by the result. Main thread, window open.
+    /// <paramref name="device"/> and owned by the result. Main thread, window open. With <paramref name="startBytes"/> above
+    /// 0 (M24 A7, texture streaming), an importer that lists the maps it can read again (<see cref="ModelData.Streamed"/>)
+    /// creates them with only their smallest mips that fit it.
     /// </summary>
     /// <exception cref="InvalidDataException">The file couldn't be loaded (missing side files are named).</exception>
-    ModelData ImportModel(AssetLoadContext context, string? stagedPath, IGpuDevice device);
+    ModelData ImportModel(AssetLoadContext context, string? stagedPath, IGpuDevice device, int startBytes = 0);
 
     /// <summary>Imports the skeletal animation clips of a glTF/GLB file (side files through <paramref name="context"/>).</summary>
     /// <exception cref="InvalidDataException">The file has no animations or couldn't be read.</exception>

@@ -4,7 +4,7 @@ This guide covers Yeti's 3D renderer: lights, physically based materials, image-
 
 Everything here lives in `Yeti.Client`, so the code goes in your **client** project (a server never draws). The components still go in scene files: a server skips the ones it doesn't know.
 
-The Sandbox3D sample (`samples/Sandbox3D.*`) uses the classic features on this page. Its README lists the keys: F3 shows a field of 5,000 instanced blocks, F4 turns instancing off, F7 turns shadows off, F10 tints the shadow cascades, and G spawns a crowd of animated robots. The Showcase sample (`samples/Showcase`, M22) shows the advanced ones in a valley at night, each with a toggle in its panel ([GPU particles and foliage](gpu-effects.md#the-showcase-sample)).
+The Sandbox3D sample (`samples/Sandbox3D.*`) uses the classic features on this page. Its README lists the keys: F3 shows a field of 5,000 instanced blocks, F4 turns instancing off, F7 turns shadows off, F10 tints the shadow cascades, and G spawns a crowd of animated robots. The Wildwood sample (`samples/Wildwood`) shows most of the advanced ones in a forest, each with a switch in its developer panel (F1; [GPU particles and foliage](gpu-effects.md#the-wildwood-sample)).
 
 **Two backends, two feature sets.** PBR, image-based lighting, probes, ambient occlusion, auto-exposure, the tone mappers, bloom and depth of field run on both backends. Clustered lighting, temporal anti-aliasing, screen-space reflections, volumetric fog, GPU particles and GPU foliage need compute shaders and storage buffers, so they run on the **SDL3 backend** only; on raylib (OpenGL 3.3) they fall back quietly to the older path. [What runs where](gpu-effects.md#what-runs-where) has the full table.
 
@@ -95,6 +95,100 @@ Use the constructors (`new Material(...)`): they set the roughness, normal scale
 - OBJ and the other formats carry no PBR data, so their materials are matte dielectrics (metallic 0, roughness 0.8).
 - **Tangents** are read from the file when it has them. A mesh with a normal map and no tangents gets them generated at import (UV-derived, weighted as MikkTSpace does). A mesh without tangents drawn with a normal map you set yourself gets a per-pixel tangent frame from the UV derivatives.
 - **Two-channel normal maps work**: the lit, terrain and decal shaders rebuild Z from X and Y, so BC5 normal maps (as [the import pipeline](textures-and-import.md) writes them) look right.
+
+### Foliage: translucency, cut-out edges and thin blades
+
+Since M24 a `Material` can let the sun through, for thin leaves, grass blades, paper and cloth, and cut-out and thin foliage is anti-aliased. Every default leaves existing materials as they were.
+
+| Field | Default | What |
+|---|---|---|
+| `Translucency` | 0 | How much directional light (the sun) passes through, 0..4: 0 an opaque surface, 1 lets through as much as the lit side reflects. The surface glows softly through its back face and most when you look towards the sun through it. Its shadow is taken on its lit side, so a leaf doesn't shadow its own back. Point and spot lights don't pass through. |
+| `TranslucencyColor` | white | Tints the light that passes through, on top of the albedo: a warm yellow-green makes sunlit leaves glow. |
+| `Thickness` | 0 | 0..1: 0 paper-thin, 1 lets nothing through. The forward glow fades twice as fast as the soft back light. |
+| `TwoSided` | off | Draws both faces and lights each with the normal facing the viewer (two-sided lighting): use it with translucency on single-sheet geometry. |
+
+A translucent material is also shaded as foliage: its `OcclusionMap` darkens its reflections by view angle and roughness (specular occlusion), not only its ambient light, so leaves in a dense crown lose the open sky's sheen.
+
+```csharp
+var leaves = new Material(new Color(70, 110, 45), leafTexture)
+{
+    AlphaCutoff = 0.5f,
+    TwoSided = true,
+    Translucency = 0.6f,                            // the sun shines through
+    TranslucencyColor = new Color(255, 236, 150),   // warm
+    Thickness = 0.2f,
+};
+```
+
+Foliage layers ([GPU foliage](gpu-effects.md#gpu-foliage)) take two more fields on their `FoliagePrototype`:
+
+| Field | Default | What |
+|---|---|---|
+| `BladeWidth` | 0 (off) | The width (m) of the prototype's thinnest blades. Where a blade would be thinner on screen than `FoliageSettings.MinBladePixels` (1), the instance widens across, at most 8 times, and keeps that fraction of its pixels, dithered, so distant grass keeps its coverage instead of falling between pixels. Only on cameras with temporal anti-aliasing, whose history averages the dither. |
+| `RootOcclusion` | 0 | 0..1: how much the plants around an instance shade its base. Its ambient light and reflections darken from `1 - RootOcclusion` at the root to none at its bend height, the reflections by view angle (specular occlusion). |
+
+```csharp
+var prototype = new FoliagePrototype(grass) { BladeWidth = 0.05f, RootOcclusion = 0.5f };
+```
+
+**Cut-out edges.** `Lighting.AntiAliasCutouts` (on) smooths the edges of `AlphaCutoff` surfaces. A camera drawing straight into the multisampled window (`WindowConfig.MsaaSamples`, no post-processing) uses alpha-to-coverage: the alpha, sharpened to about a pixel around the cutoff, becomes the samples' coverage. A camera with temporal anti-aliasing dithers the edge instead, and averages it: the dither (and that of widened blades and level crossfades) moves every frame. Other cameras keep the plain alpha test. Turn it off for the old hard edges.
+
+**Where it runs.** All of it runs on the native Vulkan backend. SDL3 gets the translucency only (no blade widening, root occlusion or cut-out anti-aliasing); OpenGL (frozen since M23b) ignores all of it. `Classic` lighting ignores the translucency.
+
+**Cost and effect** (Showcase dawn view, 1280×720, RTX 4060 Laptop, M24 A1). The grass uses `Translucency` 0.6, `Thickness` 0.2, `BladeWidth` 0.05 m and `RootOcclusion` 0.5. There are no new passes: the work is in the camera pass, whose GPU time (13.7 and 13.6 ms before, 14.6 and 12.2 ms after, `YETI_DEBUG_GPU_PASSES=300`, v-sync off) moved within its run-to-run noise. On a still camera (frames 200 and 201, rows 400 and below, pixels changing by more than 20 luma), the flicker went from 0.091 % to 0.097 %. That is wind and fireflies on near grass, which the brighter, back-lit blades make a little more visible, not shimmer. The widening acts on the distant meadow, which this view keeps under the fog, and it doesn't show in that count (with the fireflies off, rows 250..400: 0.015 % before, 0.016 % after; panned at 0.2 rad/s with motion compensation, 0.054 % both).
+
+### Wind
+
+Since M24, trees and plants can move in a world wind, hierarchically: the trunk sways from its base, the branches bend and the leaves flutter, and gusts travel across the world. The wind is the `Wind` resource (added by `ClientPlugin`); each surface opts in with a `WindResponse`, so ordinary meshes and existing scenes don't move.
+
+| `Wind` | Default | What |
+|---|---|---|
+| `Direction` | (1, 0.35) | The direction on XZ (normalized; zero: no wind). The same default as `FoliageSettings.WindDirection`. |
+| `Strength` | 1 | Multiplies every response: 1 moves a surface by its response's meters, 0 stills everything. |
+| `GustStrength` | 0.6 | How much a gust adds to `Strength` at its peak. |
+| `GustScale`, `GustSpeed` | 40 m, 8 m/s | The size of a gust's patch and how fast gusts travel downwind (a noise that scrolls along `Direction`). |
+| `TrunkFrequency`, `BranchFrequency`, `FlutterFrequency` | 0.25, 0.9, 4 Hz | How often each level moves. |
+| `DefaultHeight` | 8 m | The trunk height of a response without one, when the renderer doesn't know the mesh's bounds. |
+
+| `WindResponse` | Default | What |
+|---|---|---|
+| `Trunk` | 0 | How far the top of the trunk moves (m at strength 1): it leans downwind, sways around the lean and sinks a little to keep its length. Trees about 0.1 to 0.4. |
+| `Branch` | 0 | How far a branch tip bends, downwind and up (m). Trees about 0.05 to 0.2. |
+| `Flutter` | 0 | How far a leaf flutters, fast, up and down (m). About 0.01 to 0.05. |
+| `Height` | 0 | The object-space trunk height: the sway grows from nothing at the object's origin to full there. 0 uses the top of the mesh's (or model's) bounds, else `Wind.DefaultHeight`. |
+| `VertexColors` | off | Take the weights from the vertex colours (below) instead of the height. |
+
+Put it on `Material.Wind` (`MeshRenderer`, scatter and LOD meshes), `ModelRenderer.Wind`, or `FoliagePrototype.Wind`. A foliage prototype uses only `Branch` and `Flutter`: its trunk is the bend from the root that `Stiffness` and `FoliageSettings` already give it, and its grass keeps its interaction with `FoliageInteractor`s. Its `Height` defaults to `BendHeight`.
+
+```csharp
+// A CC0 tree without painted colours: the height gives the weights.
+world.CreateEntity(new Transform3D(at), new ModelRenderer(oak) { Wind = new WindResponse(trunk: 0.25f, branch: 0.1f, flutter: 0.03f) });
+
+// A wind-painted tree: R flutter mask, G branch phase, B branch stiffness, A trunk weight.
+var bark = new Material(Color.White, barkTexture) { Wind = new WindResponse(0.25f, 0.12f, 0.03f) { VertexColors = true } };
+
+// Crowns in a foliage layer: branches and leaves on top of the layer's sway.
+var crown = new FoliagePrototype(crownPrototype) { Stiffness = 12f, Wind = new WindResponse(0f, branch: 0.12f, flutter: 0.04f) };
+
+app.Resources.Get<Wind>().Strength = 1.6f; // a storm
+```
+
+**The vertex-colour convention** (`VertexColors = true`), the common one for wind-painted trees:
+
+| Channel | Meaning |
+|---|---|
+| R | Leaf flutter mask: 1 flutters, 0 doesn't. |
+| G | Branch phase, 0..1: give each branch its own value so they don't move in step. |
+| B | Branch stiffness: 1 doesn't bend, 0 bends fully. |
+| A | Trunk weight: 0 at the base, 1 where the trunk sway is full. |
+
+Without it, the weights come from the vertex's object-space height `h` over `Height`: the trunk sway with `h²`, the branch bend and the flutter with `h`, and the branch phase from the vertex's position. A mesh without vertex colours reads white (everything moves fully), so leave `VertexColors` off for unpainted meshes.
+
+**Motion, shadows and ray tracing.** The previous frame's wind goes into the motion vectors, so temporal anti-aliasing and the occlusion history don't smear moving leaves. Shadow maps draw the same displacement, so shadows stay attached. The ray-tracing scene (its acceleration structures) keeps the rest pose: ray-traced shadows, reflections and GI see the plants unmoved. Windy surfaces skip the meshlet path (its culling bounds don't know the wind) and draw through the classic one. Each object takes its phase and its gust from where it stands, and the time is `Time.Elapsed`, so fixed-step captures repeat exactly.
+
+**Where it runs.** The native Vulkan backend (renderer v2). SDL3 and OpenGL draw these surfaces at rest; SDL3's foliage keeps its sway from `FoliageSettings`. Animated (skinned) models ignore `ModelRenderer.Wind`.
+
+**Cost** (Showcase dawn view, 1280×720, RTX 4060 Laptop, M24 A3; its tree crowns use `Branch` 0.12 and `Flutter` 0.04). There are no new passes: every draw record grows by 64 bytes, and only surfaces with a response run the wind in their vertex stage (two evaluations in the lit pass, this frame's and last frame's for the motion vectors, one in the shadow pass). One reading with `YETI_DEBUG_GPU_PASSES=300`: camera pass 9.00 ms (p10 8.89, p90 9.17), shadow atlas 0.12 ms, all passes 10.05 ms.
 
 ### Image-based lighting
 
@@ -218,6 +312,35 @@ A scene's `SceneSettings` can override `Distance` and `Strength` while it's load
 One map is the right choice at the default 40 m: every extra cascade draws the shadow casters again. Use 3 or 4 cascades when shadows must reach far (open landscapes, a high camera), and lower `Resolution` to keep the memory the same.
 
 To see where the splits fall, set `DebugCascades`, or tick **Tint cascades** in **Window > Lighting**. Each cascade's area is tinted a different colour. If the nearest cascade (red) covers too little, lower `CascadeSplitLambda`; if close shadows are blurry, raise it.
+
+### Contact shadows
+
+Cascades are fitted to the whole view, so they can't resolve the small contacts close to the ground: a blade of grass meeting the soil, a character's boot, a stone half sunk into the terrain. Since M24, **contact shadows** fill them in on the native Vulkan backend: every lit pixel facing the sun marches a short ray towards the shadow-casting `DirectionalLight` through the camera's depth, and darkens where something stands in the way. The result is the darker of that and the cascaded (or ray-traced) shadow, for that one light; spot, point and other directional lights are unchanged.
+
+They are off by default (`Lighting.ContactShadows` starts with `Enabled = false`): they cost every lit pixel some time, and they are the game's look to choose. `new ContactShadows()` turns them on with the defaults below; the struct is a plain value, so set it whole or with `with`:
+
+```csharp
+var lighting = app.Resources.Get<Lighting>();
+lighting.ContactShadows = new ContactShadows();                                     // on, the defaults
+lighting.ContactShadows = lighting.ContactShadows with { Length = 0.5f, Steps = 16 }; // taller occluders, smoother
+```
+
+| Field | Default | What |
+|---|---|---|
+| `Enabled` | true (`new()`); false on `Lighting` | Master switch. |
+| `Length` | 0.3 | How far each ray reaches towards the sun, in meters, 0.01..2. Longer finds taller occluders but detaches from small ones. |
+| `Thickness` | 0.15 | How thick an occluder in the depth buffer is assumed to be, in meters, 0.005..2. A ray further behind a surface than this passes behind it. Small for grass, larger for rocks. |
+| `Steps` | 12 | Depth reads per ray, 1..32. |
+| `Intensity` | 1 | 0 none, 1 removes all of the sun's light at a contact. |
+| `Distance` | 40 | How far from the camera they reach, in meters; they fade out over the last 20%. |
+
+The quality tier may turn them off (`RenderQuality.ContactShadows`, `QualityTier.ContactShadows`: off at Low, on from Medium up). For an A/B check, `YETI_CONTACT_SHADOWS=1` turns them on with the defaults where the game left them off, and `0` turns them off.
+
+**How it works.** The rays read **last frame's** depth of the same camera, reprojected with last frame's view: after each 3D camera draws, one compute pass ("contact shadow depth") copies its depth as linear depth into a 32-bit float texture of the camera's size. Still and slowly moving surfaces line up exactly; a surface moving fast casts its contact shadow where it was a frame ago. Each pixel starts its ray at a jittered offset (interleaved gradient noise). With temporal anti-aliasing the offset changes every frame and the history averages it into a soft edge; without it the pattern stays still, so it doesn't crawl. Moving foliage needs no special care: the wind's displacement is in last frame's depth like everything else. A thin surface lit from behind (`Material.Translucency`) keeps its glow: only the light reflected off a lit side is shadowed, never the transmitted light.
+
+**Where it runs.** Native Vulkan (renderer v2), on 3D cameras that draw into a sampled, single-sampled depth target: a camera with a `PostProcess` stack or a render target, not the multisampled window directly. The built-in lit and terrain shaders, GPU foliage and surface shaders that light through `yeti_lighting.glsl` (`yetiDirectionalShadow`) all get them. SDL3 and OpenGL draw without them. The first frame of a camera, and the frame after it changes size, has none.
+
+**Cost** (Wildwood at noon, the hunter view, 1600×900, RTX 4060 Laptop, defaults; one `YETI_DEBUG_GPU_PASSES=300` reading each): the camera pass 5.7 ms off, 7.1 ms on (+1.4 ms; a screen full of sunlit ferns and grass, which the forward pass shades several times over), 6.7 ms with `Steps = 8` (+1.0 ms); the depth copy 0.04 ms. Pixels in full shadow, facing away from the sun or beyond `Distance` skip the rays. Memory: 4 bytes per pixel per camera (5.8 MB at 1600×900).
 
 ### Budgets and limits
 
@@ -488,7 +611,51 @@ On SDL3 from the High tier up (`QualityTier.ExposureHistogram`), a compute pass 
 
 Both are **SDL3 only** and per camera. On OpenGL a camera that enables one logs one warning and keeps going without it.
 
-**`TemporalAntiAliasing`** shifts the projection by a sub-pixel offset each frame (a Halton sequence) and blends the frame with the history of the frames before it, reprojected with the camera's motion and the motion vectors the surfaces write. Edges, thin grass and specular sparkle settle into a stable image, and a sharpening pass restores the detail the blend softens. It runs first in the post stack, in linear light. The defaults are tuned (`JitterSamples` 8, `FeedbackMin`/`FeedbackMax` 0.88/0.97, `VarianceClip` 1, `MotionRejection` 24 px, `Sharpness` 0.25); the quality tier allows it from Medium up.
+**`TemporalAntiAliasing`** shifts the projection by a sub-pixel offset each frame (a Halton sequence) and blends the frame with the history of the frames before it, reprojected with the camera's motion and the motion vectors the surfaces write. Edges, thin grass and specular sparkle settle into a stable image, and a sharpening pass restores the detail the blend softens. It runs first in the post stack, in linear light. The camera's ambient occlusion darkens the frame as the resolve reads it, so the edges the occlusion draws are anti-aliased with the surfaces (auto-exposure meters the scene without it). The defaults are tuned (`JitterSamples` 8, `FeedbackMin`/`FeedbackMax` 0.82/0.95, `VarianceClip` 1, `MotionRejection` 16 px, `Sharpness` 0.75, `MipBias` -1); the quality tier allows it from Medium up.
+
+**Keeping it crisp (M24).** Four things stop the blend of frames from softening the image:
+
+- The history is read with a **Catmull-Rom** filter (five bilinear taps), not one bilinear tap, which would blur it a little more every frame the camera moves. The clipping removes its overshoot.
+- **`MipBias`** (-1 level by default, 0 turns it off) makes textures sample finer mip levels while TAA runs; the jitter averages their extra detail instead of letting it shimmer. It applies to mipmapped, tiling textures (materials with mips, terrain layers, imported models: the samplers anisotropic filtering reaches), from the frame after TAA turns on until the frame after it turns off, and with several TAA cameras the most negative wins. A camera rendering below its output size (temporal upscaling) adds log2(render / output) to it. Textures without mips can't take it: load tiling photo textures with `TextureFilter.Trilinear` ([Textures](textures-and-import.md#anisotropic-filtering)).
+- A **shorter history** (`FeedbackMax` 0.95) keeps detail under motion; the variance clipping keeps still grass as calm as before.
+- **`Sharpness`** is AMD's contrast-adaptive sharpening on the 3x3 neighbourhood: strongest on low-contrast detail, none on edges at full contrast, so it adds no halos. 0 turns it off, 1 is the most.
+
+Measured in the Showcase at dawn (1280x720, mean gradient magnitude of the frame, with the sample's lighter bloom): still 2.29 → 2.89, panning at 0.5 rad/s 2.28 → 3.15 (without TAA: 3.09), while the still-camera flicker (pixels in the lower half changing by more than 20 luma between frames) went from 0.097 % to 0.118 %. The TAA passes cost about 0.06 ms more (0.23 ms at 1600x900 on an RTX 4060 Laptop).
+
+#### Temporal upscaling
+
+**`TemporalAntiAliasing.RenderScale`** (M24, D-078) renders a TAA camera's 3D scene at a fraction of its output's width and height and lets the resolve rebuild the output from the jittered frames: Yeti's own temporal upscaler (TAAU; no FSR or DLSS). 1 is native; 0, the default, follows `RenderQuality.RenderScale`, which a quality tier (`QualityTier.RenderScale`) or the player (`GraphicsSettings.RenderScale`) sets and which is 1 unless someone picks another. The presets are `QualityScale` 0.77, `BalancedScale` 0.67 and `PerformanceScale` 0.5; the smallest is 0.25. Native Vulkan and SDL3 only: the GL backend has no TAA, so it renders at the output size (no plain bilinear upscale either).
+
+```csharp
+// The game's choice for one camera...
+post.TemporalAntiAliasing = new TemporalAntiAliasing { Enabled = true, RenderScale = TemporalAntiAliasing.BalancedScale };
+// ...or for every TAA camera that leaves it at 0: a tier's default, or the player's setting.
+tiers.Tiers[0] = tiers.Tiers[0] with { RenderScale = TemporalAntiAliasing.PerformanceScale };
+graphics.Value.RenderScale = 0.77f;   // Settings<GraphicsSettings>; then graphics.Save() (applied at the next frame)
+```
+
+Set the scale, don't animate it: every new size allocates the camera's buffers again and restarts its history, so it isn't meant for dynamic resolution that changes every frame.
+
+How it rebuilds a pixel: the frame's colour at the output pixel's centre is a Catmull-Rom filter of the render pixels at its unjittered place (its overshoot clamped to the 3x3 render neighbourhood); its weight in the blend is the square of a Blackman-Harris-like confidence in how close the nearest render sample landed, so the frames whose samples fall on the pixel build its detail. The history is kept at the output size, read with Catmull-Rom and clipped to the min/max box of the render neighbourhood, widened with the ratio (a box as tight as plain TAA's would pull it back to a blur). The jitter sequence grows with the square of the ratio (`JitterSamples` 8 becomes 14 at 0.77, 18 at 0.67, 32 at 0.5), and the mip bias adds log2 of the scale (rounded to 1/8 level: -1.625 at 0.67), so textures sample the output size's mips. The sharpening then runs at the output size.
+
+Which size each pass runs at:
+
+| Render size (the scene and what reads it) | Output size (TAA's output and after) |
+|---|---|
+| The camera's scene, depth, motion vectors and surface G-buffer; decals; contact-shadow depth; the shading-rate image; Hi-Z and meshlet occlusion; foliage blade widening (render pixels); `BeforePostProcess` hooks; ambient occlusion (GTAO, SSAO, ray traced) and its history; reflections (SSR, ray traced). Volumetric fog and the light clusters are resolution-free. | TAA's history, resolve and sharpening; auto-exposure; depth of field; bloom; the composite (tone mapping); user effects; `AfterPostProcess` hooks; all 2D, text and UI. LOD selection keeps using the output's pixels. |
+
+`YETI_DEBUG_RENDER_SCALE=0.67` sets the quality's scale for any game without changing it (cameras with their own `RenderScale` keep theirs), to measure.
+
+Measured on an RTX 4060 Laptop (native Vulkan, 1600x900): sharpness is the frame's mean gradient magnitude (higher is crisper; panned at 0.5 rad/s with `--pan 0.5`), GPU time the frame's total over 200 frames (`YETI_DEBUG_GPU_PASSES`).
+
+| Scale (render size) | Showcase dawn, still | panned | GPU ms still / panned | Wildwood hunter view | GPU ms | TAA pass |
+|---|---|---|---|---|---|---|
+| 1 (1600x900) | 3.81 | 4.58 | 10.68 / 9.89 | 8.31 | 11.33 | 0.25 ms |
+| 0.77 (1232x693) | 3.35 (88 %) | 3.36 | 8.61 / 7.87 | 7.54 (91 %) | 9.85 | 0.35 ms |
+| 0.67 (1072x603) | 3.13 (82 %) | 3.13 | 7.25 / 7.19 | 7.01 (84 %) | 9.15 | 0.35 ms |
+| 0.5 (800x450) | 2.92 (77 %) | 2.78 | 6.07 / 5.84 | 6.36 (77 %) | 7.97 | 0.35 ms |
+
+At 0.67 the frame costs a third less on the GPU (the camera pass 9.3 → 6.0 ms in the Showcase) and a still image keeps most of its detail: edges, the hunter's cloth and the textures read close to native side by side; fine, moving grass is softer. The upscaling resolve costs about 0.1 ms more than plain TAA. Limits: fine foliage close to a moving camera smears a little, because its thin blades uncover new background faster than the sparser samples refresh it.
 
 **MSAA doesn't apply to post-processed cameras.** A camera with a `PostProcess` draws into a single-sampled HDR buffer, so the window's MSAA never reached it, before or after M22. With TAA on, the camera's anti-aliasing is TAA alone; without it, none.
 
@@ -704,7 +871,7 @@ and how much of the picture is flat or fogged; on a cheap scene the rate image c
 
 **Seeing it.** `YETI_DEBUG_VRS_VIEW=1` tints each tile of each camera by its rate: clear 1×1, blue 2×1 or 1×2, green
 2×2, yellow 4×2 or 2×4, red 4×4. `YETI_DEBUG_VRS=1` (or `0`) turns it on (or off) at startup, for A/B measurements of a
-game that leaves it alone. The Showcase has `--vrs on`, a panel toggle and `--measure vrs`.
+game that leaves it alone. Wildwood has `--vrs on`, a panel switch and `--measure vrs`.
 
 **Limits.** Native Vulkan only; SDL3, raylib and GPUs without the extension shade every pixel (with one log line when
 it was asked for). Only 3D cameras drawn off-screen (with a `PostProcess` or a render target) get a rate image; a camera
@@ -755,7 +922,7 @@ app.Resources.Get<FrameTimeProbes>().Start(probe);
 
 A run settles for 120 frames with the feature unchanged, then measures 6 pairs of 60-frame windows (off then on, then on then off, so a slow drift cancels out), dropping 8 frames after each switch. `FrameTimeProbeSettings` changes those numbers. While it runs, `FrameTimeProbes` turns v-sync and the frame cap off and restores them afterwards (`DisableVSync`), and at the end, or on `Cancel()`, the feature goes back to how it was. `Result.SpreadMilliseconds` says how far one pair typically strays: a delta smaller than about twice the spread is noise. The probe reads no clock itself (the plugin passes it `Time.RealDelta`, or in GPU-time mode the pass times `GpuPassTimings` recorded), so it also runs in tests with made-up times. In GPU-time mode it steps once per completed frame; the frames dropped after each switch also cover the frames still in flight.
 
-The Showcase sample's panel shows each feature's GPU time beside its toggle (both numbers where a feature replaces a fallback) and the GPU frame at the top, from `GpuPassTimings`. Its Measure row runs the probe, and `--measure <feature>` logs one result and exits. Pass times follow the GPU's clocks: with v-sync on, a laptop GPU with headroom may clock down and every pass reads slower than in a probe run, which turns v-sync off.
+The Wildwood sample's developer panel (F1) shows each feature's GPU time beside its switch (both numbers where a feature replaces a fallback) and the GPU frame at the top, from `GpuPassTimings`. Its Measure row runs the probe, and `--measure <feature>` logs one result and exits. Pass times follow the GPU's clocks: with v-sync on, a laptop GPU with headroom may clock down and every pass reads slower than in a probe run, which turns v-sync off.
 
 ## What's not there yet
 

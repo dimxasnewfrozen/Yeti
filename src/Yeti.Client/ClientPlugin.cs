@@ -61,10 +61,12 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var assets = app.Resources.Require<AssetServer>("ClientPlugin",
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
         var textures = app.Resources.Insert(new Textures(win, assets));
-        // M21 CT4: off until the game turns it on (TextureStreaming.Enabled).
+        // M21 CT4, M24 A7: off until the game, the quality tier or the player turns it on.
         var streaming = app.Resources.Insert(new TextureStreaming(assets, assets.Log) { Quality = quality }); // the budget follows the tier
+        streaming.ApplySwitch(Environment.GetEnvironmentVariable(TextureStreaming.Variable)); // an A/B switch
         textures.Streaming = streaming;
         app.AddSystem(Phase.First, new TextureStreamingSystem(streaming), SystemOrder.Late);
+        app.AddSystem(Phase.First, new AnisotropySystem(quality, textures), SystemOrder.Late); // texture anisotropy follows the tier and the settings, live
         var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
         var batch2D = app.Resources.Insert(new Batch2D()); // M19 S6: 2D drawing on the device (internal)
@@ -77,7 +79,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var sceneSettings); // absent when the game leaves out ScenesPlugin
         var cameras = app.Resources.Insert(new Cameras(app.World, win, sceneSettings, targets));
         var meshes = app.Resources.Insert(new Meshes(win, assets));
-        var models = app.Resources.Insert(new Models(win, assets));
+        var models = app.Resources.Insert(new Models(win, assets) { Streaming = streaming });
         var pass = new RenderPass(textures, fonts, meshes, models, shaders, app.Time);
         var pipeline = app.Resources.Insert(new RenderPipeline(pass, app.CreateLogger<RenderPipeline>()));
         var instancing = app.Resources.Insert(new Instancing());
@@ -187,6 +189,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimationHitboxSystem(animators, app.Resources), SystemOrder.Late + 5);
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Quality = quality, Streaming = streaming };
+        // M24 A3 (D-078): the world wind for surfaces with a WindResponse (native Vulkan's v2 draws).
+        renderer3D.Wind = app.Resources.GetOrInsert(() => new Wind());
+        renderer3D.Clock = app.Time;
         // M23b B1 (D-077): the ray-tracing scene (off by default; native Vulkan with ray queries).
         var rayTracing = app.Resources.GetOrInsert(() => new RayTracing());
         if (Environment.GetEnvironmentVariable(RayTracing.EnableVariable) == "1") rayTracing.Mode = RayTracingMode.Auto; // an A/B switch

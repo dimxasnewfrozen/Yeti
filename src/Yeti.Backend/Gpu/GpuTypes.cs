@@ -317,10 +317,52 @@ internal enum CompareOp
 /// <param name="WrapU">Horizontal wrapping.</param>
 /// <param name="WrapV">Vertical wrapping.</param>
 /// <param name="Compare">Depth comparison (shadow samplers); <see cref="CompareOp.Always"/> = none.</param>
+/// <param name="MaxAnisotropy">
+/// The most anisotropic samples (1 = off, up to 16). Honoured where it helps, with linear minification and mipmaps
+/// (<see cref="UsesAnisotropy"/>), clamped to what the device supports; a backend without anisotropic filtering
+/// ignores it.
+/// </param>
+/// <param name="MipLodBias">
+/// Added to the mip level the hardware picks (negative: sharper, finer levels; M24, for temporal anti-aliasing, whose
+/// jitter averages the extra detail). Honoured with mipmaps (<see cref="UsesMipLodBias"/>), clamped to
+/// ±<see cref="MaxMipLodBias"/> and to the device's limit; GL ignores it.
+/// </param>
+/// <param name="MinLod">
+/// The finest mip level sampled, after the bias (0: all; M24 A7, texture streaming fades new mips in with it). The native
+/// Vulkan backend honours it with mipmaps; SDL3 and GL ignore it, and streaming never sets it there.
+/// </param>
 internal readonly record struct SamplerDesc(
     Filter MinFilter = Filter.Linear, Filter MagFilter = Filter.Linear, MipFilter MipFilter = MipFilter.None,
-    WrapMode WrapU = WrapMode.Repeat, WrapMode WrapV = WrapMode.Repeat, CompareOp Compare = CompareOp.Always)
+    WrapMode WrapU = WrapMode.Repeat, WrapMode WrapV = WrapMode.Repeat, CompareOp Compare = CompareOp.Always, int MaxAnisotropy = 1,
+    float MipLodBias = 0f, float MinLod = 0f)
 {
+    /// <summary>The largest mip bias a sampler asks for, either way: 4 levels.</summary>
+    public const float MaxMipLodBias = 4f;
+
+    /// <summary>Whether a backend applies <see cref="MipLodBias"/>: a finite, non-zero bias on a mipmapped lookup with no depth comparison.</summary>
+    public bool UsesMipLodBias => MipLodBias != 0f && float.IsFinite(MipLodBias) && MipFilter != MipFilter.None && Compare == CompareOp.Always;
+
+    /// <summary>The mip bias a backend uses: <see cref="MipLodBias"/> clamped to ±<paramref name="deviceMax"/> (and <see cref="MaxMipLodBias"/>), or 0 when <see cref="UsesMipLodBias"/> is false.</summary>
+    public float MipLodBiasFor(float deviceMax)
+    {
+        if (!UsesMipLodBias) return 0f;
+        var limit = Math.Min(MaxMipLodBias, Math.Max(0f, deviceMax));
+        return Math.Clamp(MipLodBias, -limit, limit);
+    }
+
+    /// <summary>The most anisotropic filtering a sampler asks for: 16.</summary>
+    public const int MaxAnisotropyLimit = 16;
+
+    /// <summary>
+    /// Whether a backend turns anisotropic filtering on for it: <see cref="MaxAnisotropy"/> above 1, linear
+    /// minification, mipmaps and no depth comparison.
+    /// </summary>
+    public bool UsesAnisotropy => MaxAnisotropy > 1 && MinFilter == Filter.Linear && MipFilter != MipFilter.None && Compare == CompareOp.Always;
+
+    /// <summary>The anisotropy a backend uses: <see cref="MaxAnisotropy"/> clamped to 1..<paramref name="deviceMax"/> (and 16), or 1 when <see cref="UsesAnisotropy"/> is false.</summary>
+    public float AnisotropyFor(float deviceMax) =>
+        UsesAnisotropy ? Math.Clamp(MaxAnisotropy, 1f, Math.Min(MaxAnisotropyLimit, Math.Max(1f, deviceMax))) : 1f;
+
     /// <summary>Repeat, trilinear: tiling textures with mipmaps (terrain layers).</summary>
     public static SamplerDesc TiledTrilinear => new(Filter.Linear, Filter.Linear, MipFilter.Linear);
 

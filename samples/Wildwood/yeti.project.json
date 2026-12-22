@@ -1,0 +1,8 @@
+{
+  "name": "Wildwood",
+  "gameplayProject": "Wildwood.Shared/Wildwood.Shared.csproj",
+  "gamePlugin": "Wildwood.HuntPlugin",
+  "assets": "assets",
+  "startupScene": "wildwood.scene.json",
+  "clientProject": "Wildwood.Client/Wildwood.Client.csproj"
+}

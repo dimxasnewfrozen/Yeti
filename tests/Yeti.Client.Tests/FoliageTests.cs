@@ -377,6 +377,19 @@ public sealed class FoliageTests
     }
 
     [Fact]
+    public void Gpu_foliage_hands_the_shadow_distance_to_the_placement_kernel()
+    {
+        var proto = new FoliageProto { SlotCount = 2, MeshLevels = 1 };
+        proto.Thresholds[4] = 0.5f;
+        proto.Bounds = new ScatterBounds { DrawDistance = 80f, ShadowDistance = ScatterBounds.ShadowReach(30f, 80f) };
+        Assert.Equal(new Vector4(0.5f, 2, 1, 30f), GpuFoliage.ThresholdsB(proto));
+        proto.Bounds.ShadowDistance = 0f; // as far as drawn
+        Assert.Equal(80f, GpuFoliage.ThresholdsB(proto).W);
+        proto.Bounds.DrawDistance = float.PositiveInfinity;
+        Assert.Equal(1e30f, GpuFoliage.ThresholdsB(proto).W);
+    }
+
+    [Fact]
     public void A_camera_records_reset_place_and_args_passes_and_the_lists_draw_indirect()
     {
         using var device = new RecordingDevice { Caps = Sdl3Like };

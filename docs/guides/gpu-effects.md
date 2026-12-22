@@ -18,6 +18,7 @@ M22 was built on two client backends. raylib draws with OpenGL 3.3, which has no
 | [Depth of field](rendering-and-shadows.md#depth-of-field) | yes | yes | yes | |
 | [Clustered lighting](rendering-and-shadows.md#clustered-lighting) | no: the per-camera light limits | yes | yes | `Compute`, `StorageBuffers` |
 | [Temporal anti-aliasing](rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections) | no: a warning, no AA on post-processed cameras | yes | yes | `Compute`, `StorageBuffers` |
+| [Temporal upscaling](rendering-and-shadows.md#temporal-upscaling) (M24) | no: renders at the output size | yes | yes | as TAA |
 | [Screen-space reflections](rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections) | no: a warning; probes and sky reflect | yes | yes | `Compute`, `StorageBuffers` |
 | [Volumetric fog](sky-and-atmosphere.md#volumetric-fog) and `FogVolume` | no: distance fog | yes | most GPUs; distance fog on GPUs without 3D storage writes | `Compute`, `StorageBuffers`, `Textures3D`, `StorageTextures3D` |
 | [GPU particles](#gpu-particles) | no: the CPU simulation | yes | yes | `Compute`, `StorageBuffers`, `IndirectDraws` |
@@ -156,7 +157,7 @@ static class Meadow
 
 | Field | Default | What |
 |---|---|---|
-| `Prototypes` | | Up to 8 `FoliagePrototype`s, picked by `Weight`. Each wraps a `ScatterPrototype` (mesh or model levels, LOD and impostor, material, draw and fade distance, shadow flags) with `Weight` (1), `Stiffness` (1 for grass, 8..20 for trees: wind and interaction are divided by it) and `BendHeight` (0: the mesh's top). |
+| `Prototypes` | | Up to 8 `FoliagePrototype`s, picked by `Weight`. Each wraps a `ScatterPrototype` (mesh or model levels, LOD and impostor, material, draw and fade distance, shadow flags) with `Weight` (1), `Stiffness` (1 for grass, 8..20 for trees: wind and interaction are divided by it), `BendHeight` (0: the mesh's top), and since M24 `BladeWidth` and `RootOcclusion` (both 0: off; see [Foliage shading](rendering-and-shadows.md#foliage-translucency-cut-out-edges-and-thin-blades)) and `Wind` (off; see [Wind](rendering-and-shadows.md#wind)). |
 | `Rules` | | A `ScatterBrushSettings`: `Density` is instances per square meter (grass 10..60, trees 0.01..0.1). Its `Radius` and `Spacing` don't apply: a stratified grid spaces instances evenly. |
 | `Seed` | 1 | Another seed places the same density elsewhere. A tree made of two layers (trunk and crown) with the same seed and rules puts each crown on its trunk. |
 | `Placement` | `Cpu` | `Cpu`, `Auto` or `Gpu` (below). |
@@ -179,7 +180,7 @@ Both paths place exactly the same plants, so switching between them (or between 
 
 **Hi-Z occlusion culling.** GPU layers also skip plants hidden behind hills and houses: a depth pyramid of the camera's last frame is built in compute and each instance tests against it. Instances smaller than `FoliageSettings.HiZMinRadius` (1 m) skip the test (testing grass costs more than drawing what it would hide), and the test is conservative at the screen edges. It needs the camera's depth as a texture: a camera with post-processing, a render target, or a window camera rendered through the post buffer (`WindowCamerasUsePostBuffer`, on by default). `HiZCulling` (on) turns it off.
 
-**Wind and interaction** run in the vertex shader, on both paths. `FoliageSettings` has `WindDirection` ((1, 0.35) on XZ), `WindStrength` (0.12 m at a stiffness-1 plant's top), `WindFrequency` (0.6 Hz), `WindWaveLength` (9 m), gusts (`GustStrength` 0.18, `GustFrequency` 0.12 Hz, `GustWaveLength` 40 m) and `MaxBend` (0.9 m). A `FoliageInteractor` (a player, an animal, a vehicle) pushes plants within its `Radius` (1 m) away by up to `Strength` (0.6 m), and they spring back over `InteractionRecovery` (1.5 s) after it passes. At most 32 interactors count per frame, the live ones first, then the freshest trails.
+**Wind and interaction** run in the vertex shader, on both paths. `FoliageSettings` has `WindDirection` ((1, 0.35) on XZ), `WindStrength` (0.12 m at a stiffness-1 plant's top), `WindFrequency` (0.6 Hz), `WindWaveLength` (9 m), gusts (`GustStrength` 0.18, `GustFrequency` 0.12 Hz, `GustWaveLength` 40 m) and `MaxBend` (0.9 m). A `FoliageInteractor` (a player, an animal, a vehicle) pushes plants within its `Radius` (1 m) away by up to `Strength` (0.6 m), and they spring back over `InteractionRecovery` (1.5 s) after it passes. At most 32 interactors count per frame, the live ones first, then the freshest trails. Since M24 a prototype's `Wind` (a `WindResponse`) adds branch bend and leaf flutter in the world `Wind` on top, on the native Vulkan backend: see [Wind](rendering-and-shadows.md#wind).
 
 **Clearings and density.** A `FoliageExclusion` keeps a circle of `Radius` (2 m) on XZ clear, for the layers whose `ExclusionGroup` bit is in its `Mask` (all by default); it may move, and at most 64 count per layer. A `FoliageDensityMap` stretches a grid of 0..1 values over a world rectangle:
 
@@ -199,23 +200,20 @@ Changes reach the placement in the next frame (the CPU path re-places its tiles,
 
 The default tiers turn the GPU features on from **High** up, which is also the default tier: Low and Medium run GPU emitters and foliage layers on the CPU, with fewer and nearer plants. The full table of every M22 tier flag is in [Settings and rebinding](settings-and-rebinding.md#quality-tiers). A game can ignore the tiers and set each feature itself.
 
-## The Showcase sample
+## The Wildwood sample
 
-`samples/Showcase` ("Valley") puts every M22 feature in one scene: a procedural valley at night that turns to dawn, with lantern-lit huts, a campfire (GPU flames, embers and smoke), a stream, dense GPU grass and trees, about 700 clustered point lights (lanterns, embers, fireflies), rain, valley mist and god rays, and a row of material spheres under a reflection probe. Every feature has a toggle in its panel, and the panel's Measure row runs the [frame-time probe](rendering-and-shadows.md#measuring-what-a-feature-costs) on it. It runs on SDL3 by default:
+`samples/Wildwood` puts these features in a playable scene: a short forest hunt with scanned trees and ferns, dense GPU grass, wind, mist and contact shadows. Its `night` and `rain` shots add a campfire of GPU particles, fireflies that are each a light, and rain that dies on the depth buffer.
 
 ```sh
-dotnet run --project samples/Showcase                          # SDL3 (Vulkan; Metal on macOS)
-dotnet run --project samples/Showcase -- --backend raylib      # OpenGL 3.3: the SDL3-only toggles log a warning
-dotnet run --project samples/Showcase -- --tour                # the 70-second guided camera path, 22:00 to 7:30
-dotnet run --project samples/Showcase -- --golden dawn         # saves showcase-dawn.png at frame 120 and exits
-dotnet run --project samples/Showcase -- --measure clustered   # logs the frame time delta of one feature and exits
+dotnet run --project samples/Wildwood/Wildwood.Client                         # the default backend
+dotnet run --project samples/Wildwood/Wildwood.Client -- --panel              # with the developer panel open (F1 in the game)
+dotnet run --project samples/Wildwood/Wildwood.Client -- --golden night       # saves wildwood-night.png and exits
+dotnet run --project samples/Wildwood/Wildwood.Client -- --measure gpu-foliage # logs one feature's cost and exits
 ```
 
-- **`--tour`** (or the panel's Play button) flies a fixed path for a demo video: over the stream, down to the village and the campfire, through the fireflies, a walk through the meadow, the spheres at first light, and up over the valley at dawn. It runs on the game clock, so `--tour --smoke-frames N` captures the same frame every time.
-- **`--golden night|dawn|rain`** sets the hour, the view, the rain and the fireflies, hides the panel, and saves `showcase-<name>.png` at frame 120 with a fixed frame time: the sample's golden shots.
-- **`--measure <feature>`** runs the probe on one feature, logs the result and exits. Features: `taa`, `ssr`, `ao`, `bloom`, `dof`, `exposure`, `ibl`, `probe`, `clustered`, `gpu-foliage`, `hiz`, `rain`, `pbr`, `fog`.
+The panel has a switch for each feature, with its GPU time beside its fallback's, and a Measure row that runs the [frame-time probe](rendering-and-shadows.md#measuring-what-a-feature-costs). Its [README](https://github.com/dimxasnewfrozen/Yeti/blob/main/samples/Wildwood/README.md) lists every flag and the controls.
 
-Other flags: `--hour H`, `--view huts|valley|meadow|spheres`, `--classic`, `--dof`, `--cpu-foliage`, `--no-hiz`, `--taa on|off`, `--ssr on|off`, `--fog on|off`, `--rain`, `--fireflies N`, `--no-clustered`, `--heatmap`, `--bench S`, `--smoke N`. Its [README](https://github.com/dimxasnewfrozen/Yeti/blob/main/samples/Showcase/README.md) lists them all with the controls (right mouse to look, WASD to move, Tab to walk). Its assets are CC0, from Poly Haven and ambientCG.
+Measurements on these pages that name the Showcase come from an earlier sample, which Wildwood replaced in M24.
 
 ## What's not there yet
 

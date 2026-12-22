@@ -420,8 +420,13 @@ internal readonly struct RenderSurface
     /// </summary>
     public readonly Color? Clear;
 
-    private RenderSurface(bool offscreen, int pixelWidth, int pixelHeight, int width, int height, GpuTexture color, GpuTexture depth, Color? clear)
+    // M24: the vertical scale when it differs from the horizontal one (an upscaling camera's scene buffer); 0: Scale.
+    private readonly float _scaleY;
+
+    private RenderSurface(bool offscreen, int pixelWidth, int pixelHeight, int width, int height, GpuTexture color, GpuTexture depth, Color? clear,
+        float scaleY = 0f)
     {
+        _scaleY = scaleY;
         Offscreen = offscreen;
         FlipY = offscreen || (GpuInterop.HasDevice && GpuInterop.Device.Conventions.WindowFlipY);
         PixelWidth = pixelWidth;
@@ -435,6 +440,13 @@ internal readonly struct RenderSurface
 
     /// <summary>Framebuffer pixels per logical unit.</summary>
     public float Scale => Width > 0 ? (float)PixelWidth / Width : 1f;
+
+    /// <summary>
+    /// Framebuffer pixels per logical unit vertically: <see cref="Scale"/>, except on a surface made with
+    /// <see cref="Scaled"/> (M24: a temporal-upscaling scene buffer, whose width and height are each rounded from the
+    /// output's), where it is <see cref="PixelHeight"/> / <see cref="Height"/>.
+    /// </summary>
+    public float ScaleY => _scaleY > 0f ? _scaleY : Scale;
 
 
     /// <summary>The window, with its logical (screen) size and its render (framebuffer) size, as sampled this frame.</summary>
@@ -452,9 +464,17 @@ internal readonly struct RenderSurface
     public static RenderSurface Target(GpuTexture color, GpuTexture depth, int pixelWidth, int pixelHeight, int width, int height) =>
         new(true, pixelWidth, pixelHeight, width, height, color, depth, null);
 
+    /// <summary>
+    /// An off-screen target of device textures scaled on each axis on its own (M24: a temporal-upscaling camera's scene
+    /// buffer): logical sizes map to pixels by <see cref="Scale"/> across and <see cref="ScaleY"/> down, so a viewport
+    /// covering the logical size covers every pixel.
+    /// </summary>
+    public static RenderSurface Scaled(GpuTexture color, GpuTexture depth, int pixelWidth, int pixelHeight, int width, int height) =>
+        new(true, pixelWidth, pixelHeight, width, height, color, depth, null, height > 0 ? (float)pixelHeight / height : 0f);
+
     /// <summary>This surface, with <paramref name="clear"/> applied by the first pass drawn on it (null: keep the contents).</summary>
     public RenderSurface WithClear(Color? clear) =>
-        new(Offscreen, PixelWidth, PixelHeight, Width, Height, Color, Depth, clear);
+        new(Offscreen, PixelWidth, PixelHeight, Width, Height, Color, Depth, clear, _scaleY);
 
     /// <summary>
     /// The device pass that draws on this surface and keeps its contents (or clears them with <see cref="Clear"/> when
@@ -516,12 +536,24 @@ internal readonly struct RenderSurface
     private void Pixels(int x, int y, int width, int height, out int px, out int py, out int pw, out int ph)
     {
         var s = Scale;
-        px = (int)(x * s);
-        pw = (int)(width * s);
-        ph = (int)(height * s);
-        py = Offscreen ? (int)(y * s) : PixelHeight - (int)((y + height) * s);
+        var sy = ScaleY;
+        px = WholePixels(x * s);
+        pw = WholePixels(width * s);
+        ph = WholePixels(height * sy);
+        py = Offscreen ? WholePixels(y * sy) : PixelHeight - WholePixels((y + height) * sy);
         if (!Offscreen && FlipY) py = PixelHeight - py - ph; // the window drawn like a target (A6b): GL's rows, counted from the top
     }
+
+    /// <summary>
+    /// Scaled logical units as whole pixels: truncated, but a value a rounding error below a whole pixel counts as that
+    /// pixel (M24: a render scale such as 1072/1600 maps a 900-unit viewport to 602.99997 pixels, which must be the
+    /// buffer's 603 rows).
+    /// </summary>
+    internal static int WholePixels(float v) => (int)(v + 1e-3f);
+
+    /// <summary>A scaled rectangle in whole pixels, at least one each way (<see cref="WholePixels(float)"/>).</summary>
+    internal static Backend.RectI WholePixels(in Rect r) =>
+        new(WholePixels(r.X), WholePixels(r.Y), Math.Max(1, WholePixels(r.Width)), Math.Max(1, WholePixels(r.Height)));
 
     /// <summary>
     /// Creates an off-screen framebuffer: half-float color when <paramref name="hdr"/> and supported (else 8-bit), optional

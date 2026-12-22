@@ -97,7 +97,7 @@ public sealed class ImportProductLoadTests : IDisposable
             window.Opened(new NullWindowSurface(new NullPlatformOptions()), gpu: true);
             var textures = new Textures(window, assets)
             {
-                Streaming = new TextureStreaming(assets, NullLogger.Instance) { Enabled = true, StartResidentBytes = 1024, CooldownSeconds = 0, ReadInline = true },
+                Streaming = new TextureStreaming(assets, NullLogger.Instance) { Enabled = true, StartResidentBytes = 1024, CooldownSeconds = 0, EvictAfterSeconds = 0, LingerSeconds = 0, GraceSeconds = 0, ReadInline = true },
             };
             var texture = textures.Load("gradient.tga.ktx2");
             var small = device.Describe(textures.Handle(texture.Id));
@@ -107,6 +107,37 @@ public sealed class ImportProductLoadTests : IDisposable
             textures.Streaming.Update(2); // never reported: streamed in whole
             var full = device.Describe(textures.Handle(texture.Id));
             Assert.Equal((Width, Height, 7), (full.Width, full.Height, full.MipLevels));
+            Assert.Empty(device.Validate());
+        }
+        finally
+        {
+            GpuInterop.Detach(device);
+        }
+    }
+
+    [Fact]
+    public void A_mipmapped_bilinear_product_is_filtered_anisotropically_and_follows_the_level()
+    {
+        File.WriteAllBytes(Path.Combine(_root, "gradient.tga.ktx2"), Product(TextureCompression.Bc7, srgb: true));
+        using var device = new RecordingDevice();
+        GpuInterop.Attach(device);
+        try
+        {
+            using var assets = new AssetServer(new AssetConfig { Root = _root });
+            var window = new Window("t", 64, 64);
+            window.Opened(new NullWindowSurface(new NullPlatformOptions()), gpu: true);
+            var textures = new Textures(window, assets);
+            GpuInterop.Anisotropy = 8;
+            var texture = textures.Load("gradient.tga.ktx2");
+            var handle = textures.Handle(texture.Id);
+            Assert.Equal(1, device.TextureSampler(handle).MaxAnisotropy); // point filtering (the default): none
+            textures.SetFilter(texture, TextureFilter.Bilinear);
+            Assert.Equal(8, device.TextureSampler(handle).MaxAnisotropy);
+
+            GpuInterop.Anisotropy = 2; // what the AnisotropySystem does when RenderQuality.Anisotropy changes
+            Assert.Equal(1, textures.ApplyAnisotropy());
+            Assert.Equal(2, device.TextureSampler(handle).MaxAnisotropy);
+            Assert.Equal(0, textures.ApplyAnisotropy()); // nothing left to change
             Assert.Empty(device.Validate());
         }
         finally

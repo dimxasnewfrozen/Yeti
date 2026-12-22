@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json;
 using SharpGLTF.Schema2;
 using SharpGLTF.Validation;
@@ -21,17 +20,18 @@ namespace Yeti.Backend.Sdl3;
 /// transform baked into positions, normals (inverse transpose) and tangents (the full matrix, translation included);</item>
 /// <item>material 0 is a default material and glTF material i is i + 1; the maps (base colour, metallic and roughness split
 /// into grey textures, normal, occlusion, emissive) are only read for a material with <c>pbrMetallicRoughness</c>;</item>
-/// <item>only the first skin: bones in its joint order, parents found among its joints, the bind pose in model space;
+/// <item>only the first skin: bones in its joint order, parents found among its joints, the bind pose in model space
+/// (M24 A8: from the skin's inverse bind matrices where they differ from the rest pose, <see cref="GltfSkins"/>);
 /// a mesh without joints under a joint node is bound to it;</item>
 /// <item>animations sampled at 60 per second, one interpolation per bone (its last channel's), cubic-spline rotations with
-/// tangents scaled by the key interval, the root bone in the space of its parent node.</item>
+/// tangents scaled by the key interval, the root bones in the space of their parent nodes, the last key held at and
+/// past its time (M24 A8; raylib showed key 1 there).</item>
 /// </list>
 /// raylib's code is Copyright (c) 2013-2026 Ramon Santamaria (@raysan5), zlib/libpng licence.
 /// </remarks>
 internal static class GltfImporter
 {
     private const float FrameRate = 60.0f; // GLTF_FRAMERATE
-    private const int NameBytes = 31;      // raylib's 32-byte name fields, null-terminated
 
     /// <summary>Imports a glTF/GLB model's meshes, materials and skeleton on the CPU.</summary>
     /// <exception cref="InvalidDataException">The file isn't valid glTF, a buffer is missing, or it has no triangles.</exception>
@@ -141,6 +141,7 @@ internal static class GltfImporter
 
         model.Meshes = [.. meshes];
         model.MeshMaterial = [.. meshMaterial];
+        if (skin != null) GltfSkins.ApplyInverseBinds(model, file, side.Read, name); // M24 A8: the file's bind pose, not the rest pose
         (model.BoundsMin, model.BoundsMax) = RlMath.ModelBounds(model.Meshes);
         return cpu;
     }
@@ -256,10 +257,16 @@ internal static class GltfImporter
         var animations = doc.Array("animations");
         var result = new AnimationData[animations.Count];
 
-        // The root bone is posed in the space of its parent node (identity when it has none).
-        var parent = doc.Nodes[skin[0]].Parent;
-        var world = RlMath.Decompose(parent >= 0 ? doc.WorldMatrix(parent) : Identity);
+        // Root bones are posed in the space of their parent node (identity when they have none). raylib places only bone 0
+        // there; M24 A8 places every root (rigs with IK or helper bones beside the hip hang them off the armature too).
         var bones = Bones(doc, skin);
+        var roots = new List<(int Bone, PoseData World)>();
+        for (var k = 0; k < bones.Length; k++)
+        {
+            if (bones[k].Parent >= 0) continue;
+            var parent = doc.Nodes[skin[k]].Parent;
+            roots.Add((k, RlMath.Decompose(parent >= 0 ? doc.WorldMatrix(parent) : Identity)));
+        }
         var last = new float[1];
 
         for (var a = 0; a < animations.Count; a++)
@@ -317,15 +324,18 @@ internal static class GltfImporter
                     if (ch.Scale is { } sc) scale = SampleVector(ch.Interpolation, sc.Input, sc.Output, time, scale);
                     pose[k] = new PoseData { Translation = translation, Rotation = rotation, Scale = scale };
                 }
-                ref var root = ref pose[0];
-                root.Rotation = RlMath.Multiply(world.Rotation, root.Rotation);
-                root.Scale = RlMath.Mul(root.Scale, world.Scale);
-                root.Translation = RlMath.Mul(root.Translation, world.Scale);
-                root.Translation = RlMath.Rotate(root.Translation, world.Rotation);
-                root.Translation = RlMath.Add(root.Translation, world.Translation);
+                foreach (var (bone, world) in roots)
+                {
+                    ref var root = ref pose[bone];
+                    root.Rotation = RlMath.Multiply(world.Rotation, root.Rotation);
+                    root.Scale = RlMath.Mul(root.Scale, world.Scale);
+                    root.Translation = RlMath.Mul(root.Translation, world.Scale);
+                    root.Translation = RlMath.Rotate(root.Translation, world.Rotation);
+                    root.Translation = RlMath.Add(root.Translation, world.Translation);
+                }
                 BuildPoseFromParents(bones, pose);
             }
-            var animName = anim.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? Truncate(n.GetString()) : "";
+            var animName = anim.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : ""; // whole (M24 A8; raylib cut names to 31 bytes)
             result[a] = new AnimationData { Name = animName, BoneCount = skin.Length, Frames = frames };
         }
         return result;
@@ -351,13 +361,17 @@ internal static class GltfImporter
         };
 
     /// <summary>
-    /// <c>GetPoseAtTimeGLTF</c>'s key search: the first interval holding <paramref name="time"/>, else key 0 with the
-    /// last interval's times (so past the end, the clamped factor lands on key 1). False when the times can't be read.
+    /// <c>GetPoseAtTimeGLTF</c>'s key search: the first interval holding <paramref name="time"/>. Before the first key
+    /// the factor clamps to key 0; at or past the last key it holds the last key: factor 1 in the last interval, or for a channel
+    /// without interpolation the last key itself (M24 A8: raylib fell back to key 0 with
+    /// the last interval's times, so a clip's final frame, and every frame past a channel's end, showed key 1, and a
+    /// one-shot clip such as a death snapped back towards its start). False when the times can't be read.
     /// </summary>
     private static bool FindKey(Accessor input, float time, ref Interp interpolation, out int keyframe, out float t, out float duration)
     {
         keyframe = 0;
         t = duration = 0;
+        if (input.Count == 0) return false;
         float tstart = 0, tend = 0;
         Span<float> v = stackalloc float[1];
         for (var i = 0; i < input.Count - 1; i++)
@@ -371,8 +385,10 @@ internal static class GltfImporter
                 keyframe = i;
                 break;
             }
+            if (i == input.Count - 2 && time >= tend) keyframe = i; // at or past the last key: hold it
         }
-        if (RlMath.FloatEquals(tend, tstart)) interpolation = Interp.Step; // constant: no interpolation
+        if (RlMath.FloatEquals(tend, tstart)) interpolation = Interp.Step; // constant, or a single key: no interpolation
+        if (interpolation == Interp.Step && time >= tend) keyframe = input.Count - 1;
         duration = MathF.Max(tend - tstart, RlMath.Eps);
         t = (time - tstart) / duration;
         t = t < 0.0f ? 0.0f : t;
@@ -382,6 +398,7 @@ internal static class GltfImporter
 
     private static Vector3 SampleVector(Interp interpolation, Accessor input, Accessor output, float time, Vector3 current)
     {
+        var cubic = interpolation == Interp.CubicSpline;
         if (!FindKey(input, time, ref interpolation, out var key, out var t, out _)) return current;
         if (output.Component != Component.F32) return current;
         if (output.NumComponents != 3) return current; // raylib would write a vec4 past the field
@@ -389,7 +406,7 @@ internal static class GltfImporter
         switch (interpolation)
         {
             case Interp.Step:
-                output.ReadFloat(key, v);
+                output.ReadFloat(cubic ? 3 * key + 1 : key, v); // a cubic key is in-tangent, value, out-tangent
                 return new Vector3(v[0], v[1], v[2]);
             case Interp.Linear:
             {
@@ -415,13 +432,14 @@ internal static class GltfImporter
 
     private static Quaternion SampleRotation(Interp interpolation, Accessor input, Accessor output, float time, Quaternion current)
     {
+        var cubic = interpolation == Interp.CubicSpline;
         if (!FindKey(input, time, ref interpolation, out var key, out var t, out var duration)) return current;
         if (output.Component != Component.F32 || output.NumComponents != 4) return current;
         Span<float> v = stackalloc float[4];
         switch (interpolation)
         {
             case Interp.Step:
-                output.ReadFloat(key, v);
+                output.ReadFloat(cubic ? 3 * key + 1 : key, v); // a cubic key is in-tangent, value, out-tangent
                 return new Quaternion(v[0], v[1], v[2], v[3]);
             case Interp.Linear:
             {
@@ -467,25 +485,16 @@ internal static class GltfImporter
         }
     }
 
-    /// <summary><c>LoadBoneInfoGLTF</c>: names (truncated as raylib stores them) and parents among the joints.</summary>
+    /// <summary><c>LoadBoneInfoGLTF</c>: names (whole; raylib cut them to 31 bytes) and parents among the joints.</summary>
     private static BoneData[] Bones(Document doc, int[] joints)
     {
         var bones = new BoneData[joints.Length];
         for (var i = 0; i < joints.Length; i++)
         {
             var node = doc.Nodes[joints[i]];
-            bones[i] = new BoneData(Truncate(node.Name), node.Parent < 0 ? -1 : Array.IndexOf(joints, node.Parent));
+            bones[i] = new BoneData(node.Name ?? "", node.Parent < 0 ? -1 : Array.IndexOf(joints, node.Parent));
         }
         return bones;
-    }
-
-    /// <summary>A name as raylib's 32-byte fields keep it: at most 31 UTF-8 bytes.</summary>
-    private static string Truncate(string? name)
-    {
-        if (string.IsNullOrEmpty(name)) return "";
-        var bytes = Encoding.UTF8.GetBytes(name);
-        if (bytes.Length <= NameBytes) return name;
-        return Encoding.UTF8.GetString(bytes, 0, NameBytes);
     }
 
     /// <summary>
@@ -702,7 +711,8 @@ internal static class GltfImporter
         cpu.Model.Materials[j].Pbr = GltfMaterials.Factors(json); // M22 S2: every factor, with or without a texture
         if (!json.TryGetProperty("pbrMetallicRoughness", out var pbr)) return; // raylib reads no maps without it
 
-        if (doc.TextureImage(pbr, "baseColorTexture", decode) is { } albedo) cpu.SetTexture(j, MapAlbedo, albedo);
+        if (doc.TextureImage(pbr, "baseColorTexture", decode) is { } albedo)
+            cpu.SetTexture(j, MapAlbedo, albedo, doc.Nearest(pbr, "baseColorTexture"), doc.TextureSource(pbr, "baseColorTexture"));
         var baseColor = Document.Floats(pbr, "baseColorFactor", 4, 1.0f);
         maps[MapAlbedo].Color = new Color(ToByte(baseColor[0] * 255), ToByte(baseColor[1] * 255), ToByte(baseColor[2] * 255), ToByte(baseColor[3] * 255));
 
@@ -719,17 +729,23 @@ internal static class GltfImporter
                     metallic[p * 4] = metallic[p * 4 + 1] = metallic[p * 4 + 2] = mr.Pixels[p * 4 + 2];
                     roughness[p * 4 + 3] = metallic[p * 4 + 3] = 255;
                 }
-                cpu.SetTexture(j, MapRoughness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, roughness));
-                cpu.SetTexture(j, MapMetalness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, metallic));
+                var nearest = doc.Nearest(pbr, "metallicRoughnessTexture");
+                cpu.SetTexture(j, MapRoughness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, roughness), nearest,
+                    doc.TextureSource(pbr, "metallicRoughnessTexture", ImageChannel.Green));
+                cpu.SetTexture(j, MapMetalness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, metallic), nearest,
+                    doc.TextureSource(pbr, "metallicRoughnessTexture", ImageChannel.Blue));
             }
             maps[MapRoughness].Value = Document.Float(pbr, "roughnessFactor", 1.0f);
             maps[MapMetalness].Value = Document.Float(pbr, "metallicFactor", 1.0f);
         }
-        if (doc.TextureImage(json, "normalTexture", decode) is { } normal) cpu.SetTexture(j, MapNormal, normal);
-        if (doc.TextureImage(json, "occlusionTexture", decode) is { } occlusion) cpu.SetTexture(j, MapOcclusion, occlusion);
+        if (doc.TextureImage(json, "normalTexture", decode) is { } normal)
+            cpu.SetTexture(j, MapNormal, normal, doc.Nearest(json, "normalTexture"), doc.TextureSource(json, "normalTexture"));
+        if (doc.TextureImage(json, "occlusionTexture", decode) is { } occlusion)
+            cpu.SetTexture(j, MapOcclusion, occlusion, doc.Nearest(json, "occlusionTexture"), doc.TextureSource(json, "occlusionTexture"));
         if (json.TryGetProperty("emissiveTexture", out var emissiveTexture) && Document.HasTexture(emissiveTexture))
         {
-            if (doc.TextureImage(json, "emissiveTexture", decode) is { } emissive) cpu.SetTexture(j, MapEmission, emissive);
+            if (doc.TextureImage(json, "emissiveTexture", decode) is { } emissive)
+                cpu.SetTexture(j, MapEmission, emissive, doc.Nearest(json, "emissiveTexture"), doc.TextureSource(json, "emissiveTexture"));
             var factor = Document.Floats(json, "emissiveFactor", 3, 0.0f);
             maps[MapEmission].Color = new Color(ToByte(factor[0] * 255), ToByte(factor[1] * 255), ToByte(factor[2] * 255), 255);
         }
@@ -922,7 +938,19 @@ internal static class GltfImporter
                 var missing = side.Missing.Count > 0 ? $" Missing: {string.Join(", ", side.Missing)}." : "";
                 throw new InvalidDataException($"Could not load glTF '{name}': {e.Message}{missing}", e);
             }
-            return new Document(root, gltf);
+            return new Document(root, gltf) { _side = side, _file = name, _binary = BinaryStart(file) };
+        }
+
+        private SideFiles? _side;
+        private string _file = "";
+        private long _binary; // where a GLB's binary chunk's data starts; 0 without one
+
+        /// <summary>The offset of a GLB's binary chunk's data (header, JSON chunk, the chunk's own 8-byte header), or 0.</summary>
+        private static long BinaryStart(byte[] file)
+        {
+            if (file.Length < 20 || BinaryPrimitives.ReadUInt32LittleEndian(file) != 0x46546C67) return 0;
+            var start = 20L + BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(12)) + 8;
+            return start <= file.Length ? start : 0;
         }
 
         /// <summary>
@@ -1086,6 +1114,25 @@ internal static class GltfImporter
 
         public static bool HasTexture(JsonElement textureInfo) => textureInfo.TryGetProperty("index", out _);
 
+        /// <summary>glTF's <c>NEAREST</c> filter (9728).</summary>
+        private const int GlNearest = 9728;
+
+        /// <summary>
+        /// Whether <paramref name="owner"/>.<paramref name="property"/> (a texture info) asks for exact texels: its texture's
+        /// sampler magnifies with <c>NEAREST</c> (pixel art, data). Those textures keep one level and point sampling.
+        /// </summary>
+        public bool Nearest(JsonElement owner, string property)
+        {
+            if (!owner.TryGetProperty(property, out var info) || !info.TryGetProperty("index", out var ti)) return false;
+            var textures = Array("textures");
+            if (ti.ValueKind != JsonValueKind.Number || !ti.TryGetInt32(out var texture) || (uint)texture >= (uint)textures.Count) return false;
+            if (!textures[texture].TryGetProperty("sampler", out var si) || si.ValueKind != JsonValueKind.Number || !si.TryGetInt32(out var sampler)) return false;
+            var samplers = Array("samplers");
+            if ((uint)sampler >= (uint)samplers.Count) return false;
+            return samplers[sampler].TryGetProperty("magFilter", out var mag) && mag.ValueKind == JsonValueKind.Number
+                && mag.TryGetInt32(out var filter) && filter == GlNearest;
+        }
+
         /// <summary>
         /// The decoded image of <paramref name="owner"/>.<paramref name="property"/> (a texture info), as raylib's
         /// <c>LoadImageFromCgltfImage</c> decodes it: data URIs as PNG, files by their extension, buffer views by MIME type.
@@ -1120,6 +1167,36 @@ internal static class GltfImporter
             var content = _gltf.LogicalImages[source].Content;
             if (content.IsEmpty) return null;
             return decode(content.Content.Span, extension);
+        }
+
+        /// <summary>
+        /// Where <see cref="TextureImage"/>'s image can be read again (M24 A7, texture streaming): a side file, or a byte
+        /// range of the GLB or a side buffer. Null for data URIs, staged files and anything unusual: those load whole.
+        /// </summary>
+        public ImageSource? TextureSource(JsonElement owner, string property, ImageChannel channel = ImageChannel.All)
+        {
+            var info = owner.GetProperty(property);
+            var json = Array("images")[Int(Array("textures")[Int(info.GetProperty("index"), "texture index")].GetProperty("source"), "texture source")];
+            if (json.TryGetProperty("uri", out var uri) && uri.GetString() is { } u)
+            {
+                if (u.StartsWith("data:", StringComparison.Ordinal) || u.LastIndexOf('.') is var dot && dot < 0) return null;
+                return _side?.PathOf(u) is { } path ? new ImageSource(path, 0, -1, u[dot..], channel) : null;
+            }
+            if (!json.TryGetProperty("bufferView", out var bv)) return null;
+            var extension = json.TryGetProperty("mimeType", out var mt) && mt.GetString()?.EndsWith("jpeg", StringComparison.Ordinal) == true ? ".jpg" : ".png";
+            var views = Array("bufferViews");
+            var buffers = Array("buffers");
+            var index = Int(bv, "image's bufferView");
+            if ((uint)index >= (uint)views.Count) return null;
+            var view = views[index];
+            var buffer = view.TryGetProperty("buffer", out var b) ? Int(b, "buffer view's buffer") : -1;
+            var offset = view.TryGetProperty("byteOffset", out var o) ? Int(o, "buffer view's byteOffset") : 0;
+            var length = view.TryGetProperty("byteLength", out var n) ? Int(n, "buffer view's byteLength") : 0;
+            if ((uint)buffer >= (uint)buffers.Count || offset < 0 || length <= 0) return null;
+            if (!buffers[buffer].TryGetProperty("uri", out var file))
+                return buffer == 0 && _binary > 0 && _side?.PathOf(_file) is { } self ? new ImageSource(self, _binary + offset, length, extension, channel) : null;
+            if (file.GetString() is not { } f || f.StartsWith("data:", StringComparison.Ordinal)) return null;
+            return _side?.PathOf(f) is { } side ? new ImageSource(side, offset, length, extension, channel) : null;
         }
 
         /// <summary>A float array property parsed as cgltf does (<c>atof</c> to double, then to float).</summary>

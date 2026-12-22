@@ -162,6 +162,9 @@ internal sealed class ModelData
     /// <summary>The materials (index 0 is the importer's default material).</summary>
     public MaterialData[] Materials = [];
 
+    /// <summary>The material maps whose mips can stream (M24 A7): mipmapped, with an image that can be read again. Empty on importers that don't say.</summary>
+    public List<StreamedMap> Streamed = [];
+
     /// <summary>Per mesh, its material's index.</summary>
     public int[] MeshMaterial = [];
 

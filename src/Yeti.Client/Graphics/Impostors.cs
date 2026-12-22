@@ -186,6 +186,9 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
     {
         public ImpostorAtlas? Atlas;
         public long Revision;
+
+        /// <summary>Baked while texture streaming still lacked mips the bake needs: baked again once they are there (M24 A7).</summary>
+        public bool Coarse;
     }
 
     private readonly Dictionary<ImpostorSource, Entry> _atlases = [];
@@ -321,7 +324,7 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
         var revision = Revision(source);
         if (_atlases.TryGetValue(source, out var entry))
         {
-            if (entry.Revision == revision) return entry.Atlas;
+            if (entry.Revision == revision && !(entry.Coarse && CanBake() && TexturesReady(source))) return entry.Atlas;
             // Reloaded since the bake (or the failed try): bake again when the budget allows; the old atlas meanwhile.
             if (!CanBake()) return entry.Atlas;
             Evict(source);
@@ -337,8 +340,17 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
         else atlas = Bake(source, out failed);
         if (atlas == null && !failed) return null; // not loaded yet: try again next frame (no budget used)
         _bakesThisFrame++;
-        _atlases[source] = new Entry { Atlas = atlas, Revision = revision };
+        _atlases[source] = new Entry { Atlas = atlas, Revision = revision, Coarse = !TexturesReady(source) };
         return atlas;
+    }
+
+    /// <summary>Whether the mips a bake of <paramref name="source"/> samples are there, asking <see cref="TextureStreaming"/> for them.</summary>
+    private bool TexturesReady(in ImpostorSource source)
+    {
+        if (textures.Streaming is not { Reporting: true } streaming || Hooks != null) return true;
+        if (source.Model > 0)
+            return !models.TryGet(source.Model, out var model) || streaming.ReadyToBake(source, model, null, model.Bounds.Radius, settings.Resolution);
+        return !meshes.TryGet(source.Mesh, out var mesh, out var bounds) || streaming.ReadyToBake(source, null, mesh, bounds.Radius, settings.Resolution);
     }
 
     private bool CanBake() => _bakesThisFrame < settings.MaxBakesPerFrame;
