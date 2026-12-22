@@ -360,7 +360,7 @@ public sealed class Particles
         var isNew = !TryFind(emitter, out pool!);
         if (isNew)
         {
-            pool = Create(emitter, emitter.Get<ParticleEmitter>(), autoPlay: true);
+            pool = Create(emitter, emitter.Get<ParticleEmitter>());
             pool.Stamp = _frame;
         }
         Refresh(pool, emitter, emitter.Get<ParticleEmitter>());
@@ -397,7 +397,7 @@ public sealed class Particles
         _free.Push(pool);
     }
 
-    private ParticlePool Create(Entity entity, in ParticleEmitter config, bool autoPlay)
+    private ParticlePool Create(Entity entity, in ParticleEmitter config)
     {
         var pool = _free.Count > 0 ? _free.Pop() : new ParticlePool();
         pool.Reset(entity);
@@ -407,7 +407,7 @@ public sealed class Particles
         pool.Config = config;
         _byEntity.Add(entity.Id, pool);
         _pools.Add(pool);
-        if (autoPlay && config.PlayOnStart) pool.Playing = pool.Started = true;
+        if (config.PlayOnStart) pool.Playing = pool.Started = true;
         return pool;
     }
 
@@ -472,7 +472,7 @@ public sealed class Particles
                 var entity = chunk.Entities[i];
                 ref readonly var config = ref emitters[i];
                 var isNew = !TryFind(entity, out var pool);
-                if (isNew) pool = Create(entity, config, autoPlay: true);
+                if (isNew) pool = Create(entity, config);
                 pool.Stamp = _frame;
                 pool.Config = config;
                 pool.Matrix = matrices[i].Value;
@@ -497,9 +497,9 @@ public sealed class Particles
     /// <summary>
     /// Decides where <paramref name="pool"/> simulates this frame (<see cref="ParticleEmitter.Simulation"/>), moving it
     /// between the CPU and a GPU slot when that changes (its live particles are dropped), and sets its cap: the GPU
-    /// capacity on the GPU, else the per-emitter caps. Returns whether it is on the GPU.
+    /// capacity on the GPU, else the per-emitter caps.
     /// </summary>
-    private bool Route(ParticlePool pool)
+    private void Route(ParticlePool pool)
     {
         ref readonly var config = ref pool.Config;
         var mode = config.Simulation;
@@ -537,7 +537,6 @@ public sealed class Particles
             }
         }
         pool.Limit = onGpu ? sim!.Capacity : Math.Min(_maxPerEmitter, Quality?.MaxParticlesPerEmitter ?? int.MaxValue); // M21: the quality tier's cap
-        return onGpu;
     }
 
     private static void Step(ParticlePool pool, float dt)

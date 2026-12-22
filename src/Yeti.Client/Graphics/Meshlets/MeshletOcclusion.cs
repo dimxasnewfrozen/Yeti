@@ -64,9 +64,8 @@ internal sealed class MeshletOcclusion
     public GpuBuffer CountersBuffer => _counters;
 
     /// <summary>One camera view's history and pyramid.</summary>
-    internal sealed class View(int key)
+    internal sealed class View
     {
-        public readonly int Key = key;
         public GpuBuffer Visibility;
         public ulong Address;
         public int Capacity, Used, Wanted;
@@ -95,7 +94,7 @@ internal sealed class MeshletOcclusion
             || view.Viewport.X < 0 || view.Viewport.Y < 0 || view.Viewport.X + view.Viewport.Width > desc.Width || view.Viewport.Y + view.Viewport.Height > desc.Height)
             return null;
         if (_depth == null && !Compile(device)) return null;
-        if (!_views.TryGetValue(key, out var v)) _views.Add(key, v = new View(key));
+        if (!_views.TryGetValue(key, out var v)) _views.Add(key, v = new View());
         var frame = device.Frame;
         if (v.Frame == frame) return null; // the same key twice in a frame: the second draws without occlusion
         var (eye, forward) = EyeOf(view.View);

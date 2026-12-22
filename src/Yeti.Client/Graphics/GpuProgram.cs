@@ -22,11 +22,10 @@ internal sealed class GpuProgram
     private ulong _deferred;
     private bool _deferredHigh;
 
-    private GpuProgram(GpuShader handle, ShaderReflection reflection, string name)
+    private GpuProgram(GpuShader handle, ShaderReflection reflection)
     {
         Handle = handle;
         Reflection = reflection;
-        Name = name;
         _block = new byte[reflection.BlockSize];
     }
 
@@ -35,9 +34,6 @@ internal sealed class GpuProgram
 
     /// <summary>What the program reads.</summary>
     public ShaderReflection Reflection { get; }
-
-    /// <summary>A label for logs.</summary>
-    public string Name { get; }
 
     /// <summary>Whether this is a compiled program (not a fallback, not released).</summary>
     public bool Ok => !Handle.IsNull;
@@ -158,24 +154,6 @@ internal sealed class GpuProgram
         Push(w);
     }
 
-    /// <summary>Sets one <c>vec4</c>.</summary>
-    public void Set(int member, Vector4 value)
-    {
-        if (member < 0 || !Ok) return;
-        var w = Begin();
-        w.Set(member, value);
-        Push(w);
-    }
-
-    /// <summary>Sets one <c>mat4</c> (the matrix raylib's <c>SetShaderValueMatrix</c> would take).</summary>
-    public void Set(int member, in Matrix4x4 value)
-    {
-        if (member < 0 || !Ok) return;
-        var w = Begin();
-        w.Set(member, value);
-        Push(w);
-    }
-
     /// <summary>
     /// Sets a uniform from a <see cref="MaterialUniform"/>'s numeric value, by its declared kind (textures are not
     /// values: see <see cref="FindTexture"/>). A kind that doesn't match the GLSL declaration is ignored, as GL ignores a
@@ -249,7 +227,7 @@ internal sealed class GpuProgram
             ShaderPreprocessor.Prepare(fragment, ShaderStage.Fragment, defines, include, conventions), name));
         log = result.Log;
         if (!result.Ok) return null;
-        return new GpuProgram(result.Shader, result.Reflection!, name);
+        return new GpuProgram(result.Shader, result.Reflection!);
     }
 
     /// <summary>Compiles on the attached device (<see cref="GpuInterop.Device"/>); see <see cref="Compile(IGpuDevice, string, string, string, string, out string)"/>.</summary>
@@ -257,7 +235,7 @@ internal sealed class GpuProgram
         Compile(GpuInterop.Device, vertex, fragment, defines, name, out log);
 
     /// <summary>What an engine shader that failed to compile is replaced by: no device program, nothing to set or draw.</summary>
-    public static GpuProgram Fallback(string name) => new(default, ShaderReflection.Empty, name);
+    public static GpuProgram Fallback() => new(default, ShaderReflection.Empty);
 
     /// <summary>Destroys the device program (deferred to the end of the frame). Idempotent.</summary>
     public void Release()

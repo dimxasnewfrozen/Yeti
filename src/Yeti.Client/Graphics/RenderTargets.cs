@@ -188,8 +188,8 @@ public sealed class RenderTargets
             throw new ArgumentException($"A render-target asset is a '{RenderTargetSettings.Suffix}' file; got '{path}'.", nameof(path));
     }
 
-    /// <summary>Creates the framebuffer of a render-target asset (its loader, main thread). Returns the entry index.</summary>
-    internal int CreateForAsset(TextureAsset asset, RenderTargetSettings settings, string path)
+    /// <summary>Creates the framebuffer of a render-target asset (its loader, main thread).</summary>
+    internal void CreateForAsset(TextureAsset asset, RenderTargetSettings settings, string path)
     {
         if (!IsWindowOpen())
             throw new InvalidOperationException($"Render targets need the window: '{path}' can't load before the app starts.");
@@ -198,7 +198,6 @@ public sealed class RenderTargets
         _count++;
         asset.Gpu = native.Texture;
         asset.RenderTarget = _entries.Count - 1;
-        return asset.RenderTarget;
     }
 
     /// <summary>Frees a render-target asset's framebuffer (its loader's unload). Harmless if already freed.</summary>
@@ -554,21 +553,4 @@ internal readonly struct RenderSurface
     /// <summary>A scaled rectangle in whole pixels, at least one each way (<see cref="WholePixels(float)"/>).</summary>
     internal static Backend.RectI WholePixels(in Rect r) =>
         new(WholePixels(r.X), WholePixels(r.Y), Math.Max(1, WholePixels(r.Width)), Math.Max(1, WholePixels(r.Height)));
-
-    /// <summary>
-    /// Creates an off-screen framebuffer: half-float color when <paramref name="hdr"/> and supported (else 8-bit), optional
-    /// depth: a renderbuffer, or with <paramref name="depthTexture"/> a texture that shaders can sample (SSAO, decals).
-    /// </summary>
-    /// <remarks>
-    /// On the device (M19 S4): the depth buffer is always a depth texture (24-bit, what raylib's renderbuffer got), and
-    /// <paramref name="depthTexture"/> only says that shaders will sample it. Free it with
-    /// <see cref="GpuInterop.Destroy(in DeviceTarget)"/>.
-    /// </remarks>
-    public static DeviceTarget CreateBuffer(int width, int height, bool hdr, bool depth, bool depthTexture = false)
-    {
-        _ = depthTexture;
-        var sampler = new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp); // bilinear, clamped
-        return GpuInterop.CreateTarget(width, height, hdr ? TextureFormat.Rgba16F : TextureFormat.Rgba8,
-            depth ? TextureFormat.Depth24 : TextureFormat.None, sampler, name: hdr ? "post buffer (HDR)" : "post buffer");
-    }
 }

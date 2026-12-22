@@ -21,7 +21,7 @@ internal sealed class LitProgram
         ShadowDepthBias, ShadowNormalBias, ShadowStrength, ShadowDistance, ShadowKernel,
         ViewDir, ShadowCascades, CascadeVP, CascadeSplits, CascadeRect, CascadeBias, ShadowAtlasTexel, ShadowBlend, ShadowDebug,
         LocalShadowGrid, LocalShadowTexel, LocalShadowBias, SpotShadowCount, SpotShadowVP, SpotShadowParams,
-        PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset, AlphaCutoff, LodFade, OccluderFade,
+        PointShadowCount, PointShadowParams, PointShadowScale, BoneOffset, AlphaCutoff, LodFade, OccluderFade,
         LightModel, IblParams, ProbeCount, ProbeMin, ProbeMax, ProbeCenter, Pbr, Emission, PbrMaps, Translucency,
         Clustered;
 
@@ -87,7 +87,6 @@ internal sealed class LitProgram
         PointShadowCount = program.Find("pointShadowCount", UniformType.Int);
         PointShadowParams = program.Find("pointShadowParams", UniformType.Vec4);
         PointShadowScale = program.Find("pointShadowScale", UniformType.Float);
-        Instancing = program.Find("instancing", UniformType.Int);
         AlphaCutoff = program.Find("alphaCutoff", UniformType.Float);
         LodFade = program.Find("lodFade", UniformType.Int);
         OccluderFade = program.Find("occluderFade", UniformType.Float); // M18 phase B: camera occluder dither (lit.frag)
@@ -243,9 +242,6 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     /// </summary>
     internal const int FirstUniformTextureMap = TextureUnits.FirstMaterial, LastUniformTextureMap = TextureUnits.LastMaterial;
 
-    /// <summary>The engine's GLSL includes (embedded next to the shaders).</summary>
-    private static readonly string[] Includes = ["yeti_vertex.glsl", "yeti_lighting.glsl", "yeti_brdf.glsl", ClusteredLights.IncludeFile];
-
     private readonly Dictionary<GpuProgram, LitProgram> _programs = [];
     private LitProgram? _builtIn, _builtInSkinned;
     private int _skinnedState; // 0 not compiled yet, 1 compiled, -1 failed
@@ -292,9 +288,6 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
 
     public bool Loaded { get; private set; }
 
-    /// <summary>The built-in program (for code that needs a shader before any pass).</summary>
-    public GpuProgram? BuiltIn => _builtIn?.Program;
-
     /// <summary>The shadow passes' programs.</summary>
     public DepthShaders Depth { get; } = new(lighting, shaders, time);
 
@@ -322,7 +315,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         var program = GpuProgram.Compile(ReadResource("lit.vert"), ReadResource("lit.frag"), defines, "lit", out var glsl);
         if (program == null)
             log.LogWarning("The built-in 3D lighting shader failed to compile; 3D meshes draw unlit. {Log}", glsl);
-        _builtIn = new LitProgram(program ?? GpuProgram.Fallback("lit"));
+        _builtIn = new LitProgram(program ?? GpuProgram.Fallback());
         // M23 A6c: on the native device's full tier the built-in lit shader draws through its v2 twin (LitInterface2).
         if (LitInterface2.AttachTwin(_builtIn.Program, V2ProgramKind.Lit, false, "lit.vert", "lit.frag", defines, "lit (v2)", log))
         {
@@ -362,14 +355,6 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     internal static string Preprocess(string source, string defines) =>
         ShaderPreprocessor.ExpandIncludes(InjectDefines(source, defines),
             name => name == ShaderPreprocessor.PlatformInclude ? ShaderPreprocessor.PlatformSource(GpuConventions.OpenGl) : GpuProgram.EngineInclude(name));
-
-    /// <summary>
-    /// Replaces the engine's <c>#include "name"</c> lines (yeti_vertex.glsl, yeti_lighting.glsl) with
-    /// <paramref name="read"/>(name), the first of each only (repeats become empty lines); other includes are left as
-    /// written. Only real directive lines count (see <see cref="ShaderPreprocessor.ExpandIncludes"/>).
-    /// </summary>
-    internal static string ExpandIncludes(string source, Func<string, string> read) =>
-        ShaderPreprocessor.ExpandIncludes(source, name => Array.IndexOf(Includes, name) >= 0 ? read(name) : null);
 
     /// <summary>The program for a surface: its own shader if loaded, else <see cref="Lighting.Shader"/> if loaded, else the built-in.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
@@ -523,17 +508,16 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     /// <summary>
     /// Uploads a material's named uniforms to <paramref name="program"/> and puts its textures in
     /// <paramref name="material"/>'s maps at the units their samplers read (<see cref="TextureUnits"/>: the
-    /// program's table puts material samplers on units 1..4; raylib binds map i to unit i). Returns the maps it filled
-    /// (bit i for map i); 0 when none. The material is a value: nothing needs emptying after the draw.
+    /// program's table puts material samplers on units 1..4; raylib binds map i to unit i). The material is a value:
+    /// nothing needs emptying after the draw.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    public int ApplyUniforms(LitProgram program, in MaterialUniforms uniforms, ref DrawMaterial material)
+    public void ApplyUniforms(LitProgram program, in MaterialUniforms uniforms, ref DrawMaterial material)
     {
-        if (uniforms.IsEmpty) return 0;
+        if (uniforms.IsEmpty) return;
         var gpu = program.Program;
         var w = gpu.Begin();
         var values = false;
-        var bound = 0;
         for (var i = 0; i < MaterialUniforms.Capacity; i++)
         {
             var u = uniforms[i];
@@ -544,7 +528,6 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
                 if (unit < FirstUniformTextureMap || unit > LastUniformTextureMap) continue;
                 var texture = textures.Resolve(u.Texture.Id);
                 material.Maps[unit].Texture = texture.IsValid ? texture.Handle : White;
-                bound |= 1 << unit;
                 continue;
             }
             var member = gpu.Find(u.Name);
@@ -553,7 +536,6 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
             values = true;
         }
         if (values) gpu.Push(w);
-        return bound;
     }
 
     /// <summary>

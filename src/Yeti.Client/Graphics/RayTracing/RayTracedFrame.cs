@@ -71,9 +71,6 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
     /// <summary>The settings.</summary>
     public RayTracing Settings => settings;
 
-    /// <summary>The scene the effects trace.</summary>
-    public RayTracingScene Scene => scene;
-
     /// <summary>Whether ray-traced shadows run this frame.</summary>
     public bool Shadows { get; private set; }
 
@@ -86,19 +83,12 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
     /// <summary>Whether ray-traced global illumination runs this frame (M23b B3a: the probe volume updates and lit surfaces sample it).</summary>
     public bool GlobalIllumination { get; private set; }
 
-    /// <summary>The blue-noise texture (tests), made when an effect first runs.</summary>
-    internal GpuTexture Noise => _noise;
-
-    /// <summary>Kernel dispatches recorded this frame (tests).</summary>
-    internal int Dispatches { get; private set; }
-
     /// <summary>
     /// Decides the frame's effects (after the scene's <see cref="RayTracingScene.Update"/>): each wanted one runs where the
     /// device traces rays and the scene has a top level; where the device can't, it logs one line and the fallback runs.
     /// </summary>
     public void BeginFrame()
     {
-        Dispatches = 0;
         var device = GpuInterop.HasDevice ? GpuInterop.Device as IGpuDevice2 : null;
         var supported = DeviceSupports(GpuInterop.HasDevice ? GpuInterop.Device : null);
         settings.Supported = supported;
@@ -378,7 +368,6 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
         list.PushConstants(MemoryMarshal.AsBytes(_push.AsSpan()));
         cmd.BindComputePipeline(kernel.Pipeline);
         cmd.Dispatch(groupsX, groupsY);
-        Dispatches++;
         _ = device;
     }
 
@@ -442,9 +431,6 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
         _noise = default;
         _device = null;
     }
-
-    /// <summary>A camera's occlusion history state for tests: valid, the frame it last traced.</summary>
-    internal (bool Valid, long LastFrame)? OcclusionStateOf(int camera) => _states.TryGetValue(camera, out var s) ? (s.Valid, s.LastFrame) : null;
 
     /// <summary>An <c>ivec4</c>.</summary>
     private readonly record struct Int4(int X, int Y, int Z, int W);

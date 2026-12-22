@@ -273,7 +273,7 @@ public class UiBuildingBlocksTests
         Assert.Equal("a<b", rich.Strip(RichText.Escape("a<b")));
         Assert.Equal("<color=nope>x", rich.Strip("<color=nope>x")); // an unknown color is not a tag
 
-        var r = new RichReader(rich, "<b><i>A</i></b><color=#ff000080>B</color><size=200%>C</size><link=shop>D</link>E", new Color(255, 255, 255, 128), 10, 1, true);
+        var r = new RichReader(rich, "<b><i>A</i></b><color=#ff000080>B</color><size=200%>C</size><link=shop>D</link>E", new Color(255, 255, 255, 128), 10, 1);
         var tokens = new List<RichToken>();
         while (r.Next(out var tok)) tokens.Add(tok);
         Assert.Equal(5, tokens.Count);
@@ -288,7 +288,7 @@ public class UiBuildingBlocksTests
     [Fact]
     public void A_closing_tag_closes_its_kind_and_what_opened_after_it()
     {
-        var r = new RichReader(Rich(), "<b><color=red>x</b>y</color>z", Color.White, 10, 1, true);
+        var r = new RichReader(Rich(), "<b><color=red>x</b>y</color>z", Color.White, 10, 1);
         r.Next(out var x);
         r.Next(out var y);
         r.Next(out var z);
@@ -328,7 +328,7 @@ public class UiBuildingBlocksTests
         Assert.Equal(new Vector2(20, 40), Measure(rich, "<icon=gold>aa bb <size=20>cc</size>", 10, 22)); // icon+aa | bb | cc (20 tall)
         Assert.Equal(new Vector2(15, 20), Measure(rich, "abcdef", 10, 15));                // one long word: a hard break
 
-        var r = new RichReader(rich, "aaaa <b>bbbb</b>", Color.White, 10, 1, true);
+        var r = new RichReader(rich, "aaaa <b>bbbb</b>", Color.White, 10, 1);
         Assert.True(RichLayout.NextLine(Metrics, ref r, 30, default, out var first));
         Assert.True(RichLayout.NextLine(Metrics, ref r, 30, default, out var second));
         Assert.False(RichLayout.NextLine(Metrics, ref r, 30, default, out _));

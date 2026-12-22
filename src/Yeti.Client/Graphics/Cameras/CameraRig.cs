@@ -366,7 +366,7 @@ internal sealed class CameraRigSystem(CameraRigs rigs, CameraOccluders? occluder
                 if (!rig.Target.TryGet<RenderMatrix>(out var targetMatrix)) continue;
                 ref var state = ref entity.Get<CameraRigState>();
                 Step(rig, ref state, targetMatrix.Value.Translation, dt, rigs.Cast);
-                Apply(entity, ref chunk.Span2[i], state, rig);
+                Apply(entity, ref chunk.Span2[i], state);
                 if (rig.FadeOccluders && occluders != null)
                 {
                     var position = CameraRigMath.Orbit(state.Focus, CameraRigMath.Rotation(state.Yaw, state.Pitch, state.Roll), state.CollisionDistance);
@@ -418,7 +418,7 @@ internal sealed class CameraRigSystem(CameraRigs rigs, CameraOccluders? occluder
         s.CollisionDistance = CameraRigMath.PullIn(s.CollisionDistance, s.Distance, hit, rig.MinDistance, ref s.CollisionVelocity, rig.CollisionEaseOut, dt);
     }
 
-    private static void Apply(Entity entity, ref Transform3D transform, in CameraRigState s, in CameraRig rig)
+    private static void Apply(Entity entity, ref Transform3D transform, in CameraRigState s)
     {
         var rotation = CameraRigMath.Rotation(s.Yaw, s.Pitch, s.Roll);
         var position = CameraRigMath.Orbit(s.Focus, rotation, s.CollisionDistance);

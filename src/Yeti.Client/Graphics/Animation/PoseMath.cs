@@ -245,8 +245,6 @@ internal sealed class PosePool(int bones)
     private BonePose[][] _items = new BonePose[4][];
     private int _top;
 
-    public int Bones => bones;
-
     /// <summary>How many are rented right now (0 between evaluations).</summary>
     public int InUse => _top;
 

@@ -522,13 +522,17 @@ public class ShadowsInstancingTests
 
     // ---------------------------------------------------------------- shader includes
 
+    /// <summary>Expands the engine's vertex and lighting includes with <paramref name="read"/>; others resolve to null.</summary>
+    private static string Expand(string source, Func<string, string> read) =>
+        Yeti.Backend.ShaderPreprocessor.ExpandIncludes(source, name => name is "yeti_vertex.glsl" or "yeti_lighting.glsl" ? read(name) : null);
+
     [Fact]
     public void Engine_includes_expand_once_and_others_are_left_alone()
     {
         var source = "#version 330\n#include \"yeti_vertex.glsl\"\n#include \"yeti_vertex.glsl\"\n#include \"mine.glsl\"\nvoid main() {}\n";
-        var expanded = LitShader.ExpandIncludes(source, name => $"// <{name}>");
+        var expanded = Expand(source, name => $"// <{name}>");
         Assert.Equal("#version 330\n// <yeti_vertex.glsl>\n\n\n#include \"mine.glsl\"\nvoid main() {}\n", expanded);
-        Assert.Equal("void main() {}", LitShader.ExpandIncludes("void main() {}", _ => throw new InvalidOperationException()));
+        Assert.Equal("void main() {}", Expand("void main() {}", _ => throw new InvalidOperationException()));
     }
 
     [Fact]
@@ -546,7 +550,7 @@ public class ShadowsInstancingTests
             "x /* opens", "#include \"yeti_lighting.glsl\" */",
             "\t#include  \"yeti_lighting.glsl\"\r",
             "void main() {}");
-        var expanded = LitShader.ExpandIncludes(source, name => $"<{name}>");
+        var expanded = Expand(source, name => $"<{name}>");
         Assert.Equal(string.Join("\n",
             "#version 330",
             "// #include \"yeti_vertex.glsl\"",

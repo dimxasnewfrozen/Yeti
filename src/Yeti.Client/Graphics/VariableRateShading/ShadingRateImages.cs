@@ -72,9 +72,6 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
     /// <summary>Whether it runs this frame.</summary>
     public bool Active { get; private set; }
 
-    /// <summary>Rate images built this frame (tests).</summary>
-    internal int Builds { get; private set; }
-
     /// <summary>Whether <paramref name="device"/> can: the native full tier with VRS and compute.</summary>
     internal static bool DeviceSupports(IGpuDevice? device) => device is IGpuDevice2 d && Supports(d.Caps2);
 
@@ -107,7 +104,6 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
     /// <summary>Decides the frame (before any camera).</summary>
     public void BeginFrame()
     {
-        Builds = 0;
         var device = GpuInterop.HasDevice ? GpuInterop.Device : null;
         var supported = DeviceSupports(device);
         settings.Supported = supported;
@@ -225,7 +221,6 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
         {
             cmd.EndComputePass();
         }
-        Builds++;
         s.PreviousViewProjection = viewProjection;
         s.Pixels = pixels;
         (s.TargetWidth, s.TargetHeight) = (width, height);
@@ -336,11 +331,7 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
         _frame = frame;
         Active = settings.Active = true;
         settings.Supported = Supports(device.Caps2);
-        Builds = 0;
     }
-
-    /// <summary>A camera's rate image for tests (default when it has none).</summary>
-    internal GpuTexture RatesOf(int camera) => _states.TryGetValue(camera, out var s) ? s.Rates : default;
 
     /// <summary>An <c>ivec4</c>.</summary>
     private readonly record struct Int4(int X, int Y, int Z, int W);

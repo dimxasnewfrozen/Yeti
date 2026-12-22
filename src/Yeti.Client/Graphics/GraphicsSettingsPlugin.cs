@@ -80,7 +80,7 @@ public sealed class GraphicsSettingsPlugin : IPlugin
             log.LogWarning("The graphics settings ask for the backend '{Backend}', which this game doesn't register; using the default", requested);
             requested = null;
         }
-        var state = app.Resources.Insert(new GraphicsSettingsState(settings, 0, ClientBackends.Default, fallback)
+        var state = app.Resources.Insert(new GraphicsSettingsState(settings, ClientBackends.Default, fallback)
         {
             RequestedBackend = requested,
             Backends = backends,

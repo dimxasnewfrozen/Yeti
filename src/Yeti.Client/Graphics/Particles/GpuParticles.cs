@@ -128,9 +128,6 @@ internal sealed class GpuParticles
     /// <summary>Whether emitters can simulate here: compute on the device, a capacity, and kernels that compiled.</summary>
     public bool Available => !_failed && Capacity > 0 && HasCompute;
 
-    /// <summary>Whether the kernels failed to compile (logged once; GPU emitters then run on the CPU).</summary>
-    public bool Failed => _failed;
-
     /// <summary>The emitters holding slots.</summary>
     public int EmitterCount
     {

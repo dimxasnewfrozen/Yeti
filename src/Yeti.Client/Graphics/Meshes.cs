@@ -90,9 +90,6 @@ internal readonly record struct MeshKey(MeshShape Shape, float A, float B, int I
         _ => $"{Prefix}capsule?radius={F(A)}&height={F(B)}&rings={I}&slices={J}",
     };
 
-    /// <summary>The canonical form of a mesh path (see <see cref="Path"/>); throws like <see cref="Parse"/>.</summary>
-    public static string Canonicalize(string path) => Parse(path).Path;
-
     private static string F(float value) => value.ToString("R", CultureInfo.InvariantCulture);
 
     /// <summary>

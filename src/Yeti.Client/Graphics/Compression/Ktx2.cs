@@ -142,14 +142,6 @@ internal sealed class Ktx2Header
         return file.Slice((int)l.Offset, l.Length);
     }
 
-    /// <summary>Bytes of levels <paramref name="first"/>..last (the resident part of a texture whose top level is <paramref name="first"/>).</summary>
-    public long BytesFrom(int first)
-    {
-        long total = 0;
-        for (var i = first; i < Levels.Count; i++) total += Levels[i].Length;
-        return total;
-    }
-
     /// <summary>Reads level <paramref name="level"/> from a seekable stream of the file (a worker's range read for streaming).</summary>
     public byte[] ReadLevel(Stream file, int level)
     {

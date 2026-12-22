@@ -137,7 +137,6 @@ public class RenderFixesTests
         loaded = false; // unloaded: its atlas is freed at the next frame
         renderer.BeginFrame(6);
         Assert.Equal(0, settings.Count);
-        Assert.Null(renderer.Peek(Source(1)));
     }
 
     // ---------------------------------------------------------------- 5, 8, 10. occluders per camera

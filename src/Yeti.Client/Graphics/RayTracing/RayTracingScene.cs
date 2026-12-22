@@ -107,14 +107,8 @@ internal sealed class RayTracingScene(RayTracing settings)
     /// <summary>The instances in the top level this frame.</summary>
     public int InstanceCount => _count;
 
-    /// <summary>This frame's instances (tests).</summary>
-    internal ReadOnlySpan<AccelerationStructureInstance> Instances => _instances.AsSpan(0, _count);
-
     /// <summary>This frame's records (tests).</summary>
     internal ReadOnlySpan<RayTracingRecord> RecordData => _records.AsSpan(0, _count);
-
-    /// <summary>Geometries waiting for their build.</summary>
-    internal int QueuedCount => _queue.Count;
 
     // ------------------------------------------------------------------ the frame
 

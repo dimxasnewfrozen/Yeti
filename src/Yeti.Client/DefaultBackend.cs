@@ -61,9 +61,6 @@ internal static class DefaultBackend
     /// <summary>The default backend's name on this machine: <c>"vulkan"</c>, <c>"sdl3"</c> or <c>"raylib"</c> (probes once per process).</summary>
     public static string Name => Probed.Value.Name;
 
-    /// <summary>This machine's choice (probes once per process).</summary>
-    public static BackendChoice Choice => Probed.Value;
-
     /// <summary>
     /// The decision, pure: native Vulkan when a GPU meets its baseline (never on macOS); else SDL3 when its device can
     /// run; else raylib. The probes run lazily, only as far as needed; one that throws counts as "not supported".

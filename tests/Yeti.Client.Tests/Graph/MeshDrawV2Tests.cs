@@ -230,13 +230,8 @@ public class MeshDrawV2Tests
         Assert.Equal(RecordArena.UniformAlignment, arena.Stride); // M23b B0a: every record at a uniform buffer offset
         var cmd = device.BeginFrame(64, 64)!;
         var refs = new List<RecordRef>();
-        for (var i = 0; i < 5; i++)
-        {
-            refs.Add(arena.Allocate(cmd, v2, device.Frame, out var data));
-            data[0] = (byte)(i + 1);
-        }
-        // Write: a record built in CPU memory, copied into the ring in one go (the hot path's).
-        refs.Add(arena.Write(cmd, v2, device.Frame, Enumerable.Repeat((byte)6, 64).ToArray()));
+        for (var i = 0; i < 6; i++)
+            refs.Add(arena.Write(cmd, v2, device.Frame, Enumerable.Repeat((byte)(i + 1), 64).ToArray()));
         Assert.Throws<ArgumentException>(() => arena.Write(cmd, v2, device.Frame, new byte[16]));
         Assert.Equal(2, arena.Slices);
         Assert.Equal(refs[0].Slice.Offset + arena.Stride, refs[1].Slice.Offset);
@@ -251,7 +246,7 @@ public class MeshDrawV2Tests
         }
         device.EndFrame(cmd);
         cmd = device.BeginFrame(64, 64)!;
-        arena.Allocate(cmd, v2, device.Frame, out _);
+        arena.Write(cmd, v2, device.Frame, new byte[64]);
         Assert.Equal(1, arena.Count);
         Assert.Equal(1, arena.Slices);
         device.EndFrame(cmd);

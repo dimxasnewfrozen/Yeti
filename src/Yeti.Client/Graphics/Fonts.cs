@@ -83,22 +83,11 @@ internal sealed class FontAsset
 /// </summary>
 internal sealed class FontLoader(Window window, IAssetImporters importers) : IAssetLoader<FontAsset>
 {
-    public const int DefaultSize = FontOptions.DefaultSize;
     private const int Padding = 4; // raylib's FONT_TTF_DEFAULT_CHARS_PADDING
 
     private static readonly string[] FontExtensions = [".ttf", ".otf"];
 
     public IReadOnlyList<string> Extensions => []; // the query hides the extension; checked below
-
-    /// <summary>Splits <c>file?size=N</c> (and any other options) into the file and the size.</summary>
-    public static (string File, int Size) Split(string path)
-    {
-        var key = FontKey.Parse(path);
-        return (key.File, key.Size);
-    }
-
-    /// <summary>The canonical asset path for a file at a size, with the default glyphs and filter.</summary>
-    public static string Join(string file, int size) => FontKey.Join(file, new FontOptions { Size = size });
 
     public FontAsset LoadOnWorker(AssetLoadContext context)
     {

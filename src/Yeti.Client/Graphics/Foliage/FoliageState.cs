@@ -56,7 +56,6 @@ internal sealed class FoliageTile
 /// <summary>One <see cref="FoliageLayer"/> entity's state across frames (M22 S7): its rules and prototypes for this frame, the CPU tile cache, the GPU buffers.</summary>
 internal sealed class FoliageLayerState
 {
-    public int Entity;
     public FoliageLayer Layer;
     public long Seen;
     public bool OnGpu;

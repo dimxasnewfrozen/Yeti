@@ -285,7 +285,7 @@ public class SkinningTests
         Assert.Contains($"layout(location = {InstancedDrawer.BoneOffsetLocation}) in float instanceBoneOffset", block);
         // The bone texture's unit is free: below both shadow atlases, above the material maps.
         Assert.True(GpuSkinning.BoneSlot < LitShader.ShadowSlot && GpuSkinning.BoneSlot < LitShader.LocalShadowSlot);
-        Assert.True(GpuSkinning.BoneSlot >= Models.MaterialMapCount);
+        Assert.True(GpuSkinning.BoneSlot >= Yeti.Backend.MaterialMaps.Count);
     }
 
     [Fact]

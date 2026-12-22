@@ -41,9 +41,6 @@ internal sealed class ContactShadowDepth
     /// <summary>The A/B switch's value (<see cref="EnableVariable"/>): null when unset.</summary>
     public bool? Switch { get; init; } = Environment.GetEnvironmentVariable(EnableVariable) switch { "1" => true, "0" => false, _ => null };
 
-    /// <summary>Depth copies made (tests, stats).</summary>
-    internal int Copies { get; private set; }
-
     /// <summary>The settings in effect: <paramref name="settings"/>, the A/B switch and the quality tier applied.</summary>
     public ContactShadows Effective(in ContactShadows settings, RenderQuality? quality)
     {
@@ -103,7 +100,6 @@ internal sealed class ContactShadowDepth
         var unit = _reflection.FindTexture("sceneDepth");
         _twin.Dispatch(cmd, list, _block, [new TextureBinding(unit, depth)], writes, writes, (vp.Width + 7) / 8, (vp.Height + 7) / 8, 1, device.Frame);
         cmd.EndComputePass();
-        Copies++;
     }
 
     /// <summary>Camera <paramref name="camera"/>'s state, used this frame, with its depth texture at the viewport's size.</summary>

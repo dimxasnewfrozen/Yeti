@@ -210,9 +210,6 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
     /// <summary>The define of the depth program's vertex stage.</summary>
     public const string ShadowDefine = "#define SHADOW_PASS 1\n";
 
-    /// <summary>The lit, depth and bake programs (tests), or null before <see cref="Ready"/>.</summary>
-    internal (GpuProgram? Lit, GpuProgram? Depth, GpuProgram? Bake) Programs => (_lit, _depth, _bake);
-
     public int Count
     {
         get
@@ -354,9 +351,6 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
     }
 
     private bool CanBake() => _bakesThisFrame < settings.MaxBakesPerFrame;
-
-    /// <summary>The baked impostor of <paramref name="source"/>, if baked; never bakes (safe inside a pass).</summary>
-    public ImpostorAtlas? Peek(in ImpostorSource source) => _atlases.TryGetValue(source, out var entry) ? entry.Atlas : null;
 
     /// <summary>The revisions of a source's assets folded into one value: it changes when any of them reloads.</summary>
     private long Revision(in ImpostorSource source)

@@ -138,7 +138,7 @@ internal sealed class UiRenderSystem(
         if (e.TryGet<UiToggle>(out var toggle))
             textRect = DrawToggle(toggle.Value, r, n.Scale, n.Disabled);
         if (e.TryGet<UiSlider>(out var slider))
-            DrawSlider(in slider, r, n.Scale, n.Disabled);
+            DrawSlider(in slider, r, n.Disabled);
         if (grids != null && e.TryGet<UiSlotGrid>(out var grid)) DrawGrid(e, in grid, in n);
         if (e.TryGet<UiTextField>(out var field))
         {
@@ -225,7 +225,7 @@ internal sealed class UiRenderSystem(
         return new Rect(r.X + side + gap, r.Y, MathF.Max(0, r.Width - side - gap), r.Height);
     }
 
-    private void DrawSlider(in UiSlider s, Rect r, float scale, bool disabled)
+    private void DrawSlider(in UiSlider s, Rect r, bool disabled)
     {
         var range = s.Max - s.Min;
         var t = range != 0 ? Math.Clamp((s.Value - s.Min) / range, 0f, 1f) : 0f;

@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.Logging;
 using Yeti.Backend;
 
 namespace Yeti.Graphics;
@@ -47,9 +46,6 @@ internal static partial class UserShaders2
 {
     /// <summary>Where the migration guide lives (the warning names it).</summary>
     public const string GuidePath = "docs/guides/shader-migration.md";
-
-    /// <summary>The version line of interface v2's form.</summary>
-    public const string Version2 = "#version 460";
 
     /// <summary>
     /// The one-time warning a GLSL 330 user shader logs (on every backend; D-077 Q5: deprecated in M23b, removed no
@@ -519,7 +515,4 @@ internal static partial class UserShaders2
         error = NoNativeForm(name, log);
         return null;
     }
-
-    /// <summary>For an <see cref="ILogger"/>.</summary>
-    public static Action<string>? Warn(ILogger? log) => log == null ? null : message => log.LogWarning("{Message}", message);
 }

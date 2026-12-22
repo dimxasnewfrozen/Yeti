@@ -91,9 +91,6 @@ internal sealed partial class MeshDraw
     /// <summary>Whether the open camera's list draws v2 programs (the native full tier): programs with a v2 twin take the v2 path there.</summary>
     public bool DrawsV2 => _v2 != null;
 
-    /// <summary>The draw record arena (tests).</summary>
-    internal RecordArena DrawArena => _drawArena;
-
     /// <summary>A camera or atlas begins on <paramref name="cmd"/>: whether its draws can use v2 twins, and where its window rows count from.</summary>
     private void BeginV2(ICommandList cmd, bool onWindow, int targetHeight, int ditherPhase = 0)
     {
@@ -324,7 +321,7 @@ internal sealed partial class MeshDraw
     private readonly byte[] _customPush = new byte[LitInterface2.TerrainPushBytes];
     private readonly List<(V2DrawInterface Interface, RecordArena Arena)> _arenas = [];
 
-    /// <summary>The record arena of <paramref name="family"/>'s draw records (the mesh family's is <see cref="DrawArena"/>).</summary>
+    /// <summary>The record arena of <paramref name="family"/>'s draw records (the mesh family's is the draw record arena).</summary>
     internal RecordArena ArenaFor(V2DrawInterface family)
     {
         if (ReferenceEquals(family, LitInterface2.Mesh)) return _drawArena;

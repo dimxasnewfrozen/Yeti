@@ -364,7 +364,7 @@ internal static class GpuInterop
     /// texcoords2 and 16-bit indices) into device buffers, one stream per attribute, and sets <see cref="MeshData.Gpu"/>.
     /// Free it with <see cref="Destroy(MeshData)"/>.
     /// </summary>
-    public static MeshGpu UploadMesh(MeshData mesh, bool dynamic)
+    public static void UploadMesh(MeshData mesh, bool dynamic)
     {
         if (mesh.Gpu != null) throw new InvalidOperationException("The mesh is already uploaded.");
         var device = Device;
@@ -385,7 +385,6 @@ internal static class GpuInterop
         }
         if (!dynamic) gpu.Meshlets = UploadMeshlets(device, mesh);
         mesh.Gpu = gpu;
-        return gpu;
     }
 
     /// <summary>
@@ -457,7 +456,7 @@ internal static class GpuInterop
     /// <see cref="MeshData.Gpu"/>. The CPU arrays of <paramref name="mesh"/> (for picking and bounds) are unindexed
     /// triangles.
     /// </summary>
-    public static MeshGpu UploadMesh32(MeshData mesh, ReadOnlySpan<System.Numerics.Vector3> positions, ReadOnlySpan<System.Numerics.Vector3> normals,
+    public static void UploadMesh32(MeshData mesh, ReadOnlySpan<System.Numerics.Vector3> positions, ReadOnlySpan<System.Numerics.Vector3> normals,
         ReadOnlySpan<System.Numerics.Vector2> uvs, ReadOnlySpan<int> indices)
     {
         if (mesh.Gpu != null) throw new InvalidOperationException("The mesh is already uploaded.");
@@ -472,7 +471,6 @@ internal static class GpuInterop
         gpu.Indices = device.CreateBuffer(new BufferDesc(indices.Length * sizeof(int), BufferUsage.Index, Name: "mesh indices (32-bit)"),
             MemoryMarshal.AsBytes(indices));
         mesh.Gpu = gpu;
-        return gpu;
     }
 
     /// <summary>Destroys a mesh's device buffers (deferred to the end of the frame) and forgets them; the CPU arrays stay.</summary>
@@ -490,9 +488,9 @@ internal static class GpuInterop
     /// Writes new vertex data into one of a mesh's streams (raylib's <c>UpdateMeshBuffer</c>), on the frame's command
     /// list or at load time.
     /// </summary>
-    public static void UpdateStream(MeshData mesh, int slot, ReadOnlySpan<byte> data, int offset = 0)
+    public static void UpdateStream(MeshData mesh, int slot, ReadOnlySpan<byte> data)
     {
-        if (mesh.Gpu is { } gpu && !gpu.Streams[slot].IsNull) Upload(gpu.Streams[slot], offset, data);
+        if (mesh.Gpu is { } gpu && !gpu.Streams[slot].IsNull) Upload(gpu.Streams[slot], 0, data);
     }
 }
 

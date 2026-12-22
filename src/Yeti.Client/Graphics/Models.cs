@@ -635,7 +635,4 @@ public sealed partial class Models
         _assets.UnloadAll<ModelAsset>();
         _ids.Clear();
     }
-
-    /// <summary>raylib's <c>MAX_MATERIAL_MAPS</c>.</summary>
-    internal const int MaterialMapCount = MaterialMaps.Count;
 }

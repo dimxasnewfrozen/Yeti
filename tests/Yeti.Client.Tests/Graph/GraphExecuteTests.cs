@@ -180,7 +180,7 @@ public class GpuConventions2Tests
     {
         var full = GpuConventions2.Full;
         Assert.True(full.TopRowFirst && full.ReverseZ);
-        Assert.Equal((0f, 1f), (full.FarDepth, full.NearDepth));
+        Assert.Equal(0f, full.FarDepth);
         Assert.Equal(CompareOp.GreaterEqual, full.DepthCompare(CompareOp.LessEqual));
         Assert.Equal(CompareOp.Greater, full.DepthCompare(CompareOp.Less));
         Assert.Equal(CompareOp.Always, full.DepthCompare(CompareOp.Always));
@@ -189,7 +189,7 @@ public class GpuConventions2Tests
         var sdl3 = GpuConventions2.Portable(GpuConventions.Sdl3);
         Assert.Equal(gl, sdl3);
         Assert.False(gl.TopRowFirst || gl.ReverseZ);
-        Assert.Equal((1f, 0f), (gl.FarDepth, gl.NearDepth));
+        Assert.Equal(1f, gl.FarDepth);
         Assert.Equal(CompareOp.LessEqual, gl.DepthCompare(CompareOp.LessEqual));
     }
 

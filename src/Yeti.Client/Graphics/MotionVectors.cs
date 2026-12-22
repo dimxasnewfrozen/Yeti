@@ -77,12 +77,6 @@ public sealed class MotionVectors
     /// </summary>
     internal bool Supported { get; set; }
 
-    /// <summary>The frame counter of <see cref="BeginFrame"/>.</summary>
-    internal long Frame => _frame;
-
-    /// <summary>Entities remembered (tests).</summary>
-    internal int Count => _entries.Count;
-
     /// <summary>The motion data texture (default before the first upload); lit draws read it on unit <see cref="TextureUnits.MotionData"/>.</summary>
     internal GpuTexture Texture => _texture;
 

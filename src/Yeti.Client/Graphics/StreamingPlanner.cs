@@ -167,9 +167,6 @@ internal sealed class StreamingPlanner
     /// <summary>The texture's floor (the least detailed top it may have).</summary>
     public int Floor(int index) => _entries[index].Floor;
 
-    /// <summary>The top of the texture's change in flight, or -1.</summary>
-    public int Pending(int index) => _entries[index].Pending;
-
     /// <summary>Whether a renderer drew the texture in the frame the last plan used.</summary>
     public bool Seen(int index) => _entries[index].Seen;
 

@@ -22,7 +22,7 @@ public class ShadingRateGraphTests
         Assert.Equal(ShadingRate.Rate4x4, ShadingRates.FromLog2(2, 2));
         Assert.Equal(ShadingRate.Rate2x1, ShadingRates.FromLog2(1, 0));
         Assert.Equal(ShadingRate.Rate4x4, ShadingRates.FromLog2(5, 9)); // clamped
-        Assert.Equal("2x4", ShadingRate.Rate2x4.Text());
+        Assert.Equal((2, 4), ShadingRate.Rate2x4.Size());
         Assert.True(ShadingRateSet.All.Contains(ShadingRate.Rate4x4));
         Assert.False((ShadingRateSet.Rate1x1 | ShadingRateSet.Rate2x2).Contains(ShadingRate.Rate4x4));
     }

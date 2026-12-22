@@ -29,7 +29,6 @@ internal sealed class Std430Layout
     public Std430Layout(string name, IReadOnlyList<RecordMember> members, bool std140 = false)
     {
         Name = name;
-        Std140 = std140;
         Members = members;
         Offsets = new int[members.Count];
         Strides = new int[members.Count];
@@ -69,9 +68,6 @@ internal sealed class Std430Layout
 
     /// <summary>The struct's GLSL name.</summary>
     public string Name { get; }
-
-    /// <summary>Whether it is laid out with std140's rules (a uniform block).</summary>
-    public bool Std140 { get; }
 
     /// <summary>The members, in order.</summary>
     public IReadOnlyList<RecordMember> Members { get; }
@@ -378,7 +374,6 @@ internal sealed class V2DrawInterface
         for (var i = 0; platform == null && mesh != null && i < mesh.Members.Count; i++)
             if (i >= layout.Members.Count || layout.Members[i] != mesh.Members[i] || layout.Offsets[i] != mesh.Offsets[i])
                 throw new ArgumentException($"The {name} draw record must start with the mesh record's members.", nameof(layout));
-        Name = name;
         Layout = layout;
         FromBlock = [.. fromBlock.Select(layout.IndexOf)];
         _extra = extraGlsl;
@@ -395,9 +390,6 @@ internal sealed class V2DrawInterface
 
     /// <summary>Whether its records start with the mesh record (<see cref="MeshDraw"/> writes them); false for a batch family.</summary>
     public bool MeshPrefix => _platform == null;
-
-    /// <summary>A label (logs, tests).</summary>
-    public string Name { get; }
 
     /// <summary>The record's layout.</summary>
     public Std430Layout Layout { get; }
@@ -498,9 +490,6 @@ internal static class LitInterface2
     internal static readonly string[] SurfaceFromBlock =
         ["yetiPbr", "yetiEmission", "emissive", "unlit", "alphaCutoff", "occluderFade", "receiveShadows", "yetiPbrMaps", "lodFade", "yetiBoneOffset",
             "yetiTranslucency"];
-
-    /// <summary>The draw record's members copied from the v1 block: the surface's values (the rest the draw computes).</summary>
-    public static readonly int[] DrawFromBlock = [.. SurfaceFromBlock.Select(DrawLayout.IndexOf)];
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Std430Layout> ViewLayouts = new(StringComparer.Ordinal); // shader toolchain tests fill it in parallel
 
@@ -1024,10 +1013,10 @@ internal static class LitInterface2
     /// with mesh shaders, while meshlets are on (<see cref="GpuInterop.Meshlets"/>); a failed compile is logged and the twin
     /// keeps the classic path.
     /// </summary>
-    public static bool AttachMeshletTwin(GpuProgram program, string fragmentFile, string lightDefines, string name, Microsoft.Extensions.Logging.ILogger? log)
+    public static void AttachMeshletTwin(GpuProgram program, string fragmentFile, string lightDefines, string name, Microsoft.Extensions.Logging.ILogger? log)
     {
-        if (program.V2 is not { Skinned: false } twin || !ReferenceEquals(twin.DrawInterface, Mesh) || twin.Kind == V2ProgramKind.Plain) return false;
-        if (GpuInterop.Meshlets is not { Builds: true } || !GpuInterop.HasDevice || !GpuInterop.MeshShadersUsable(GpuInterop.Device)) return false;
+        if (program.V2 is not { Skinned: false } twin || !ReferenceEquals(twin.DrawInterface, Mesh) || twin.Kind == V2ProgramKind.Plain) return;
+        if (GpuInterop.Meshlets is not { Builds: true } || !GpuInterop.HasDevice || !GpuInterop.MeshShadersUsable(GpuInterop.Device)) return;
         var device = (IGpuDevice2)GpuInterop.Device;
         var defines = Defines(lightDefines, false) + (twin.Kind == V2ProgramKind.Depth ? MeshletDepthDefine : "");
         var result = device.CreateShader2(new ShaderDesc2("", LitShader.ReadResourceRaw(fragmentFile), name, defines, Include,
@@ -1036,10 +1025,9 @@ internal static class LitInterface2
         {
             if (log != null)
                 Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(log, "The meshlet variant of the {Name} shader failed to compile; it draws on the classic path. {Log}", name, result.Log);
-            return false;
+            return;
         }
         twin.Meshlet = result.Shader;
-        return true;
     }
 
     /// <summary>The meshlet fallback's cull kernel (M23b B0).</summary>

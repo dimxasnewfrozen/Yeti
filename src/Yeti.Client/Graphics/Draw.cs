@@ -231,8 +231,8 @@ public sealed class Draw : DrawList
         var started = false;
         for (var i = 0; i < _count3D; i++)
         {
+            if (!Visible3D(i, layerMask)) continue;
             ref readonly var c = ref _commands3D[i];
-            if ((c.LayerBit & layerMask) == 0) continue;
             if (!started)
             {
                 batch.Begin(Batch3DTarget.ForCamera(camera), Backend.DepthState.Default);

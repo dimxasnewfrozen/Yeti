@@ -719,10 +719,9 @@ public sealed class ClientBackends
 /// </summary>
 public sealed class GraphicsSettingsState
 {
-    internal GraphicsSettingsState(Settings<GraphicsSettings> settings, int launchedMsaa, string launchedBackend, string? fallbackFrom)
+    internal GraphicsSettingsState(Settings<GraphicsSettings> settings, string launchedBackend, string? fallbackFrom)
     {
         Settings = settings;
-        LaunchedMsaaSamples = launchedMsaa;
         LaunchedBackend = launchedBackend;
         BackendFallback = fallbackFrom;
     }

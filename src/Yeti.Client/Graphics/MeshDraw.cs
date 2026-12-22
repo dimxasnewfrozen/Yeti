@@ -131,9 +131,6 @@ internal readonly struct ViewState
     /// <summary>The projection (raylib order, flipped off-screen where the backend flips): <c>matProjection</c>.</summary>
     public readonly Matrix4x4 Projection;
 
-    /// <summary>Whether the target is drawn like an off-screen one (a render target, a post-processing buffer, or the native backend's window).</summary>
-    public readonly bool Offscreen;
-
     /// <summary>Whether the projection is Y-flipped (off-screen on a backend that flips), so the winding is reversed.</summary>
     public readonly bool FlipY;
 
@@ -143,11 +140,10 @@ internal readonly struct ViewState
     /// <summary>The scissor (the viewport) for a camera that doesn't cover its whole target; null otherwise.</summary>
     public readonly RectI? Scissor;
 
-    private ViewState(in Matrix4x4 view, in Matrix4x4 projection, bool offscreen, bool flipY, RectI viewport, RectI? scissor)
+    private ViewState(in Matrix4x4 view, in Matrix4x4 projection, bool flipY, RectI viewport, RectI? scissor)
     {
         View = view;
         Projection = projection;
-        Offscreen = offscreen;
         FlipY = flipY;
         Viewport = viewport;
         Scissor = scissor;
@@ -163,7 +159,7 @@ internal readonly struct ViewState
     public static ViewState Create(in Matrix4x4 view, in Matrix4x4 projection, bool offscreen, in GpuConventions conventions, RectI viewport, RectI? scissor)
     {
         var flip = offscreen && conventions.OffscreenFlipY;
-        return new ViewState(RaylibMath.Load(view), RaylibMath.Load(flip ? Flipped(projection) : projection), offscreen, flip, viewport, scissor);
+        return new ViewState(RaylibMath.Load(view), RaylibMath.Load(flip ? Flipped(projection) : projection), flip, viewport, scissor);
     }
 
     /// <summary>
@@ -173,7 +169,7 @@ internal readonly struct ViewState
     /// renders. So it culls back faces, and the depth range (and with it the bias values) stays GL's.
     /// </summary>
     public static ViewState Shadow(in Matrix4x4 view, in Matrix4x4 projection, RectI tile) =>
-        new(RaylibMath.Load(view), RaylibMath.Load(projection), offscreen: true, flipY: false, tile, null);
+        new(RaylibMath.Load(view), RaylibMath.Load(projection), flipY: false, tile, null);
 
     /// <summary>A projection with Y flipped (row 0 at the top), as <see cref="RenderSurface.Projection"/> flips it.</summary>
     public static Matrix4x4 Flipped(in Matrix4x4 projection)

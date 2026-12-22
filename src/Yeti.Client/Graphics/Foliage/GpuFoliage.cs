@@ -704,9 +704,6 @@ internal sealed class GpuFoliage
         return true;
     }
 
-    /// <summary>Whether the kernels failed to compile (logged once).</summary>
-    public bool Failed => _failed;
-
     /// <summary>A kernel's source as the device compiles it.</summary>
     internal static string PrepareKernel(string file, in GpuConventions conventions) =>
         ShaderPreprocessor.PrepareCompute(LitShader.ReadResource(file), "", static _ => null, conventions);

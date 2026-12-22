@@ -225,7 +225,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         var program = GpuProgram.Compile(vert, LitShader.ReadResource(fragment), "", fragment, out _);
         ok = program != null;
         if (program != null) BatchInterface2.AttachTwin(program, BatchInterface2.PostVertex, fragment, fragment + " (v2)", log);
-        return program ?? GpuProgram.Fallback(fragment);
+        return program ?? GpuProgram.Fallback();
     }
 
     /// <summary>The histogram meter's kernels and bins, on devices with compute and storage buffers (D-076 D1).</summary>

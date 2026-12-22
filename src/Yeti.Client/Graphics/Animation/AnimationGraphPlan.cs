@@ -6,7 +6,6 @@ namespace Yeti.Graphics;
 internal readonly record struct GraphMotion(int Clip, int Tree, bool Mirror)
 {
     public static readonly GraphMotion None = new(-1, -1, false);
-    public bool IsNone => Clip < 0 && Tree < 0;
 }
 
 internal readonly record struct PlanCondition(string? Parameter, AnimationConditionOp Op, float Value);

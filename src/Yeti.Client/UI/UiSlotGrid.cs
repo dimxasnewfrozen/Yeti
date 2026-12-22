@@ -451,7 +451,7 @@ public sealed class UiSlotGrids
     }
 
     /// <summary>Mouse handling, once a frame from the interaction system (after hover and focus are known).</summary>
-    internal void Pointer(UiFrame frame, Entity hovered, Vector2 mouse, bool pressed, bool down, bool released, bool rightPressed, UiFocus focus)
+    internal void Pointer(UiFrame frame, Entity hovered, Vector2 mouse, bool pressed, bool down, bool released, bool rightPressed)
     {
         HoveredGrid = default;
         HoveredSlot = -1;

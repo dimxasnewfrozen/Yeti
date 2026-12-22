@@ -60,13 +60,9 @@ internal sealed class FullscreenPassV2
     /// <summary>A helper for the programs of <paramref name="family"/>.</summary>
     public FullscreenPassV2(V2DrawInterface family)
     {
-        Family = family;
         _arena = new RecordArena(family.Layout.Size, recordsPerSlice: 16);
         _record = new byte[family.Layout.Size];
     }
-
-    /// <summary>The record family its programs read.</summary>
-    public V2DrawInterface Family { get; }
 
     /// <summary>Draws made (tests, stats).</summary>
     public int Draws { get; private set; }

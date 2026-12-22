@@ -92,9 +92,6 @@ internal sealed class ClusteredLights
     /// <summary>The cluster builds (compute passes) recorded since the last <see cref="Upload"/>.</summary>
     public int Builds { get; private set; }
 
-    /// <summary>The view of the last <see cref="Build"/>.</summary>
-    public ClusterView View { get; private set; }
-
     /// <summary>The dispatches the kernel's v2 twin made (M23b B5b; tests and stats).</summary>
     internal int V2Dispatches => _v2?.Dispatches ?? 0;
 
@@ -207,7 +204,6 @@ internal sealed class ClusteredLights
     {
         if (_device == null || _pipeline.IsNull || LightCount == 0 || _cells.IsNull) return false;
         var s = Settings;
-        View = view;
         // M23b B5b: on the full tier the kernel dispatches through its v2 twin (one record, the three buffers by heap index;
         // the graph orders it after the lights' upload and before this camera's readers).
         var v2 = cmd is ICommandListV2 { DrawsV2: true } list && _v2 != null ? list : null;

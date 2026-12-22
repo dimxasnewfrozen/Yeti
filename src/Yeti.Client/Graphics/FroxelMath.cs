@@ -37,9 +37,6 @@ internal readonly struct FroxelView
         SliceScale = Z / MathF.Log(Far / Near);
         FirstBoundary = Near * MathF.Exp(1f / SliceScale);
     }
-
-    /// <summary>Froxels in the grid.</summary>
-    public int Count => X * Y * Z;
 }
 
 /// <summary>

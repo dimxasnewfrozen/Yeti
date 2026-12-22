@@ -24,7 +24,6 @@ internal sealed class KernelTwin
     {
         Shader = shader;
         Pipeline = pipeline;
-        Family = family;
         Copy = new BlockTranscoder(family.Layout, v1, family.FromBlock);
         SamplerUnits = [.. family.Samplers!.Select(v1.FindTexture)];
         _arena = new RecordArena(family.Layout.Size, BatchInterface2.RecordsPerSlice);
@@ -39,9 +38,6 @@ internal sealed class KernelTwin
 
     /// <summary>Its compute pipeline.</summary>
     public GpuComputePipeline Pipeline { get; }
-
-    /// <summary>Its record family (<see cref="BatchInterface2.KernelFamily"/>).</summary>
-    public V2DrawInterface Family { get; }
 
     /// <summary>The copy of the v1 kernel's uniform values into a record.</summary>
     public BlockTranscoder Copy { get; }

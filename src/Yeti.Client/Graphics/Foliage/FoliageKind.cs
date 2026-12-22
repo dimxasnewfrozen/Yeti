@@ -1,5 +1,4 @@
 using System.Numerics;
-using Yeti.Assets;
 using Yeti.Backend;
 using Yeti.Terrains;
 using Yeti.Transforms;
@@ -136,7 +135,6 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
 
     private readonly FoliageSettings _settings;
     private App _app = null!;
-    private AssetServer _assets = null!;
     private Meshes _meshes = null!;
     private Models _models = null!;
     private Textures _textures = null!;
@@ -184,15 +182,6 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
     /// <summary>Where problems are reported (a forced GPU layer on GL, shaders that don't compile).</summary>
     public Action<string>? Warning { get; set; }
 
-    /// <summary>The layers this frame (tests).</summary>
-    internal IReadOnlyList<FoliageLayerState> Layers => _active;
-
-    /// <summary>The interactors this frame (tests).</summary>
-    internal FoliageInteraction Interaction => _interaction;
-
-    /// <summary>The programs (tests).</summary>
-    internal FoliagePrograms Programs => _programs;
-
     /// <summary>Whether a GPU layer wants the camera's depth as a texture (Hi-Z).</summary>
     public bool WantsDepth
     {
@@ -208,7 +197,6 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
     public override void Attach(App app, LitShader shader)
     {
         _app = app;
-        _assets = app.Resources.Get<AssetServer>();
         _meshes = app.Resources.Get<Meshes>();
         _models = app.Resources.Get<Models>();
         _textures = app.Resources.Get<Textures>();
@@ -246,7 +234,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
                 var entity = entities[i];
                 if (!_states.TryGetValue(entity.Id, out var state))
                 {
-                    state = new FoliageLayerState { Entity = entity.Id };
+                    state = new FoliageLayerState();
                     _states[entity.Id] = state;
                 }
                 state.Seen = frame;

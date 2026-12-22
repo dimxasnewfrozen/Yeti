@@ -30,8 +30,6 @@ internal sealed class UiLinkHits : RichText.ILinkSink
     /// <summary>The hit under the pointer this frame, or -1 (set by the pointer system).</summary>
     public int Hovered { get; set; } = -1;
 
-    public ReadOnlySpan<Hit> Hits => _hits.AsSpan(0, Count);
-
     public void Clear()
     {
         Array.Clear(_hits, 0, Count);

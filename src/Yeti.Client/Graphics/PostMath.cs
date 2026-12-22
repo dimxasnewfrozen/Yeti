@@ -164,9 +164,6 @@ internal static class ToneMapMath
             return 15.5f * x4 * x2 - 40.14f * x4 * x + 31.96f * x4 - 6.868f * x2 * x + 0.4298f * x2 + 0.1191f * x - 0.00232f;
         }
     }
-
-    /// <summary>The engine's display encoding of linear light (yetiToDisplay): a 2.2 power.</summary>
-    public static Vector3 ToDisplay(Vector3 c) => new(MathF.Pow(MathF.Max(c.X, 0f), 1f / 2.2f), MathF.Pow(MathF.Max(c.Y, 0f), 1f / 2.2f), MathF.Pow(MathF.Max(c.Z, 0f), 1f / 2.2f));
 }
 
 /// <summary>The circle-of-confusion and GTAO arithmetic of the post stack (M22 S3), mirrored by the shaders.</summary>

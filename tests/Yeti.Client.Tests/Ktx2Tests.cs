@@ -62,7 +62,6 @@ public class Ktx2Tests
         Assert.Equal([128, 32, 16, 16, 16], header.Levels.Select(l => l.Length));
         Assert.True(header.Levels[4].Offset < header.Levels[0].Offset); // smallest first
         Assert.Equal((byte)2, header.LevelData(file, 2)[0]);
-        Assert.Equal(16 * 3, header.BytesFrom(2));
         using var stream = new MemoryStream(file);
         Assert.Equal(header.LevelData(file, 1).ToArray(), header.ReadLevel(stream, 1));
     }

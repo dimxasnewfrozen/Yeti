@@ -47,9 +47,9 @@ public class AssetLoaderLogicTests
     [InlineData("yeti:mesh/capsule?height=+3&rings=08", "yeti:mesh/capsule?radius=0.5&height=3&rings=8&slices=16")]
     public void Mesh_paths_canonicalize(string path, string canonical)
     {
-        Assert.Equal(canonical, MeshKey.Canonicalize(path));
+        Assert.Equal(canonical, MeshKey.Parse(path).Path);
         Assert.Equal(MeshKey.Parse(canonical), MeshKey.Parse(path));
-        Assert.Equal(canonical, MeshKey.Canonicalize(canonical));
+        Assert.Equal(canonical, MeshKey.Parse(canonical).Path);
     }
 
     [Theory]
@@ -72,8 +72,9 @@ public class AssetLoaderLogicTests
     [InlineData("C:/a b/ui.otf", 7, "C:/a b/ui.otf?size=7")]
     public void Font_paths_split_and_join(string file, int size, string path)
     {
-        Assert.Equal(path, FontLoader.Join(file, size));
-        Assert.Equal((file, size), FontLoader.Split(path));
+        Assert.Equal(path, FontKey.Join(file, new FontOptions { Size = size }));
+        var key = FontKey.Parse(path);
+        Assert.Equal((file, size), (key.File, key.Size));
     }
 
     [Theory]
@@ -82,7 +83,7 @@ public class AssetLoaderLogicTests
     [InlineData("ui.ttf?size=big")]
     [InlineData("ui.ttf?size=")]
     public void Bad_font_sizes_are_rejected(string path) =>
-        Assert.Throws<ArgumentException>(() => FontLoader.Split(path));
+        Assert.Throws<ArgumentException>(() => FontKey.Parse(path));
 
     [Fact]
     public void Model_dependencies_are_found_for_obj_and_gltf()

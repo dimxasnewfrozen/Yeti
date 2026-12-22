@@ -305,12 +305,6 @@ internal sealed partial class Batch2D
         _shader = null;
     }
 
-    /// <summary>The open section's target.</summary>
-    public ref readonly Batch2DTarget Target => ref _target;
-
-    /// <summary>The current modelview matrix (rlGetMatrixModelview).</summary>
-    public RlMatrix Modelview => _modelview;
-
     /// <summary>Replaces the modelview matrix after flushing (BeginMode2D / EndMode2D: rlLoadIdentity, rlMultMatrixf).</summary>
     public void SetModelview(in RlMatrix modelview)
     {
@@ -324,9 +318,6 @@ internal sealed partial class Batch2D
         Flush();
         _scissor = scissor;
     }
-
-    /// <summary>The scissor rectangle in effect.</summary>
-    public RectI? Scissor => _scissor;
 
     /// <summary>
     /// The scissor of raylib's <c>BeginScissorMode</c> on a framebuffer <paramref name="framebufferHeight"/> pixels high (no
@@ -345,9 +336,6 @@ internal sealed partial class Batch2D
         _pipelinesValid = false;
     }
 
-    /// <summary>The blend state in effect.</summary>
-    public BlendState BlendMode => _blend;
-
     /// <summary>Draws with a screen shader, or the default one for null (rlSetShader: flushes when it changes).</summary>
     public void SetShader(GpuProgram? program)
     {
@@ -357,9 +345,6 @@ internal sealed partial class Batch2D
         _shader = program;
         _pipelinesValid = false;
     }
-
-    /// <summary>The screen shader in effect (null: the default shader).</summary>
-    public GpuProgram? Shader => _shader;
 
     /// <summary>
     /// Binds <paramref name="texture"/> on <paramref name="unit"/> for the draws of this batch, until it flushes (raylib's

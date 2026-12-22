@@ -248,7 +248,7 @@ internal sealed class RecordingDevice2 : IGpuDevice2
         public void DrawIndexedIndirect(BufferSlice args, int drawCount = 1) => owner.Log.Add("draw indexed indirect");
         public void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1) => owner.Log.Add($"draw mesh tasks {groupsX}x{groupsY}x{groupsZ}");
 
-        public void SetShadingRate(ShadingRate rate, ShadingRateCombiner combiner = ShadingRateCombiner.Max) => owner.Log.Add($"shading rate {rate.Text()} {combiner}");
+        public void SetShadingRate(ShadingRate rate, ShadingRateCombiner combiner = ShadingRateCombiner.Max) => owner.Log.Add($"shading rate {rate.Size().Width}x{rate.Size().Height} {combiner}");
         public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws) =>
             owner.Log.Add($"draw indexed indirect count {args.Buffer.Value} {count.Buffer.Value}@{count.Offset} max {maxDraws}");
         public void BindComputePipeline(GpuComputePipeline pipeline) => owner.Log.Add("compute pipeline");

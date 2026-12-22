@@ -237,13 +237,6 @@ internal sealed class ClientRunner : IAppRunner
         else device.CollectIdle();
     }
 
-    /// <summary>
-    /// The debug switch <c>YETI_DEBUG_DEVICE_SELFTEST=1</c>: after startup, run <see cref="DeviceSelfTest"/> on the GPU
-    /// device, log PASS or FAIL with one line per check, set the process exit code to 1 on failure, and exit. For
-    /// checking a device on a machine (Sandbox3D's <c>--device-selftest</c> sets it); not a game setting.
-    /// </summary>
-    internal const string DeviceSelfTestVariable = DeviceSelfTest.Variable;
-
     private static bool DeviceSelfTestRequested() => DeviceSelfTest.Requested;
 
     private void RunDeviceSelfTest(App app, IGpuDevice device)
