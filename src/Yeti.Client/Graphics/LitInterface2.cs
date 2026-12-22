@@ -102,6 +102,7 @@ internal sealed class Std430Layout
         UniformType.Vec2 or UniformType.IVec2 => (8, 8),
         UniformType.Vec3 or UniformType.IVec3 => (12, 16),
         UniformType.Vec4 or UniformType.IVec4 => (16, 16),
+        UniformType.Mat3 => (48, 16), // three vec3 columns, each aligned to 16 (M23b B5c: user shaders)
         UniformType.Mat4 => (64, 16),
         _ => throw new NotSupportedException($"No std430 record member of type {type}."),
     };
@@ -119,6 +120,7 @@ internal sealed class Std430Layout
         UniformType.IVec2 => "ivec2",
         UniformType.IVec3 => "ivec3",
         UniformType.IVec4 => "ivec4",
+        UniformType.Mat3 => "mat3",
         UniformType.Mat4 => "mat4",
         _ => throw new NotSupportedException($"No GLSL record member of type {type}."),
     };
@@ -127,17 +129,18 @@ internal sealed class Std430Layout
     public string Declaration() => Declare("struct " + Name, "};\n");
 
     /// <summary>The uniform block's GLSL declaration at <paramref name="set"/> and <paramref name="binding"/>, as <paramref name="instance"/>.</summary>
-    public string BlockDeclaration(int set, int binding, string instance) => Declare(
+    /// <remarks><paramref name="rename"/> gives members other GLSL names (M23b B5c: names a user shader's record macros take); the offsets don't change.</remarks>
+    public string BlockDeclaration(int set, int binding, string instance, Func<string, string>? rename = null) => Declare(
         "layout(set = " + set.ToString(CultureInfo.InvariantCulture) + ", binding = " + binding.ToString(CultureInfo.InvariantCulture) + ", std140) uniform " + Name,
-        "} " + instance + ";\n");
+        "} " + instance + ";\n", rename);
 
-    private string Declare(string head, string tail)
+    private string Declare(string head, string tail, Func<string, string>? rename = null)
     {
         var b = new StringBuilder();
         b.Append(head).Append("\n{\n");
         foreach (var m in Members)
         {
-            b.Append("    ").Append(Glsl(m.Type)).Append(' ').Append(m.Name);
+            b.Append("    ").Append(Glsl(m.Type)).Append(' ').Append(rename == null ? m.Name : rename(m.Name));
             if (IsArray(m))
                 b.Append('[').Append(m.CountMacro ?? m.Count.ToString(CultureInfo.InvariantCulture)).Append(']');
             b.Append(";\n");
@@ -486,7 +489,7 @@ internal static class LitInterface2
     ]);
 
     /// <summary>The names of the draw record's members copied from the v1 block: the surface's values (the rest the draw computes).</summary>
-    private static readonly string[] SurfaceFromBlock =
+    internal static readonly string[] SurfaceFromBlock =
         ["yetiPbr", "yetiEmission", "emissive", "unlit", "alphaCutoff", "occluderFade", "receiveShadows", "yetiPbrMaps", "lodFade", "yetiBoneOffset"];
 
     /// <summary>The draw record's members copied from the v1 block: the surface's values (the rest the draw computes).</summary>
@@ -545,7 +548,7 @@ internal static class LitInterface2
     public static string DrawGlsl => Mesh.Glsl;
 
     /// <summary>The members of the mesh record the generated include doesn't define a macro for (the heap's indices and the row flip).</summary>
-    private static readonly string[] DrawSkip = ["yetiTextures", "yetiBuffers", "yetiFogImage", "yetiFragCoordFlip"];
+    internal static readonly string[] DrawSkip = ["yetiTextures", "yetiBuffers", "yetiFogImage", "yetiFragCoordFlip"];
 
     /// <summary>The mesh programs' draw record (lit.vert/frag, the shadow shaders): <see cref="DrawLayout"/>.</summary>
     public static readonly V2DrawInterface Mesh = new("mesh", DrawLayout, SurfaceFromBlock, DrawTextures, DrawSkip);
@@ -736,7 +739,7 @@ internal static class LitInterface2
             "terrainSplatSize", "useNormals", "layerTint", "layerParams"],
         TerrainTextures, DrawSkip);
 
-    private const string DrawTextures = """
+    internal const string DrawTextures = """
         // The draw's textures, by the v1 unit each name read (TextureUnits): combined heap slots, each with the sampler a v1
         // unit gave it (M23b B0a: one descriptor fetch per sample).
         #define yetiDrawTexture(unit) yetiHeapCombined[yetiDraw.yetiTextures[unit]]
@@ -762,19 +765,27 @@ internal static class LitInterface2
     /// </summary>
     public static string LitGlsl => _litGlsl ??= ViewGlsl();
 
-    private static string ViewGlsl()
+    /// <summary>
+    /// <see cref="LitGlsl"/> without the macros of <paramref name="skip"/> (M23b B5c: a user shader's twin, whose own
+    /// declarations of those names read its draw record, as its v1 program reads its own block).
+    /// </summary>
+    public static string LitGlslWithout(IReadOnlyCollection<string> skip) => skip.Count == 0 ? LitGlsl : ViewGlsl(skip);
+
+    private static string ViewGlsl(IReadOnlyCollection<string>? skip = null)
     {
         var layout = ViewLayout("");
         var b = new StringBuilder();
         b.Append("// yetiLitView: generated by Yeti (M23 A6c), the view constants of shader interface v2's engine mesh programs (set 1).\n");
         b.Append("#ifndef YETI_V2_LIT_GLSL\n#define YETI_V2_LIT_GLSL\n").Append(DefaultLimits);
-        b.Append(layout.BlockDeclaration(ShaderInterface2.FrameSet, 0, "yetiLitView"));
-        foreach (var m in layout.Members) b.Append("#define ").Append(m.Name).Append(" (yetiLitView.").Append(m.Name).Append(")\n");
+        // A skipped name is a user record's macro already: its block member takes another name.
+        b.Append(layout.BlockDeclaration(ShaderInterface2.FrameSet, 0, "yetiLitView", skip == null ? null : n => skip.Contains(n) ? "yetiUserView_" + n : n));
+        foreach (var m in layout.Members)
+            if (skip == null || !skip.Contains(m.Name)) b.Append("#define ").Append(m.Name).Append(" (yetiLitView.").Append(m.Name).Append(")\n");
         b.Append("#endif\n");
         return b.ToString();
     }
 
-    private const string DefaultLimits = """
+    internal const string DefaultLimits = """
         #ifndef MAX_DIRECTIONAL
         #define MAX_DIRECTIONAL 4
         #endif
