@@ -176,7 +176,7 @@ jobs:
   #     short Sandbox3D capture. The capture is compared with the previous green run's on main (lavapipe against lavapipe,
   #     the cross-backend tolerance), never with the Windows goldens.
   #   - Native Vulkan (M23, D-077; docs/design/native-vulkan.md section 4), with synchronization validation on as well:
-  #     the native device's own self-test and the whole v1 device self-test on its v1 shim (A3), then a short Sandbox3D
+  #     the native device's own self-test and the device self-test through v2 twins (B5c part 2), then a short Sandbox3D
   #     capture rendered natively.
   # Fails on any validation error. Pinned to ubuntu-26.04 (Mesa 26.2.4: Vulkan 1.4, mesh shaders, acceleration
   # structures, ray query and RT pipelines; no VRS) so a later ubuntu-latest move can't change Mesa under the captures.
@@ -267,7 +267,8 @@ jobs:
             echo "::error::The vulkan backend fell back to SDL3 instead of running natively."; exit 1
           fi
           grep -q "Native Vulkan device self-test .*PASS" native-selftest.log
-          # M23 A3: the v1 self-test (draws, compute, storage, MRT, 3D textures, readback) on the native device's v1 shim.
+          # The device self-test (draws, storage, MRT, 3D textures, readback) on the native device, through v2 twins of its
+          # programs since M23b B5c part 2 (the v1 shim is gone; its compute case is the graph and bindless self-tests').
           grep -q "Device self-test on Vulkan .*PASS" native-selftest.log
           # M23 A4: contract v2 and the render graph at the full tier (derived barriers under synchronization validation).
           grep -q "Render graph self-test on Vulkan .*Full tier.*PASS" native-selftest.log
