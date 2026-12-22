@@ -1501,3 +1501,9 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **Nits.** `GpuPassTimings.Supported` has an internal setter. The ray-traced effect settings refuse NaN (`SettingChecks.ThrowIfNaN`): comparisons let it through, and `IsNegative` lets through a positive-signed NaN. The SPIR-V layout repair test is renamed for the v1 shim's removal.
     - **GPU meshlet culling past `Far`: documented, not changed.** With the infinite projection, the far plane in `yeti_meshlet.glsl` is degenerate and skipped, so meshlets aren't culled at `Far`. Objects wholly past `Far` are culled on the CPU, and an object that reaches past `Far` draws whole (nothing clips it), so its meshlets draw too, as its classic draw would. Culling them at `Far` would cut such objects at meshlet granularity. So `CullingProjection` (B5c part 3) feeds every CPU path, and the meshlet task shader keeps the drawn projection on purpose.
   - **Checks:** no pixels changed (no goldens). Native self-test passes. Debug Showcase `--rt on --vrs on` with the layers: "validation on", 0 messages.
+
+## D-078: M24 foliage, characters and the Wildwood demo (2026-12-22)
+The human's choices when M24 started:
+- **Upscaling is Yeti's own temporal upscaler (TAAU)**, built on the existing TAA (jitter, motion vectors, history), on native and SDL3. AMD FSR stays out (it would be a vendored dependency, rule 8); DLSS stays out unless the human approves its SDK.
+- **The Wildwood demo's asset budget is 150 MB in the repo, with 2k textures at most**, CC0 only (Poly Haven, ambientCG, Quaternius), credited in the sample's CREDITS.md, in plain git (no LFS). It replaces the Showcase's 60 MB policy (D-076 D5) for this sample; the Showcase's assets are deleted with it.
+- **The demo is original.** It uses the reference's style (a sunlit, dense forest; a hunter with a bow), never characters, creatures, names, art, music or levels from an existing game.
