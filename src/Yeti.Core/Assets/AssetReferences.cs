@@ -173,6 +173,37 @@ public static class AssetReferences
                     continue;
                 }
                 if (value is JsonObject fields) RewriteStruct(meta.Struct, fields);
+                if (meta.Type == typeof(SceneOverrides) && value?["Items"] is JsonArray overrides)
+                    foreach (var item in overrides)
+                        if (item is JsonObject o) RewriteOverride(o);
+            }
+        }
+
+        /// <summary>The asset references in the value of a linked instance's override, which is written by the rules of the field it sets.</summary>
+        private void RewriteOverride(JsonObject item)
+        {
+            if (item["Value"] is not { } value) return;
+            var component = item["Component"]?.GetValue<string>();
+            var field = item["Field"]?.GetValue<string>();
+            if (item["Script"] != null)
+            {
+                if (value is JsonObject data)
+                    RewriteStruct(SceneSchema.GetStruct(field == null ? typeof(Scripting.ScriptData) : typeof(Scripting.ScriptField)), data);
+                return;
+            }
+            if (component == null || SceneSchema.Find(component) is not { IsTag: false, Marker: false } meta)
+            {
+                if (Mentions(value)) Warnings.Add($"{_file}: an override of '{component}', which isn't a loaded type, wasn't checked");
+                return;
+            }
+            if (field == null)
+            {
+                if (value is JsonObject whole) RewriteStruct(meta.Struct, whole);
+            }
+            else if (LinkOverrides.FindField(meta, field) is { } path)
+            {
+                var replaced = path[^1].IsAssetPath ? Rewritten(value) : Rewrite(path[^1].Value, value);
+                if (replaced != null) item["Value"] = replaced;
             }
         }
 
@@ -284,7 +315,7 @@ public static class AssetReferences
                                 foreach (var (component, fields) in components)
                                 {
                                     w.WritePropertyName(component);
-                                    w.WriteRawValue(JsonLayout.OneLine(fields));
+                                    w.WriteRawValue(JsonLayout.Component(component, JsonLayout.OneLine(fields)));
                                 }
                                 w.WriteEndObject();
                             }

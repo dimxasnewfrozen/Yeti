@@ -91,7 +91,8 @@ public sealed class Scene
     /// Script asset fields are restored by the <see cref="Scripting.ScriptRunner"/> when it creates the scripts, with an
     /// ordinary <see cref="AssetServer.Load(Type, string)"/>. Loading them here first, held by the scene like its
     /// component assets, means a synchronous load and spawn gives scripts loaded assets in their first callback, and an
-    /// asynchronous scene counts them in <see cref="HasPendingAssets(AssetServer)"/>.
+    /// asynchronous scene counts them in <see cref="HasPendingAssets(AssetServer)"/>. The same goes for the assets the
+    /// overrides of linked instances name (<see cref="SceneOverrides"/>).
     /// </summary>
     private void PreloadScriptAssets(AssetServer server, bool synchronous, ILogger log)
     {
@@ -99,6 +100,11 @@ public sealed class Scene
         foreach (var entity in Entities)
             foreach (var component in entity.Components)
             {
+                if (component.Meta.Type == typeof(SceneOverrides))
+                {
+                    foreach (var (type, path) in LinkOverrides.AssetsOf(((SceneOverrides)component.Box).Items)) Preload(type, path);
+                    continue;
+                }
                 if (component.Meta.Type != typeof(Scripting.Scripts)) continue;
                 var items = ((Scripting.Scripts)component.Box).Items;
                 if (items == null) continue;
@@ -115,20 +121,25 @@ public sealed class Scene
                             if (type == null || !typeof(Scripting.Script).IsAssignableFrom(type) || type.IsAbstract) break; // the runner warns
                             info = SerializedType.For(type);
                         }
-                        if (info.Find(f.Name)?.AssetType is not { } assetType || !server.HasLoader(assetType)) continue;
-                        if (assetType == typeof(Scene) && AssetRef.IsSelf(server, Path, f.Asset, typeof(Scene), out _)) continue; // would pin itself
-                        try
-                        {
-                            (ids ??= []).Add(synchronous ? server.LoadNow(assetType, f.Asset) : server.Load(assetType, f.Asset));
-                        }
-                        catch (Exception e)
-                        {
-                            log.LogWarning("{Owner}: could not load script asset {Asset} as {Type}: {Reason}", Path, f.Asset, assetType.Name, e.Message);
-                        }
+                        if (info.Find(f.Name)?.AssetType is { } assetType) Preload(assetType, f.Asset);
                     }
                 }
             }
         _scriptAssetIds = ids?.ToArray() ?? [];
+
+        void Preload(Type assetType, string path)
+        {
+            if (!server.HasLoader(assetType)) return;
+            if (assetType == typeof(Scene) && AssetRef.IsSelf(server, Path, path, typeof(Scene), out _)) return; // would pin itself
+            try
+            {
+                (ids ??= []).Add(synchronous ? server.LoadNow(assetType, path) : server.Load(assetType, path));
+            }
+            catch (Exception e)
+            {
+                log.LogWarning("{Owner}: could not load asset {Asset} as {Type}: {Reason}", Path, path, assetType.Name, e.Message);
+            }
+        }
     }
 
     /// <summary>

@@ -75,6 +75,20 @@ internal static class JsonLayout
         return sb.ToString();
     }
 
+    /// <summary>
+    /// A component's one-line value as scene files lay it out: unchanged, except that <see cref="SceneOverrides"/> takes a
+    /// line per override, so a change to one shows as one changed line.
+    /// </summary>
+    public static string Component(string name, string oneLine)
+    {
+        if (name != "yeti.scene-overrides" || JsonNode.Parse(oneLine)?["Items"] is not JsonArray { Count: > 0 } items) return oneLine;
+        const string indent = "        "; // where a component's name starts
+        var sb = new StringBuilder("{ \"Items\": [\n");
+        for (var i = 0; i < items.Count; i++)
+            sb.Append(indent).Append("  ").Append(OneLine(items[i])).Append(i < items.Count - 1 ? ",\n" : "\n");
+        return sb.Append(indent).Append("] }").ToString();
+    }
+
     private static char NextNonSpace(string s, int i)
     {
         while (i < s.Length && char.IsWhiteSpace(s[i])) i++;

@@ -59,6 +59,32 @@ internal sealed class SceneReader(string path, ILogger log, Action<string, bool>
         }
     }
 
+    /// <summary>Reads the text <see cref="SceneWriter.EntityText"/> wrote for an entity (overrides of a linked instance).</summary>
+    public Func<string, Entity>? EntityByText { get; init; }
+
+    /// <summary>
+    /// Reads one value into the field at <paramref name="fields"/> of the component box <paramref name="box"/>. Asset paths
+    /// are collected in <see cref="CollectedAssets"/>, to write into the box.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The JSON doesn't match the field.</exception>
+    public void ReadField(FieldMeta[] fields, JsonElement json, object box, string where)
+    {
+        _standalone = true;
+        _where = where;
+        _currentBox = box;
+        _fieldPath.Clear();
+        foreach (var field in fields) _fieldPath.Add(field.Field);
+        var steps = _fieldPath.ToArray();
+        try
+        {
+            SceneSchema.SetPath(box, steps, 0, ReadValue(fields[^1].Value, json, null));
+        }
+        catch (Exception e) when (e is InvalidOperationException or FormatException or OverflowException or ArgumentException or KeyNotFoundException or JsonException)
+        {
+            throw new InvalidDataException($"{path}: {where}: {e.Message}", e);
+        }
+    }
+
     /// <summary>Parses a scene file.</summary>
     /// <exception cref="InvalidDataException">The JSON is malformed or doesn't have the scene structure; the message names the file.</exception>
     /// <exception cref="NotSupportedException">The format version is too new, or a component has an unsupported field type.</exception>
@@ -288,6 +314,7 @@ internal sealed class SceneReader(string path, ILogger log, Action<string, bool>
                 return json.ValueKind == JsonValueKind.Null ? null : json.GetRawText();
             case ValueKind.Entity:
             {
+                if (EntityByText != null && json.ValueKind == JsonValueKind.String) return EntityByText(json.GetString()!);
                 if (_standalone)
                 {
                     if (json.ValueKind == JsonValueKind.Null || json.ValueKind == JsonValueKind.Number && json.GetInt32() == 0) return default(Entity);
