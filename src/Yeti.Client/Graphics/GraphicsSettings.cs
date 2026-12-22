@@ -88,6 +88,12 @@ public sealed class GraphicsSettings
     /// </summary>
     public int? TextureBudgetMegabytes;
 
+    /// <summary>
+    /// Whether ray tracing may run: false turns it off whatever the game and its scenes ask for; null or true leaves it to
+    /// them and to the quality tier (<see cref="RenderQuality.RayTracing"/>). Applied live.
+    /// </summary>
+    public bool? RayTracing;
+
     /// <summary>A backend registered in <see cref="ClientBackends"/> (<c>"vulkan"</c>, <c>"sdl3"</c>, <c>"raylib"</c>); null: the game's own. Applies at the next launch.</summary>
     public string? Backend;
 
@@ -190,6 +196,12 @@ public sealed record QualityTier(string Name)
     /// (Ultra); else half the tiles across and up. Default false.
     /// </summary>
     public bool VolumetricFogFullResolution { get; init; }
+
+    /// <summary>
+    /// Whether ray tracing may run at all, whatever <see cref="RayTracing.Mode"/> asks for. Default true, also in every
+    /// default tier (the effects below have their own switches).
+    /// </summary>
+    public bool RayTracing { get; init; } = true;
 
     /// <summary>
     /// Whether ray-traced shadows in <see cref="RayTracedEffectMode.Auto"/> may run (High and Ultra among the
@@ -371,6 +383,9 @@ public sealed class QualityTiers
     /// </summary>
     internal float? RenderScaleOverride { get; set; }
 
+    /// <summary>The player's ray-tracing choice (<see cref="GraphicsSettings.RayTracing"/>): false turns it off in every tier. Set by <see cref="GraphicsSettingsPlugin"/>.</summary>
+    internal bool? RayTracingOverride { get; set; }
+
     /// <summary>
     /// The player's texture streaming and budget (<see cref="GraphicsSettings.TextureStreaming"/>,
     /// <see cref="GraphicsSettings.TextureBudgetMegabytes"/>), which <see cref="Set"/> passes on; null leaves the game's or
@@ -405,6 +420,7 @@ public sealed class QualityTiers
         Current = tier;
         _quality?.Apply(tier);
         if (_quality != null && AnisotropyOverride is { } anisotropy) _quality.Anisotropy = anisotropy;
+        if (_quality != null && RayTracingOverride == false) _quality.RayTracing = false;
         if (_quality != null && RenderScaleOverride is { } renderScale) _quality.RenderScale = renderScale;
         if (_quality != null)
         {
@@ -481,6 +497,9 @@ public sealed class RenderQuality
 
     /// <summary>Whether volumetric fog in <see cref="VolumetricFogResolution.Auto"/> builds its full grid (the Ultra tier); else half. Default false.</summary>
     public bool VolumetricFogFullResolution { get; set; }
+
+    /// <summary>Whether ray tracing may run at all, over <see cref="RayTracing.Mode"/> and a scene's <see cref="SceneLook.RayTracing"/>. Default true.</summary>
+    public bool RayTracing { get; set; } = true;
 
     /// <summary>Whether ray-traced shadows in <see cref="RayTracedEffectMode.Auto"/> may run. Default true.</summary>
     public bool RayTracedShadows { get; set; } = true;
@@ -582,6 +601,7 @@ public sealed class RenderQuality
         ClusteredLighting = tier.ClusteredLighting;
         VolumetricFog = tier.VolumetricFog;
         VolumetricFogFullResolution = tier.VolumetricFogFullResolution;
+        RayTracing = tier.RayTracing;
         RayTracedShadows = tier.RayTracedShadows;
         ContactShadows = tier.ContactShadows;
         RayTracedAmbientOcclusion = tier.RayTracedAmbientOcclusion;
@@ -611,7 +631,7 @@ public sealed class RenderQuality
         ShadowDistanceScale = 1;
         Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = Gtao = ExposureHistogram = DepthOfField = ClusteredLighting = Taa = Ssr = VolumetricFog = true;
         SsrFullResolution = VolumetricFogFullResolution = RayTracingFullResolution = false;
-        RayTracedShadows = RayTracedAmbientOcclusion = RayTracedReflections = RayTracedGlobalIllumination = VariableRateShading = ContactShadows = true;
+        RayTracing = RayTracedShadows = RayTracedAmbientOcclusion = RayTracedReflections = RayTracedGlobalIllumination = VariableRateShading = ContactShadows = true;
         LodBias = ScatterDensity = CullDistanceScale = 1;
         MaxParticlesPerEmitter = int.MaxValue;
         MaxGpuParticles = int.MaxValue;

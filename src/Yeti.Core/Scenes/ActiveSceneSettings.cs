@@ -58,12 +58,33 @@ public sealed class ActiveSceneSettings
     /// <summary>Finds the effective settings and bumps <see cref="Version"/> if they changed. Run in First.</summary>
     internal void Update()
     {
+        var found = Find(_query, out var best, out var bestValue, out var several);
+
+        if (several && !_manager.Active.IsValid && !_warnedSeveral)
+        {
+            _warnedSeveral = true;
+            _log.LogWarning("Several entities have SceneSettings and no scene is active; using the one with the lowest id ({Id})", best.Id);
+        }
+
+        Source = best;
+        if (found == HasValue && (!found || Same(in bestValue, in _value))) return;
+        HasValue = found;
+        _value = bestValue;
+        Version++;
+    }
+
+    /// <summary>
+    /// The one <typeparamref name="T"/> in effect among scene-wide components, by the rule in the remarks (also the
+    /// client's <c>SceneLook</c>): the active scene's, else the lowest id. False if there is none.
+    /// </summary>
+    internal bool Find<T>(Query<T> query, out Entity best, out T value, out bool several) where T : struct, IComponent
+    {
         var active = _manager.Active;
         var found = false;
-        var several = false;
-        var best = default(Entity);
-        var bestValue = default(SceneSettings);
-        foreach (var chunk in _query.Chunks)
+        several = false;
+        best = default;
+        value = default;
+        foreach (var chunk in query.Chunks)
         {
             var span = chunk.Span1;
             var entities = chunk.Entities;
@@ -77,22 +98,11 @@ public sealed class ActiveSceneSettings
                     if (entity.Id > best.Id) continue;
                 }
                 best = entity;
-                bestValue = span[i];
+                value = span[i];
                 found = true;
             }
         }
-
-        if (several && !active.IsValid && !_warnedSeveral)
-        {
-            _warnedSeveral = true;
-            _log.LogWarning("Several entities have SceneSettings and no scene is active; using the one with the lowest id ({Id})", best.Id);
-        }
-
-        Source = best;
-        if (found == HasValue && (!found || Same(in bestValue, in _value))) return;
-        HasValue = found;
-        _value = bestValue;
-        Version++;
+        return found;
     }
 
     /// <summary>The <see cref="SceneMember.Instance"/> of the entity's root, or 0.</summary>
@@ -112,5 +122,7 @@ public sealed class ActiveSceneSettings
         && a.FogColor == b.FogColor
         && Nullable.Equals(a.FogStart, b.FogStart)
         && Nullable.Equals(a.FogEnd, b.FogEnd)
+        && Nullable.Equals(a.ShadowDistance, b.ShadowDistance)
+        && Nullable.Equals(a.ShadowStrength, b.ShadowStrength)
         && a.DefaultCamera == b.DefaultCamera;
 }

@@ -15,7 +15,7 @@ namespace Yeti.Client;
 /// <remarks>
 /// <para>Adds the resources <see cref="WindowConfig"/>, <see cref="Window"/>, <see cref="Cameras"/>, <see cref="Draw"/>,
 /// <see cref="Textures"/>, <see cref="Fonts"/>, <see cref="SpriteAnimations"/>, <see cref="Meshes"/>, <see cref="Models"/>,
-/// <see cref="Lighting"/>, <see cref="TerrainRendering"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/>, <see cref="RenderPipeline"/> and <see cref="Decals"/>, and the optional
+/// <see cref="Lighting"/> (which the active scene's <see cref="SceneLook"/> can set), <see cref="TerrainRendering"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/>, <see cref="RenderPipeline"/> and <see cref="Decals"/>, and the optional
 /// features chosen by <see cref="WindowConfig.Features"/> (all by default): the keyboard/mouse/gamepad/touch backend
 /// (<see cref="InputBackendPlugin"/>, which reads whichever backend <see cref="WindowConfig.Backend"/> picks), audio (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), game UI
 /// (<see cref="UiPlugin"/>), <see cref="Particles"/> and <see cref="Animators"/>. Leaving one out doesn't affect the rest
@@ -213,6 +213,12 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var variableRate = app.Resources.GetOrInsert(() => new VariableRateShading());
         variableRate.ApplySwitch(Environment.GetEnvironmentVariable(VariableRateShading.EnableVariable)); // an A/B switch
         renderer3D.VariableRate = new ShadingRateImages(variableRate) { Quality = quality, Log = app.CreateLogger<VariableRateShading>() };
+        // The scene's own look over those settings (SceneLook); a measurement's debug switch wins over it.
+        rayTracing.Quality = quality;
+        var look = app.Resources.Insert(new ActiveSceneLook(app.World, sceneSettings, lighting, renderer3D.Wind, foliageSettings, rayTracing, variableRate,
+            keepRayTracing: IsSet(RayTracing.EnableVariable) || IsSet(RayTracing.EffectsVariable), keepShadingRate: IsSet(VariableRateShading.EnableVariable)));
+        renderer3D.Look = look;
+        if (sceneSettings != null) app.AddSystem(Phase.First, new SceneLookSystem(look), SystemOrder.Engine + 201);
         // Clustered lighting on devices with compute and storage buffers; the uniform arrays elsewhere.
         var lightingLog = app.CreateLogger<Lighting>();
         Action<string> lightingWarning = message => lightingLog.LogWarning("{Message}", message);
@@ -257,7 +263,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
                 sky.Load(a.Log);
                 ibl.Load(a.Log);
                 decalRenderer.Attach(a, a.Log);
-                a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler, batch2D), SystemOrder.Final);
+                a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler, batch2D) { Look = look }, SystemOrder.Final);
             }
             a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw, batch2D, win), SystemOrder.Final);
         });
@@ -287,6 +293,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             textures.UnloadAll();
         });
     }
+
+    private static bool IsSet(string variable) => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable));
 
     /// <summary>
     /// The default backend (<see cref="Client.DefaultBackend"/>: native Vulkan, else SDL3, else raylib, as this machine

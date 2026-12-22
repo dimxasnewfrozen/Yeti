@@ -244,6 +244,9 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>The quality caps: shadow resolution, cascades and distance, and the cull distance scale.</summary>
     public RenderQuality? Quality { get; init; }
 
+    /// <summary>The scene's look, whose post-processing is the default of cameras without their own.</summary>
+    public ActiveSceneLook? Look { get; set; }
+
     private float CullScale => Quality?.CullScale ?? 1f;
 
     private readonly ShadowMap _shadows = new();
@@ -777,7 +780,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
         var temporal = default(TemporalAntiAliasing);
         var taa = false;
-        if (view.Entity.IsAlive && view.Entity.TryGet<PostProcess>(out var post) && post.Enabled && post.TemporalAntiAliasing.Enabled && (Quality?.Taa ?? true))
+        if (Look != null && Look.TryGetPostProcess(view, out var post) && post.Enabled && post.TemporalAntiAliasing.Enabled && (Quality?.Taa ?? true))
         {
             taa = true;
             temporal = post.TemporalAntiAliasing;

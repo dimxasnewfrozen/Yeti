@@ -232,7 +232,7 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log, SceneSaveOpti
         foreach (var field in meta.Fields)
         {
             var value = field.Field.GetValue(box);
-            if (field.OmitDefault && IsDefault(value)) continue;
+            if (field.OmitDefault && IsDefault(field, value)) continue;
             main.WritePropertyName(field.Name);
             main.WriteRawValue(OneLine(() => WriteValue(field.Value, value, field.Name)));
         }
@@ -247,17 +247,17 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log, SceneSaveOpti
         foreach (var field in meta.Fields)
         {
             var value = field.Field.GetValue(box);
-            if (field.OmitDefault && IsDefault(value)) continue;
+            if (field.OmitDefault && IsDefault(field, value)) continue;
             _json.WritePropertyName(field.Name);
             WriteValue(field.Value, value, field.Name);
         }
         _json.WriteEndObject();
     }
 
-    private static bool IsDefault(object? value) =>
+    private static bool IsDefault(FieldMeta field, object? value) =>
         value == null
-        || value is Array { Length: 0 }
-        || value is ValueType && value.Equals(Activator.CreateInstance(value.GetType()));
+        || field.Value.Kind != ValueKind.Nullable // a nullable's 0 or false was set, and only its null is the default
+        && (value is Array { Length: 0 } || value is ValueType && value.Equals(Activator.CreateInstance(value.GetType())));
 
     private void WriteValue(ValueMeta meta, object? value, string field)
     {

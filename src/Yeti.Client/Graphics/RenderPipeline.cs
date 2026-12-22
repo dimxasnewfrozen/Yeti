@@ -154,6 +154,9 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
     Window window, WindowConfig config, RenderTargets targets, PostProcessor post, RenderPipeline pipeline,
     RenderProfiler? profiling = null, Batch2D? batch2D = null) : GameSystem
 {
+    /// <summary>The scene's look, whose post-processing is the default of cameras without their own.</summary>
+    public required ActiveSceneLook Look { get; init; }
+
     private readonly RenderQueue _queue = new();
     private readonly Batch2D _batch = batch2D ?? new Batch2D();
     private RenderItem[] _visible = new RenderItem[256];
@@ -256,8 +259,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                 output = RenderSurface.Window(window);
             }
 
-            var settings = default(PostProcess);
-            var processed = view.Entity.IsAlive && view.Entity.TryGet(out settings) && post.IsActive(settings, view.Is3D);
+            var processed = Look.TryGetPostProcess(view, out var settings) && post.IsActive(settings, view.Is3D);
             if (!processed && view.Is3D && !view.HasTarget && renderer3D!.NeedsSceneDepth && post.Available)
             {
                 // Decals read the scene depth, which the window's framebuffer can't give: draw through the buffer
@@ -305,7 +307,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         for (var v = 0; v < viewCount && !active; v++)
         {
             ref readonly var view = ref _views[v];
-            if (view.Is3D && view.Entity.IsAlive && view.Entity.TryGet<PostProcess>(out var p)) active = post.WantsMotion(p);
+            if (view.Is3D && Look.TryGetPostProcess(view, out var p)) active = post.WantsMotion(p);
         }
         motion.BeginFrame(active);
         if (!active) return;
@@ -313,7 +315,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         for (var v = 0; v < viewCount; v++)
         {
             ref readonly var view = ref _views[v];
-            if (view.Is3D && view.Entity.IsAlive && view.Entity.TryGet<PostProcess>(out var p) && post.WantsMotion(p)) post.PrepareTemporal(p, view);
+            if (view.Is3D && Look.TryGetPostProcess(view, out var p) && post.WantsMotion(p)) post.PrepareTemporal(p, view);
         }
     }
 
