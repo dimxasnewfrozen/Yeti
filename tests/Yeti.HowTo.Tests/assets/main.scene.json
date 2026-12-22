@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Ground" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Box", "Size": [80, 1, 80], "Offset": [0, -0.5, 0] },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0] }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Player" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0.1, 0] },
+        "yeti.scene-link": { "Scene": "player.prefab.json" }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Enemy" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0.1, 15] },
+        "yeti.scene-link": { "Scene": "enemy.prefab.json" }
+      }
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, -4] },
+        "yeti.scene-link": { "Scene": "coin.prefab.json" }
+      }
+    }
+  ]
+}

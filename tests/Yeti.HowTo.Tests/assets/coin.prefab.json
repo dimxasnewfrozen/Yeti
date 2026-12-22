@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/sphere?radius=0.3", "Material": { "Albedo": "#FFCB00FF", "Metallic": 1, "Roughness": 0.35 } },
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Sphere", "Radius": 0.5, "IsTrigger": true },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0.6, 0] },
+        "yeti.scripts": { "Items": [{ "Type": "MyGame.Pickup" }] }
+      }
+    }
+  ]
+}
