@@ -177,4 +177,9 @@ void main()
     fragTexCoord = uv0 + vec2(sx > 0.0 ? du : 0.0, sy > 0.0 ? 0.0 : dv);
     fragColor = clamp(color, 0.0, 1.0);
     gl_Position = mvp * vec4(world, 1.0);
+#ifdef YETI_V2
+    // v1's 0..1 depth fix-up (yetiClipPosition's): the twin draws in v1-convention passes and must test against the depth
+    // v1 programs stored there (a dropped particle's z = 2 stays clipped either way).
+    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+#endif
 }
