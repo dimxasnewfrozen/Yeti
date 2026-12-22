@@ -683,7 +683,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             RenderCascades(view);
         if (_maxShadowedSpot + _maxShadowedPoint > 0)
         {
-            SelectLights(view, Frustum.From(view.ViewProjection));
+            SelectLights(view, Frustum.From(view.CullingViewProjection));
             if (_shadowedSpots + _shadowedPoints > 0 && _local.Ensure(settings)) RenderLocal(view, settings);
         }
     }
@@ -706,7 +706,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
         _clusterView = ClusteredLights.ViewOf(clusters.Settings, view);
         // The shadowed lights as the lit pass will pick them (deterministic), as light records for the header.
-        SelectLights(view, Frustum.From(view.ViewProjection));
+        SelectLights(view, Frustum.From(view.CullingViewProjection));
         var spots = Math.Min(_shadowedSpots, _spotShadowLights.Length);
         for (var i = 0; i < spots; i++) _spotShadowLights[i] = clusters.SpotSlot(_spotPicked[i]);
         var points = Math.Min(_shadowedPoints, _pointShadowLights.Length);
@@ -920,7 +920,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         DrawSky(view, viewMatrix, projection); // M18: the background, before anything else
         meshes.ResetDrawShadingRate();
 
-        var frustum = Frustum.From(view.ViewProjection); // once per camera: lights and items cull against it
+        var frustum = Frustum.From(view.CullingViewProjection); // once per camera: lights and items cull against it
         BeginLights(view, frustum, viewState.FlipY);
         if (temporal.Active) meshes.SetReflections(temporal.Reflections); // M22 S4: last frame's reflections
         var pass = pipeline.Pass;

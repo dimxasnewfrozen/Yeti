@@ -79,7 +79,12 @@ vec3 viewPosition(vec2 pixel, float d)
 {
     vec2 ndc = (pixel - vec2(source.xy)) / vec2(source.zw) * 2.0 - 1.0;
     vec4 p = inverseProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
+#ifdef YETI_V2
+    // w is 1 / distance, 0 on the sky with the infinite far plane (M23b B5c part 3): clamped, the sky is 10,000 km away.
+    return p.xyz / max(p.w, 1e-7);
+#else
     return p.xyz / p.w;
+#endif
 }
 
 // Interleaved gradient noise (Jimenez 2014), offset per frame by jitter.

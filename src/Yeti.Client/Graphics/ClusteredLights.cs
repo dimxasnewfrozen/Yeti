@@ -252,7 +252,7 @@ internal sealed class ClusteredLights
 
     /// <summary>The cluster grid of <paramref name="settings"/> for a camera.</summary>
     public static ClusterView ViewOf(in ClusteredLighting settings, in CameraView camera) =>
-        new(camera.View, camera.Projection, camera.Near, camera.Far, settings.TilesX, settings.TilesY, settings.Slices);
+        new(camera.View, camera.CullingProjection, camera.Near, camera.Far, settings.TilesX, settings.TilesY, settings.Slices);
 
     // ---------------------------------------------------------------- resources
 

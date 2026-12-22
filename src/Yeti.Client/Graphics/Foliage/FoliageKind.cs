@@ -492,7 +492,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
         {
             var v = new GpuFoliage.View
             {
-                Camera = view.Entity.Id, Eye = view.Position, ViewProjection = view.ViewProjection, ProjScale = _projScale, Orthographic = _orthographic,
+                Camera = view.Entity.Id, Eye = view.Position, ViewProjection = view.CullingViewProjection, ProjScale = _projScale, Orthographic = _orthographic,
                 LodEnabled = _lods.Enabled, ForceLevel = _lods.Enabled ? _lods.ForceLevel : -1, LodBias = _lodBias,
             };
             Gpu.Cull(cmd, v);

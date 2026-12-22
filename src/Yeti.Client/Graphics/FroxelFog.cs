@@ -295,7 +295,7 @@ internal sealed class FroxelFog
 
     /// <summary>The froxel view of <paramref name="camera"/> for the clamped <paramref name="settings"/> at <paramref name="grid"/>.</summary>
     public static FroxelView ViewOf(in VolumetricFog settings, in CameraView camera, (int X, int Y, int Z) grid) =>
-        new(camera.View, camera.Projection, camera.Position, camera.Forward, settings.FirstSliceDepth, settings.Distance, grid.X, grid.Y, grid.Z);
+        new(camera.View, camera.CullingProjection, camera.Position, camera.Forward, settings.FirstSliceDepth, settings.Distance, grid.X, grid.Y, grid.Z);
 
     /// <summary>
     /// Records one camera's fog (outside passes), after this frame's <see cref="Upload"/>: the three passes, lit with

@@ -139,7 +139,7 @@ internal sealed class ShadowMap
     {
         fit = default;
         // The slice as a bounding sphere: its size doesn't change as the camera turns, so the shadows don't swim.
-        if (!Matrix4x4.Invert(view.ViewProjection, out var inverse)) return false;
+        if (!Matrix4x4.Invert(view.CullingViewProjection, out var inverse)) return false; // the far plane at Far
         Span<Vector3> corners = stackalloc Vector3[8];
         var center = Vector3.Zero;
         var k = 0;

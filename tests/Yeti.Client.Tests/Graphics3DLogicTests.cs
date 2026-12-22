@@ -96,6 +96,90 @@ public class Graphics3DLogicTests
         AssertNear(new Vector3(-1, -1, 1), Vector3.Transform(new Vector3(-8, -5, -100f), o), 1e-4f);
     }
 
+    // ---------- the infinite far plane (M23b B5c part 3, native full tier) ----------
+
+    /// <summary>What the native full tier stores for a view-space point: GL's depth reversed, 1 − (NDC z + 1) / 2.</summary>
+    private static float Stored(Matrix4x4 projection, float distance)
+    {
+        var c = Vector4.Transform(new Vector4(0, 0, -distance, 1), projection);
+        return 1f - (c.Z / c.W + 1f) * 0.5f;
+    }
+
+    [Fact]
+    public void GlPerspectiveInfinite_stores_near_over_distance_one_at_the_near_plane_and_never_clips()
+    {
+        const float near = 0.1f;
+        var p = CameraView.GlPerspectiveInfinite(MathF.PI / 3, 1.5f, near);
+        Assert.Equal(1f, Stored(p, near), 1e-6f);
+        foreach (var distance in new[] { 1f, 50f, 1000f })
+            Assert.Equal(near / distance, Stored(p, distance), 1e-6f);
+        // A million metres: still in front of the far clear value (0), and within a hair of it.
+        var far = Stored(p, 1e6f);
+        Assert.True(far > 0f && far < 1e-6f, $"stored {far}");
+        // Never clipped: NDC z stays below 1 (GL's far plane) at any distance.
+        var c = Vector4.Transform(new Vector4(0, 0, -1e9f, 1), p);
+        Assert.True(c.Z <= c.W);
+        // GlPerspective's limit: the same x and y rows, so only depth changes.
+        var finite = CameraView.GlPerspective(MathF.PI / 3, 1.5f, near, 1e9f);
+        Assert.Equal((finite.M11, finite.M22, finite.M34), (p.M11, p.M22, p.M34));
+        Assert.Equal(finite.M33, p.M33, 1e-6f);
+        Assert.Equal(finite.M43, p.M43, 1e-5f);
+    }
+
+    [Theory]
+    [InlineData(0.1f, 0.25f)]
+    [InlineData(0.1f, 7f)]
+    [InlineData(0.5f, 120f)]
+    [InlineData(0.1f, 900f)]
+    public void Infinite_far_depth_decodes_back_to_the_view_distance(float near, float distance)
+    {
+        var p = CameraView.GlPerspectiveInfinite(1f, 1f, near);
+        var stored = Stored(p, distance);
+        // yetiLinearDepth on reverse-Z with an infinite far plane: near / stored.
+        Assert.Equal(distance, near / stored, distance * 1e-4f);
+        // The post passes' path: yetiDepth (1 − stored, the projection's standard depth) through the inverse projection.
+        Assert.True(Matrix4x4.Invert(p, out var inverse));
+        var v = Vector4.Transform(new Vector4(0, 0, (1f - stored) * 2f - 1f, 1), inverse);
+        Assert.Equal(-distance, v.Z / v.W, distance * 2e-3f);
+    }
+
+    [Fact]
+    public void An_infinite_far_view_keeps_far_for_culling_and_picking()
+    {
+        var camera = new Camera3D { FieldOfView = 60f, Near = 0.1f, Far = 100f };
+        var pose = Pose(new Vector3(1, 2, 3), Quaternion.CreateFromYawPitchRoll(0.4f, -0.2f, 0f));
+        var infinite = CameraView.From3D(default, camera, pose, Width, Height, infiniteFar: true);
+        var finite = CameraView.From3D(default, camera, pose, Width, Height, infiniteFar: false);
+        Assert.True(infinite.InfiniteFar);
+        Assert.False(finite.InfiniteFar);
+        Assert.Equal(-1f, infinite.Projection.M33);
+        Assert.Equal(-0.2f, infinite.Projection.M43, 1e-6f);
+        Assert.Equal(finite.Projection, finite.CullingProjection);
+
+        // The culling projection is the finite one: the frustum's far plane is at Far.
+        var a = infinite.CullingProjection;
+        var b = finite.Projection;
+        Assert.Equal(b.M33, a.M33, 1e-6f);
+        Assert.Equal(b.M43, a.M43, 1e-5f);
+        var beyond = infinite.Position + infinite.Forward * 150f;
+        var inside = infinite.Position + infinite.Forward * 50f;
+        Assert.False(Frustum.From(infinite.CullingViewProjection).Intersects(beyond, 1f));
+        Assert.True(Frustum.From(infinite.CullingViewProjection).Intersects(inside, 1f));
+        Assert.True(Frustum.From(infinite.ViewProjection).Intersects(beyond, 1f)); // the projection as drawn doesn't clip
+
+        // Picking rays don't change (the far point is finite through the culling projection).
+        var (origin, direction) = infinite.ScreenRay(new Vector2(300, 200));
+        var (origin2, direction2) = finite.ScreenRay(new Vector2(300, 200));
+        AssertNear(origin2, origin, 1e-4f);
+        AssertNear(direction2, direction, 1e-5f);
+
+        // Orthographic cameras keep their finite projection.
+        var ortho = CameraView.From3D(default, camera with { Projection = ProjectionMode.Orthographic }, pose, Width, Height, infiniteFar: true);
+        Assert.False(ortho.InfiniteFar);
+        // Without a device (raylib's and SDL3's standard depth too), the default is finite.
+        Assert.False(View(camera, Vector3.Zero, Quaternion.Identity).InfiniteFar);
+    }
+
     // ---------- picking ----------
 
     public static TheoryData<int, float, float, float, float, float> PickCases => new()

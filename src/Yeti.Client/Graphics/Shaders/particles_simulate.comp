@@ -60,7 +60,12 @@ vec3 viewPosition(vec2 uv)
     float d = yetiDepth(textureLod(sceneDepth, uv, 0.0).r);
     vec2 ndc = (uv - depthUvRect.xy) / depthUvRect.zw * 2.0 - 1.0;
     vec4 v = depthInverseProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
+#ifdef YETI_V2
+    // w is 1 / distance, 0 on the sky with the infinite far plane (M23b B5c part 3): clamped, the sky is 10,000 km away.
+    return v.xyz / max(v.w, 1e-7);
+#else
     return v.xyz / v.w;
+#endif
 }
 
 // Collides p with the depth buffer: 0 no hit, 1 hit (then hitPoint and normal are in world space).
