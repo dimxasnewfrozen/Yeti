@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Numerics;
 using System.Text.RegularExpressions;
 using ImGuiNET;
@@ -50,6 +51,7 @@ internal sealed partial class HubLayer : IImGuiLayer
     private readonly OutputLog _log;
     private readonly OutputView _output;
     private readonly Window _window;
+    private Texture _mascot;
     private readonly RecentProjects _recent = RecentProjects.Load();
     private readonly TrustedProjects _trusted = TrustedProjects.Load();
     private const string TrustPrompt = "Trust this project?";
@@ -197,14 +199,37 @@ internal sealed partial class HubLayer : IImGuiLayer
         }
     }
 
+    /// <summary>The mascot, unpacked from the app's resources.</summary>
+    private static Texture LoadMascot(Textures textures)
+    {
+        const int side = 96;
+        using var packed = typeof(HubLayer).Assembly.GetManifestResourceStream("Yeti.EditorApp.yeti-96.rgba.gz")!;
+        using var unpacked = new GZipStream(packed, CompressionMode.Decompress);
+        var bytes = new byte[side * side * 4];
+        unpacked.ReadExactly(bytes);
+        var pixels = new Color[side * side];
+        for (var i = 0; i < pixels.Length; i++) pixels[i] = new Color(bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]);
+        var texture = textures.Create(side, side, pixels);
+        textures.SetFilter(texture, TextureFilter.Bilinear);
+        return texture;
+    }
+
     private void DrawHeader()
     {
+        if (_app.Resources.TryGet<Textures>(out var textures))
+        {
+            if (!_mascot.IsValid) _mascot = LoadMascot(textures);
+            Ui.Image(textures, _mascot, new Vector2(UiScaling.Px(52)));
+            ImGui.SameLine(0, UiScaling.Px(12));
+        }
+        ImGui.BeginGroup();
         ImGui.PushFont(UiScaling.Title);
         ImGui.TextUnformatted("Yeti Editor");
         ImGui.PopFont();
         if (!_sdkChecked) Ui.Dim($"Engine {EditorPaths.EngineVersion}   Checking for the .NET SDK...");
         else if (SdkProblem() is { } problem) Ui.Error(problem);
         else Ui.Dim($"Engine {EditorPaths.EngineVersion}   .NET SDK {_sdkVersion}");
+        ImGui.EndGroup();
     }
 
     private string? SdkProblem()
