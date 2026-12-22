@@ -19,7 +19,7 @@ internal static class Look
         {
             var lighting = a.Resources.Get<Lighting>();
             lighting.UseDefaultLight = false; // the level's sun (and its time of day) light the forest
-            a.Resources.Get<Textures>().DefaultFilter = TextureFilter.Bilinear; // photo textures, not pixel art
+            a.Resources.Get<Textures>().DefaultFilter = TextureFilter.Trilinear; // photo textures, not pixel art
         });
         app.AddSystem(Phase.Update, new LookSystem(app.Resources.Get<DevState>().Look), SystemOrder.Late + 110); // after the time of day (Late + 100)
         app.AddSystem(Phase.Update, new DressingSystem(app.Resources.Get<HuntState>(), state, app.Resources.Get<DevState>().Look), SystemOrder.Default - 100);
