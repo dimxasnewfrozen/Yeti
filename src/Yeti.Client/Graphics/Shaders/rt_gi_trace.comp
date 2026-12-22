@@ -1,4 +1,4 @@
-// Ray-traced global illumination, the probes' rays (M23b B3a, B3b; RayTracedGlobalIllumination; native full tier, ray
+// Ray-traced global illumination, the probes' rays (M23b B3a, B3b, B7a; RayTracedGlobalIllumination; native full tier, ray
 // queries). One invocation per ray (x) of each probe (y, the slot's linear index): the ray goes from the probe (its grid
 // point plus its relocation offset) through the scene. The first rays are fixed directions (relocation and
 // classification read them), the rest a spherical Fibonacci set rotated by this frame's rotation (the probe's light).
@@ -8,7 +8,7 @@
 // A hit is shaded simply, as the ray-traced reflections shade theirs: its base colour lit by the directional light
 // (shadowed by one more ray) and by the indirect light there, the probes' last frame's irradiance (more bounces through
 // the feedback, scaled by multi-bounce) faded to the sky's ambient outside the volume, plus its material's emission. A
-// miss brings back the sky: the image-based sky light (matched to the ambient as the lit shaders match it) or the
+// miss brings back the sky: the image-based sky's radiance (matched to the ambient as the lit shaders match it) or the
 // hemispheric ambient. Writes the radiance and the hit distance (negative on a back face, whose radiance is 0: the probe
 // is probably inside something) for rt_gi_blend.comp.
 //
@@ -53,11 +53,22 @@ vec3 skyIrradiance(YetiGiParams p, vec3 n, vec3 scale)
     return mix(p.ambientDown.rgb, p.ambientUp.rgb, n.y * 0.5 + 0.5);
 }
 
-// The sky's radiance along dir: the image-based sky light (its irradiance, a blurred sky), or a dome of the ambient from
-// above over the ambient from below (whose irradiance is the hemispheric ambient's at the poles and the horizon).
+// The IBL atlas's sky radiance along dir, prefiltered at roughness 0.25 (row 0's level 1 tile; yeti_lighting.glsl's
+// yetiIblTile). M23b B7a: not the irradiance tile, which is already cosine-blurred: the probes' own cosine weighting would
+// blur it twice, pulling the horizon's light onto surfaces facing up (+12 % and warmer at dawn in the Forest). Sharp
+// enough that the probes' irradiance matches the lit shaders' image-based irradiance within about 3 % in the open, soft
+// enough that 48 rays a frame don't catch the sun's disc as noise.
+vec3 iblRadiance(YetiGiParams p, vec3 dir)
+{
+    vec2 px = vec2(128.0, 0.0) + clamp(yetiOctEncode(dir) * 64.0, vec2(0.5), vec2(63.5));
+    return textureLod(yetiHeapCombined[nonuniformEXT(p.images.y)], px / vec2(256.0, 128.0 * p.ambientDown.w), 0.0).rgb;
+}
+
+// The sky's radiance along dir: the image-based sky light (iblRadiance), or a dome of the ambient from above over the
+// ambient from below (whose irradiance is the hemispheric ambient's at the poles and the horizon).
 vec3 skyRadiance(YetiGiParams p, vec3 dir, vec3 scale)
 {
-    if (iblOn(p)) return iblIrradiance(p, dir) * scale;
+    if (iblOn(p)) return iblRadiance(p, dir) * scale;
     return mix(p.ambientDown.rgb, p.ambientUp.rgb, smoothstep(-0.02, 0.02, dir.y));
 }
 
@@ -119,9 +130,10 @@ void main()
         }
     }
     n = normalize(transpose(inverse(linearPart)) * n);
-    // A one-sided surface seen from behind (by its shading normal): the probe is probably inside a wall or a rock. It
-    // brings back no light, and a short negative distance (DDGI's convention) for the visibility.
-    if (smoothNormal && (r.flags & 8u) == 0u && dot(n, dir) > 0.0)
+    // A one-sided surface seen from behind (by its shading normal, or by its winding where it has no normals, such as a
+    // terrain's height grid: M23b B7a): the probe is probably inside a wall, a rock or under the ground. It brings back no
+    // light, and a short negative distance (DDGI's convention) for the visibility.
+    if ((smoothNormal || r.normals == uvec2(0u)) && (r.flags & 8u) == 0u && dot(n, dir) > 0.0)
     {
         yetiImageStoreRgba16f(p.images.x, texel, vec4(0.0, 0.0, 0.0, -0.2 * t));
         return;

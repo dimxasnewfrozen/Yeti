@@ -8,7 +8,8 @@ namespace Yeti.Client.Tests;
 /// rt_gi_trace.comp and rt_gi_blend.comp: the settings' defaults and ranges; the fixed rays (how many, their own steady
 /// directions); the subsets of <see cref="RayTracedGlobalIllumination.UpdatePeriod"/>; relocation (out of geometry, away
 /// from a close surface, back to the grid point, never past the limit); classification (off inside geometry or with
-/// nothing in its cell); the emission's half-float packing in the ray-tracing records.
+/// nothing in its cell); the emission's half-float packing in the ray-tracing records. M23b B7a: what a missed ray sees
+/// (the sky's prefiltered radiance) and the back of a surface without normals (a terrain).
 /// </summary>
 public class RayTracedGiProbeTests
 {
@@ -140,5 +141,20 @@ public class RayTracedGiProbeTests
         var surface = RayTracingScene.SurfaceOf(new Material(Color.White) { EmissiveColor = new Color(255, 0, 0), EmissiveIntensity = 3f }, null!);
         Assert.Equal(new Vector3(3f, 0f, 0f), surface.Emission);
         Assert.Equal(Vector3.Zero, RayTracingScene.SurfaceOf(new Material(Color.White), null!).Emission);
+    }
+
+    [Fact]
+    public void Missed_rays_take_the_skys_prefiltered_radiance_and_ground_without_normals_has_a_back()
+    {
+        // M23b B7a: the sky's radiance (IBL row 0, roughness 0.25: level 1, 64 px right of level 0), not the irradiance
+        // tile, whose cosine blur the probes would apply a second time. The kernel's constants mirror IblAtlas.
+        Assert.Equal(new Yeti.Backend.RectI(128, 0, 64, 64), IblAtlas.Level(0, 1));
+        Assert.Equal(0.25f, IblAtlas.Roughness(1));
+        var trace = LitShader.ReadResourceRaw(RayTracedFrame.GiTraceKernel);
+        Assert.Contains("vec2(128.0, 0.0) + clamp(yetiOctEncode(dir) * 64.0, vec2(0.5), vec2(63.5))", trace, StringComparison.Ordinal);
+        Assert.Contains("if (iblOn(p)) return iblRadiance(p, dir) * scale;", trace, StringComparison.Ordinal);
+        // A terrain's height grid has no normals: its winding still tells a probe under the ground that it is inside.
+        Assert.Contains("(smoothNormal || r.normals == uvec2(0u)) && (r.flags & 8u) == 0u && dot(n, dir) > 0.0", trace, StringComparison.Ordinal);
+        Assert.Equal(8u, RayTracingRecord.TwoSided);
     }
 }
