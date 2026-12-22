@@ -97,11 +97,11 @@ internal static class ImportTool
             foreach (var problem in publisher.ReadOverrides(overrides)) output.WriteLine($"{overrides}: warning YI003: {problem}");
         }
 
-        // JPEG and TGA: the game can't load them either (RaylibTextureDecoder), so say so where the build shows it.
+        // TGA: the game can't load it either (RaylibTextureDecoder), so say so where the build shows it.
         if (Directory.Exists(root))
             foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
                 if (RaylibTextureDecoder.Unsupported.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
-                    output.WriteLine($"{file}: warning YI004: JPEG and TGA ship as they are: neither yeti-import nor the game's raylib decoder reads them (raylib's build has them off); use PNG or BMP");
+                    output.WriteLine($"{file}: warning YI004: TGA images aren't supported and ship as they are: neither yeti-import nor the game reads them; save them as PNG or JPG");
 
         PublishSummary summary;
         try

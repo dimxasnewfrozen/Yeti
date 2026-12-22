@@ -10,6 +10,10 @@
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The vendored JPEG decoder's licence ships with it. -->
+    <None Include="Import/StbImage/LICENSE-StbImageSharp.txt" Pack="true" PackagePath="licenses/LICENSE-StbImageSharp.txt" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The contracts are internal: only Yeti's own client, editor and backends implement or use them. -->
     <InternalsVisibleTo Include="Yeti.Backend.Raylib" />
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3" />
@@ -21,7 +25,7 @@
     <InternalsVisibleTo Include="Yeti.Editor.Tests" />
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
     <InternalsVisibleTo Include="Yeti.Backend.Raylib.Tests" />
-    <!-- The yeti-import tool decodes JPEG/TGA/BMP with raylib's CPU decoder (no window). -->
+    <!-- The yeti-import tool decodes JPEG and BMP with the game's CPU decoders (no window). -->
     <InternalsVisibleTo Include="yeti-import" />
   </ItemGroup>
 </Project>

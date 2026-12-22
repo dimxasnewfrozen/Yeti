@@ -137,7 +137,7 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
     IAssetImporters importers, Func<TextureStreaming?>? streaming = null) : IAssetLoader<TextureAsset>
 {
     public IReadOnlyList<string> Extensions { get; } =
-        [".png", ".bmp", ".tga", ".jpg", ".jpeg", ".gif", ".qoi", ".hdr", ".psd", ".pic", ".ppm", ".pgm", ".json", ".ktx2"];
+        [.. ImageFiles.Loadable, .. ImageFiles.Unsupported, ".json", ".ktx2"]; // the unsupported ones fail with a reason
 
     private static int _cpuDecodeWarned; // TextureFormat bits already logged: the CPU fallback is reported once per format
 
@@ -200,12 +200,13 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
                 throw new InvalidDataException($"{context.Path}: a render target is 1..{RenderTargetSettings.MaxSize} pixels wide and high, not {settings.Width}x{settings.Height}.");
             return new TextureAsset { Target = settings };
         }
+        if (ImageFiles.WhyUnsupported(context.Path) is { } why) throw new NotSupportedException($"Could not load '{context.Path}': {why}");
         var bytes = context.ReadAllBytes();
         // RGBA8 (or float) on the worker: the device has no swizzles.
         if (!importers.TryDecodeImage(bytes, Path.GetExtension(context.Path).ToLowerInvariant(), out var image, out var error))
             throw error != null && error.Contains("format", StringComparison.Ordinal)
                 ? new NotSupportedException($"Could not decode the image '{context.Path}': {error}")
-                : new InvalidDataException($"Could not decode the image '{context.Path}'.");
+                : new InvalidDataException($"Could not decode the image '{context.Path}'{(error != null ? ": " + error : "")}.");
         return new TextureAsset { Cpu = image };
     }
 
