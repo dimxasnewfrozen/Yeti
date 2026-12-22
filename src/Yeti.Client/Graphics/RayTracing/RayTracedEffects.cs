@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Yeti.Graphics;
 
 /// <summary>When a ray-traced effect (<see cref="RayTracedShadows"/>, <see cref="RayTracedAmbientOcclusion"/>, <see cref="RayTracedReflections"/>, <see cref="RayTracedGlobalIllumination"/>) replaces its raster fallback.</summary>
@@ -64,6 +66,7 @@ public sealed class RayTracedShadows
         get => _sun;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 30f);
             _sun = value;
@@ -77,6 +80,7 @@ public sealed class RayTracedShadows
         get => _radius;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             _radius = value;
         }
@@ -115,6 +119,7 @@ public sealed class RayTracedShadows
         get => _distance;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
             _distance = value;
         }
@@ -130,6 +135,7 @@ public sealed class RayTracedShadows
         get => _filter;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1f);
             _filter = value;
@@ -169,6 +175,7 @@ public sealed class RayTracedAmbientOcclusion
         get => _radius;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             _radius = value;
         }
@@ -217,6 +224,7 @@ public sealed class RayTracedAmbientOcclusion
         get => _maxDistance;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             _maxDistance = value;
         }
@@ -255,6 +263,7 @@ public sealed class RayTracedReflections
         get => _roughness;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 0.01f);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1f);
             _roughness = value;
@@ -268,6 +277,7 @@ public sealed class RayTracedReflections
         get => _distance;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
             _distance = value;
         }
@@ -351,6 +361,7 @@ public sealed class RayTracedGlobalIllumination
         get => _spacing;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1000f);
             _spacing = value;
@@ -404,6 +415,7 @@ public sealed class RayTracedGlobalIllumination
         get => _hysteresis;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 0.999f);
             _hysteresis = value;
@@ -417,6 +429,7 @@ public sealed class RayTracedGlobalIllumination
         get => _intensity;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 16f);
             _intensity = value;
@@ -433,6 +446,7 @@ public sealed class RayTracedGlobalIllumination
         get => _multiBounce;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1f);
             _multiBounce = value;
@@ -446,6 +460,7 @@ public sealed class RayTracedGlobalIllumination
         get => _normalBias;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             _normalBias = value;
         }
@@ -458,6 +473,7 @@ public sealed class RayTracedGlobalIllumination
         get => _viewBias;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             _viewBias = value;
         }
@@ -470,6 +486,7 @@ public sealed class RayTracedGlobalIllumination
         get => _distance;
         set
         {
+            SettingChecks.ThrowIfNaN(value);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
             _distance = value;
         }
@@ -566,6 +583,7 @@ public sealed class RayTracedGlobalIllumination
 
     private static float Fraction(float value, float max)
     {
+        SettingChecks.ThrowIfNaN(value);
         ArgumentOutOfRangeException.ThrowIfNegative(value);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(value, max);
         return value;
@@ -576,5 +594,15 @@ public sealed class RayTracedGlobalIllumination
         ArgumentOutOfRangeException.ThrowIfLessThan(value, 2);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 64);
         return value;
+    }
+}
+
+/// <summary>The settings' shared range check: comparisons let NaN through, so a NaN setting is refused up front (the M23b review).</summary>
+internal static class SettingChecks
+{
+    /// <summary>Throws <see cref="ArgumentOutOfRangeException"/> when <paramref name="value"/> is NaN.</summary>
+    public static void ThrowIfNaN(float value, [CallerArgumentExpression(nameof(value))] string? name = null)
+    {
+        if (float.IsNaN(value)) throw new ArgumentOutOfRangeException(name, value, "The setting must be a number, not NaN.");
     }
 }

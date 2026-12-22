@@ -48,6 +48,24 @@ public class RayTracedGlobalIlluminationTests
         Assert.Throws<ArgumentOutOfRangeException>(() => gi.MaxDistance = 0);
         Assert.Throws<ArgumentOutOfRangeException>(() => gi.SpecularOcclusion = -0.1f);
         Assert.Throws<ArgumentOutOfRangeException>(() => gi.SpecularOcclusion = 1.1f);
+        // NaN slips past comparisons (and a positive-signed NaN past IsNegative): every float setting refuses it.
+        foreach (var nan in new[] { float.NaN, BitConverter.Int32BitsToSingle(0x7FC00000) })
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => gi.ProbeSpacing = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => gi.Hysteresis = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => gi.Intensity = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => gi.MultiBounce = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => gi.NormalBias = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => gi.ViewBias = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => gi.MaxDistance = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => gi.MaxProbeOffset = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => gi.ProbeClearance = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => gi.BackfaceThreshold = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => gi.SpecularOcclusion = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => new RayTracedShadows().SunAngularDiameter = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => new RayTracedAmbientOcclusion().Radius = nan);
+            Assert.Throws<ArgumentOutOfRangeException>(() => new RayTracedReflections().MaxRoughness = nan);
+        }
 
         gi.ProbeCountY = 64;
         gi.RaysPerProbe = 256;

@@ -61,7 +61,7 @@ public sealed class GpuPassTimings
     /// Whether the device times graph passes (the native full tier with timestamps). False on SDL3, OpenGL and without a
     /// GPU; then every query returns NaN and <see cref="FrameTimeProbe"/> measures the frame time delta instead.
     /// </summary>
-    public bool Supported { get; set; }
+    public bool Supported { get; internal set; }
 
     /// <summary>Completed frames recorded so far; it grows by one for each frame whose timings were read.</summary>
     public long Frames { get; private set; }
