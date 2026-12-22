@@ -143,9 +143,6 @@ internal sealed class ImGuiRenderer : IDisposable
         AttachTwin(device, _program);
     }
 
-    /// <summary>Draw calls made through the v2 twin (tests and stats).</summary>
-    public int V2DrawCalls { get; private set; }
-
     /// <summary>
     /// M23b B5b: on the native full tier the ImGui program draws through a v2 twin: its text is raylib's default shader,
     /// Batch2D's, so the twin is Batch2D's default program's (its record family, generated from the same v1 text), and
@@ -311,7 +308,6 @@ internal sealed class ImGuiRenderer : IDisposable
                 }
                 cmd.DrawIndexed(c.ElementCount, 1, _indexBase[l] + c.IndexOffset, _vertexBase[l] + c.VertexOffset);
                 DrawCalls++;
-                if (_list != null) V2DrawCalls++;
             }
         }
         cmd.SetScissor(null);

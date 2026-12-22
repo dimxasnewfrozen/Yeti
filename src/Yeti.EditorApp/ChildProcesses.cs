@@ -55,12 +55,12 @@ internal static partial class ChildProcesses
             return new Job(handle);
         }
 
-        /// <summary>Adds <paramref name="process"/> (and the processes it starts later) to the job. False if that failed.</summary>
-        public bool Assign(Process process)
+        /// <summary>Adds <paramref name="process"/> (and the processes it starts later) to the job (best effort).</summary>
+        public void Assign(Process process)
         {
-            if (_handle == 0) return false;
-            try { return AssignProcessToJobObject(_handle, process.Handle); }
-            catch (InvalidOperationException) { return false; } // it already exited
+            if (_handle == 0) return;
+            try { AssignProcessToJobObject(_handle, process.Handle); }
+            catch (InvalidOperationException) { } // it already exited
         }
 
         /// <summary>Kills every process in the job now.</summary>

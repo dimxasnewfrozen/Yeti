@@ -47,9 +47,6 @@ internal sealed class UndoStack
     /// </summary>
     public long ChangeCount { get; private set; }
 
-    /// <summary>Counts a change made outside a command (e.g. Stop re-applying kept values without recording).</summary>
-    public void MarkChanged() => ChangeCount++;
-
     public bool CanUndo => _done.Count > 0;
     public bool CanRedo => _undone.Count > 0;
     public int Count => _done.Count;

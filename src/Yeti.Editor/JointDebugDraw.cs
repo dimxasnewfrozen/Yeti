@@ -14,7 +14,7 @@ internal struct JointLines2D
     public JointKind Kind;
     public Vector2 AnchorA, AnchorB, Axis;
     public bool LimitEnabled;
-    public float Lower, Upper, ZeroAngle, Angle, Length;
+    public float Lower, Upper, ZeroAngle, Angle;
 }
 
 /// <summary>The editor's copy of a 3D physics joint debug shape (<c>Yeti.Physics3D.JointDebugShape3D</c>): meters and radians.</summary>
@@ -24,7 +24,7 @@ internal struct JointLines3D
     public Vector3 AnchorA, AnchorB, AxisA, AxisB, ZeroDirection;
     public float Angle;
     public bool LimitEnabled;
-    public float Lower, Upper, MaxSwingAngle, Length;
+    public float Lower, Upper, MaxSwingAngle;
 }
 
 /// <summary>

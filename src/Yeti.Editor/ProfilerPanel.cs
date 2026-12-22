@@ -39,8 +39,6 @@ internal sealed class Utf8Text
         return this;
     }
 
-    public ReadOnlySpan<byte> Span => _buffer.AsSpan(0, _length);
-
     /// <summary>Shows the line with <c>TextUnformatted</c>.</summary>
     public unsafe void Show()
     {

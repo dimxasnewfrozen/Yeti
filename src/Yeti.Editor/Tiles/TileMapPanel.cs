@@ -61,7 +61,7 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
         }
 
         var map = target.Get<TileMap2D>();
-        DrawTools(ctx);
+        DrawTools();
         ImGui.Separator();
         if (ImGui.GetContentRegionAvail().X < 560f * ctx.Gui.UiScale)
         {
@@ -85,7 +85,7 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
 
     // ---------------------------------------------------------------- tools
 
-    private void DrawTools(EditorContext ctx)
+    private void DrawTools()
     {
         var keys = editor.Config;
         foreach (var (tool, label) in Tools)

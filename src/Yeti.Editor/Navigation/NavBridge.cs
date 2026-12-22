@@ -34,7 +34,6 @@ internal struct NavAgentView
     public Vector3 Position;
     public float Radius;
     public Vector3 DesiredVelocity, SteeringTarget;
-    public int Status;
 }
 
 /// <summary>The navmesh bake settings the Navigation panel edits (a subset of <c>NavMeshSettings</c>).</summary>

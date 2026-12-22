@@ -114,12 +114,6 @@ internal sealed class AnimationGraphPanel : IEditorPanel
     /// <summary>The open document (for the editor checks), or null.</summary>
     internal AnimationGraphDocument? Document => _doc;
 
-    /// <summary>The character the panel previews, or the null entity.</summary>
-    internal Entity Character => _entity;
-
-    /// <summary>The layer shown on the canvas.</summary>
-    internal int Layer { get => _layer; set => _layer = value; }
-
     /// <summary>Test support (editor checks): selects a state, a transition by index, a blend tree, or the Any State node.</summary>
     internal void SelectForCheck(string? state = null, int transition = -1, string? tree = null, bool any = false)
     {
@@ -654,7 +648,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
                 _gui.OpenPopup("canvas-menu");
             }
         }
-        DrawCanvasMenu(graph, layerKey, isLive);
+        DrawCanvasMenu(layerKey, isLive);
 
         _gui.CanvasText(new Vector2(6, size.Y - 20 * s), Dim,
             _linkFrom != null ? "Click a state to connect; right-click to cancel." : "Right-click: add states and transitions. Middle-drag: pan.");
@@ -751,7 +745,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         if (isState && isLive && _gui.IsItemHovered && _gui.IsMouseDoubleClicked()) _animators!.PlayState(_entity, key, _layer, 0.1f);
     }
 
-    private void DrawCanvasMenu(AnimationGraph graph, string layerKey, bool isLive)
+    private void DrawCanvasMenu(string layerKey, bool isLive)
     {
         if (!_gui.BeginPopup("canvas-menu")) return;
         var layer = _layer;
@@ -910,7 +904,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
                 DrawState(graph, layer, s);
                 break;
             case Sel.Transition when layer.Transitions is { } ts && (uint)_selTransition < (uint)ts.Length:
-                DrawTransition(graph, layer, _selTransition);
+                DrawTransition(layer, _selTransition);
                 break;
             case Sel.Any:
                 _gui.Label("Any State");
@@ -1035,7 +1029,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         return n == 0 ? t.ExitTime.HasValue ? "  (exit time)" : "" : n == 1 ? "  (" + t.Conditions![0].Parameter + ")" : $"  ({n} conditions)";
     }
 
-    private void DrawTransition(AnimationGraph graph, in AnimationLayer layer, int index)
+    private void DrawTransition(in AnimationLayer layer, int index)
     {
         var layerIndex = _layer;
         var t = layer.Transitions![index];

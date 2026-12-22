@@ -142,7 +142,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         if (!view.Hovered && _stroke == null) return;
         if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && view.Hovered)
         {
-            _stroke = new TerrainStroke(target.Get<Terrain>().Data.Id, Tools[(int)Tool]);
+            _stroke = new TerrainStroke(target.Get<Terrain>().Data.Id);
             _strokeEntity = target;
             _flattenHeight = data.SampleHeight(center.X, center.Y);
         }
@@ -309,7 +309,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         {
             gui.TextField("PNG", ref _pngPath);
             gui.LabelDim("Relative to the asset root. 16-bit grayscale; black is 0, white the height scale.");
-            if (gui.Button("Import")) Import(ctx, target, data, id);
+            if (gui.Button("Import")) Import(ctx, data, id);
             gui.SameLine();
             if (gui.Button("Export")) Export(data);
             if (_status.Length > 0) gui.LabelDim(_status);
@@ -355,12 +355,12 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         }
     }
 
-    private void Import(EditorContext ctx, Entity target, TerrainData data, int id)
+    private void Import(EditorContext ctx, TerrainData data, int id)
     {
         try
         {
             using var file = File.OpenRead(Path.GetFullPath(_pngPath, Assets.Root));
-            var stroke = new TerrainStroke(id, "Import heightmap");
+            var stroke = new TerrainStroke(id);
             stroke.TouchAll(data);
             TerrainHeightmap.ImportPng(data, file);
             Record(ctx, stroke.Finish(Assets, data, MarkUnsaved));

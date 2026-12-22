@@ -40,9 +40,6 @@ internal sealed class BoneTree
     /// <summary>Each bone's depth (roots are 0), by bone index.</summary>
     public int[] Depth { get; }
 
-    /// <summary>The number of bones.</summary>
-    public int Count => Names.Length;
-
     /// <summary>Builds the tree. A parent index that is out of range, or a cycle, makes the bone a root.</summary>
     public static BoneTree Build(string[] names, int[] parents)
     {

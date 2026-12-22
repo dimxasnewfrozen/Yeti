@@ -10,7 +10,7 @@ internal struct ControllerView3D
     public int Shape; // 0 capsule, 1 box
     public float Radius, Height;
     public Vector3 Size, Offset, Up;
-    public float SlopeLimit, StepHeight, SnapToGround;
+    public float StepHeight, SnapToGround;
 }
 
 /// <summary>The editor's copy of a <c>Yeti.Physics3D.CharacterControllerState3D</c>.</summary>
@@ -32,7 +32,7 @@ internal struct ControllerView2D
 {
     public int Shape; // 0 capsule, 1 box
     public Vector2 Size, Offset, Up;
-    public float SlopeLimit, StepHeight, SnapToGround;
+    public float StepHeight, SnapToGround;
 }
 
 /// <summary>The editor's copy of a <c>Yeti.Physics2D.CharacterControllerState2D</c>.</summary>

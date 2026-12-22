@@ -67,8 +67,6 @@ internal sealed class TileEditor : IEditorGizmo
 
     internal Textures? Textures => _textures ??= _app.Resources.TryGet<Textures>(out var t) ? t : null;
 
-    internal App App => _app;
-
     /// <summary>The selected entity, if it has an editable <see cref="TileMap2D"/>.</summary>
     internal static Entity Target(EditorContext ctx)
     {

@@ -53,9 +53,6 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
 
     public static bool CanPlace(string path, bool is3D) => IsPrefab(path) || (!is3D && IsTexture(path));
 
-    /// <summary>The ghost while a drag is over the viewport, else the null entity.</summary>
-    public Entity Ghost => _ghost;
-
     /// <summary>Follows an asset drag from the browser. Call once per frame in edit view, before picking.</summary>
     public void Update(in CameraView view, bool is3D, bool overViewport)
     {
@@ -209,22 +206,21 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
 /// <summary>Removes <see cref="SceneSettings"/> from placed and pasted entities (D-029: one set of settings per scene).</summary>
 internal static class SettingsStrip
 {
-    /// <summary>Removes it from <paramref name="entities"/>; logs one line if any had it. Returns how many.</summary>
-    public static int Strip(ReadOnlySpan<Entity> entities, string what, ILogger log)
+    /// <summary>Removes it from <paramref name="entities"/>; logs one line if any had it.</summary>
+    public static void Strip(ReadOnlySpan<Entity> entities, string what, ILogger log)
     {
-        var n = 0;
+        var any = false;
         foreach (var e in entities)
         {
             if (!e.IsAlive || !e.Has<SceneSettings>()) continue;
             e.Remove<SceneSettings>();
-            n++;
+            any = true;
         }
-        if (n > 0) Log(log, what);
-        return n;
+        if (any) Log(log, what);
     }
 
     /// <summary>Removes it from <paramref name="root"/> and its descendants; logs one line if any had it.</summary>
-    public static int StripTree(Entity root, string what, ILogger log)
+    public static void StripTree(Entity root, string what, ILogger log)
     {
         var found = new List<Entity>();
         var stack = new Stack<Entity>();
@@ -237,7 +233,7 @@ internal static class SettingsStrip
             var children = e.Children;
             for (var i = 0; i < children.Count; i++) stack.Push(children[i]);
         }
-        return Strip(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(found), what, log);
+        Strip(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(found), what, log);
     }
 
     private static void Log(ILogger log, string what) =>

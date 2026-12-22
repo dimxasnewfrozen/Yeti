@@ -121,9 +121,6 @@ internal sealed class AssetInspector
         _turnSpeed = state.Config.AssetPreviewTurntableSpeed;
     }
 
-    /// <summary>Whether the selected data asset has unsaved edits.</summary>
-    public bool IsDataDirty => _dataDirty;
-
     /// <summary>Draws the inspector for <paramref name="path"/> (relative to the asset root).</summary>
     public void Draw(string path)
     {

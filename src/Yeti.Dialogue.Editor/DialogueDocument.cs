@@ -181,11 +181,9 @@ internal sealed class DialoguePreview
         Record();
     }
 
-    public bool Advance()
+    public void Advance()
     {
-        if (Session == null || !Session.Advance()) return false;
-        Record();
-        return true;
+        if (Session != null && Session.Advance()) Record();
     }
 
     public bool Choose(int index)

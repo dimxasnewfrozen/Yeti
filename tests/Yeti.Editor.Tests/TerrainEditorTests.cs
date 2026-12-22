@@ -22,14 +22,14 @@ public class TerrainEditorTests
         var undo = new UndoStack();
 
         // A stroke dragged across a chunk border: raise for a few frames, then a paint stroke.
-        var stroke = new TerrainStroke(id, "Raise");
+        var stroke = new TerrainStroke(id);
         for (var i = 0; i < 10; i++)
             TerrainEditor.Apply(data, stroke, TerrainTool.Raise, new Vector2(10 + i, 16), new TerrainBrush(4), 1f, 1f / 60, 0, 0, 0, 0, 90, config);
         Assert.True(data.GetHeight(14, 16) > 0.5f);
         undo.Execute(stroke.Finish(assets, data));
         var raised = data.Heights.ToArray();
 
-        var paint = new TerrainStroke(id, "Paint");
+        var paint = new TerrainStroke(id);
         TerrainEditor.Apply(data, paint, TerrainTool.Paint, new Vector2(30, 30), new TerrainBrush(5), 1f, 0.5f, 0, 0, 1, 0, 90, config);
         Assert.True(data.GetWeight(30, 30, 1) > 0);
         undo.Execute(paint.Finish(assets, data));
@@ -55,7 +55,7 @@ public class TerrainEditorTests
         for (var z = 0; z < 33; z++)
             for (var x = 0; x < 33; x++) data.SetHeight(x, z, x);
         var config = new TerrainEditorConfig();
-        var stroke = new TerrainStroke(1, "Flatten");
+        var stroke = new TerrainStroke(1);
         for (var i = 0; i < 120; i++)
             TerrainEditor.Apply(data, stroke, TerrainTool.Flatten, new Vector2(16, 16), new TerrainBrush(3, 0), 1f, 1f / 60, 16f, 0, 0, 0, 90, config);
         Assert.Equal(16f, data.GetHeight(14, 16), 1);
