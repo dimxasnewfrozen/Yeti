@@ -14,8 +14,15 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - **A crisper image with temporal anti-aliasing** (M24, the human: "blurry"). The resolve reads its history with a
   Catmull-Rom filter, textures take a mip bias of -1 level while TAA runs (`TemporalAntiAliasing.MipBias`), and the
   defaults changed: `FeedbackMin`/`FeedbackMax` 0.88/0.97 → 0.82/0.95, `MotionRejection` 24 → 16 px, `Sharpness`
-  0.25 → 0.7 (now the full 3x3 contrast-adaptive sharpening, which adds no halos). Set the old values on
+  0.25 → 0.75 (now the full 3x3 contrast-adaptive sharpening, which adds no halos). Set the old values on
   `TemporalAntiAliasing` for the previous look. See
+  [Temporal anti-aliasing](guides/rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections).
+- **Ambient occlusion is anti-aliased with the scene** (M24 A6b, native Vulkan and SDL3): on a camera with temporal
+  anti-aliasing it now darkens the frame before the resolve instead of the resolved image, so it no longer draws
+  stair-steps on near grass blades and other edges against dark, occluded backgrounds. Bloom, depth of field and
+  screen-space reflections therefore see the occluded scene; auto-exposure still meters it without the occlusion.
+  Cameras without temporal anti-aliasing are unchanged. Cut-out edges, widened blades and level crossfades also move
+  their dither every frame on those cameras (native Vulkan), so it averages out instead of staying as a pattern. See
   [Temporal anti-aliasing](guides/rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections).
 - **Imported models' textures are mipmapped** on the native Vulkan and SDL3 backends: colour, normal and
   metal/roughness/occlusion textures get a mip chain generated at load, trilinear sampling and the anisotropy, instead

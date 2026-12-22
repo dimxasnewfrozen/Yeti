@@ -209,16 +209,15 @@ public class TemporalUpscalingTests
             Assert.Equal((W / 2, H / 2, W, H), (scene.PixelWidth, scene.PixelHeight, scene.Width, scene.Height)); // logical size kept
             var passes = Passes(device, start);
             Assert.Equal(("post scene", W / 2, H / 2), passes[0]); // the camera, at the render size
-            // Occlusion reads the render-size depth, before TAA's passes in the stack's order.
             var history = passes.FindIndex(p => p.Name.StartsWith("taa history", StringComparison.Ordinal));
             Assert.True(history > 0);
             Assert.Equal((W, H), (passes[history].Width, passes[history].Height)); // the resolve writes the output-size history
             Assert.Equal(("post scene", W, H), passes[history + 1]); // the sharpening: the output-size set's scene colour
             var ao = passes.FindIndex(p => p.Name == "ssao");
-            Assert.True(ao > history);
+            Assert.InRange(ao, 1, history - 1); // from the render-size depth, before the resolve, which reads it (M24 A6b)
             Assert.Equal((W / 2 / 2, H / 2 / 2), (passes[ao].Width, passes[ao].Height)); // half of the render size
             var bloom = passes.FindIndex(p => p.Name == "bloom");
-            Assert.True(bloom > ao);
+            Assert.True(bloom > history);
             Assert.Equal((W / 2, H / 2), (passes[bloom].Width, passes[bloom].Height)); // half of the output size
             Assert.Equal("output", passes[^1].Name);
             Assert.DoesNotContain(passes, p => p.Name == "taa output"); // no render-size TAA output while upscaling

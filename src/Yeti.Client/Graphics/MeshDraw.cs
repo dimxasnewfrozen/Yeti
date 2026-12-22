@@ -336,7 +336,7 @@ internal sealed partial class MeshDraw
         var p = view.Projection;
         PixelScale = view.Viewport.Height * 0.5f * MathF.Abs(p.M22) * (p.M34 != 0f ? 1f : -1f);
         TakeCameraShadingRate(color.IsNull); // M23b B4: the camera's rate image on every section
-        BeginV2(cmd, color.IsNull, target.Height); // M23 A6c
+        BeginV2(cmd, color.IsNull, target.Height, gbuffer.DitherPhase); // M23 A6c
         BeginOcclusion(device, cmd, color.IsNull ? default : depth); // M23b B0 (not the window's own depth)
         if (targetClear is { } whole)
         {
@@ -854,8 +854,9 @@ internal readonly record struct MeshUniformMembers(int Mvp, int Model, int Norma
 /// surface the screen-space reflections read (<see cref="TextureFormat.Rgba16F"/>: octahedral normal, roughness, a
 /// reflective flag), attached next to the scene colour while the camera draws (<see cref="MeshDraw.BeginCamera"/>);
 /// and the camera's motion data: its first texel in <paramref name="MotionData"/> (<see cref="MotionVectors.AddView"/>).
+/// <paramref name="DitherPhase"/> moves the v2 draws' screen-door dithers (<see cref="TemporalMath.DitherPhase"/>, M24 A6b); 0 keeps them still.
 /// </summary>
-internal readonly record struct GBufferTargets(GpuTexture Velocity, GpuTexture Surface, int MotionView = -1, GpuTexture MotionData = default)
+internal readonly record struct GBufferTargets(GpuTexture Velocity, GpuTexture Surface, int MotionView = -1, GpuTexture MotionData = default, int DitherPhase = 0)
 {
     /// <summary>Whether both targets are set.</summary>
     public bool Active => !Velocity.IsNull && !Surface.IsNull;

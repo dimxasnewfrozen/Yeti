@@ -485,7 +485,7 @@ public class MeshDrawV2Tests
             var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
             s.Recorder.Begin(frame);
             Assert.True(draws.BeginCamera(s.Device, s.Color, s.DepthTarget, Target, CameraView(s.Device), fullTarget: true, clearColor: null,
-                gbuffer: new GBufferTargets(velocity, surface, MotionView: 8, MotionData: motion)));
+                gbuffer: new GBufferTargets(velocity, surface, MotionView: 8, MotionData: motion, DitherPhase: 6949351)));
             draws.PreviousBones = previous;
             Span<InstanceData> instances = stackalloc InstanceData[3];
             for (var i = 0; i < instances.Length; i++) instances[i] = new InstanceData { World = Matrix4x4.CreateTranslation(i, 0, 0), Color = InstanceData.Pack(Color.White) };
@@ -508,6 +508,7 @@ public class MeshDrawV2Tests
         var instanced = records[0].Draw;
         Assert.Equal(1, At<int>(instanced, "instancing"));
         Assert.Equal(new[] { 8, -1, -1, 0 }, Enumerable.Range(0, 4).Select(i => At<int>(instanced, "yetiMotion", i))); // the camera's motion only
+        Assert.Equal(new Vector4(1, 0, 6949351, 0), At<Vector4>(instanced, "yetiFragCoordFlip")); // the frame's dither phase (M24 A6b)
         var skinned = records[1].Draw;
         Assert.Equal(0, At<int>(skinned, "instancing"));
         Assert.Equal(42, At<int>(skinned, "yetiBoneOffset"));

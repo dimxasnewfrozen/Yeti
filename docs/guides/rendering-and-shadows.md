@@ -131,7 +131,7 @@ Foliage layers ([GPU foliage](gpu-effects.md#gpu-foliage)) take two more fields 
 var prototype = new FoliagePrototype(grass) { BladeWidth = 0.05f, RootOcclusion = 0.5f };
 ```
 
-**Cut-out edges.** `Lighting.AntiAliasCutouts` (on) smooths the edges of `AlphaCutoff` surfaces. A camera drawing straight into the multisampled window (`WindowConfig.MsaaSamples`, no post-processing) uses alpha-to-coverage: the alpha, sharpened to about a pixel around the cutoff, becomes the samples' coverage. A camera with motion vectors dithers the edge instead, and temporal anti-aliasing averages it. Other cameras keep the plain alpha test. Turn it off for the old hard edges.
+**Cut-out edges.** `Lighting.AntiAliasCutouts` (on) smooths the edges of `AlphaCutoff` surfaces. A camera drawing straight into the multisampled window (`WindowConfig.MsaaSamples`, no post-processing) uses alpha-to-coverage: the alpha, sharpened to about a pixel around the cutoff, becomes the samples' coverage. A camera with motion vectors dithers the edge instead, and temporal anti-aliasing averages it: while it runs, the dither (and that of widened blades and level crossfades) moves every frame. Other cameras keep the plain alpha test. Turn it off for the old hard edges.
 
 **Where it runs.** All of it runs on the native Vulkan backend. SDL3 gets the translucency only (no blade widening, root occlusion or cut-out anti-aliasing); OpenGL (frozen since M23b) ignores all of it. `Classic` lighting ignores the translucency.
 
@@ -611,7 +611,7 @@ On SDL3 from the High tier up (`QualityTier.ExposureHistogram`), a compute pass 
 
 Both are **SDL3 only** and per camera. On OpenGL a camera that enables one logs one warning and keeps going without it.
 
-**`TemporalAntiAliasing`** shifts the projection by a sub-pixel offset each frame (a Halton sequence) and blends the frame with the history of the frames before it, reprojected with the camera's motion and the motion vectors the surfaces write. Edges, thin grass and specular sparkle settle into a stable image, and a sharpening pass restores the detail the blend softens. It runs first in the post stack, in linear light. The defaults are tuned (`JitterSamples` 8, `FeedbackMin`/`FeedbackMax` 0.82/0.95, `VarianceClip` 1, `MotionRejection` 16 px, `Sharpness` 0.7, `MipBias` -1); the quality tier allows it from Medium up.
+**`TemporalAntiAliasing`** shifts the projection by a sub-pixel offset each frame (a Halton sequence) and blends the frame with the history of the frames before it, reprojected with the camera's motion and the motion vectors the surfaces write. Edges, thin grass and specular sparkle settle into a stable image, and a sharpening pass restores the detail the blend softens. It runs first in the post stack, in linear light. The camera's ambient occlusion darkens the frame as the resolve reads it, so the edges the occlusion draws are anti-aliased with the surfaces (auto-exposure meters the scene without it). The defaults are tuned (`JitterSamples` 8, `FeedbackMin`/`FeedbackMax` 0.82/0.95, `VarianceClip` 1, `MotionRejection` 16 px, `Sharpness` 0.75, `MipBias` -1); the quality tier allows it from Medium up.
 
 **Keeping it crisp (M24).** Four things stop the blend of frames from softening the image:
 
@@ -653,7 +653,7 @@ Measured on an RTX 4060 Laptop (native Vulkan, 1600x900): sharpness is the frame
 | 0.67 (1072x603) | 3.13 (82 %) | 3.13 | 7.25 / 7.19 | 7.01 (84 %) | 9.15 | 0.35 ms |
 | 0.5 (800x450) | 2.92 (77 %) | 2.78 | 6.07 / 5.84 | 6.36 (77 %) | 7.97 | 0.35 ms |
 
-At 0.67 the frame costs a third less on the GPU (the camera pass 9.3 → 6.0 ms in the Showcase) and a still image keeps most of its detail: edges, the hunter's cloth and the textures read close to native side by side; fine, moving grass is softer. The upscaling resolve costs about 0.1 ms more than plain TAA. Limits: cut-out foliage edges dithered for TAA (`Lighting.AntiAliasCutouts`) keep a coarse stair-step close to the camera, because the dither pattern is fixed to render pixels.
+At 0.67 the frame costs a third less on the GPU (the camera pass 9.3 → 6.0 ms in the Showcase) and a still image keeps most of its detail: edges, the hunter's cloth and the textures read close to native side by side; fine, moving grass is softer. The upscaling resolve costs about 0.1 ms more than plain TAA. Limits: fine foliage close to a moving camera smears a little, because its thin blades uncover new background faster than the sparser samples refresh it.
 
 **MSAA doesn't apply to post-processed cameras.** A camera with a `PostProcess` draws into a single-sampled HDR buffer, so the window's MSAA never reached it, before or after M22. With TAA on, the camera's anti-aliasing is TAA alone; without it, none.
 

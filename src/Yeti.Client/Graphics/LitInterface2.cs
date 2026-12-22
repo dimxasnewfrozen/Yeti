@@ -472,7 +472,7 @@ internal static class LitInterface2
         new("colDiffuse", UniformType.Vec4),
         new("yetiPbr", UniformType.Vec4),
         new("yetiEmission", UniformType.Vec4),
-        new("yetiFragCoordFlip", UniformType.Vec4), // xy: yetiFragCoord's y scale and offset (the window counts rows from its bottom)
+        new("yetiFragCoordFlip", UniformType.Vec4), // xy: yetiFragCoord's y scale and offset (the window counts rows from its bottom); z: the dither's phase (TemporalMath.DitherPhase)
         new("yetiMotion", UniformType.IVec4),
         new("emissive", UniformType.Float),
         new("unlit", UniformType.Int),

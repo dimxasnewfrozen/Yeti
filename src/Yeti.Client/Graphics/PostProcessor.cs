@@ -20,7 +20,8 @@ namespace Yeti.Graphics;
 /// light: the scene's display values are decoded where the stack reads them (bloom's first pass, the meter, the depth of
 /// field and the composite), and the composite encodes after the tone-mapping curve.</para>
 /// <para>M22 S4 (SDL3): temporal anti-aliasing and screen-space reflections run first (PostProcessor.Temporal.cs); the
-/// passes after them read the anti-aliased image in place of the scene colour.</para>
+/// passes after them read the anti-aliased image in place of the scene colour. M24 A6b: the occlusion runs before TAA,
+/// which resolves the occluded scene, so its edges are anti-aliased too; without TAA the composite applies it.</para>
 /// <para>M24 temporal upscaling: a TAA camera with a render scale below 1 draws into a smaller scene buffer set (the
 /// camera's <c>render</c> buffers: scene colour and depth, motion vectors, surface, occlusion, reflections), and TAA
 /// resolves into a second set at the output size (the <c>output</c> buffers: history, the anti-aliased scene, exposure,
@@ -502,7 +503,12 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         Matrix4x4.Invert(projection, out var inverse);
         _sceneColor = b.SceneColor;
         var temporal = _temporalNow; // the camera's motion vectors and history this frame, or null (RunTemporal ends it)
-        if (temporal != null) RunTemporal(cmd, p, b, o, view, src, viewRect, srcOut, viewRectOut, projection, inverse, linear); // M22 S4: may replace _sceneColor
+        var ao = view.Is3D && ResolveAo(p, out var aoParams) ? RunAo(cmd, aoParams, b, inverse, projection, viewRect, view, src, temporal) : default;
+        // M24 A6b: TAA resolves the occluded scene. The occlusion comes from this frame's jittered depth, often at half size:
+        // multiplied into the resolved image it would put the frame's stair-steps back on every silhouette it darkens.
+        var occluded = temporal is { Taa: true } && !ao.IsNull;
+        if (temporal != null) RunTemporal(cmd, p, b, o, view, src, viewRect, srcOut, viewRectOut, projection, inverse, linear, occluded ? ao : default); // M22 S4: may replace _sceneColor
+        if (occluded) ao = default; // in the image already
         if (_sceneColor == b.SceneColor && !ReferenceEquals(o, b))
         {
             // M24: TAA didn't resolve into the output size after all: the stack runs at the render size, and the
@@ -511,8 +517,10 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         }
         var scene = new TextureView(_sceneColor, o.Width, o.Height);
 
-        var ao = view.Is3D && ResolveAo(p, out var aoParams) ? RunAo(cmd, aoParams, b, inverse, projection, viewRect, view, src, temporal) : default;
-        var exposure = ExposureActive(p.AutoExposure) ? RunExposure(cmd, p.AutoExposure, o, view, srcOut, viewRectOut, linear) : default;
+        // The exposure meters the scene without the occlusion, on every path.
+        var exposure = !ExposureActive(p.AutoExposure) ? default
+            : occluded ? RunExposure(cmd, p.AutoExposure, new TextureView(b.SceneColor, b.Width, b.Height), view, src, viewRect, linear)
+            : RunExposure(cmd, p.AutoExposure, scene, view, srcOut, viewRectOut, linear);
         var dofLens = Vector4.Zero;
         var dof = view.Is3D && DofActive(p.DepthOfField) && !b.SceneDepth.IsNull
             ? RunDof(cmd, p.DepthOfField, b, o, view, srcOut, viewRect, inverse, linear, out dofLens) : default;
@@ -847,11 +855,11 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     // ------------------------------------------------------------------ auto-exposure (M22 S3)
 
     /// <summary>
-    /// Meters the camera's viewport and adapts its exposure state; returns the new state (a 1x1 texture whose red is the
+    /// Meters the camera's viewport of <paramref name="scene"/> and adapts its exposure state; returns the new state (a 1x1 texture whose red is the
     /// adapted EV100) for the composite. The histogram kernels where the device has compute and the tier allows it,
     /// else the fragment chain.
     /// </summary>
-    private GpuTexture RunExposure(ICommandList cmd, in AutoExposure e, Buffers b, in CameraView view, Rect src, Vector4 viewRect, bool linear)
+    private GpuTexture RunExposure(ICommandList cmd, in AutoExposure e, in TextureView scene, in CameraView view, Rect src, Vector4 viewRect, bool linear)
     {
         var histogram = _histogramKernel != null && (Quality?.ExposureHistogram ?? true);
         var key = view.Entity.IsAlive ? view.Entity.Id : -1;
@@ -889,11 +897,11 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             w.Set(k.Find("decode"), linear ? 1 : 0);
             var (groupsX, groupsY) = (((int)rect.Z + HistogramGroup - 1) / HistogramGroup, ((int)rect.W + HistogramGroup - 1) / HistogramGroup);
             if (v2 != null)
-                k.V2!.Dispatch(cmd, v2, k.Block, [new TextureBinding(unit, _sceneColor, _pointClamp)], bins, bins, groupsX, groupsY, 1, GpuInterop.Device.Frame);
+                k.V2!.Dispatch(cmd, v2, k.Block, [new TextureBinding(unit, scene.Handle, _pointClamp)], bins, bins, groupsX, groupsY, 1, GpuInterop.Device.Frame);
             else
             {
                 cmd.BindComputePipeline(k.Pipeline);
-                if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, _sceneColor, _pointClamp)]);
+                if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, scene.Handle, _pointClamp)]);
                 cmd.PushUniforms(w.Done());
                 cmd.Dispatch(groupsX, groupsY);
             }
@@ -932,7 +940,6 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             w.Set(lum.Find("metering"), e.Metering == MeteringMode.CentreWeighted ? 1 : 0);
             w.Set(lum.Find("decode"), linear ? 1 : 0);
             lum.Stage(w);
-            var scene = new TextureView(_sceneColor, b.Width, b.Height);
             Draw(cmd, lum, scene, src, _meter[0].Surface, Whole(_meter[0].View), Batch2D.Blend.None, clear: false, default, [], ExposureMeterPass);
             for (var i = 1; i < MeterLevels; i++) Draw(cmd, _meterReduce, _meter[i - 1].View, _meter[i], name: ExposureMeterPass);
 

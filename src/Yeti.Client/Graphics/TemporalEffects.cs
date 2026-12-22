@@ -11,8 +11,9 @@ namespace Yeti.Graphics;
 /// <remarks>
 /// <para><b>Backends.</b> SDL3 only (D-076 D1): its motion vectors and history are tuned there. On the GL backend a
 /// camera that enables it logs one warning and keeps its usual anti-aliasing. It runs in linear HDR light, first in the
-/// post stack (before occlusion, exposure, depth of field and bloom), so everything after it sees the stable image. The
-/// quality tier may cap it (<see cref="RenderQuality.Taa"/>: Medium and up among the default tiers).</para>
+/// post stack (before exposure, depth of field and bloom), so everything after it sees the stable image. The camera's ambient
+/// occlusion darkens the frame as the resolve reads it, so the edges it draws are anti-aliased too (exposure still
+/// meters the scene without it). The quality tier may cap it (<see cref="RenderQuality.Taa"/>: Medium and up among the default tiers).</para>
 /// <para><b>MSAA.</b> A camera with post-processing draws into a single-sampled HDR buffer, so the window's MSAA never
 /// applied to it: with TAA on, the camera's anti-aliasing is TAA alone.</para>
 /// <para><b>Motion.</b> The camera's motion comes from the depth buffer. Meshes, models and skinned models drawn one by
@@ -86,8 +87,8 @@ public struct TemporalAntiAliasing
     /// </summary>
     public float Sharpness;
 
-    /// <summary>The default <see cref="Sharpness"/>: 0.7 (M24; 0.25 before, with a weaker, cross-only CAS).</summary>
-    public const float DefaultSharpness = 0.7f;
+    /// <summary>The default <see cref="Sharpness"/>: 0.75 (M24; 0.25 before, with a weaker, cross-only CAS).</summary>
+    public const float DefaultSharpness = 0.75f;
 
     /// <summary>
     /// The texture mip bias while this camera resolves with TAA (M24): textures sample finer mip levels, whose extra

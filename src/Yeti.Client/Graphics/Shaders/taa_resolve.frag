@@ -17,6 +17,8 @@
 //      reset history takes the frame as it is.
 // The history is read with a Catmull-Rom filter (M24: five bilinear taps, Jimenez 2016), not one bilinear tap, which
 // would soften the image a little more every frame the camera moves; its overshoot is removed by the clipping.
+// M24 A6b: the frame's ambient occlusion darkens the scene here, as it is read, not after the resolve: it comes from the
+// jittered depth, often at half size, so on the resolved image it would put this frame's stair-steps back on every edge.
 // All in linear light: the scene is decoded first when decode is on (PBR cameras), as the rest of the post stack does.
 //
 // M24 temporal upscaling (TAAU, D-078; upscale > 0): the scene was drawn smaller than the output, and this pass runs per
@@ -39,6 +41,7 @@ uniform sampler2D texture0;     // this frame's scene colour
 uniform sampler2D historyTex;   // last frame's resolved history (linear)
 uniform sampler2D velocityTex;  // the motion vectors (rg, viewport uv)
 uniform sampler2D depthTex;     // the scene depth
+uniform sampler2D aoTex;        // M24 A6b: the frame's ambient occlusion (visibility in red, any size), while aoEnabled
 uniform mat4 reprojection;      // this frame's clip (as drawn, jittered) to last frame's (as drawn, unjittered)
 uniform vec4 viewRect;          // the viewport in the buffers: uv min, size
 uniform vec2 texel;             // 1 / buffer size
@@ -48,6 +51,7 @@ uniform float gamma;            // the clip box's half size in standard deviatio
 uniform float motionReject;     // the motion (pixels per frame) at which the feedback reaches its minimum
 uniform int decode;
 uniform int historyValid;       // 0: the history was reset (first frame, cut, resize)
+uniform int aoEnabled;          // M24 A6b: 1 while the camera has ambient occlusion
 uniform vec4 outRect;           // M24: the viewport in the history (output size): uv min, size
 uniform vec2 outTexel;          // M24: 1 / history size
 uniform float upscale;          // M24: output / render size while upscaling; 0: plain TAA (render size = output size)
@@ -65,9 +69,11 @@ vec3 fromYCoCg(vec3 c)
     return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
 }
 
+// This frame's colour, occluded (before the decode, as post_final.frag applies the occlusion without TAA).
 vec3 current(vec2 uv)
 {
     vec3 c = max(textureLod(texture0, uv, 0.0).rgb, vec3(0.0));
+    if (aoEnabled != 0) c *= textureLod(aoTex, uv, 0.0).r;
     return decode != 0 ? yetiToLinear(c) : c;
 }
 

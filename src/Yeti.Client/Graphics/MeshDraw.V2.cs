@@ -95,11 +95,11 @@ internal sealed partial class MeshDraw
     internal RecordArena DrawArena => _drawArena;
 
     /// <summary>A camera or atlas begins on <paramref name="cmd"/>: whether its draws can use v2 twins, and where its window rows count from.</summary>
-    private void BeginV2(ICommandList cmd, bool onWindow, int targetHeight)
+    private void BeginV2(ICommandList cmd, bool onWindow, int targetHeight, int ditherPhase = 0)
     {
         _v2 = cmd is ICommandListV2 { DrawsV2: true } v2 ? v2 : null;
         // yetiFragCoord counts the window's rows from its bottom, as on GL (the native v1 conventions' yetiFragCoordFlip).
-        _fragCoordFlip = onWindow ? new Vector4(-1f, targetHeight, 0, 0) : new Vector4(1f, 0f, 0, 0);
+        _fragCoordFlip = onWindow ? new Vector4(-1f, targetHeight, ditherPhase, 0) : new Vector4(1f, 0f, ditherPhase, 0);
         _v2CameraDirty = true;
         _v2Declared = false;
         _passView = null;

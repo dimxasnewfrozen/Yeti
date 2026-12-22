@@ -57,6 +57,14 @@ internal static class TemporalMath
     }
 
     /// <summary>
+    /// The dither phase of a temporal anti-aliasing camera's frame (M24 A6b), 0..2^24-1: the screen-door patterns' thresholds
+    /// (lit.frag's and impostor.frag's <c>yetiDither</c>) shift by it, modulo 1, so the history averages cut-out edges,
+    /// widened blades and level crossfades. Steps of sqrt(2) - 1, whose multiples spread evenly over any run of frames, and
+    /// not the golden ratio, which the contact shadows' jitter steps by on the same noise.
+    /// </summary>
+    public static int DitherPhase(long frame) => (int)((frame & 0xFFFFFF) * 6949351 & 0xFFFFFF);
+
+    /// <summary>
     /// The matrix from this frame's clip space as drawn (<paramref name="current"/>, jittered) to last frame's
     /// (<paramref name="previous"/>, without jitter), System.Numerics order: a pixel's NDC and depth through it give where
     /// its surface was on screen if only the camera moved.
@@ -401,9 +409,10 @@ internal sealed partial class PostProcessor
         // Before RunTemporal moves "last frame" on: where this frame's pixels were (the occlusion history reads them).
         state.Reprojection = TemporalMath.Reprojection(state.JitteredViewProjection, state.Reset ? state.ViewProjection : state.PreviousViewProjection);
         state.ToPreviousView = TemporalMath.Reprojection(state.JitteredViewProjection, state.Reset ? view.View : state.PreviousView);
+        var phase = taa ? TemporalMath.DitherPhase(state.Frame) : 0; // M24 A6b
         state.Frame++;
         _temporalNow = state;
-        temporal = new TemporalFrame(new GBufferTargets(b.Velocity, b.Surface, state.MotionView, motion.Texture),
+        temporal = new TemporalFrame(new GBufferTargets(b.Velocity, b.Surface, state.MotionView, motion.Texture, phase),
             state.Reflections ? state.SsrPrevious : default);
     }
 
@@ -413,11 +422,11 @@ internal sealed partial class PostProcessor
     /// temporal frame.
     /// </summary>
     private void RunTemporal(ICommandList cmd, in PostProcess p, Buffers b, Buffers o, in CameraView view, Rect src, Vector4 viewRect, Rect srcOut,
-        Vector4 viewRectOut, in Matrix4x4 projection, in Matrix4x4 inverse, bool linear)
+        Vector4 viewRectOut, in Matrix4x4 projection, in Matrix4x4 inverse, bool linear, GpuTexture ao)
     {
         var state = _temporalNow!;
         _temporalNow = null;
-        if (state.Taa) RunTaa(cmd, p.TemporalAntiAliasing, b, o, state, src, viewRect, srcOut, viewRectOut, linear);
+        if (state.Taa) RunTaa(cmd, p.TemporalAntiAliasing, b, o, state, src, viewRect, srcOut, viewRectOut, linear, ao);
         if (state.Ssr) RunSsr(cmd, p.ScreenSpaceReflections, b, state, view, src, projection, inverse, linear);
         state.PreviousViewProjection = state.ViewProjection;
         state.PreviousView = view.View;
@@ -431,10 +440,11 @@ internal sealed partial class PostProcessor
     /// TAA: the resolve into the next history, then the sharpening into the anti-aliased scene the rest of the stack reads.
     /// M24 temporal upscaling: when <paramref name="o"/> is not <paramref name="b"/>, the resolve reads the render-size
     /// scene and writes the output-size history (taa_resolve.frag's reconstruction), and the sharpening writes
-    /// <paramref name="o"/>'s scene colour.
+    /// <paramref name="o"/>'s scene colour. M24 A6b: <paramref name="ao"/>, the frame's occlusion (or none), darkens the scene
+    /// as the resolve reads it, so the history anti-aliases it with the surfaces.
     /// </summary>
     private void RunTaa(ICommandList cmd, in TemporalAntiAliasing t, Buffers b, Buffers o, TemporalState state, Rect src, Vector4 viewRect, Rect srcOut,
-        Vector4 viewRectOut, bool linear)
+        Vector4 viewRectOut, bool linear, GpuTexture ao)
     {
         var upscale = !ReferenceEquals(o, b);
         var texel = new Vector2(1f / b.Width, 1f / b.Height);
@@ -452,13 +462,14 @@ internal sealed partial class PostProcessor
         w.Set(r.Find("motionReject"), float.IsFinite(t.MotionRejection) && t.MotionRejection > 0f ? t.MotionRejection : TemporalAntiAliasing.DefaultMotionRejection);
         w.Set(r.Find("decode"), linear ? 1 : 0);
         w.Set(r.Find("historyValid"), state.HistoryValid ? 1 : 0);
+        w.Set(r.Find("aoEnabled"), ao.IsNull ? 0 : 1);
         // M24: the output's viewport and texel for the history, and the upscale ratio (0: the plain TAA path).
         w.Set(r.Find("outRect"), viewRectOut);
         w.Set(r.Find("outTexel"), outTexel);
         w.Set(r.Find("upscale"), upscale ? srcOut.Width / MathF.Max(src.Width, 1f) : 0f);
         r.Stage(w);
         var history = new Buffer { Texture = state.HistoryNext, Width = o.Width, Height = o.Height };
-        var extras = TaaExtras(r, state.HistoryValid ? state.HistoryPrevious : GpuInterop.Device.White, b.Velocity, b.SceneDepth);
+        var extras = TaaExtras(r, state.HistoryValid ? state.HistoryPrevious : GpuInterop.Device.White, b.Velocity, b.SceneDepth, ao);
         Draw(cmd, r, new TextureView(b.SceneColor, b.Width, b.Height), src, history.Surface, srcOut, Batch2D.Blend.None, clear: false, default, extras, TaaPass);
         TemporalPasses++;
 
@@ -479,12 +490,14 @@ internal sealed partial class PostProcessor
         static float Unit(float v, float fallback) => float.IsFinite(v) ? Math.Clamp(v, 0f, 1f) : fallback;
     }
 
-    private ReadOnlySpan<(int Unit, GpuTexture Texture, GpuSampler Sampler)> TaaExtras(GpuProgram program, GpuTexture history, GpuTexture velocity, GpuTexture depth)
+    private ReadOnlySpan<(int Unit, GpuTexture Texture, GpuSampler Sampler)> TaaExtras(GpuProgram program, GpuTexture history, GpuTexture velocity, GpuTexture depth,
+        GpuTexture ao = default)
     {
         var n = 0;
         Add(program.FindTexture("historyTex"), history, _linearClamp);
         Add(program.FindTexture("velocityTex"), velocity, _pointClamp);
         Add(program.FindTexture("depthTex"), depth, _pointClamp);
+        Add(program.FindTexture("aoTex"), ao, _linearClamp);
         return _extras.AsSpan(0, n);
 
         void Add(int unit, GpuTexture texture, GpuSampler sampler)
