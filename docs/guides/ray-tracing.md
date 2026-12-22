@@ -153,6 +153,13 @@ block traced rays.
 `RayTracing.Stats` reports what the scene holds and cost each frame: bottom levels built and pending, memory, instances,
 and the GPU time of builds, refits and rebuilds.
 
+**The scene and the screen can differ slightly.** The scene holds one level of detail (`LodLevel`) at rest, while the
+camera draws the level for the distance, swaying in the [wind](rendering-and-shadows.md#wind). A drawn trunk can so stand a few
+centimeters inside its own traced copy. Occlusion rays therefore pass through the back faces of one-sided surfaces: the
+inside of a solid doesn't darken what is drawn there. Keep solid models one-sided (glTF `doubleSided: false`): a
+two-sided surface occludes from both faces, so a two-sided solid that sways far enough can still darken itself. A
+terrain is traced with the triangles its nearest level draws (at `TerrainSampleStep` 1).
+
 ## What it costs
 
 Measured on an RTX 4060 Laptop GPU at 1600×900, the Showcase at dawn (M23b):
@@ -180,6 +187,9 @@ Memory: about 66 MB per million triangles before compaction, roughly half after 
   leave a small dark patch under an object the camera has faded.
 - **Alpha-tested leaves** cast sharper, grainier shadows than the filtered shadow maps did, most visibly on trees
   without TAA. Raise `Shadows.RaysPerPixel` or keep TAA on.
+
+- **Wind and shadows.** Shadow rays still count back faces: a ray towards the light meets a one-sided wall or roof that
+  faces the light from behind, and it must cast. Wood that sways inside its rest pose can shadow itself.
 
 ## Debug switches
 

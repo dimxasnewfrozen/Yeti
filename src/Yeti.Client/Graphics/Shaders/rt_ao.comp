@@ -74,7 +74,7 @@ void main()
         if (k >= rays) break;
         vec3 dir = yetiRtCosine(n, yetiRtNoise(noise, false, p.frame.xy, k));
         rayQueryEXT query;
-        rayQueryInitializeEXT(query, yetiTlas(tlas), gl_RayFlagsNoneEXT, YETI_RT_SURFACE_RAYS, origin, 0.0, dir, radius);
+        rayQueryInitializeEXT(query, yetiTlas(tlas), YETI_RT_OCCLUSION_FLAGS, YETI_RT_SURFACE_RAYS, origin, 0.0, dir, radius);
         while (rayQueryProceedEXT(query))
         {
             if (rayQueryGetIntersectionTypeEXT(query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;

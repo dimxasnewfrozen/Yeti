@@ -743,6 +743,12 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
     /// last one), in the terrain's own space (sample (0, 0) at the origin, as the vertex shader places it), and two
     /// triangles per cell, counter-clockwise seen from above.
     /// </summary>
+    /// <remarks>
+    /// The triangles are the drawn ones (M24): a power-of-two step up to the chunk's size takes each chunk's indices from
+    /// <see cref="TerrainLod.Build"/> at that level, border strips included. Splitting a twisted cell along the other
+    /// diagonal puts the traced ground centimeters above the drawn one, and every ray from there starts under it. Any other
+    /// step splits its cells along <see cref="TerrainData"/>'s diagonal, (x, z) to (x + 1, z + 1).
+    /// </remarks>
     internal static (Vector3[] Positions, uint[] Indices) TerrainGrid(TerrainData data, int step)
     {
         static int Count(int samples, int step) => (samples - 1 + step - 1) / step + 1;
@@ -758,6 +764,17 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
             }
         var indices = new uint[(nx - 1) * (nz - 1) * 6];
         var k = 0;
+        var n = data.ChunkSize;
+        if (BitOperations.IsPow2(step) && step <= n)
+        {
+            var chunk = new List<ushort>();
+            TerrainLod.Build(n, BitOperations.Log2((uint)step), 0, chunk);
+            for (var cz = 0; cz < data.ChunksZ; cz++)
+                for (var cx = 0; cx < data.ChunksX; cx++)
+                    foreach (var i in chunk) // z * (n + 1) + x, in samples of the chunk
+                        indices[k++] = (uint)((cz * n + i / (n + 1)) / step * nx + (cx * n + i % (n + 1)) / step);
+            return (positions, indices);
+        }
         for (var z = 0; z < nz - 1; z++)
             for (var x = 0; x < nx - 1; x++)
             {
@@ -765,13 +782,13 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 var b = a + 1;
                 var c = a + (uint)nx;
                 var d = c + 1;
-                // +Z is towards the viewer from above with +X right: (a, c, b) and (b, c, d) wind counter-clockwise seen from +Y.
+                // +Z is towards the viewer from above with +X right: (a, c, d) and (a, d, b) wind counter-clockwise seen from +Y.
                 indices[k++] = a;
                 indices[k++] = c;
-                indices[k++] = b;
-                indices[k++] = b;
-                indices[k++] = c;
                 indices[k++] = d;
+                indices[k++] = a;
+                indices[k++] = d;
+                indices[k++] = b;
             }
         return (positions, indices);
     }

@@ -11,7 +11,7 @@ namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 /// stratified samples: the shadow term under the floating box matches the analytic visibility of a sun of known cone
 /// (fully shadowed in the middle, half at the edge, the disc segment's share just outside, lit far away); a reflection
 /// ray's closest hit returns the hit instance's base colour through its record; cosine-weighted occlusion rays are darker
-/// in the corner by the resting box than on open ground. On a GPU with ray queries (lavapipe too), with the validation
+/// in the corner by the resting box than on open ground, and pass through the inside of a one-sided surface (M24). On a GPU with ray queries (lavapipe too), with the validation
 /// layers and synchronization validation when installed; skipped elsewhere. In the SDL3 device collection (serial).
 /// </summary>
 [Collection(Sdl3DeviceCollection.Name)]
@@ -58,6 +58,22 @@ public class VulkanRayTracedEffectsDeviceTests
             return 1.0 - occlusion / 256.0;
         }
 
+        // The occlusion kernel's rays (YETI_RT_OCCLUSION_FLAGS) from inside a surface: the share that hits something.
+        float enclosed(uvec2 tlas, vec3 at)
+        {
+            float hits = 0.0;
+            for (int a = 0; a < 16; a++)
+                for (int b = 0; b < 16; b++)
+                {
+                    rayQueryEXT q;
+                    rayQueryInitializeEXT(q, yetiTlas(tlas), YETI_RT_OCCLUSION_FLAGS, YETI_RT_SURFACE_RAYS, at, 0.0,
+                        yetiRtCosine(vec3(0.0, 1.0, 0.0), (vec2(a, b) + 0.5) / 16.0), 1.0);
+                    while (rayQueryProceedEXT(q)) { }
+                    if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT) hits += 1.0;
+                }
+            return hits / 256.0;
+        }
+
         void main()
         {
             uvec2 tlas = yetiPushAddress(0), records = yetiPushAddress(2);
@@ -70,6 +86,9 @@ public class VulkanRayTracedEffectsDeviceTests
             put(4u, box.r); put(5u, box.g); put(6u, ground.r); put(7u, ground.g);
             put(8u, visibility(tlas, records, vec3(3.95, 0.01, 0.0)));
             put(9u, visibility(tlas, records, vec3(-6.0, 0.01, 6.0)));
+            put(10u, enclosed(tlas, vec3(0.0, 3.95, 0.0)));
+            put(11u, enclosed(tlas, vec3(0.0, 3.95, 8.0)));
+            put(12u, enclosed(tlas, vec3(3.95, 0.01, 0.0)));
         }
         """;
 
@@ -141,17 +160,20 @@ public class VulkanRayTracedEffectsDeviceTests
         var recorder = new FrameRecorder(device);
         var cmd = device.BeginFrame(64, 64)!;
         recorder.Begin(cmd);
-        var slice = recorder.Transient(3 * AccelerationStructureInstance.Size, BufferUsage.Storage, out var data);
+        var slice = recorder.Transient(4 * AccelerationStructureInstance.Size, BufferUsage.Storage, out var data);
         var instances = MemoryMarshal.Cast<byte, AccelerationStructureInstance>(data);
         instances[0] = AccelerationStructureInstance.Create(Matrix4x4.CreateScale(20, 1, 20), device.DeviceAddressOf(quadBlas), 0, solid, InstanceFlags.ForceOpaque);
         instances[1] = AccelerationStructureInstance.Create(Matrix4x4.CreateScale(2) * Matrix4x4.CreateTranslation(0, 3, 0), device.DeviceAddressOf(cubeBlas), 1, solid,
             InstanceFlags.ForceOpaque);
         instances[2] = AccelerationStructureInstance.Create(Matrix4x4.CreateScale(2) * Matrix4x4.CreateTranslation(5, 1, 0), device.DeviceAddressOf(cubeBlas), 2, solid,
             InstanceFlags.ForceOpaque);
+        // M24: the floating box again, two-sided.
+        instances[3] = AccelerationStructureInstance.Create(Matrix4x4.CreateScale(2) * Matrix4x4.CreateTranslation(0, 3, 8), device.DeviceAddressOf(cubeBlas), 1, solid,
+            InstanceFlags.ForceOpaque | InstanceFlags.TriangleCullDisable);
         recorder.BeginComputePass([], "build");
         recorder.BuildBottomLevel(cubeBlas);
         recorder.BuildBottomLevel(quadBlas);
-        recorder.BuildTopLevel(tlas, slice, 3);
+        recorder.BuildTopLevel(tlas, slice, 4);
         recorder.EndComputePass();
         recorder.BeginComputePass([StorageBinding.Of(0, results)], "trace");
         recorder.UseHeap([HeapUse.ReadWrite(results), HeapUse.Traced(tlas)]);
@@ -176,6 +198,9 @@ public class VulkanRayTracedEffectsDeviceTests
         Assert.Equal((0f, 1f), (read[6], read[7]));   // and the ground, green
         Assert.True(read[8] < read[9] - 0.1f, $"corner {read[8]} vs open {read[9]}");
         Assert.Equal(1f, read[9]);                    // nothing within a meter of open ground
+        Assert.Equal(0f, read[10]);                   // 5 cm under a one-sided box's top: its inside doesn't occlude (M24, the black patches)
+        Assert.Equal(1f, read[11]);                   // a two-sided one's does
+        Assert.True(read[12] > 0.1f, $"{read[12]}");  // and front faces still occlude: the corner by the resting box
         foreach (var structure in (ReadOnlySpan<GpuAccelerationStructure>)[tlas, cubeBlas, quadBlas]) device.Destroy(structure);
         device.Native.WaitIdle();
         Assert.True(device.Native.Instance.ValidationErrors == 0, $"{device.Native.Instance.ValidationErrors} Vulkan validation errors (see the log)");

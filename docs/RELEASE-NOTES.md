@@ -24,6 +24,11 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   Cameras without temporal anti-aliasing are unchanged. Cut-out edges, widened blades and level crossfades also move
   their dither every frame on those cameras (native Vulkan), so it averages out instead of staying as a pattern. See
   [Temporal anti-aliasing](guides/rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections).
+- **Ray-traced ambient occlusion no longer leaves black patches** (M24, native Vulkan) on uneven terrain and on trunks
+  and limbs that sway in the wind. The ray-tracing scene split terrain cells along the other diagonal than the drawn
+  terrain and collision do, so the traced ground lay over the drawn one; it now has the drawn triangles, which corrects
+  every ray-traced effect there. Occlusion rays also pass through the back faces of one-sided surfaces. See
+  [What is in the scene](guides/ray-tracing.md#what-is-in-the-scene).
 - **Imported models' textures are mipmapped** on the native Vulkan and SDL3 backends: colour, normal and
   metal/roughness/occlusion textures get a mip chain generated at load, trilinear sampling and the anisotropy, instead
   of one point-sampled level, so models stop shimmering in the distance. glTF textures whose sampler asks for `NEAREST`

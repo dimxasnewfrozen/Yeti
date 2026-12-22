@@ -126,4 +126,63 @@ public class RayTracingTests
             Assert.True(n.Y > 0, "every triangle faces up (counter-clockwise seen from above)");
         }
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(8)] // a chunk is one quad
+    public void A_terrains_grid_has_the_drawn_triangles_of_its_level(int step)
+    {
+        // Two by three chunks: every chunk's drawn triangles (no coarser neighbour), in world samples, are the traced ones.
+        const int n = 8;
+        var data = new TerrainData(2 * n + 1, 3 * n + 1, new Vector2(2 * n, 3 * n), chunkSize: n);
+        var (positions, indices) = TerrainKind.TerrainGrid(data, step);
+        var traced = new HashSet<(int, int, int)>();
+        static int Key(int x, int z) => z * 1000 + x;
+        static (int, int, int) Sorted(int a, int b, int c)
+        {
+            Span<int> k = [a, b, c];
+            k.Sort();
+            return (k[0], k[1], k[2]);
+        }
+        for (var t = 0; t < indices.Length; t += 3)
+            traced.Add(Sorted(At(t), At(t + 1), At(t + 2)));
+        int At(int i) => Key((int)MathF.Round(positions[indices[i]].X), (int)MathF.Round(positions[indices[i]].Z));
+
+        var drawn = new HashSet<(int, int, int)>();
+        var chunk = new List<ushort>();
+        TerrainLod.Build(n, BitOperations.Log2((uint)step), 0, chunk);
+        for (var cz = 0; cz < 3; cz++)
+            for (var cx = 0; cx < 2; cx++)
+                for (var t = 0; t < chunk.Count; t += 3)
+                    drawn.Add(Sorted(Vertex(cx, cz, chunk[t]), Vertex(cx, cz, chunk[t + 1]), Vertex(cx, cz, chunk[t + 2])));
+        Assert.True(drawn.SetEquals(traced));
+
+        static int Vertex(int cx, int cz, int i) => Key(cx * n + i % (n + 1), cz * n + i / (n + 1));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)] // no level of detail has this step: the plain grid
+    public void A_twisted_cell_is_split_along_the_terrains_diagonal(int step)
+    {
+        // One raised corner per cell of the step: the cell's middle is on the (x, z) to (x + 1, z + 1) diagonal, where
+        // SampleHeight, collision and the drawn terrain have it, not on the other one.
+        var data = new TerrainData(17, 17, new Vector2(16, 16), chunkSize: 16);
+        int x = 2 * step, z = 2 * step; // an inner cell, away from the chunk's border strips
+        data.SetHeight(x, z, 1f);
+        var (positions, indices) = TerrainKind.TerrainGrid(data, step);
+        var middle = new Vector2(x + step * 0.5f, z + step * 0.5f);
+        var found = false;
+        for (var t = 0; t < indices.Length; t += 3)
+            for (var e = 0; e < 3; e++)
+            {
+                var a = positions[indices[t + e]];
+                var b = positions[indices[t + (e + 1) % 3]];
+                if (Vector2.Distance(new Vector2(a.X + b.X, a.Z + b.Z) * 0.5f, middle) > 1e-3f) continue;
+                found = true;
+                Assert.Equal(0.5f * (data.GetHeight(x, z) + data.GetHeight(x + step, z + step)), 0.5f * (a.Y + b.Y), 1e-3f);
+            }
+        Assert.True(found, "an edge crosses the cell's middle");
+    }
 }
