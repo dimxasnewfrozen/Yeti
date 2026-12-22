@@ -28,6 +28,8 @@ This design was accepted as D-077. What M23a built, against the plan in section 
 
 ## B5 migration status (M23b B5a survey, 2026-12-21)
 
+**Status:** the B5a rows below are done (D-077's B5a addendum); B5b and B5c are open.
+
 What still records through the v1 shim (`VulkanGpuDevice`'s v1 path: `ICommandList` with v1 programs, texture units as
 per-draw descriptor sets, the merged uniform block in the dynamic-offset ring, SDL3's SPIR-V) on the native full tier,
 after B4. "Workarounds" are the SDL_gpu-shaped habits each system still carries there. Sizes count the lines a move

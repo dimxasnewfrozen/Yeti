@@ -283,7 +283,7 @@ raylib run the portable tier through an adapter, so they keep their M22 behaviou
 | Resource binding | one bindless heap (see the settings below) | texture units per draw (the [unit table](rendering-and-shadows.md#texture-units)) |
 | GPU timestamps | every graph pass, plus the profiler's passes | raylib: the profiler's passes; SDL3: none |
 | Depth | reverse-Z (hidden from your shaders by `yetiDepth`) | standard |
-| Engine shaders | GLSL 460 / SPIR-V 1.6 for the core renderer | GLSL 330 (450 for compute) |
+| Engine shaders | GLSL 460 / SPIR-V 1.6 for the core renderer and, since M23b, GPU foliage, GPU particles and volumetric fog | GLSL 330 (450 for compute) |
 | M22 advanced visuals | yes | SDL3 yes; raylib keeps the older paths |
 | Meshlets | with mesh shaders, opt-in | no |
 
