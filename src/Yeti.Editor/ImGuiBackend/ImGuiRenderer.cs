@@ -123,6 +123,17 @@ internal sealed class ImGuiRenderer : IDisposable
     private GpuPipeline _pipeline;
     private TargetFormats _formats;
     private int _samples = -1;
+    private bool _pipelineV2;
+
+    // M23b B5b: the v2 path on the native full tier: the list this render draws through (null: v1), the twin's records.
+    private ICommandListV2? _list;
+    private RecordArena? _arena;
+    private byte[] _record = [];
+    private readonly HeapUse[] _use = new HeapUse[1];
+    private Vector4 _flip;
+
+    /// <summary><c>YETI_DEBUG_NO_V2_EDITOR=1</c> keeps the editor's ImGui and asset-preview programs on the v1 path on the native device (M23b B5b, A/B runs).</summary>
+    public const string NoV2Variable = "YETI_DEBUG_NO_V2_EDITOR";
 
     /// <summary>Creates the renderer on <paramref name="device"/>, compiling its shader.</summary>
     public ImGuiRenderer(IGpuDevice device)
@@ -132,6 +143,25 @@ internal sealed class ImGuiRenderer : IDisposable
             ?? throw new InvalidOperationException("The ImGui shader failed to compile: " + log);
         _mvp = _program.Find("mvp", UniformType.Mat4);
         _colDiffuse = _program.Find("colDiffuse", UniformType.Vec4);
+        AttachTwin(device, _program);
+    }
+
+    /// <summary>Draw calls made through the v2 twin (tests and stats).</summary>
+    public int V2DrawCalls { get; private set; }
+
+    /// <summary>
+    /// M23b B5b: on the native full tier the ImGui program draws through a v2 twin: its text is raylib's default shader,
+    /// Batch2D's, so the twin is Batch2D's default program's (its record family, generated from the same v1 text), and
+    /// each texture's draws take one record (the projection, the colour and the texture's combined heap slot). Nothing on
+    /// other tiers or with <see cref="NoV2Variable"/>; a twin that fails to compile leaves the program on v1.
+    /// </summary>
+    private static void AttachTwin(IGpuDevice device, GpuProgram program)
+    {
+        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2 || LitInterface2.V2Off(NoV2Variable)) return;
+        var family = Batch2D.DefaultFamily;
+        var result = device2.CreateShader2(new ShaderDesc2(Batch2D.DefaultVertex2, Batch2D.DefaultFragment2, "imgui (v2)", LitInterface2.Defines("", false),
+            family.Include));
+        if (result.Ok) program.V2 = new V2Twin(result.Shader, V2ProgramKind.Plain, false, program, "", family);
     }
 
     /// <summary>The font atlas texture (null until <see cref="SetFontAtlas"/>).</summary>
@@ -237,6 +267,9 @@ internal sealed class ImGuiRenderer : IDisposable
         var pos = data.DisplayPos;
         var size = data.DisplaySize;
         var scale = data.FramebufferScale;
+        _list = _program.V2 != null && cmd is ICommandListV2 { DrawsV2: true } list ? list : null;
+        // yetiFragCoord counts the window's rows from its bottom (the record's row flip, as Batch2D writes it).
+        _flip = pass.IsSwapchain ? new Vector4(-1f, viewport.Y + viewport.Height, 0f, 0f) : new Vector4(1f, 0f, 0f, 0f);
         SetupState(cmd, pass, viewport, indexSlice, pos, size);
         RectI? scissor = null;
         var texture = default(GpuTexture);
@@ -270,13 +303,18 @@ internal sealed class ImGuiRenderer : IDisposable
                 var t = c.TextureId == 0 ? _device.White : TextureOf(c.TextureId);
                 if (!bound || t != texture)
                 {
-                    _binding[0] = new TextureBinding(TextureUnits.Albedo, t);
-                    cmd.BindTextures(_binding);
+                    if (_list != null) RecordV2(cmd, _list, t);
+                    else
+                    {
+                        _binding[0] = new TextureBinding(TextureUnits.Albedo, t);
+                        cmd.BindTextures(_binding);
+                    }
                     texture = t;
                     bound = true;
                 }
                 cmd.DrawIndexed(c.ElementCount, 1, _indexBase[l] + c.IndexOffset, _vertexBase[l] + c.VertexOffset);
                 DrawCalls++;
+                if (_list != null) V2DrawCalls++;
             }
         }
         cmd.SetScissor(null);
@@ -285,12 +323,19 @@ internal sealed class ImGuiRenderer : IDisposable
     private void SetupState(ICommandList cmd, in RenderPassDesc pass, in RectI viewport, BufferSlice indexSlice, Vector2 pos, Vector2 size)
     {
         var formats = Batch2D.Formats(_device, pass, out var samples);
-        if (_pipeline.IsNull || formats != _formats || samples != _samples)
+        var v2 = _list != null;
+        if (_pipeline.IsNull || formats != _formats || samples != _samples || v2 != _pipelineV2)
         {
-            _pipeline = _device.GetPipeline(new PipelineDesc(_program.Handle, Layout, Primitive.Triangles, BlendState.Alpha, DepthState.None,
-                CullMode.None, true, ColorMask.All, formats, samples));
+            // M23b B5b: the twin's pipeline is the v1 one with its shader, and raylib's winding as the device's v2 front face
+            // sees it (as Batch2D's twin; nothing is culled either way).
+            _pipeline = v2
+                ? _list!.Device2.GetPipeline2(new PipelineDesc(_program.V2!.Shader, Layout, Primitive.Triangles, BlendState.Alpha, DepthState.None,
+                    CullMode.None, false, ColorMask.All, formats, samples))
+                : _device.GetPipeline(new PipelineDesc(_program.Handle, Layout, Primitive.Triangles, BlendState.Alpha, DepthState.None,
+                    CullMode.None, true, ColorMask.All, formats, samples));
             _formats = formats;
             _samples = samples;
+            _pipelineV2 = v2;
         }
         cmd.SetViewport(viewport);
         cmd.BindPipeline(_pipeline);
@@ -299,7 +344,30 @@ internal sealed class ImGuiRenderer : IDisposable
         var w = _program.Begin();
         w.Set(_mvp, Projection(pos, size, _device.Conventions.WindowFlipY));
         w.Set(_colDiffuse, new Vector4(1f, 1f, 1f, 1f));
-        cmd.PushUniforms(w.Done());
+        if (v2) _ = w.Done(); // the values stay in the block, which each record copies
+        else cmd.PushUniforms(w.Done());
+    }
+
+    /// <summary>
+    /// The v2 path's record for the draws of <paramref name="texture"/> (M23b B5b): the block's projection and colour, the
+    /// row flip, the texture's combined heap slot; declared to the graph, which orders the pass after the texture's writers
+    /// (the scene view and the asset preview are drawn in the same frame).
+    /// </summary>
+    private void RecordV2(ICommandList cmd, ICommandListV2 list, GpuTexture texture)
+    {
+        var twin = _program.V2!;
+        var layout = twin.DrawInterface.Layout;
+        var device2 = list.Device2;
+        _arena ??= new RecordArena(layout.Size, BatchInterface2.RecordsPerSlice);
+        if (_record.Length != layout.Size) _record = new byte[layout.Size];
+        var record = _record.AsSpan();
+        record.Clear();
+        twin.Draw.Copy(_program.Block, record);
+        MemoryMarshal.Write(record[layout.OffsetOf("yetiFragCoordFlip")..], in _flip);
+        MemoryMarshal.Write(record[layout.OffsetOf("yetiTextures")..], (int)device2.CombinedHeapIndexOf(texture).Value); // texture0: slot 0
+        _use[0] = HeapUse.Sampled(texture);
+        list.UseHeap(_use);
+        list.SetDrawRecord(_arena.Write(cmd, device2, _device.Frame, record).Slice);
     }
 
     /// <summary>Destroys the font atlas and the shader (after the frames using them).</summary>
