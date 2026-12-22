@@ -211,6 +211,12 @@ internal sealed unsafe class VulkanDevice : IDisposable
     /// <summary>The device's limits (<c>VkPhysicalDeviceLimits</c>): uniform offset alignment, ranges.</summary>
     public VkPhysicalDeviceLimits Limits { get; private set; }
 
+    /// <summary>
+    /// The most anisotropy a sampler may use: <c>maxSamplerAnisotropy</c> when the device has (and so enabled) the
+    /// <c>samplerAnisotropy</c> feature, else 1 (off).
+    /// </summary>
+    public float MaxSamplerAnisotropy { get; private set; } = 1;
+
     /// <summary>The persistent pipeline cache every pipeline is created through (design D4, Pipelines).</summary>
     public VkPipelineCache PipelineCache { get; private set; }
 
@@ -333,6 +339,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
         features.features.depthClamp = core.depthClamp;
         features.features.fillModeNonSolid = core.fillModeNonSolid;
         features.features.samplerAnisotropy = core.samplerAnisotropy;
+        MaxSamplerAnisotropy = core.samplerAnisotropy ? Math.Max(1f, Limits.maxSamplerAnisotropy) : 1f;
         features.features.textureCompressionBC = core.textureCompressionBC;
         features.features.vertexPipelineStoresAndAtomics = core.vertexPipelineStoresAndAtomics;
         features.features.fragmentStoresAndAtomics = core.fragmentStoresAndAtomics;

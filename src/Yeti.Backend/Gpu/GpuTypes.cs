@@ -317,10 +317,28 @@ internal enum CompareOp
 /// <param name="WrapU">Horizontal wrapping.</param>
 /// <param name="WrapV">Vertical wrapping.</param>
 /// <param name="Compare">Depth comparison (shadow samplers); <see cref="CompareOp.Always"/> = none.</param>
+/// <param name="MaxAnisotropy">
+/// The most anisotropic samples (1 = off, up to 16). Honoured where it helps, with linear minification and mipmaps
+/// (<see cref="UsesAnisotropy"/>), clamped to what the device supports; a backend without anisotropic filtering
+/// ignores it.
+/// </param>
 internal readonly record struct SamplerDesc(
     Filter MinFilter = Filter.Linear, Filter MagFilter = Filter.Linear, MipFilter MipFilter = MipFilter.None,
-    WrapMode WrapU = WrapMode.Repeat, WrapMode WrapV = WrapMode.Repeat, CompareOp Compare = CompareOp.Always)
+    WrapMode WrapU = WrapMode.Repeat, WrapMode WrapV = WrapMode.Repeat, CompareOp Compare = CompareOp.Always, int MaxAnisotropy = 1)
 {
+    /// <summary>The most anisotropic filtering a sampler asks for: 16.</summary>
+    public const int MaxAnisotropyLimit = 16;
+
+    /// <summary>
+    /// Whether a backend turns anisotropic filtering on for it: <see cref="MaxAnisotropy"/> above 1, linear
+    /// minification, mipmaps and no depth comparison.
+    /// </summary>
+    public bool UsesAnisotropy => MaxAnisotropy > 1 && MinFilter == Filter.Linear && MipFilter != MipFilter.None && Compare == CompareOp.Always;
+
+    /// <summary>The anisotropy a backend uses: <see cref="MaxAnisotropy"/> clamped to 1..<paramref name="deviceMax"/> (and 16), or 1 when <see cref="UsesAnisotropy"/> is false.</summary>
+    public float AnisotropyFor(float deviceMax) =>
+        UsesAnisotropy ? Math.Clamp(MaxAnisotropy, 1f, Math.Min(MaxAnisotropyLimit, Math.Max(1f, deviceMax))) : 1f;
+
     /// <summary>Repeat, trilinear: tiling textures with mipmaps (terrain layers).</summary>
     public static SamplerDesc TiledTrilinear => new(Filter.Linear, Filter.Linear, MipFilter.Linear);
 

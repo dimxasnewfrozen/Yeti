@@ -65,6 +65,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var streaming = app.Resources.Insert(new TextureStreaming(assets, assets.Log) { Quality = quality }); // the budget follows the tier
         textures.Streaming = streaming;
         app.AddSystem(Phase.First, new TextureStreamingSystem(streaming), SystemOrder.Late);
+        app.AddSystem(Phase.First, new AnisotropySystem(quality, textures), SystemOrder.Late); // texture anisotropy follows the tier and the settings, live
         var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
         var batch2D = app.Resources.Insert(new Batch2D()); // M19 S6: 2D drawing on the device (internal)

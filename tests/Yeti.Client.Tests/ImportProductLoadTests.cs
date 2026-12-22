@@ -116,6 +116,37 @@ public sealed class ImportProductLoadTests : IDisposable
     }
 
     [Fact]
+    public void A_mipmapped_bilinear_product_is_filtered_anisotropically_and_follows_the_level()
+    {
+        File.WriteAllBytes(Path.Combine(_root, "gradient.tga.ktx2"), Product(TextureCompression.Bc7, srgb: true));
+        using var device = new RecordingDevice();
+        GpuInterop.Attach(device);
+        try
+        {
+            using var assets = new AssetServer(new AssetConfig { Root = _root });
+            var window = new Window("t", 64, 64);
+            window.Opened(new NullWindowSurface(new NullPlatformOptions()), gpu: true);
+            var textures = new Textures(window, assets);
+            GpuInterop.Anisotropy = 8;
+            var texture = textures.Load("gradient.tga.ktx2");
+            var handle = textures.Handle(texture.Id);
+            Assert.Equal(1, device.TextureSampler(handle).MaxAnisotropy); // point filtering (the default): none
+            textures.SetFilter(texture, TextureFilter.Bilinear);
+            Assert.Equal(8, device.TextureSampler(handle).MaxAnisotropy);
+
+            GpuInterop.Anisotropy = 2; // what the AnisotropySystem does when RenderQuality.Anisotropy changes
+            Assert.Equal(1, textures.ApplyAnisotropy());
+            Assert.Equal(2, device.TextureSampler(handle).MaxAnisotropy);
+            Assert.Equal(0, textures.ApplyAnisotropy()); // nothing left to change
+            Assert.Empty(device.Validate());
+        }
+        finally
+        {
+            GpuInterop.Detach(device);
+        }
+    }
+
+    [Fact]
     public void A_real_bc1_product_decodes_on_the_cpu_where_the_device_lacks_bc1()
     {
         File.WriteAllBytes(Path.Combine(_root, "gradient.tga.ktx2"), Product(TextureCompression.Bc1, srgb: false));

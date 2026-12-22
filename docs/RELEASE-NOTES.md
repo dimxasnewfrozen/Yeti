@@ -2,6 +2,15 @@
 
 Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each removal or deprecation is listed here.
 
+## Unreleased (M24)
+
+### Behaviour changes
+
+- **Anisotropic texture filtering is on by default** (8× on the High tier). Terrain layers and mipmapped, linearly
+  filtered, tiling textures stay sharp at grazing angles on the native Vulkan and SDL3 backends; set
+  `GraphicsSettings.Anisotropy`, `QualityTier.Anisotropy` or `RenderQuality.Anisotropy` (1 turns it off). See
+  [Anisotropic filtering](guides/textures-and-import.md#anisotropic-filtering).
+
 ## Unreleased (M23b)
 
 ### Behaviour changes

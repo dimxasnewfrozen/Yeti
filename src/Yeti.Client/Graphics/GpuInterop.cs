@@ -81,6 +81,7 @@ internal static class GpuInterop
     internal static void Attach(IGpuDevice device)
     {
         _device = device;
+        Anisotropy = 1;
         var formats = 0;
         foreach (var format in Enum.GetValues<TextureFormat>())
             if (device.SupportsFormat(format)) formats |= 1 << (int)format;
@@ -222,6 +223,28 @@ internal static class GpuInterop
         MipFilter = mipLevels > 1 ? MipFilter.Linear : MipFilter.None,
     };
 
+    /// <summary>
+    /// The anisotropic filtering level (1 off, up to 16) <see cref="Anisotropic"/> gives eligible samplers: the
+    /// <see cref="RenderQuality.Anisotropy"/> the <see cref="AnisotropySystem"/> applied last. 1 when a device is attached.
+    /// </summary>
+    public static int Anisotropy { get; set; } = 1;
+
+    /// <summary>
+    /// Whether <paramref name="desc"/> may be filtered anisotropically: a colour lookup with linear minification and
+    /// mipmaps that tiles (repeats or mirrors on both axes). Clamped lookups (post-processing, UI, atlases, LUTs) and
+    /// depth comparisons (shadows) never are.
+    /// </summary>
+    public static bool AnisotropyEligible(in SamplerDesc desc) =>
+        desc.MinFilter == Filter.Linear && desc.MipFilter != MipFilter.None && desc.Compare == CompareOp.Always
+        && desc.WrapU != WrapMode.Clamp && desc.WrapV != WrapMode.Clamp;
+
+    /// <summary><paramref name="desc"/> with <see cref="Anisotropy"/> when it is eligible (<see cref="AnisotropyEligible"/>), else with none.</summary>
+    public static SamplerDesc Anisotropic(in SamplerDesc desc) =>
+        desc with { MaxAnisotropy = AnisotropyEligible(desc) ? Math.Clamp(Anisotropy, 1, SamplerDesc.MaxAnisotropyLimit) : 1 };
+
+    /// <summary>The repeat, trilinear sampler for tiling textures (terrain layers) at the current <see cref="Anisotropy"/>.</summary>
+    public static SamplerDesc TiledTrilinear => Anisotropic(SamplerDesc.TiledTrilinear);
+
     /// <summary>Creates a sampled texture and uploads <paramref name="pixels"/> (rows top-down) into level 0 when given.</summary>
     public static GpuTexture CreateTexture(int width, int height, TextureFormat format, ReadOnlySpan<byte> pixels, in SamplerDesc sampler,
         int mipLevels = 1, string? name = null)
@@ -241,7 +264,7 @@ internal static class GpuInterop
     public static void SetFilter(GpuTexture texture, TextureFilter filter)
     {
         if (texture.IsNull || _device is not { } device) return;
-        device.SetTextureSampler(texture, WithFilter(device.TextureSampler(texture), filter, device.Describe(texture).MipLevels));
+        device.SetTextureSampler(texture, Anisotropic(WithFilter(device.TextureSampler(texture), filter, device.Describe(texture).MipLevels)));
     }
 
     /// <summary>Destroys a texture (deferred to the end of the frame); a null handle or no device is a no-op.</summary>

@@ -23,7 +23,7 @@ public enum WindowDisplayMode
 /// changed, and a game that changes a default reaches every player who never touched it.
 /// </summary>
 /// <remarks>
-/// Applied live: size, mode, monitor, vsync, frame cap and quality. Applied at the next launch:
+/// Applied live: size, mode, monitor, vsync, frame cap, quality and anisotropy. Applied at the next launch:
 /// <see cref="MsaaSamples"/> and <see cref="Backend"/> (<see cref="RestartFields"/>;
 /// <see cref="GraphicsSettingsState.PendingRestart"/> says which changed). It describes the machine, not the player, so
 /// it isn't meant for cloud sync.
@@ -59,6 +59,13 @@ public sealed class GraphicsSettings
 
     /// <summary>A <see cref="QualityTier"/> name; null: <see cref="QualityTiers.DefaultTier"/>.</summary>
     public string? Quality;
+
+    /// <summary>
+    /// Anisotropic texture filtering (1 off, 2, 4, 8 or 16; clamped to 1..16 and to what the GPU supports); null: the
+    /// quality tier's <see cref="QualityTier.Anisotropy"/>. Sharpens textures seen at grazing angles (distant terrain,
+    /// floors). Applied live.
+    /// </summary>
+    public int? Anisotropy;
 
     /// <summary>A backend registered in <see cref="ClientBackends"/> (<c>"vulkan"</c>, <c>"sdl3"</c>, <c>"raylib"</c>); null: the game's own. Applies at the next launch.</summary>
     public string? Backend;
@@ -224,6 +231,13 @@ public sealed record QualityTier(string Name)
     /// </summary>
     public long TextureBudgetBytes { get; init; } = 1L << 30;
 
+    /// <summary>
+    /// Anisotropic texture filtering (<see cref="RenderQuality.Anisotropy"/>): the most samples a mipmapped, linearly
+    /// filtered, tiling texture takes along a grazing view (1 off, up to 16). Default 8 (the default tiers: 2 Low,
+    /// 4 Medium, 8 High, 16 Ultra). The player's <see cref="GraphicsSettings.Anisotropy"/> overrides it.
+    /// </summary>
+    public int Anisotropy { get; init; } = RenderQuality.DefaultAnisotropy;
+
     /// <summary>The game's own knobs, run when the tier becomes current (after <see cref="RenderQuality"/> is written).</summary>
     public Action<App>? Apply { get; init; }
 }
@@ -251,6 +265,7 @@ public sealed record QualityTier(string Name)
 /// Ray tracing (M23b B2; only while <see cref="RayTracing.Mode"/> turns the scene on, off by default): shadows and ambient
 /// occlusion from High up, at half resolution on High and full on Ultra, and reflections and global illumination (M23b
 /// B3a) on Ultra.
+/// Anisotropic texture filtering: 2× Low, 4× Medium, 8× High, 16× Ultra.
 /// </remarks>
 public sealed class QualityTiers
 {
@@ -275,6 +290,7 @@ public sealed class QualityTiers
             IblSpecular = false, ReflectionProbes = false, GpuParticleCapacity = 0,
             GpuFoliageInstances = 0, FoliageDensity = 0.4f, FoliageDistance = 0.6f,
             RayTracedShadows = false, RayTracedAmbientOcclusion = false, RayTracedReflections = false, RayTracedGlobalIllumination = false,
+            Anisotropy = 2,
         },
         new("Medium")
         {
@@ -283,13 +299,14 @@ public sealed class QualityTiers
             GpuParticleCapacity = 0, ExposureHistogram = false, DepthOfField = false, ClusteredLighting = false, Ssr = false, VolumetricFog = false,
             GpuFoliageInstances = 0, FoliageDensity = 0.7f, FoliageDistance = 0.8f,
             RayTracedShadows = false, RayTracedAmbientOcclusion = false, RayTracedReflections = false, RayTracedGlobalIllumination = false,
+            Anisotropy = 4,
         },
         new("High") { ShadowResolution = 2048, DepthOfField = false, RayTracedReflections = false, RayTracedGlobalIllumination = false, VariableRateShading = false },
         new("Ultra")
         {
             ShadowDistance = 1.25f, LodBias = 1.25f, CullDistanceScale = 1.25f, TextureBudgetBytes = 2L << 30, GpuParticleCapacity = 2_000_000,
             GpuFoliageInstances = 1_048_576, FoliageDensity = 1.25f, FoliageDistance = 1.25f, SsrFullResolution = true,
-            VolumetricFogFullResolution = true, RayTracingFullResolution = true, VariableRateShading = false,
+            VolumetricFogFullResolution = true, RayTracingFullResolution = true, VariableRateShading = false, Anisotropy = 16,
         },
     ];
 
@@ -301,6 +318,12 @@ public sealed class QualityTiers
 
     /// <summary>The current tier.</summary>
     public QualityTier Current { get; private set; }
+
+    /// <summary>
+    /// The player's anisotropy (<see cref="GraphicsSettings.Anisotropy"/>), which <see cref="Set"/> writes over the
+    /// tier's; null keeps the tier's. Set by <see cref="GraphicsSettingsPlugin"/>.
+    /// </summary>
+    internal int? AnisotropyOverride { get; set; }
 
     /// <summary>Raised after <see cref="Set"/> changes the tier.</summary>
     public event Action<QualityTier>? Changed;
@@ -328,6 +351,7 @@ public sealed class QualityTiers
         var changed = !ReferenceEquals(tier, Current);
         Current = tier;
         _quality?.Apply(tier);
+        if (_quality != null && AnisotropyOverride is { } anisotropy) _quality.Anisotropy = anisotropy;
         if (_app != null) tier.Apply?.Invoke(_app);
         if (changed) Changed?.Invoke(tier);
         return found;
@@ -343,7 +367,7 @@ public sealed class QualityTiers
 
 /// <summary>
 /// The caps and scales the renderers apply on top of the game's own settings: shadows, SSAO, bloom, LOD, scatter, cull
-/// distances and particles. A resource <see cref="ClientPlugin"/> adds; the defaults cap nothing. A
+/// distances, particles and texture anisotropy. A resource <see cref="ClientPlugin"/> adds; the defaults cap nothing. A
 /// <see cref="QualityTier"/> writes it (<see cref="QualityTiers.Set"/>), or a game sets it directly.
 /// </summary>
 public sealed class RenderQuality
@@ -444,6 +468,19 @@ public sealed class RenderQuality
     /// <summary>The texture memory budget in bytes, which <see cref="TextureStreaming"/> follows. Default no limit (streaming then uses its own 512 MiB).</summary>
     public long TextureBudgetBytes { get; set; } = long.MaxValue;
 
+    /// <summary>The anisotropy <see cref="Anisotropy"/> and <see cref="QualityTier.Anisotropy"/> start at: 8.</summary>
+    public const int DefaultAnisotropy = 8;
+
+    /// <summary>
+    /// Anisotropic filtering for mipmapped, linearly filtered, tiling textures (terrain layers, material textures): 1
+    /// off, up to 16, clamped to what the GPU supports. Depth, shadow, post-processing, UI, font and clamped lookups never
+    /// use it. Changes apply on the next frame. Default <see cref="DefaultAnisotropy"/> (8).
+    /// </summary>
+    public int Anisotropy { get; set; } = DefaultAnisotropy;
+
+    /// <summary><see cref="Anisotropy"/> clamped to 1..16.</summary>
+    internal int AnisotropyLevel => Math.Clamp(Anisotropy, 1, 16);
+
     /// <summary>Writes <paramref name="tier"/>'s caps and scales.</summary>
     public void Apply(QualityTier tier)
     {
@@ -480,9 +517,10 @@ public sealed class RenderQuality
         FoliageDensity = tier.FoliageDensity;
         FoliageDistance = tier.FoliageDistance;
         TextureBudgetBytes = tier.TextureBudgetBytes;
+        Anisotropy = tier.Anisotropy;
     }
 
-    /// <summary>Back to no caps.</summary>
+    /// <summary>Back to no caps (and the default <see cref="Anisotropy"/>).</summary>
     public void Reset()
     {
         MaxShadowResolution = int.MaxValue;
@@ -497,6 +535,7 @@ public sealed class RenderQuality
         MaxGpuFoliageInstances = int.MaxValue;
         FoliageDensity = FoliageDistance = 1;
         TextureBudgetBytes = long.MaxValue;
+        Anisotropy = DefaultAnisotropy;
     }
 
     /// <summary>The shadow settings with the caps applied.</summary>

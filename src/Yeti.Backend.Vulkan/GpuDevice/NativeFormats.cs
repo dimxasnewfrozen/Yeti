@@ -145,8 +145,13 @@ internal static class NativeFormats
         _ => VkSamplerAddressMode.Repeat,
     };
 
-    /// <summary>The sampler for <paramref name="desc"/>: <see cref="MipFilter.None"/> samples level 0 only (max LOD 0), W wraps as V (SDL's mapping).</summary>
-    public static VkSamplerCreateInfo Sampler(in SamplerDesc desc) => new()
+    /// <summary>
+    /// The sampler for <paramref name="desc"/>: <see cref="MipFilter.None"/> samples level 0 only (max LOD 0), W wraps as V
+    /// (SDL's mapping). Anisotropic filtering is on when the description uses it (<see cref="SamplerDesc.UsesAnisotropy"/>)
+    /// and the device allows more than 1 (<paramref name="deviceMaxAnisotropy"/>: <c>maxSamplerAnisotropy</c>, or 1 without
+    /// the <c>samplerAnisotropy</c> feature), clamped to it.
+    /// </summary>
+    public static VkSamplerCreateInfo Sampler(in SamplerDesc desc, float deviceMaxAnisotropy = 1) => new()
     {
         magFilter = desc.MagFilter == Filter.Linear ? VkFilter.Linear : VkFilter.Nearest,
         minFilter = desc.MinFilter == Filter.Linear ? VkFilter.Linear : VkFilter.Nearest,
@@ -155,8 +160,8 @@ internal static class NativeFormats
         addressModeV = Wrap(desc.WrapV),
         addressModeW = Wrap(desc.WrapV),
         mipLodBias = 0,
-        anisotropyEnable = false,
-        maxAnisotropy = 1,
+        anisotropyEnable = desc.AnisotropyFor(deviceMaxAnisotropy) > 1,
+        maxAnisotropy = desc.AnisotropyFor(deviceMaxAnisotropy),
         compareEnable = desc.Compare != CompareOp.Always,
         compareOp = Compare(desc.Compare),
         minLod = 0,

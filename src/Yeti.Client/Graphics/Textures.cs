@@ -243,13 +243,16 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
     internal static GpuTexture CreateFromLevels(TextureLevels levels, TextureFilter filter, string? name) =>
         CreateFromLevels(levels, GpuInterop.WithFilter(new SamplerDesc(), filter, levels.Data.Length), name);
 
-    /// <summary>Creates a sampled texture holding every level of <paramref name="levels"/>, sampled with <paramref name="sampler"/>.</summary>
+    /// <summary>
+    /// Creates a sampled texture holding every level of <paramref name="levels"/>, sampled with <paramref name="sampler"/>
+    /// at the current anisotropy (<see cref="GpuInterop.Anisotropic"/>).
+    /// </summary>
     internal static GpuTexture CreateFromLevels(TextureLevels levels, in SamplerDesc sampler, string? name)
     {
         var device = GpuInterop.Device;
         var count = levels.Data.Length;
         var texture = device.CreateTexture(new TextureDesc(levels.Width, levels.Height, levels.Format, TextureUsage.Sampled, count, Name: name));
-        device.SetTextureSampler(texture, sampler);
+        device.SetTextureSampler(texture, GpuInterop.Anisotropic(sampler));
         for (var i = 0; i < count; i++)
         {
             var (w, h) = TextureFormats.LevelSize(levels.Width, levels.Height, i);
@@ -422,6 +425,28 @@ public sealed class Textures
         }
         var native = Native(texture.Id);
         if (native.IsValid) GpuInterop.SetFilter(native.Handle, filter);
+    }
+
+    /// <summary>
+    /// Gives every loaded texture file's sampler the current <see cref="GpuInterop.Anisotropy"/> where it is eligible
+    /// (mipmapped, linear, tiling: <see cref="GpuInterop.AnisotropyEligible"/>); the <see cref="AnisotropySystem"/> calls
+    /// it when <see cref="RenderQuality.Anisotropy"/> changes. Returns how many samplers changed.
+    /// </summary>
+    internal int ApplyAnisotropy()
+    {
+        if (!GpuInterop.HasDevice) return 0;
+        var device = GpuInterop.Device;
+        var changed = 0;
+        foreach (var id in _ids)
+        {
+            if (!_assets.TryGet<TextureAsset>(id, out var asset) || asset.Handle.IsNull || asset.Target != null) continue;
+            var current = device.TextureSampler(asset.Handle);
+            var wanted = GpuInterop.Anisotropic(current);
+            if (wanted == current) continue;
+            device.SetTextureSampler(asset.Handle, wanted);
+            changed++;
+        }
+        return changed;
     }
 
     /// <summary>Whether <paramref name="texture"/> is valid and loaded.</summary>

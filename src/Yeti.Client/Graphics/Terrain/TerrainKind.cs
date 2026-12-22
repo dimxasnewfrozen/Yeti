@@ -624,7 +624,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
     {
         if (!read) return;
         _bindings[_bindingCount++] = new TextureBinding(unit, texture.IsNull ? GpuInterop.Device.White : texture,
-            tiled ? GpuInterop.Device.GetSampler(SamplerDesc.TiledTrilinear) : default);
+            tiled ? GpuInterop.Device.GetSampler(GpuInterop.TiledTrilinear) : default);
     }
 
     /// <summary>Binds a layer texture with the repeat, trilinear sampler.</summary>
@@ -648,7 +648,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
             _prepared[texture.Id] = revision;
             native = _textures.EnsureMipmaps(texture.Id); // a device texture's mip count is fixed: this may replace it
             if (!GpuInterop.Device.Caps.SamplerObjects && native.IsValid)
-                GpuInterop.Device.SetTextureSampler(native.Handle, SamplerDesc.TiledTrilinear);
+                GpuInterop.Device.SetTextureSampler(native.Handle, GpuInterop.TiledTrilinear);
         }
         return native.Handle;
     }

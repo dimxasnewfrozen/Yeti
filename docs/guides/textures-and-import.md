@@ -202,6 +202,25 @@ tiers (no `GraphicsSettingsPlugin`), the budget is `TextureStreaming.DefaultBudg
 
 The editor's Stats panel shows resident bytes, the budget and the textures waiting.
 
+## Anisotropic filtering
+
+A texture seen at a grazing angle (terrain stretching to the horizon, a floor, a road) covers many texels along one
+screen axis and few along the other. Plain trilinear filtering picks the mip for the long axis, so the surface turns to
+mush a few metres out. Anisotropic filtering takes extra samples along the long axis instead, keeping it sharp.
+
+It is on by default, at **8×** on the High tier (`QualityTier.Anisotropy`: 2 Low, 4 Medium, 8 High, 16 Ultra; 8 with
+no tiers), and applies live when the tier or the player's `GraphicsSettings.Anisotropy` changes:
+
+```csharp
+app.Resources.Get<RenderQuality>().Anisotropy = 16; // or 1 to turn it off; clamped to 1..16 and to the GPU's limit
+```
+
+It applies only where it helps: colour textures that have mipmaps, linear filtering and repeating (or mirrored)
+wrapping. That covers terrain layers (always) and loaded textures with mips and `TextureFilter.Bilinear` (KTX2 import
+products). Point-filtered textures, textures without mips, clamped lookups (UI,
+fonts, atlases, LUTs, post-processing) and shadow maps are left alone. The native Vulkan and SDL3 backends honour it;
+the frozen raylib backend ignores it. Its cost is small on desktop GPUs; lower it on a tier for very weak ones.
+
 ## Writing your own processor
 
 Implement `IAssetProcessor`: the extensions it takes, its product extension, a `CacheKey` that changes whenever its
