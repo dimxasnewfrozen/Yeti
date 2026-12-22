@@ -1522,3 +1522,7 @@ The human's choices when M24 started:
   - Ray tracing keeps the rest pose. Windy draws skip meshlets.
   - Open: merge `FoliageSettings`' wind into `Wind`. Skinned and LOD-group models ignore wind, and culling bounds aren't widened.
 - **Wildwood may use CC-BY assets (the human, 2026-12-22)**, besides CC0. Each is credited in `samples/Wildwood/CREDITS.md` with author, source URL and licence version. NC, ND and SA licences, and anything that recreates an existing game's characters or creatures, stay out. The 150 MB / 2k budget is unchanged.
+- **Crispness (2026-12-22, the human: "overall just seems blurry"):**
+  - Measured causes: bilinear TAA history, no mip bias under jitter, heavy feedback with weak sharpening, imported model textures without mips, terrain repeat, and the Showcase's strong DoF and bloom.
+  - Fixes: Catmull-Rom history; `TemporalAntiAliasing.MipBias` −1 while TAA runs (plus log2(render/output), ready for TAAU); feedback 0.82/0.95, motion rejection 16 px and CAS sharpening 0.7; imported glTF/OBJ textures get mips, trilinear and anisotropy (NEAREST samplers stay exact); `TextureFilter.Trilinear`; `TerrainLayer.AntiTiling` on by default (`.terrain` v3; GL draws with 0, so its output is unchanged).
+  - Results: the Showcase is 27 % sharper still and 39 % sharper panned (mean gradient). Grass flicker went from 0.097 % to 0.118 %, under the 0.15 % limit.
