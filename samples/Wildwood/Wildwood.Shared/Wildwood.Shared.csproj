@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Wildwood's gameplay, headless: the hunter, the bow and its arrows, the creature, the tracks and the hunt's flow.
+       The client, the tests and the editor (yeti.project.json) all add HuntPlugin. No graphics. -->
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Yeti.Core/Yeti.Core.csproj" />
+    <ProjectReference Include="../../../src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
+  </ItemGroup>
+</Project>

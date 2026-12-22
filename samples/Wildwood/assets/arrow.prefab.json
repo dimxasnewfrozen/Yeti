@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.ModelRenderer": { "Model": "models/quaternius/arrow.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "Arrow" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.arrow": { "Velocity": [0, 0, 0], "Gravity": 0, "Damage": 0, "Life": 0, "Stuck": false }
+      }
+    }
+  ]
+}

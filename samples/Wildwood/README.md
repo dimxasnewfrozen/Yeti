@@ -1,0 +1,93 @@
+# Wildwood: a forest hunt
+
+A short (2 to 5 minutes), playable, third-person hunt, built only from Yeti's packages (M24, D-078). A hunter with a
+bow follows a stag's tracks through a sunlit old forest (old trees, ferns and shrubs, mist with the sun's shafts through
+the canopy) to a clearing, takes it with the bow, and the scene ends. Everything is original and CC0
+([CREDITS.md](CREDITS.md)); it uses the style of the reference, never its characters, creatures, names, art or levels.
+
+```sh
+dotnet run --project samples/Wildwood/Wildwood.Client                  # play (native Vulkan on Windows and Linux)
+dotnet run --project samples/Wildwood/Wildwood.Client -- --smoke-flow  # the autopilot plays it to "The End" (about 80 s)
+dotnet test samples/Wildwood/Wildwood.Tests                            # the hunt, headless
+dotnet run --project samples/Wildwood/Wildwood.Client -- --editor      # Debug: the level in the editor
+```
+
+## How to play
+
+| Input | Does |
+|---|---|
+| WASD / left stick | Move, relative to the camera |
+| Shift / left stick click | Walk: quiet. The stag hears you **run** within 26 m, and notices anyone within 9 m |
+| Right mouse (hold) / left trigger | Raise the bow; the mouse aims (the camera moves over your shoulder) |
+| Left mouse (hold, release) / right trigger | Draw, then let go to loose. A fuller draw flies faster and hits harder; the ring tightens as you draw |
+| Right mouse drag (bow down) / right stick | Look around |
+| R / Start | Hunt again, at the end |
+
+Follow the trail. Each sign (hoofprints, a snapped branch, a call from ahead, scraped bark) shows a line when you reach
+it; the last one is the clearing. Arrows drop with distance: aim a little high far out. A startled stag bolts along its
+route and settles again a few seconds later.
+
+Flags: `--smoke-flow`, `--smoke N` / `--smoke-frames N` (screenshot `wildwood-smoke.png` and exit), `--view
+hunter|stag|aim` (a close look at the hunter, the stag, or the hunter drawing), `--hour H`, `--bench` (with `--smoke N`:
+mean frame time, draw counts and the costliest systems), `--no-woods`, `--no-undergrowth`, `--no-mist` (A/B),
+`--cpu-skinning`, `--clips` (logs the models' clip names), `--build-world <dir>`, `--backend vulkan|sdl3|raylib`,
+`--window WxH`.
+
+## Layout
+
+| Folder | What |
+|---|---|
+| `Wildwood.Shared/` | The rules, headless: the hunter and the bow, arrows (gravity, hits), the stag (route, grazing, startling, falling), the trail, the hunt's phases, the autopilot. Client, tests and editor add `HuntPlugin`. |
+| `Wildwood.Client/` | What a player sees, hears and presses: the forest's look and dressing, the camera, the keys, the HUD, sounds, the smoke flow, and the `--build-world` tool. |
+| `Wildwood.Tests/` | The hunt on the real level, headless: the autopilot from the first track to "The End", the trail's order, startling, restarts, the bow's maths. |
+| `assets/` | The level, prefabs and data assets, the terrain and the woods' scatter set, models, textures, sounds. |
+
+## How a team works on it
+
+The game is built the way a studio would build it: **engineers write systems and components with tunable fields;
+designers and artists build and tune the game in the editor.** Code finds things by what they are (components), never
+by coordinates.
+
+**Engineers** (C#, `Wildwood.Shared` and `Wildwood.Client`) own the behaviour: `HunterSystem` (moving, drawing and
+loosing), `ArrowSystem`, `CreatureSystem`, `TrackSystem`, `HuntFlowSystem`, the camera, the HUD. A new behaviour gets a
+component with fields a designer can tune, and a system.
+
+**Designers** (the editor, `--editor` in Debug) own the level and the numbers:
+
+| To change | Edit |
+|---|---|
+| Where the hunter starts, where the stag grazes, its route | `wildwood.scene.json`: move the `Hunter` and `Stag` instances and the `Stop` entities under `Stag route`; each `RoutePoint` names the next stop, how long the stag waits and whether it grazes. The stag's instance has a `CreatureRoute` naming its first stop (a per-instance value on the link root, D-043). |
+| The trail and its signs | The `Track N` instances: each link root has a `Track` (order, kind, the radius you find it in, the line it shows). Add one by placing `hoofprints.prefab.json` or `broken-branch.prefab.json` and giving it a `Track`. The `Trail point` entities (in order) guide the autopilot and keep ferns off the trail (`FoliageExclusion`). |
+| Speeds, the bow, the hunt's pacing | `hunt.data.json` (`HuntTuning`): run and walk speed, draw time, arrow speed, gravity and damage, the end's hold and fade. Saved changes hot-reload into a running game. |
+| How the stag behaves | `stag.prefab.json`'s `Creature`: walk and gallop speed, hearing and notice distance, how long it stays alert and flees, its body for hits. `Health` on the same entity. |
+| Light, mist, shadows | The `Look` entity's `ForestLook` (volumetric mist and its sun shafts, the distance haze, shadow cascades), the `Clock` (`TimeOfDay`, 8.6 = a low morning sun), the `Sun`, and the `Camera`'s sky and post stack. |
+| The third-person camera | The `Camera` entity's `HuntCamera`: distance, shoulder, aim distance and field of view, mouse speed, the end shot. |
+| How the forest is drawn | `dressing.data.json` (`ForestDressing`): a model per woods prototype (trees, rocks, stumps, logs, with draw distances), and the undergrowth's foliage layers (ferns, shrubs, the clearing's grass: density, scale, slope, distance, stiffness). `Translucency` and `Flutter` are hooks for M24's foliage-shading and wind steps. |
+| Animations | `hunter.animgraph.data.json`, `stag.animgraph.data.json` (Window > Animation Graph). `--clips` lists the clip names. |
+
+**The loop:** edit in the editor (or the JSON), save, press Play (or keep the game running: data assets hot-reload),
+tweak, commit the changed files. Scene and data files are one line per component, so reviews and merges stay small.
+
+**The code tool.** `Wildwood.Client --build-world samples/Wildwood/assets` is where the first version of the level came
+from: it lays out the terrain (the trail worn in dirt, the clearing flattened), places about 1,300 trees, rocks, stumps
+and logs off the trail, bakes the three old trees into glTF models, synthesizes the sounds, and writes the prefabs, data
+assets and level. It is the only code that knows coordinates. Running it again **overwrites** the editor's changes, so
+after the first build the files belong to the editor; change the generator only to regenerate from scratch.
+
+## What it uses
+
+Terrain with three painted layers and collision; a scatter set (`ScatterColliders` and a `ScatterRenderer`) for the
+woods; GPU foliage layers with exclusions and interactors for the undergrowth; volumetric fog with sun shafts and fog
+volumes; the procedural sky on a time of day; cascaded shadows; GTAO, TAA, auto-exposure, bloom, AgX and grading;
+skinned models with animation graphs; a bone attachment for the bow; decals for the hoofprints; linked prefabs with
+per-instance components; data assets; an ambience zone; physics character controllers and raycasts.
+
+## Rough edges (feedback for the engine)
+
+- Animation clip names longer than 31 characters are cut (`CharacterArmature|Idle_Gun_Pointing` became
+  `...Idle_Gun_Poin`), so graphs can't name them; the hunter's clips were renamed in the asset.
+- The glTF importer takes a skin's bind pose from the nodes' rest pose and ignores `inverseBindMatrices`. A model whose
+  rest pose isn't its bind pose (the Quaternius hunter) stays in a T-pose; the asset was re-bound offline (CREDITS.md).
+- No CC0 bow animation: the gun-pointing clip stands in.
+- The woods are the largest cost: about 9 ms of shadows and 8.5 ms of scene in a 19 to 25 ms frame on an RTX 4060 laptop
+  GPU at 1600×900 (`--bench`), as there is no LOD, impostor or shadow LOD for model-based scatter prototypes yet.

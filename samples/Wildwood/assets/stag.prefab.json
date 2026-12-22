@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.Animator": { "Animations": "models/quaternius/stag.glb", "Clip": null, "Time": 0, "Speed": 1, "Loop": true, "Playing": true, "Finished": false, "CrossFade": 0.3 },
+        "Yeti.Graphics.FoliageInteractor": { "Radius": 1, "Strength": 0.6 },
+        "Yeti.Graphics.ModelRenderer": { "Model": "models/quaternius/stag.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "Stag" },
+        "Yeti.Transforms.PreviousTransform3D": {},
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.55, 0.55, 0.55] },
+        "wildwood.creature": { "WalkSpeed": 1.1, "GallopSpeed": 7.5, "TurnRate": 3, "HearingDistance": 26, "NoticeDistance": 9, "AlertSeconds": 2.5, "FleeSeconds": 6, "BodyHeight": 1.4, "BodyLength": 2, "BodyRadius": 0.6, "FallRoll": 80, "FallSeconds": 0.9, "Mood": "Calm", "Timer": 0, "Target": 0, "Speed": 0 },
+        "wildwood.health": { "Current": 100, "Max": 100 },
+        "yeti.animation-graph-player": { "Graph": "stag.animgraph.data.json" },
+        "yeti.animation-parameters": {}
+      }
+    }
+  ]
+}

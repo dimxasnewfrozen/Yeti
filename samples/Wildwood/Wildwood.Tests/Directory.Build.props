@@ -1,0 +1,4 @@
+<Project>
+  <!-- Wildwood's tests sit next to the sample but build like the repo's other test projects (tests/Directory.Build.props). -->
+  <Import Project="$(MSBuildThisFileDirectory)../../../tests/Directory.Build.props" />
+</Project>

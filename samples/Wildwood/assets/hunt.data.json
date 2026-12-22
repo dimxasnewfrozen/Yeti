@@ -1,0 +1,23 @@
+{
+  "type": "wildwood.hunt-tuning",
+  "version": 1,
+  "data": {
+    "RunSpeed": 4.2,
+    "WalkSpeed": 1.7,
+    "AimMoveSpeed": 1.1,
+    "Acceleration": 24,
+    "TurnRate": 10,
+    "Gravity": 20,
+    "DrawSeconds": 0.9,
+    "MinDraw": 0.35,
+    "ArrowSpeed": 52,
+    "ArrowGravity": 9.81,
+    "ArrowDamage": 120,
+    "ArrowLife": 12,
+    "ArrowOrigin": [0.15, 1.45, 0.5],
+    "ArrowPrefab": "arrow.prefab.json",
+    "EndHoldSeconds": 5,
+    "FadeSeconds": 2.5,
+    "AutopilotShotRange": 16
+  }
+}

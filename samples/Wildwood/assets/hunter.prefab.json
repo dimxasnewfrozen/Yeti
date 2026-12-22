@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.Animator": { "Animations": "models/quaternius/hunter.glb", "Clip": null, "Time": 0, "Speed": 1, "Loop": true, "Playing": true, "Finished": false, "CrossFade": 0.2 },
+        "Yeti.Graphics.FoliageInteractor": { "Radius": 0.7, "Strength": 0.5 },
+        "Yeti.Graphics.ModelRenderer": { "Model": "models/quaternius/hunter.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "Hunter" },
+        "Yeti.Physics3D.CharacterController3D": { "Shape": "Capsule", "Radius": 0.35, "Height": 1.8, "Size": [1, 2, 1], "Offset": [0, 0.9, 0], "Up": [0, 1, 0], "SlopeLimit": 45, "StepHeight": 0.3, "SkinWidth": 0.01, "SnapToGround": 0.3, "MaxIterations": 5, "Category": 2, "Mask": 4294967295, "PushDynamicBodies": true, "PushStrength": 1, "RidePlatforms": true, "RotateWithPlatform": true, "MaxPlatformCarry": 1 },
+        "Yeti.Transforms.PreviousTransform3D": {},
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "wildwood.hunter": { "Tuning": "hunt.data.json", "Velocity": [0, 0, 0], "Draw": 0, "Aiming": false, "AimYaw": 0, "AimPitch": 0, "Shots": 0 },
+        "wildwood.hunter-input": { "Move": [0, 0], "Walk": false, "Aim": false, "Draw": false, "AimYaw": 0, "AimPitch": 0 },
+        "yeti.animation-graph-player": { "Graph": "hunter.animgraph.data.json" },
+        "yeti.animation-parameters": {}
+      },
+      "tags": ["Yeti.Physics3D.ScatterFocus"]
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.ModelRenderer": { "Model": "models/quaternius/bow.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "Bow" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.75, 0.75, 0.75] },
+        "wildwood.held-item": { "Bone": "Wrist.R", "Offset": [0, 0.08, 0], "Rotation": [0, 0, 90] }
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Headless tests of Wildwood's gameplay (Wildwood.Shared) on its real level: the whole hunt by components. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Yeti.Testing/Yeti.Testing.csproj" />
+    <ProjectReference Include="../Wildwood.Shared/Wildwood.Shared.csproj" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The level, prefabs, data assets and terrain (textures, models' images and sounds aren't needed headless). -->
+    <None Include="../assets/**/*" Exclude="../assets/**/*.png;../assets/**/*.wav" LinkBase="wildwood-assets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
