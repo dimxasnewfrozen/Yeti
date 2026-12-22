@@ -480,7 +480,7 @@ A developer should be able to build most of a game by configuring it in the edit
 
 ## M26: Ready to ship (queued by the human, 2026-12-22)
 - [ ] **Game icon** for the executable and window, set in the project settings.
-- [ ] **Licence notices:** publishing collects the licence text of every library and asset pack the game uses. A `LICENSE` file for Yeti itself (the packages say MIT; the human confirms).
+- [ ] **Licence notices:** publishing collects the licence text of every library and asset pack the game uses. Box2D.NET, DotRecast and ImGui.NET name no licence in their packages: confirm each at its source. (Yeti itself is MIT, the human, 2026-12-22; `LICENSE` is in the repository.)
 - [ ] **Steam moves out of the engine (the human, 2026-12-22):** `Yeti.Steam` and its publish step (`YetiSteamSdk` in Yeti.Build) become a separate add-on that a developer installs. It is the first package built only on the public extension points, so it proves them. The engine keeps the store-neutral parts: `IAchievements`, `IRichPresence` and `ISaveStorage`. Testing against the real client and the SteamPipe upload script belong to the add-on. Until it moves, `Yeti.Steam` stays as it is, with no new work and no place in the editor.
 - [ ] **Publish hooks for add-ons:** a package can add files and steps to a publish, which the Steam add-on needs.
 - [ ] **Controller button pictures** that follow the player's device, and a pass at Steam Deck size (a human check on a real Deck).

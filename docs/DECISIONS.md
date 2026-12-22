@@ -1574,3 +1574,8 @@ The human wants most of a game built by configuring it in the editor, with code 
 - **The measure is a small third-person game made with no code,** shipped as a sample with a step-by-step guide.
 - **Packages are added from the editor (the human, 2026-12-22).** Yeti's own optional packages come first (M25), because `Yeti.Gameplay` must be addable without code. They stay ordinary references plus plugins, so code can do the same. Third-party packages use NuGet rather than a store of our own (M26), with consent before their code runs.
 - **Store integrations are add-ons, not engine parts (the human, 2026-12-22).** `Yeti.Steam` leaves the engine in M26, once packages can hook into publishing. Core keeps only the store-neutral interfaces. This will supersede D-075's place for Steam in the engine repository; its rules about Valve's files still hold.
+
+## D-081: Yeti is MIT licensed (2026-12-22)
+The human chose MIT, as Godot uses: free to use, change and sell, with no royalties or claims on games made with Yeti.
+- `LICENSE` covers Yeti's own code. Bundled libraries and fonts keep their own licences, in the files beside them. Sample art follows each sample's `CREDITS.md`.
+- Dependencies stay permissive (rule 8), so a game made with Yeti can always be sold and closed source.
