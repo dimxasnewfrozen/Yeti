@@ -1,4 +1,8 @@
-# Yeti
+<p align="center">
+  <img src="docs/images/yeti.png" width="200" alt="Yeti's mascot: a laughing yeti with orange goggles">
+</p>
+
+<h1 align="center">Yeti</h1>
 
 Yeti is a 2D and 3D game engine for C# and .NET 10. You write your game as an ordinary .NET program, build its levels in the Yeti editor, and publish it for Windows and Linux with one command. The same game code also runs without a window, as a dedicated server.
 
