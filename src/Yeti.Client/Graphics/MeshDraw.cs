@@ -260,8 +260,8 @@ internal sealed partial class MeshDraw
 
     /// <summary>
     /// How the open camera's v2 draws treat cut-out surfaces (M24 A1): <see cref="CoverageAlphaToCoverage"/> into the
-    /// multisampled window, <see cref="CoverageDither"/> on a camera with motion vectors (temporal anti-aliasing averages
-    /// the dither), else <see cref="CoverageAlphaTest"/>; always the alpha test with <see cref="AntiAliasCutouts"/> off.
+    /// multisampled window, <see cref="CoverageDither"/> on a camera whose temporal anti-aliasing runs this frame and
+    /// averages the dither (<see cref="GBufferTargets.Temporal"/>), else <see cref="CoverageAlphaTest"/>; always the alpha test with <see cref="AntiAliasCutouts"/> off.
     /// </summary>
     public int CoverageMode { get; private set; }
 
@@ -332,7 +332,7 @@ internal sealed partial class MeshDraw
         _inCamera = true;
         CoverageMode = !AntiAliasCutouts ? CoverageAlphaTest
             : color.IsNull ? (device is IGpuDevice2 { WindowSamples: > 1 } ? CoverageAlphaToCoverage : CoverageAlphaTest)
-            : _gbuffer ? CoverageDither : CoverageAlphaTest;
+            : _gbuffer && gbuffer.Temporal ? CoverageDither : CoverageAlphaTest;
         var p = view.Projection;
         PixelScale = view.Viewport.Height * 0.5f * MathF.Abs(p.M22) * (p.M34 != 0f ? 1f : -1f);
         TakeCameraShadingRate(color.IsNull); // M23b B4: the camera's rate image on every section
@@ -855,8 +855,10 @@ internal readonly record struct MeshUniformMembers(int Mvp, int Model, int Norma
 /// reflective flag), attached next to the scene colour while the camera draws (<see cref="MeshDraw.BeginCamera"/>);
 /// and the camera's motion data: its first texel in <paramref name="MotionData"/> (<see cref="MotionVectors.AddView"/>).
 /// <paramref name="DitherPhase"/> moves the v2 draws' screen-door dithers (<see cref="TemporalMath.DitherPhase"/>, M24 A6b); 0 keeps them still.
+/// <paramref name="Temporal"/>: temporal anti-aliasing resolves the camera this frame, not only reflections.
 /// </summary>
-internal readonly record struct GBufferTargets(GpuTexture Velocity, GpuTexture Surface, int MotionView = -1, GpuTexture MotionData = default, int DitherPhase = 0)
+internal readonly record struct GBufferTargets(GpuTexture Velocity, GpuTexture Surface, int MotionView = -1, GpuTexture MotionData = default, int DitherPhase = 0,
+    bool Temporal = false)
 {
     /// <summary>Whether both targets are set.</summary>
     public bool Active => !Velocity.IsNull && !Surface.IsNull;

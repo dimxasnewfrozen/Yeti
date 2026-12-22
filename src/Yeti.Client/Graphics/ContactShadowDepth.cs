@@ -18,7 +18,7 @@ internal sealed class ContactShadowDepth
     private const string Kernel = "foliage_hiz_depth.comp";
     private const int EvictFrames = 120;
 
-    private sealed class CameraState
+    internal sealed class CameraState
     {
         public GpuTexture Depth;
         public int Width, Height;
@@ -87,18 +87,9 @@ internal sealed class ContactShadowDepth
         var vp = view.Viewport;
         if ((desc.Usage & TextureUsage.Sampled) == 0 || desc.SampleCount > 1 || vp.Width <= 0 || vp.Height <= 0 || vp.X < 0 || vp.Y < 0
             || vp.X + vp.Width > desc.Width || vp.Y + vp.Height > desc.Height) return;
-        if (!_states.TryGetValue(camera, out var state)) _states[camera] = state = new CameraState();
-        if (state.Depth.IsNull || state.Width != vp.Width || state.Height != vp.Height)
-        {
-            if (!state.Depth.IsNull) device.Destroy(state.Depth);
-            state.Depth = device.CreateTexture(new TextureDesc(vp.Width, vp.Height, TextureFormat.R32F, TextureUsage.Sampled | TextureUsage.Storage,
-                Name: "contact shadow depth"));
-            state.Width = vp.Width;
-            state.Height = vp.Height;
-        }
+        var state = StateOf(device, camera, vp.Width, vp.Height);
         state.View = Matrix4x4.Transpose(view.View);
         state.Projection = Matrix4x4.Transpose(view.Projection);
-        state.Frame = device.Frame;
         Matrix4x4.Invert(state.Projection, out var inverse);
 
         ReadOnlySpan<StorageBinding> writes = [StorageBinding.Of(0, state.Depth)];
@@ -113,7 +104,22 @@ internal sealed class ContactShadowDepth
         _twin.Dispatch(cmd, list, _block, [new TextureBinding(unit, depth)], writes, writes, (vp.Width + 7) / 8, (vp.Height + 7) / 8, 1, device.Frame);
         cmd.EndComputePass();
         Copies++;
-        Evict(device);
+    }
+
+    /// <summary>Camera <paramref name="camera"/>'s state, used this frame, with its depth texture at the viewport's size.</summary>
+    internal CameraState StateOf(IGpuDevice device, int camera, int width, int height)
+    {
+        if (!_states.TryGetValue(camera, out var state)) _states[camera] = state = new CameraState();
+        if (state.Depth.IsNull || state.Width != width || state.Height != height)
+        {
+            if (!state.Depth.IsNull) device.Destroy(state.Depth);
+            state.Depth = device.CreateTexture(new TextureDesc(width, height, TextureFormat.R32F, TextureUsage.Sampled | TextureUsage.Storage,
+                Name: "contact shadow depth"));
+            state.Width = width;
+            state.Height = height;
+        }
+        state.Frame = device.Frame;
+        return state;
     }
 
     private void Compile(IGpuDevice device)
@@ -132,9 +138,10 @@ internal sealed class ContactShadowDepth
         if (_twin != null) _compiled = 1;
     }
 
-    /// <summary>Frees the depth of cameras that haven't drawn for a while.</summary>
-    private void Evict(IGpuDevice device)
+    /// <summary>Frees the depth of cameras that haven't drawn with contact shadows for a while. Call once per frame.</summary>
+    internal void Evict(IGpuDevice device)
     {
+        if (_states.Count == 0) return;
         _evict.Clear();
         foreach (var (key, state) in _states)
             if (device.Frame - state.Frame > EvictFrames) _evict.Add(key);

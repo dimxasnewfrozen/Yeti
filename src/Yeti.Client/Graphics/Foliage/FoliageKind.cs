@@ -801,7 +801,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
     {
         var draws = _shader.MeshDraw;
         var v2 = program.V2 != null && draws.DrawsV2;
-        // M24 A1: blades widen only where the dither is averaged (a v2 camera with motion vectors, MeshDraw.CoverageMode).
+        // M24 A1: blades widen only where the dither is averaged (a v2 camera with temporal anti-aliasing, MeshDraw.CoverageMode).
         var minPixels = v2 && draws.CoverageMode == MeshDraw.CoverageDither ? _settings.MinBladePixels : 0f;
         var source = proto.Source;
         var blade = new Vector4(float.IsFinite(source.BladeWidth) ? MathF.Max(source.BladeWidth, 0f) : 0f, minPixels, draws.PixelScale,

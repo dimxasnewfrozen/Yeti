@@ -850,8 +850,8 @@ public sealed class Lighting
     /// <summary>
     /// Whether cut-out edges (<see cref="Material.AlphaCutoff"/>) and thin foliage are anti-aliased (M24) on the native
     /// Vulkan backend. On (the default): a camera drawing into the multisampled window turns the cut-out's alpha into
-    /// sample coverage (alpha-to-coverage); a camera with motion vectors (<see cref="PostProcess"/> temporal
-    /// anti-aliasing or screen-space reflections) dithers the edge, which the temporal anti-aliasing averages (it moves the dither every frame), and widens
+    /// sample coverage (alpha-to-coverage); a camera with temporal anti-aliasing
+    /// (<see cref="PostProcess.TemporalAntiAliasing"/>) dithers the edge, which it averages (the dither moves every frame), and widens
     /// foliage blades that would be thinner than <see cref="FoliageSettings.MinBladePixels"/>
     /// (<see cref="FoliagePrototype.BladeWidth"/>). Off, or on other backends and other cameras: the plain alpha test.
     /// </summary>

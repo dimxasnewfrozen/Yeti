@@ -53,6 +53,11 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   `CharacterArmature|Idle_Gun_Pointing` is found by that name. Names saved cut to exactly 31 characters (scenes,
   animation graphs, event tables) still find the first clip or bone they begin, so older assets keep loading.
   `AnimationTiming.MaxNameLength` now documents that old cut length.
+- **Cut-out edges are anti-aliased** (M24 A1, native Vulkan): `Lighting.AntiAliasCutouts` is on by default. Surfaces with
+  a `Material.AlphaCutoff` use alpha-to-coverage on cameras drawing into the multisampled window, and a dither that
+  temporal anti-aliasing averages on cameras that run it; other cameras keep the plain alpha test. Set
+  `Lighting.AntiAliasCutouts = false` for the old hard edges (it also turns blade widening off). See
+  [Foliage](guides/rendering-and-shadows.md#foliage-translucency-cut-out-edges-and-thin-blades).
 
 - **Texture streaming keeps unneeded mips for 10 seconds** (`TextureStreaming.EvictAfterSeconds`) while the budget has room,
   instead of dropping them at once, and picks mips from the meshes' UVs instead of their bounding spheres. Only games
@@ -78,6 +83,12 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   tiling photo textures stay calm in the distance and anisotropic filtering and the TAA mip bias reach them.
 - **`TemporalAntiAliasing.MipBias`** and the `Default*` constants for the TAA settings; **`TerrainLayer.AntiTiling`**.
 
+- **Foliage shading** (M24 A1): `Material.Translucency` (0, the default, to `Material.MaxTranslucency`, 4),
+  `TranslucencyColor` and `Thickness` let sunlight through leaves and blades under PBR (native Vulkan and SDL3). On
+  native Vulkan, `FoliagePrototype.RootOcclusion` darkens the base of dense plants, and `FoliagePrototype.BladeWidth` with
+  `FoliageSettings.MinBladePixels` (1) widens distant blades to at least that many pixels on cameras with temporal
+  anti-aliasing. All off until a material or prototype sets them. See
+  [Foliage](guides/rendering-and-shadows.md#foliage-translucency-cut-out-edges-and-thin-blades).
 - **Hierarchical wind** (M24 A3): the `Wind` resource (direction, strength, travelling gusts) and `WindResponse` on
   `Material.Wind`, `ModelRenderer.Wind` and `FoliagePrototype.Wind`: trunk sway, branch bend and leaf flutter from the
   height or from wind-painted vertex colours, in the motion vectors and the shadow maps. Off by default; native Vulkan

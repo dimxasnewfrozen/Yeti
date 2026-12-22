@@ -79,7 +79,7 @@ public sealed class FoliageSettings
     /// The fewest pixels a foliage blade is drawn across (M24, distance-aware blade width), 0..8: an instance whose
     /// <see cref="FoliagePrototype.BladeWidth"/> would be thinner on screen widens across (at most 8 times) and keeps that
     /// fraction of its pixels, dithered, so distant grass keeps its coverage instead of shimmering between pixels. Applies
-    /// on the native Vulkan backend to cameras with motion vectors, whose temporal anti-aliasing averages the dither,
+    /// on the native Vulkan backend to cameras with temporal anti-aliasing, which averages the dither,
     /// while <see cref="Lighting.AntiAliasCutouts"/> is on. 0 turns it off. Default 1.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Outside 0..8.</exception>

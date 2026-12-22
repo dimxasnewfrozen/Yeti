@@ -537,16 +537,23 @@ internal readonly struct RenderSurface
     {
         var s = Scale;
         var sy = ScaleY;
-        px = Floor(x * s);
-        pw = Floor(width * s);
-        ph = Floor(height * sy);
-        py = Offscreen ? Floor(y * sy) : PixelHeight - Floor((y + height) * sy);
+        px = WholePixels(x * s);
+        pw = WholePixels(width * s);
+        ph = WholePixels(height * sy);
+        py = Offscreen ? WholePixels(y * sy) : PixelHeight - WholePixels((y + height) * sy);
         if (!Offscreen && FlipY) py = PixelHeight - py - ph; // the window drawn like a target (A6b): GL's rows, counted from the top
-
-        // Truncates, but a value a rounding error below a whole pixel counts as that pixel (M24: a render scale such as
-        // 1072/1600 maps a 900-unit viewport to 602.99997 pixels, which must be the buffer's 603 rows).
-        static int Floor(float v) => (int)(v + 1e-3f);
     }
+
+    /// <summary>
+    /// Scaled logical units as whole pixels: truncated, but a value a rounding error below a whole pixel counts as that
+    /// pixel (M24: a render scale such as 1072/1600 maps a 900-unit viewport to 602.99997 pixels, which must be the
+    /// buffer's 603 rows).
+    /// </summary>
+    internal static int WholePixels(float v) => (int)(v + 1e-3f);
+
+    /// <summary>A scaled rectangle in whole pixels, at least one each way (<see cref="WholePixels(float)"/>).</summary>
+    internal static Backend.RectI WholePixels(in Rect r) =>
+        new(WholePixels(r.X), WholePixels(r.Y), Math.Max(1, WholePixels(r.Width)), Math.Max(1, WholePixels(r.Height)));
 
     /// <summary>
     /// Creates an off-screen framebuffer: half-float color when <paramref name="hdr"/> and supported (else 8-bit), optional

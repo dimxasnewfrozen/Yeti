@@ -106,14 +106,18 @@ internal static class TemporalMath
     /// The texture mip bias for a camera resolving with temporal anti-aliasing (M24): <paramref name="bias"/>
     /// (<see cref="TemporalAntiAliasing.MipBias"/>; not finite: its default) plus log2(<paramref name="renderWidth"/> /
     /// <paramref name="outputWidth"/>), so a camera that renders below its output size (temporal upscaling) samples
-    /// the mips of the output size; clamped to -4..0.
+    /// the mips of the output size; clamped to -4..0 and rounded to
+    /// 1/<see cref="MipBiasSteps"/> of a level, since devices keep a sampler for every bias they are given.
     /// </summary>
     public static float MipBias(float bias, int renderWidth, int outputWidth)
     {
         if (!float.IsFinite(bias)) bias = TemporalAntiAliasing.DefaultMipBias;
         var scale = renderWidth > 0 && outputWidth > 0 ? MathF.Log2(renderWidth / (float)outputWidth) : 0f;
-        return Math.Clamp(bias + scale, -SamplerDesc.MaxMipLodBias, 0f);
+        return MathF.Round(Math.Clamp(bias + scale, -SamplerDesc.MaxMipLodBias, 0f) * MipBiasSteps) / MipBiasSteps;
     }
+
+    /// <summary>The steps of <see cref="MipBias"/> in a mip level: 8.</summary>
+    private const int MipBiasSteps = 8;
 
     /// <summary>
     /// The render scale a TAA camera uses (M24 temporal upscaling): its own <paramref name="camera"/>
@@ -399,7 +403,7 @@ internal sealed partial class PostProcessor
         // This frame's jitter, on the projection as the camera draws it (System.Numerics, then as drawn: Y flipped).
         ref readonly var t = ref p.TemporalAntiAliasing;
         var s = _sceneSurface.Scale;
-        int width = Math.Max(1, (int)(view.ViewportWidth * s)), height = Math.Max(1, (int)(view.ViewportHeight * _sceneSurface.ScaleY));
+        int width = Math.Max(1, RenderSurface.WholePixels(view.ViewportWidth * s)), height = Math.Max(1, RenderSurface.WholePixels(view.ViewportHeight * _sceneSurface.ScaleY));
         // M24: the sequence grows with the upscale ratio, so each output pixel still gets samples near its centre.
         var samples = TemporalMath.JitterSamples(t.JitterSamples, b.Width, o.Width);
         var jitter = taa ? TemporalMath.Jitter(state.Frame, samples, t.JitterScale) : Vector2.Zero;
@@ -412,7 +416,7 @@ internal sealed partial class PostProcessor
         var phase = taa ? TemporalMath.DitherPhase(state.Frame) : 0; // M24 A6b
         state.Frame++;
         _temporalNow = state;
-        temporal = new TemporalFrame(new GBufferTargets(b.Velocity, b.Surface, state.MotionView, motion.Texture, phase),
+        temporal = new TemporalFrame(new GBufferTargets(b.Velocity, b.Surface, state.MotionView, motion.Texture, phase, taa),
             state.Reflections ? state.SsrPrevious : default);
     }
 
@@ -579,7 +583,7 @@ internal sealed partial class PostProcessor
             ? RayTracedEffectPolicy.FullResolution(RayTraced!.Settings.Reflections.Resolution, Quality?.RayTracingFullResolution ?? false)
             : r.Resolution == SsrResolution.Full || (r.Resolution == SsrResolution.Auto && (Quality?.SsrFullResolution ?? false));
         var scale = full ? 1 : 2;
-        int x = (int)src.X, y = (int)src.Y, w = Math.Max(1, (int)src.Width), h = Math.Max(1, (int)src.Height);
+        var (x, y, w, h) = RenderSurface.WholePixels(src);
         if (traced && EnsureSsr(state, b, scale) && EnsureRtRaw(state) && TraceRayReflections(cmd, b, state, view, x, y, w, h, scale)) return;
         if (!EnsureSsr(state, b, scale) || !EnsureHiZ(state, w, h)) return;
 

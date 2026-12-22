@@ -215,6 +215,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
 
         var viewCount = cameras.Collect(ref _views);
         BeginMotion(viewCount); // M22 S4: before the 3D kinds gather, so they remember last frame's transforms only when needed
+        renderer3D?.EvictContactDepth();
         var gathered3D = false;
         var cleared = 0;
         var background = window.SceneClearColor ?? config.ClearColor;

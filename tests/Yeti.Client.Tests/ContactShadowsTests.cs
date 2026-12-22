@@ -64,6 +64,23 @@ public class ContactShadowsTests
     }
 
     [Fact]
+    public void Depth_copies_are_freed_once_nothing_uses_them()
+    {
+        using var device = new RecordingDevice();
+        var contact = new ContactShadowDepth();
+        var before = device.LiveTextures;
+        contact.StateOf(device, 1, 320, 240);
+        Assert.Equal(before + 1, device.LiveTextures);
+        for (var i = 0; i < 125; i++) // contact shadows are off: only the eviction runs
+        {
+            contact.Evict(device);
+            if (i == 100) Assert.Equal(before + 1, device.LiveTextures);
+            device.EndFrame(device.BeginFrame(320, 240)!);
+        }
+        Assert.Equal(before, device.LiveTextures);
+    }
+
+    [Fact]
     public void The_view_constants_are_clamped_and_the_jitter_moves_only_with_temporal_anti_aliasing()
     {
         var (contact, fade) = ContactShadowMath.Pack(new ContactShadows(), 7, temporal: true);

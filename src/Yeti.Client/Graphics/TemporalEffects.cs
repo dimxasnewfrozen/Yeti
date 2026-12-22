@@ -96,7 +96,7 @@ public struct TemporalAntiAliasing
     /// either way. It applies to mipmapped, tiling textures (materials, terrain layers, imported models: the samplers
     /// <see cref="RenderQuality.Anisotropy"/> reaches), from the frame after TAA turns on until the frame after it turns
     /// off. With several TAA cameras the most negative wins. A camera that renders below its output size
-    /// (<see cref="RenderScale"/>) adds log2(render / output) to it: -2 at a scale of 0.5. Defaults to <see cref="DefaultMipBias"/>.
+    /// (<see cref="RenderScale"/>) adds log2(render / output) to it: -2 at a scale of 0.5. The sum is rounded to 1/8 level. Defaults to <see cref="DefaultMipBias"/>.
     /// </summary>
     public float MipBias;
 
@@ -110,7 +110,8 @@ public struct TemporalAntiAliasing
     /// player's <see cref="GraphicsSettings.RenderScale"/>; 1 unless a game or player picks another). Clamped to
     /// <see cref="MinRenderScale"/>..1. Presets: <see cref="QualityScale"/>, <see cref="BalancedScale"/>,
     /// <see cref="PerformanceScale"/>. Only while TAA runs (native Vulkan and SDL3); see the remarks of
-    /// <see cref="TemporalAntiAliasing"/> for which passes run at which size.
+    /// <see cref="TemporalAntiAliasing"/> for which passes run at which size. Meant to be set, not animated: every new size
+    /// allocates the camera's buffers again and restarts its history, so don't change it every frame (dynamic resolution).
     /// </summary>
     public float RenderScale;
 

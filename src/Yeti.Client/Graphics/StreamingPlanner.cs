@@ -16,7 +16,8 @@ namespace Yeti.Graphics;
 /// streamed).</para>
 /// <para>Its <b>target</b> is its want plus the plan's <see cref="Bias"/>: the smallest number of mips, the same for every
 /// texture in view, that makes the targets fit the memory budget. 0 when everything wanted fits. What is left of the
-/// budget then lets some textures keep the mip the bias took.</para>
+/// budget then lets some textures keep the mip the bias took. Textures nothing claims never raise the bias: they count
+/// with their floor, and share what is left after the claimed ones.</para>
 /// <para>Each plan, in order: (1) demotions, where a texture has held at least <c>hysteresis + 1</c> mips more than its
 /// target for the hold time, most surplus first; (2) forced demotions while the resident total is over the budget,
 /// ignoring hold and cooldown; (3) when the promotions need more memory than is left, mips above other textures' targets
@@ -43,6 +44,13 @@ internal sealed class StreamingPlanner
     private int _count;
     private double _now, _grace;
     private bool _whole;
+    private readonly Comparison<int> _mostSurplus, _mostMissing; // cached: Span.Sort with a comparer allocates
+
+    public StreamingPlanner()
+    {
+        _mostSurplus = (a, b) => Gap(a) != Gap(b) ? Gap(b).CompareTo(Gap(a)) : a.CompareTo(b);
+        _mostMissing = (a, b) => Gap(a) != Gap(b) ? Gap(a).CompareTo(Gap(b)) : a.CompareTo(b);
+    }
 
     /// <summary>One planned change: texture <paramref name="Index"/> should hold mips from <paramref name="Top"/> on.</summary>
     /// <param name="Index">The texture's index (from <see cref="Add"/>).</param>
@@ -182,6 +190,13 @@ internal sealed class StreamingPlanner
         UnclaimedCount--;
     }
 
+    /// <summary>Unclaimed textures wait their grace again from <paramref name="now"/> (renderers only start claiming now).</summary>
+    public void RestartGrace(double now)
+    {
+        for (var i = 0; i < _count; i++)
+            if (!_entries[i].Claimed) _entries[i].Added = now;
+    }
+
     /// <summary>The change of texture <paramref name="index"/> to <paramref name="top"/> has happened (it is resident from <paramref name="top"/> now).</summary>
     public void Complete(int index, int top, double now)
     {
@@ -265,7 +280,7 @@ internal sealed class StreamingPlanner
             ref readonly var e = ref _entries[i];
             if (Ready(e, now, limits) && e.Goal > e.Top + hysteresis && (limits.HoldSeconds <= 0 || now - e.SurplusSince >= limits.HoldSeconds)) _order[n++] = i;
         }
-        _order.AsSpan(0, n).Sort(new ByGap(this, demote: true));
+        _order.AsSpan(0, n).Sort(_mostSurplus);
         for (var k = 0; k < n; k++)
         {
             var i = _order[k];
@@ -324,7 +339,7 @@ internal sealed class StreamingPlanner
         }
 
         // (4) Promotions: most wanted first, each as far as the budgets allow.
-        _order.AsSpan(0, n).Sort(new ByGap(this, demote: false));
+        _order.AsSpan(0, n).Sort(_mostMissing);
         for (var k = 0; k < n && _promotions < limits.MaxPromotions; k++)
         {
             var i = _order[k];
@@ -350,21 +365,22 @@ internal sealed class StreamingPlanner
     private static bool Ready(in Entry e, double now, in Limits limits) => e.Live && e.Pending < 0 && now - e.LastChange >= limits.CooldownSeconds;
 
     /// <summary>
-    /// Finds the smallest <see cref="Bias"/> whose targets fit <paramref name="budget"/> (the largest when none does) and sets
+    /// Finds the smallest <see cref="Bias"/> whose targets fit <paramref name="budget"/> (the largest when none does), with
+    /// unclaimed textures at their floors, and sets
     /// every texture's goal. The next smaller step didn't fit for all, but does for some: what is left of the budget goes to
-    /// those, the ones that hold the mips already first, so the goals stay put while the camera moves.
+    /// those, the ones that hold the mips already first, so the goals stay put while the camera moves. Unclaimed textures get what is left after that.
     /// </summary>
     private void SetGoals(long budget)
     {
-        WantedBytes = TargetBytes(0f);
+        WantedBytes = TargetBytes(0f, unclaimedAtFloor: false);
         Bias = 0f;
-        if (WantedBytes > budget)
+        if (WantedBytes > budget && TargetBytes(0f, unclaimedAtFloor: true) > budget)
         {
             int low = 0, high = MaxBiasSteps; // low doesn't fit; high is taken to
             while (high - low > 1)
             {
                 var mid = (low + high) / 2;
-                if (TargetBytes((float)mid / BiasSteps) <= budget) high = mid;
+                if (TargetBytes((float)mid / BiasSteps, unclaimedAtFloor: true) <= budget) high = mid;
                 else low = mid;
             }
             Bias = (float)high / BiasSteps;
@@ -374,51 +390,51 @@ internal sealed class StreamingPlanner
         {
             ref var e = ref _entries[i];
             if (!e.Live) continue;
-            e.Goal = Target(e, Bias);
+            e.Goal = e.Claimed ? Target(e, Bias) : e.Floor;
             left -= e.BytesFrom[e.Goal];
         }
-        if (Bias == 0f) return;
-        for (var pass = 0; pass < 2 && left > 0; pass++)
+        for (var pass = 0; pass < 2 && left > 0 && Bias > 0f; pass++)
             for (var i = 0; i < _count; i++)
             {
                 ref var e = ref _entries[i];
-                if (!e.Live) continue;
+                if (!e.Live || !e.Claimed) continue;
                 var finer = Target(e, Bias - 1f / BiasSteps);
                 var extra = e.BytesFrom[finer] - e.BytesFrom[e.Goal];
                 if (finer >= e.Goal || extra > left || (pass == 0 && Math.Min(e.Top, e.Pending < 0 ? e.Top : e.Pending) > finer)) continue;
                 e.Goal = finer;
                 left -= extra;
             }
+        for (var i = 0; i < _count && left > 0; i++)
+        {
+            ref var e = ref _entries[i];
+            if (!e.Live || e.Claimed) continue;
+            var goal = Target(e, 0f);
+            while (goal < e.Floor && e.BytesFrom[goal] - e.BytesFrom[e.Floor] > left) goal++;
+            e.Goal = goal;
+            left -= e.BytesFrom[goal] - e.BytesFrom[e.Floor];
+        }
     }
 
-    private long TargetBytes(float bias)
+    private long TargetBytes(float bias, bool unclaimedAtFloor)
     {
         long total = 0;
         for (var i = 0; i < _count; i++)
         {
             ref readonly var e = ref _entries[i];
-            if (e.Live) total += e.BytesFrom[Target(e, bias)];
+            if (e.Live) total += e.BytesFrom[unclaimedAtFloor && !e.Claimed ? e.Floor : Target(e, bias)];
         }
         return total;
     }
 
-    /// <summary>What to shed first: surplus mips, then size; textures nothing claims (UI, a sky) only when the others have nothing left.</summary>
+    /// <summary>What to shed first: surplus mips, then size.</summary>
     private int Shed(int i)
     {
         ref readonly var e = ref _entries[i];
-        return (e.Goal - e.Top) * 64 + (int)Math.Min(63, e.BytesFrom[e.Top] >> 20) - (e.Claimed ? 0 : 1 << 16);
+        return (e.Goal - e.Top) * 64 + (int)Math.Min(63, e.BytesFrom[e.Top] >> 20);
     }
 
-    private readonly struct ByGap(StreamingPlanner planner, bool demote) : IComparer<int>
-    {
-        private int Gap(int i) => planner._entries[i].Goal - planner._entries[i].Top;
-
-        public int Compare(int a, int b)
-        {
-            var c = demote ? Gap(b).CompareTo(Gap(a)) : Gap(a).CompareTo(Gap(b)); // demote: most surplus; promote: most missing (most negative)
-            return c != 0 ? c : a.CompareTo(b);
-        }
-    }
+    /// <summary>The mips a texture holds beyond its goal; negative when it lacks some.</summary>
+    private int Gap(int i) => _entries[i].Goal - _entries[i].Top;
 
     private void Start(int index, int top, List<Change> changes)
     {

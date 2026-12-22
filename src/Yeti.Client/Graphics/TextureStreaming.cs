@@ -34,8 +34,9 @@ public readonly record struct TextureStreamingStats(int Textures, long ResidentB
 /// <para><b>What decides.</b> The 3D renderers report the textures of each mesh they draw with its size on screen and the
 /// detail its UVs give it. A game's own renderer reports with <see cref="Report(Texture, float)"/>. A texture that has been
 /// reported but isn't any more (out of view) keeps its mips for <see cref="EvictAfterSeconds"/>, or until others need the
-/// memory. One <b>no renderer ever claims</b> (2D sprites, UI, a sky, custom drawing) is loaded in full, and is the last to
-/// lose detail, so streaming never blurs what it doesn't know about.</para>
+/// memory. One <b>no renderer ever claims</b> (2D sprites, UI, a sky, custom drawing) is loaded in full where the
+/// budget has room after what the renderers want: it never makes what is in view blurrier. Report it, or keep it out with
+/// <see cref="Filter"/>, when it must stay sharp in a tight budget.</para>
 /// <para><b>How.</b> Each frame, in <c>First</c>, the most needed changes are made within <see cref="EffectiveBudgetBytes"/> and
 /// <see cref="MaxUploadBytesPerFrame"/>. When the budget can't hold everything wanted, every texture in view gives up the
 /// same number of mips (<see cref="TextureStreamingStats.Bias"/>). Files are read and decoded on workers; the new texture
@@ -50,13 +51,15 @@ public sealed partial class TextureStreaming
     private readonly StreamingPlanner _planner = new();
     private readonly Dictionary<int, int> _indexByAsset = [];
     private Tracked[] _tracked = new Tracked[16];
-    private readonly List<(TextureAsset Asset, string Path)> _loaded = [];
+    private readonly List<(TextureAsset Asset, string Path, MipFilter Mips)> _loaded = [];
     private readonly List<StreamingPlanner.Change> _changes = [];
     private readonly ConcurrentQueue<Result> _results = new();
     private readonly List<int> _gone = [];
     private readonly List<int> _uploads = []; // tracked textures with levels to upload, in order
     private readonly List<int> _fades = []; // tracked textures whose sampler's MinLod is moving
-    private double _now, _lastTracked = double.NegativeInfinity;
+    private double _now, _claimsFrom = double.NegativeInfinity;
+    private ulong _gathered;
+    private bool _wasEnabled;
     private long _bytesRead, _bytesUploaded, _uploadBytes;
     private int _reading;
 
@@ -72,6 +75,7 @@ public sealed partial class TextureStreaming
         public int Width, Height, Levels; // mip 0's size and the whole chain
         public int Version; // bumped when the texture is replaced or untracked: older reads are stale
         public bool Failed; // a failed read was logged
+        public MipFilter Mips; // the filter between mips it is meant to have: a sampler has none while one level is resident
         public GpuTexture Next; // the texture of a change in flight, not drawn yet
         public byte[][]? Upload; // its levels that have to be uploaded, from NextTop on
         public int NextTop, UploadLevel, UploadRow;
@@ -238,10 +242,10 @@ public sealed partial class TextureStreaming
     private static long UploadedBytes(Ktx2Header header, int level, bool decoded) =>
         decoded ? (long)header.Levels[level].Width * header.Levels[level].Height * 4 : header.Levels[level].Length;
 
-    /// <summary>The texture loader finished a mipmapped texture from a file: it is tracked if it can stream.</summary>
-    internal void Loaded(TextureAsset asset, string path)
+    /// <summary>The texture loader finished a mipmapped texture from a file: it is tracked if it can stream, and sampled with <paramref name="filter"/>.</summary>
+    internal void Loaded(TextureAsset asset, string path, TextureFilter filter)
     {
-        if ((Native || (asset.Ktx != null && Enabled)) && Allows(path)) _loaded.Add((asset, path));
+        if ((Native || (asset.Ktx != null && Enabled)) && Allows(path)) _loaded.Add((asset, path, filter == TextureFilter.Trilinear ? MipFilter.Linear : MipFilter.Nearest));
     }
 
     /// <summary>The model loader finished a model: its material maps with a source are tracked (native Vulkan).</summary>
@@ -256,6 +260,7 @@ public sealed partial class TextureStreaming
             var index = Track(LevelBytes(map.Width, map.Height, scratch), map.Top, Math.Max(map.Top, MipChain.StartLevel(map.Width, map.Height, StartResidentBytes)), new Tracked
             {
                 Model = model, Material = map.Material, Map = map.Map, Image = map.Source, File = map.Source.Path, Width = map.Width, Height = map.Height,
+                Mips = MipFilter.Linear,
             });
             tracked[map.Material] = tracked[map.Material] is { } known ? [.. known, index] : [index];
         }
@@ -292,7 +297,7 @@ public sealed partial class TextureStreaming
     private int Track(ReadOnlySpan<long> bytes, int top, int floor, in Tracked t)
     {
         var index = _planner.Add(bytes, top, _now, floor);
-        _lastTracked = _now;
+        _claimsFrom = _now;
         if (index >= _tracked.Length) Array.Resize(ref _tracked, Math.Max(index + 1, _tracked.Length * 2));
         _tracked[index] = t with { Levels = bytes.Length, Version = _tracked[index].Version + 1, DropTo = -1 };
         return index;
@@ -302,13 +307,13 @@ public sealed partial class TextureStreaming
     {
         if (_loaded.Count == 0) return;
         Span<long> scratch = stackalloc long[MaxLevels];
-        foreach (var (asset, path) in _loaded)
+        foreach (var (asset, path, mips) in _loaded)
         {
             if (asset.Handle.IsNull) continue;
             // The asset's key is the source's when the file read was its import product.
             if (!TryFind(TextureLoader.SourceOfProduct(path), asset, out var id) && !TryFind(path, asset, out id)) continue;
             if (_indexByAsset.Remove(id, out var old)) Untrack(old); // a hot reload replaced it
-            var t = new Tracked { Asset = asset, File = path, Ktx = asset.Ktx, Width = asset.Gpu.Width, Height = asset.Gpu.Height };
+            var t = new Tracked { Asset = asset, File = path, Ktx = asset.Ktx, Width = asset.Gpu.Width, Height = asset.Gpu.Height, Mips = mips };
             scoped Span<long> bytes;
             int floor;
             if (asset.Ktx is { } header)
@@ -382,9 +387,16 @@ public sealed partial class TextureStreaming
         Upload(Synchronous ? long.MaxValue : Math.Max(1, MaxUploadBytesPerFrame));
         Fade((float)elapsed);
         _changes.Clear();
+        var whole = !Enabled;
+        if (!whole && !_wasEnabled)
+        {
+            // Turned on: nothing was reported until now, so renderers get their time to claim what is loaded.
+            _claimsFrom = _now;
+            _planner.RestartGrace(_now);
+        }
+        _wasEnabled = !whole;
         if (_planner.Count == 0) return;
         var native = Native;
-        var whole = !Enabled;
         _planner.Plan(_now, new StreamingPlanner.Limits(whole ? long.MaxValue : EffectiveBudgetBytes, Synchronous || native ? long.MaxValue : MaxUploadBytesPerFrame,
             Hysteresis, Synchronous ? 0 : CooldownSeconds, EvictAfterSeconds, GraceSeconds, Synchronous ? SynchronousReads : Math.Max(1, MaxConcurrentReads),
             whole, FreeDemotions: native, LingerSeconds: LingerSeconds), _changes);
@@ -645,7 +657,8 @@ public sealed partial class TextureStreaming
             Copier!.UploadMips(old, from - top, next, from - t.NextTop, t.Levels - from);
         }
         var sampler = device.TextureSampler(old);
-        sampler = sampler with { MipFilter = t.Levels - t.NextTop == 1 ? MipFilter.None : sampler.MipFilter == MipFilter.None ? MipFilter.Nearest : sampler.MipFilter };
+        if (sampler.MipFilter != MipFilter.None) t.Mips = sampler.MipFilter; // it may have been set since
+        sampler = sampler with { MipFilter = t.Levels - t.NextTop == 1 ? MipFilter.None : t.Mips };
         // A promotion starts where the old texture ended and fades to its finest mip.
         var start = native && t.NextTop < top && FadeSeconds > 0 && !Synchronous ? t.MinLodSet + top - t.NextTop : 0f;
         (t.MinLod, t.MinLodSet) = (start, start);

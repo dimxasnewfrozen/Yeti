@@ -748,7 +748,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         var texel = new Vector2(1f / b.Width, 1f / b.Height);
         if (traced)
         {
-            var source = new RectI((int)src.X, (int)src.Y, Math.Max(1, (int)src.Width), Math.Max(1, (int)src.Height));
+            var source = RenderSurface.WholePixels(src);
             var occlusion = RayTraced!.TraceOcclusion(cmd, view.Entity.IsAlive ? view.Entity.Id : -1, view, view.View * projection, b.SceneDepth, source,
                 aoWidth, aoHeight, half ? 2 : 1, radius, intensity, lighting?.Fog is { } fogs ? new Vector2(fogs.Start, fogs.End) : Vector2.Zero);
             if (!occlusion.IsNull) return BlurAo(cmd, ao, b, new TextureView(occlusion, aoWidth, aoHeight), inverse, viewRect, texel, aoWidth, aoHeight);
@@ -880,7 +880,8 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
 
         if (histogram)
         {
-            var rect = new Vector4((int)src.X, (int)src.Y, Math.Max(1, (int)src.Width), Math.Max(1, (int)src.Height));
+            var pixels = RenderSurface.WholePixels(src);
+            var rect = new Vector4(pixels.X, pixels.Y, pixels.Width, pixels.Height);
             // M23 A6d: on the full tier the kernels' v2 twins dispatch (one record each, everything through the heap). Each
             // dependent dispatch keeps its own compute pass on both tiers: there they are graph passes, and the graph's
             // barrier between them is the ordering.

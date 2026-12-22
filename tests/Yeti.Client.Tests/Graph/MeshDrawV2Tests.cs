@@ -520,6 +520,25 @@ public class MeshDrawV2Tests
         Assert.Empty(s.Device.Validate());
     }
 
+    [Fact]
+    public void Cutouts_dither_only_while_temporal_anti_aliasing_runs()
+    {
+        var s = Make();
+        var velocity = s.Device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Rg16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "velocity"));
+        var surface = s.Device.CreateTexture(new TextureDesc(640, 480, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "surface"));
+        var draws = new MeshDraw();
+        var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
+        foreach (var temporal in new[] { true, false })
+        {
+            // Phase 0 both times: it also occurs with temporal anti-aliasing.
+            Assert.True(draws.BeginCamera(s.Device, s.Color, s.DepthTarget, Target, CameraView(s.Device), fullTarget: true, clearColor: null,
+                gbuffer: new GBufferTargets(velocity, surface, Temporal: temporal)));
+            Assert.Equal(temporal ? MeshDraw.CoverageDither : MeshDraw.CoverageAlphaTest, draws.CoverageMode);
+            draws.EndCamera();
+        }
+        s.Device.EndFrame(frame);
+    }
+
     // ------------------------------------------------------------------ terrain (M23 A6d)
 
     private const string TerrainVertex = """

@@ -124,14 +124,14 @@ Foliage layers ([GPU foliage](gpu-effects.md#gpu-foliage)) take two more fields 
 
 | Field | Default | What |
 |---|---|---|
-| `BladeWidth` | 0 (off) | The width (m) of the prototype's thinnest blades. Where a blade would be thinner on screen than `FoliageSettings.MinBladePixels` (1), the instance widens across, at most 8 times, and keeps that fraction of its pixels, dithered, so distant grass keeps its coverage instead of falling between pixels. Only on cameras with motion vectors (temporal anti-aliasing or screen-space reflections), whose history averages the dither. |
+| `BladeWidth` | 0 (off) | The width (m) of the prototype's thinnest blades. Where a blade would be thinner on screen than `FoliageSettings.MinBladePixels` (1), the instance widens across, at most 8 times, and keeps that fraction of its pixels, dithered, so distant grass keeps its coverage instead of falling between pixels. Only on cameras with temporal anti-aliasing, whose history averages the dither. |
 | `RootOcclusion` | 0 | 0..1: how much the plants around an instance shade its base. Its ambient light and reflections darken from `1 - RootOcclusion` at the root to none at its bend height, the reflections by view angle (specular occlusion). |
 
 ```csharp
 var prototype = new FoliagePrototype(grass) { BladeWidth = 0.05f, RootOcclusion = 0.5f };
 ```
 
-**Cut-out edges.** `Lighting.AntiAliasCutouts` (on) smooths the edges of `AlphaCutoff` surfaces. A camera drawing straight into the multisampled window (`WindowConfig.MsaaSamples`, no post-processing) uses alpha-to-coverage: the alpha, sharpened to about a pixel around the cutoff, becomes the samples' coverage. A camera with motion vectors dithers the edge instead, and temporal anti-aliasing averages it: while it runs, the dither (and that of widened blades and level crossfades) moves every frame. Other cameras keep the plain alpha test. Turn it off for the old hard edges.
+**Cut-out edges.** `Lighting.AntiAliasCutouts` (on) smooths the edges of `AlphaCutoff` surfaces. A camera drawing straight into the multisampled window (`WindowConfig.MsaaSamples`, no post-processing) uses alpha-to-coverage: the alpha, sharpened to about a pixel around the cutoff, becomes the samples' coverage. A camera with temporal anti-aliasing dithers the edge instead, and averages it: the dither (and that of widened blades and level crossfades) moves every frame. Other cameras keep the plain alpha test. Turn it off for the old hard edges.
 
 **Where it runs.** All of it runs on the native Vulkan backend. SDL3 gets the translucency only (no blade widening, root occlusion or cut-out anti-aliasing); OpenGL (frozen since M23b) ignores all of it. `Classic` lighting ignores the translucency.
 
@@ -634,7 +634,9 @@ tiers.Tiers[0] = tiers.Tiers[0] with { RenderScale = TemporalAntiAliasing.Perfor
 graphics.Value.RenderScale = 0.77f;   // Settings<GraphicsSettings>; then graphics.Save() (applied at the next frame)
 ```
 
-How it rebuilds a pixel: the frame's colour at the output pixel's centre is a Catmull-Rom filter of the render pixels at its unjittered place (its overshoot clamped to the 3x3 render neighbourhood); its weight in the blend is the square of a Blackman-Harris-like confidence in how close the nearest render sample landed, so the frames whose samples fall on the pixel build its detail. The history is kept at the output size, read with Catmull-Rom and clipped to the min/max box of the render neighbourhood, widened with the ratio (a box as tight as plain TAA's would pull it back to a blur). The jitter sequence grows with the square of the ratio (`JitterSamples` 8 becomes 14 at 0.77, 18 at 0.67, 32 at 0.5), and the mip bias adds log2 of the scale (-1.58 at 0.67), so textures sample the output size's mips. The sharpening then runs at the output size.
+Set the scale, don't animate it: every new size allocates the camera's buffers again and restarts its history, so it isn't meant for dynamic resolution that changes every frame.
+
+How it rebuilds a pixel: the frame's colour at the output pixel's centre is a Catmull-Rom filter of the render pixels at its unjittered place (its overshoot clamped to the 3x3 render neighbourhood); its weight in the blend is the square of a Blackman-Harris-like confidence in how close the nearest render sample landed, so the frames whose samples fall on the pixel build its detail. The history is kept at the output size, read with Catmull-Rom and clipped to the min/max box of the render neighbourhood, widened with the ratio (a box as tight as plain TAA's would pull it back to a blur). The jitter sequence grows with the square of the ratio (`JitterSamples` 8 becomes 14 at 0.77, 18 at 0.67, 32 at 0.5), and the mip bias adds log2 of the scale (rounded to 1/8 level: -1.625 at 0.67), so textures sample the output size's mips. The sharpening then runs at the output size.
 
 Which size each pass runs at:
 

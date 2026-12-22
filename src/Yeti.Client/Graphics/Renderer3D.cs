@@ -549,7 +549,6 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         shader.Unload();
     }
 
-    /// <summary>Gathers renderables and lights once per frame (only when a 3D camera exists).</summary>
     /// <summary>The world wind (M24 A3) the v2 draws carry; null: none.</summary>
     internal Wind? Wind { get; set; }
 
@@ -570,6 +569,13 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         shader.MeshDraw.WindDefaultHeight = Wind.DefaultHeight;
     }
 
+    /// <summary>Once per frame, whatever draws: frees the contact shadows' depth of cameras that stopped using it.</summary>
+    internal void EvictContactDepth()
+    {
+        if (GpuInterop.HasDevice) _contactDepth.Evict(GpuInterop.Device);
+    }
+
+    /// <summary>Gathers renderables and lights once per frame (only when a 3D camera exists).</summary>
     public void Gather()
     {
         SyncCustomKinds();
@@ -577,6 +583,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _queue.Clear();
         foreach (var kind in _kinds)
             kind.Gather(_queue);
+        if (Streaming is { Reporting: true } streaming) streaming.Gathered(_queue.Items);
 
         _dirCount = 0;
         _shadowLight = -1;

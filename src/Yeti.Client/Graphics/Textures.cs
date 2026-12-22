@@ -155,12 +155,13 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
 
     /// <summary>
     /// <see cref="PrepareLevels(Ktx2Header, ReadOnlySpan{byte}, int, Func{TextureFormat, bool})"/> from levels already read
-    /// (<paramref name="files"/>[i] is file level <paramref name="firstLevel"/> + i; kept as they are when not decoded).
+    /// (<paramref name="files"/>[i] is file level <paramref name="firstLevel"/> + i; kept as they are when not decoded): all
+    /// the rest, or only the first few of them (texture streaming copies those the texture has on the GPU).
     /// </summary>
     internal static TextureLevels PrepareLevels(Ktx2Header header, byte[][] files, int firstLevel, Func<TextureFormat, bool> supports)
     {
-        var count = header.Levels.Count - firstLevel;
-        if (files.Length != count) throw new ArgumentException($"{files.Length} levels for {count} from mip {firstLevel}.", nameof(files));
+        var count = files.Length;
+        if (count == 0 || count > header.Levels.Count - firstLevel) throw new ArgumentException($"{count} levels from mip {firstLevel} of {header.Levels.Count}.", nameof(files));
         var data = new byte[count][];
         var decode = header.Format.IsBlockCompressed() && !supports(header.Format);
         for (var i = 0; i < count; i++)
@@ -226,7 +227,7 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
             asset.Handle = CreateFromLevels(levels, filter, context.Path);
             var header = asset.Ktx!;
             asset.Gpu = new TextureView(asset.Handle, header.Width, header.Height); // the file's size, whatever mips are resident
-            if (header.Levels.Count > 1) streaming?.Invoke()?.Loaded(asset, context.Path);
+            if (header.Levels.Count > 1) streaming?.Invoke()?.Loaded(asset, context.Path, filter);
             return true;
         }
         var imageFilter = filterFor(AssetServer.ToKey(context.Path));
@@ -244,7 +245,7 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
         else asset.Handle = mipmapped ? CreateMipmapped(image, context.Path)
             : GpuInterop.CreateTexture(image, GpuInterop.WithFilter(new SamplerDesc(), imageFilter, 1), context.Path);
         asset.Gpu = new TextureView(asset.Handle, image.Width, image.Height);
-        if (mipmapped) streaming?.Invoke()?.Loaded(asset, context.Path);
+        if (mipmapped) streaming?.Invoke()?.Loaded(asset, context.Path, imageFilter);
         return true;
     }
 
@@ -598,7 +599,7 @@ public sealed class Textures
         {
             asset.Handle = copy;
             asset.Gpu = replaced;
-            if (desc.Format == TextureFormat.Rgba8 && asset.Ktx == null && _assets.GetPath(id) is { } key) Streaming?.Loaded(asset, _assets.ResolvePath(key)); // M24 A7: it has mips to stream now
+            if (desc.Format == TextureFormat.Rgba8 && asset.Ktx == null && _assets.GetPath(id) is { } key) Streaming?.Loaded(asset, _assets.ResolvePath(key), TextureFilter.Trilinear); // M24 A7: it has mips to stream now
         }
         else _created[-id] = replaced;
         GpuInterop.Destroy(handle);

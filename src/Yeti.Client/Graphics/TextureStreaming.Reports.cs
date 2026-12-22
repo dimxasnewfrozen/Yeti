@@ -89,10 +89,29 @@ public sealed partial class TextureStreaming
     }
 
     /// <summary>
-    /// Whether textures loaded a moment ago haven't been claimed: renderers then claim those of what is out of view too. Not
-    /// for longer than it matters, so a UI texture nothing ever claims doesn't cost every frame.
+    /// Whether renderers should claim the textures of what is out of view too: some are unclaimed, and a moment ago textures
+    /// loaded, streaming was turned on or what there is to draw changed (<see cref="Gathered"/>). Not for longer than it
+    /// matters, so a UI texture nothing ever claims doesn't cost every frame.
     /// </summary>
-    internal bool Unclaimed => _planner.UnclaimedCount > 0 && _now - _lastTracked <= GraceSeconds + 0.25;
+    internal bool Unclaimed => _planner.UnclaimedCount > 0 && _now - _claimsFrom <= GraceSeconds + 0.25;
+
+    /// <summary>
+    /// The 3D renderables of the frame: when they aren't the last ones, renderers claim for a while again, since a
+    /// texture may have loaded long before the first entity that draws it.
+    /// </summary>
+    internal void Gathered(ReadOnlySpan<RenderItem3D> items)
+    {
+        if (_planner.UnclaimedCount == 0 || Unclaimed) return;
+        ulong all = 0; // whatever their order
+        foreach (ref readonly var item in items)
+        {
+            var hash = (item.SortKey + 1) * 0x9E3779B97F4A7C15;
+            all += hash ^ (hash >> 32);
+        }
+        if (all == _gathered) return;
+        _gathered = all;
+        _claimsFrom = _now;
+    }
 
     /// <summary>
     /// Asks for what baking an impostor needs (its source <paramref name="pixels"/> across a bounding sphere of

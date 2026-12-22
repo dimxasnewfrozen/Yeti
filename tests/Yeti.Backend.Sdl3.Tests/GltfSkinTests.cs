@@ -96,6 +96,37 @@ public sealed class GltfSkinTests : IDisposable
     }
 
     [Fact]
+    public void A_step_channel_shows_its_last_key_at_and_past_its_end()
+    {
+        var quarter = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2);
+        var eighth = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4);
+        var frames = LoadAnimations(Gltf(d => d["animations"]![0]!["samplers"]![0]!["interpolation"] = "STEP"))[0].Frames;
+        Assert.Equal(61, frames.Length);
+        Assert.Equal(1f, MathF.Abs(Quaternion.Dot(frames[59][0].Rotation, eighth)), 4); // key 1 holds until the last key
+        Assert.Equal(1f, MathF.Abs(Quaternion.Dot(frames[60][0].Rotation, quarter)), 4);
+    }
+
+    [Theory]
+    [InlineData("STEP", 1)]
+    [InlineData("LINEAR", 1)]
+    [InlineData("CUBICSPLINE", 3)] // in-tangent, value, out-tangent
+    public void A_channel_with_one_key_holds_it(string interpolation, int values)
+    {
+        var doc = Gltf(d =>
+        {
+            d["animations"]![0]!["samplers"]!.AsArray().Add(new JsonObject { ["input"] = 7, ["output"] = 8, ["interpolation"] = interpolation });
+            d["animations"]![0]!["channels"]!.AsArray().Add(new JsonObject { ["sampler"] = 1, ["target"] = new JsonObject { ["node"] = 1, ["path"] = "translation" } });
+            d["accessors"]!.AsArray().Add(new JsonObject { ["bufferView"] = 7, ["componentType"] = 5126, ["count"] = 1, ["type"] = "SCALAR" });
+            d["accessors"]!.AsArray().Add(new JsonObject { ["bufferView"] = 8, ["componentType"] = 5126, ["count"] = values, ["type"] = "VEC3" });
+            d["bufferViews"]!.AsArray().Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = 384, ["byteLength"] = 4 });
+            d["bufferViews"]!.AsArray().Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = 388, ["byteLength"] = 12 * values });
+        }, extra: values == 1 ? [0.25f, 0, 5, 0] : [0.25f, 9, 9, 9, 0, 5, 0, 9, 9, 9]);
+        var frames = LoadAnimations(doc)[0].Frames;
+        Assert.Equal(new Vector3(0, 5, 0), frames[0][1].Translation, Near); // before the key too
+        Assert.Equal(new Vector3(-5, 0, 0), frames[60][1].Translation, Near); // turned with the root
+    }
+
+    [Fact]
     public void Every_root_joint_is_posed_in_its_parent_nodes_space()
     {
         // The Ik joint hangs off a non-joint Armature 3 m along X, beside the Root joint; raylib placed only joint 0 there.

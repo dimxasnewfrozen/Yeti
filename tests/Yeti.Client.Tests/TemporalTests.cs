@@ -263,6 +263,7 @@ public class TemporalTests
     [InlineData(0f, 1280, 1280, 0f)] // off
     [InlineData(-1f, 640, 1280, -2f)] // half the width (temporal upscaling): one level finer still
     [InlineData(-3f, 320, 1280, -4f)] // clamped to 4 levels
+    [InlineData(-1f, 670, 1000, -1.625f)] // -1.578 to the nearest 1/8 level: few samplers
     [InlineData(0.5f, 1280, 1280, 0f)] // never positive (no blurrier than without TAA)
     [InlineData(float.NaN, 1280, 1280, TemporalAntiAliasing.DefaultMipBias)] // not finite: the default
     public void The_mip_bias_adds_the_render_scale_and_is_clamped(float bias, int render, int output, float expected) =>

@@ -196,7 +196,7 @@ streaming.BudgetBytes = 256L << 20;   // optional: null follows the quality tier
   swaps the texture in under the same handle. On native Vulkan the new mips fade in.
 - **When the budget is too small**, every texture in view gives up the same number of mips, so the picture gets evenly
   softer. Mips nothing needs go first. The starting mips always stay, even if they don't fit the budget.
-- **A texture no 3D renderer uses** (UI, a sky, your own drawing) is loaded in full and is the last to lose detail. If your own
+- **A texture no 3D renderer uses** (UI, a sky, your own drawing) is loaded in full where the budget has room after what the 3D renderers want, so it never blurs what is in view. If your own
   renderer draws a texture that Yeti's do too, call `streaming.Report(texture, sizeInPixels)` when you draw it.
 - `streaming.Filter = path => !path.Contains("/data/")` loads the files it refuses whole.
 

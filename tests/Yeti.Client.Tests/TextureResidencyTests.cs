@@ -159,7 +159,7 @@ public sealed class TextureResidencyTests : IDisposable
     }
 
     [Fact]
-    public void A_texture_nothing_claims_waits_for_the_grace_then_loads_whole_and_is_shed_last()
+    public void A_texture_nothing_claims_waits_for_the_grace_then_loads_whole_in_what_the_others_leave()
     {
         var planner = new StreamingPlanner();
         planner.Add(Chain, 4, 0);
@@ -173,7 +173,19 @@ public sealed class TextureResidencyTests : IDisposable
 
         var now = 2.0;
         Settle(planner, ref now, limits with { BudgetBytes = 5488 + 1392 }, float.NaN, 0f);
-        Assert.Equal((0, 1), (planner.Top(0), planner.Top(1)));
+        Assert.Equal((1, 0), (planner.Top(0), planner.Top(1)));
+        Assert.Equal(0f, planner.Bias);
+    }
+
+    [Fact]
+    public void Unclaimed_textures_never_blur_the_ones_in_view()
+    {
+        var planner = new StreamingPlanner();
+        for (var i = 0; i < 4; i++) planner.Add(Chain, 0, 0, floor: 4); // loaded whole; only the last is ever seen
+        var now = 10.0;
+        Settle(planner, ref now, new Limits(5488 + 3 * 48, long.MaxValue), float.NaN, float.NaN, float.NaN, 0f);
+        Assert.Equal([4, 4, 4, 0], Enumerable.Range(0, 4).Select(planner.Top));
+        Assert.Equal(0f, planner.Bias);
     }
 
     [Fact]
@@ -208,6 +220,25 @@ public sealed class TextureResidencyTests : IDisposable
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 100; i < 200; i++) Frame(i);
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
+    public void Planning_many_changes_at_once_allocates_nothing()
+    {
+        var planner = Full(64);
+        var changes = new List<StreamingPlanner.Change>(64);
+        var limits = new Limits(long.MaxValue, long.MaxValue);
+        void Frame(int now)
+        {
+            for (var i = 0; i < 64; i++) planner.Report(i, (i + now) % 2 == 0 ? 0f : 4f);
+            planner.Plan(now, limits, changes);
+            foreach (var c in changes) planner.Complete(c.Index, c.Top, now);
+        }
+        for (var i = 0; i < 100; i++) Frame(i);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 100; i < 200; i++) Frame(i);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(64, changes.Count); // half promoted, half demoted: both are sorted
     }
 
     // ---------------------------------------------------------------- the device
@@ -511,6 +542,73 @@ public sealed class TextureResidencyTests : IDisposable
         rig.Streaming.Enabled = true; // live: the loaded ones shrink
         rig.Frame(moss, 2f);
         Assert.Equal(2, rig.Streaming.ResidentMip(moss));
+    }
+
+    [Fact]
+    public void Turned_on_live_with_a_tight_budget_what_is_out_of_view_is_claimed_and_gives_way()
+    {
+        Png("rock.png", 64);
+        Png("moss.png", 64);
+        using var rig = new Rig(_root);
+        rig.Streaming.Enabled = false;
+        var rock = rig.Load("rock.png");
+        var moss = rig.Load("moss.png");
+        rig.Now = 100; // long after they loaded
+        rig.Frame();
+        rig.Streaming.BudgetBytes = rig.Streaming.Stats.FullBytes / 2 + 2000;
+        Assert.False(rig.Streaming.Unclaimed);
+
+        rig.Streaming.Enabled = true;
+        for (var i = 0; i < 3; i++)
+        {
+            rig.Frame(rock, 64f);
+            if (rig.Streaming.Unclaimed) rig.Streaming.ReportTexture(moss, 0f); // what the renderers do for what is out of view
+        }
+        Assert.Equal((0, 2), (rig.Streaming.ResidentMip(rock), rig.Streaming.ResidentMip(moss)));
+        Assert.Equal(0f, rig.Streaming.Stats.Bias);
+        rig.Streaming.BudgetBytes = null;
+        rig.Now = 200;
+        for (var i = 0; i < 3; i++) rig.Frame(rock, 64f);
+        Assert.Equal(2, rig.Streaming.ResidentMip(moss)); // claimed: room in the budget doesn't bring it back
+    }
+
+    [Fact]
+    public void New_renderables_open_the_claims_again()
+    {
+        Png("rock.png", 64);
+        using var rig = new Rig(_root);
+        rig.Load("rock.png");
+        var queue = new RenderQueue3D();
+        void Draw(params ulong[] batches)
+        {
+            queue.Clear();
+            foreach (var batch in batches) queue.Add(1, 0, 0, batch, false, default, 1f);
+            rig.Streaming.Gathered(queue.Items);
+        }
+        Assert.True(rig.Streaming.Unclaimed);
+        rig.Now = 100;
+        rig.Frame();
+        Draw(1, 2);
+        rig.Now = 200;
+        rig.Frame();
+        Assert.False(rig.Streaming.Unclaimed);
+        Draw(2, 1); // the same ones
+        Assert.False(rig.Streaming.Unclaimed);
+        Draw(1, 3); // as many, but one is new
+        Assert.True(rig.Streaming.Unclaimed);
+    }
+
+    [Fact]
+    public void A_texture_that_starts_with_one_level_gets_its_trilinear_filter_back()
+    {
+        File.WriteAllBytes(Path.Combine(_root, "rock.ktx2"), Ktx2Tests.Write(Ktx2Header.VkBc7Unorm, TextureFormat.Bc7, 64, 64, 7));
+        using var rig = new Rig(_root);
+        rig.Streaming.StartResidentBytes = 16;
+        var rock = rig.Load("rock.ktx2");
+        MipFilter Mips() => rig.Device.TextureSampler(rig.Textures.Handle(rock.Id)).MipFilter;
+        Assert.Equal((1, MipFilter.None), (rig.Describe(rock).MipLevels, Mips()));
+        for (var i = 0; i < 2; i++) rig.Frame(rock, 64f);
+        Assert.Equal((7, MipFilter.Linear), (rig.Describe(rock).MipLevels, Mips()));
     }
 
     [Fact]

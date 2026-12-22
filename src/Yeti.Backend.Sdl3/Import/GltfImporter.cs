@@ -362,7 +362,8 @@ internal static class GltfImporter
 
     /// <summary>
     /// <c>GetPoseAtTimeGLTF</c>'s key search: the first interval holding <paramref name="time"/>. Before the first key
-    /// the factor clamps to key 0; at or past the last key it holds the last key (M24 A8: raylib fell back to key 0 with
+    /// the factor clamps to key 0; at or past the last key it holds the last key: factor 1 in the last interval, or for a channel
+    /// without interpolation the last key itself (M24 A8: raylib fell back to key 0 with
     /// the last interval's times, so a clip's final frame, and every frame past a channel's end, showed key 1, and a
     /// one-shot clip such as a death snapped back towards its start). False when the times can't be read.
     /// </summary>
@@ -370,6 +371,7 @@ internal static class GltfImporter
     {
         keyframe = 0;
         t = duration = 0;
+        if (input.Count == 0) return false;
         float tstart = 0, tend = 0;
         Span<float> v = stackalloc float[1];
         for (var i = 0; i < input.Count - 1; i++)
@@ -385,7 +387,8 @@ internal static class GltfImporter
             }
             if (i == input.Count - 2 && time >= tend) keyframe = i; // at or past the last key: hold it
         }
-        if (RlMath.FloatEquals(tend, tstart)) interpolation = Interp.Step; // constant: no interpolation
+        if (RlMath.FloatEquals(tend, tstart)) interpolation = Interp.Step; // constant, or a single key: no interpolation
+        if (interpolation == Interp.Step && time >= tend) keyframe = input.Count - 1;
         duration = MathF.Max(tend - tstart, RlMath.Eps);
         t = (time - tstart) / duration;
         t = t < 0.0f ? 0.0f : t;
@@ -395,6 +398,7 @@ internal static class GltfImporter
 
     private static Vector3 SampleVector(Interp interpolation, Accessor input, Accessor output, float time, Vector3 current)
     {
+        var cubic = interpolation == Interp.CubicSpline;
         if (!FindKey(input, time, ref interpolation, out var key, out var t, out _)) return current;
         if (output.Component != Component.F32) return current;
         if (output.NumComponents != 3) return current; // raylib would write a vec4 past the field
@@ -402,7 +406,7 @@ internal static class GltfImporter
         switch (interpolation)
         {
             case Interp.Step:
-                output.ReadFloat(key, v);
+                output.ReadFloat(cubic ? 3 * key + 1 : key, v); // a cubic key is in-tangent, value, out-tangent
                 return new Vector3(v[0], v[1], v[2]);
             case Interp.Linear:
             {
@@ -428,13 +432,14 @@ internal static class GltfImporter
 
     private static Quaternion SampleRotation(Interp interpolation, Accessor input, Accessor output, float time, Quaternion current)
     {
+        var cubic = interpolation == Interp.CubicSpline;
         if (!FindKey(input, time, ref interpolation, out var key, out var t, out var duration)) return current;
         if (output.Component != Component.F32 || output.NumComponents != 4) return current;
         Span<float> v = stackalloc float[4];
         switch (interpolation)
         {
             case Interp.Step:
-                output.ReadFloat(key, v);
+                output.ReadFloat(cubic ? 3 * key + 1 : key, v); // a cubic key is in-tangent, value, out-tangent
                 return new Quaternion(v[0], v[1], v[2], v[3]);
             case Interp.Linear:
             {

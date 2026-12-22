@@ -33,7 +33,8 @@ plus its texture assets. The measured totals are in the D-078 addendum.
   point of the instance's bounds. The renderers already have both on the CPU, so there is no GPU feedback pass. GPU-placed
   foliage uses the camera's height over the ground.
 - **What stays whole.** UI, fonts, LUTs, render targets and data textures never enter (no mips, or not a file). A
-  mipmapped texture that no 3D surface ever claims (a sky, a decal) goes to full detail and is the last to lose any.
+  mipmapped texture that no 3D surface ever claims (a sky, a decal) goes to full detail
+  where the budget has room after the claimed ones; it never raises their bias.
 - **Budget.** When the wanted mips don't fit, one global bias, the smallest that fits, is added to every want: everything
   gets slightly blurrier instead of a few textures collapsing. What that leaves of the budget goes back to single textures,
   those already holding the mip first, so the budget is used and a wavering total changes one texture, not all. Mips nobody wants stay cached until the memory is needed or

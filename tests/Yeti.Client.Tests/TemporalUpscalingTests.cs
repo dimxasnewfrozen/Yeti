@@ -237,6 +237,15 @@ public class TemporalUpscalingTests
     }
 
     [Fact]
+    public void A_scaled_size_a_rounding_error_below_a_whole_pixel_is_that_pixel()
+    {
+        Assert.Equal(603, RenderSurface.WholePixels(602.99997f));
+        Assert.Equal(602, RenderSurface.WholePixels(602.9f));
+        Assert.Equal(new RectI(10, 0, 1072, 603), RenderSurface.WholePixels(new Rect(9.99999f, 0f, 1072f, 602.99997f)));
+        Assert.Equal(new RectI(0, 0, 1, 1), RenderSurface.WholePixels(new Rect(0f, 0f, 0.2f, 0f)));
+    }
+
+    [Fact]
     public void At_scale_one_the_stack_is_plain_taa()
     {
         var (device, post, motion, output) = Make(Sdl3Like);
