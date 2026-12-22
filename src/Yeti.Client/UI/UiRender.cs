@@ -127,7 +127,7 @@ internal sealed class UiRenderSystem(
                 : button.Normal;
 
         if (e.TryGet<UiPanel>(out var panel))
-            DrawPanel(in panel, r, n.Scale, hasButton ? Multiply(panel.Color, stateColor) : panel.Color);
+            DrawPanel(in panel, r, n.Scale, hasButton ? ModelRendererKind.Multiply(panel.Color, stateColor) : panel.Color);
         else if (hasButton)
             Shapes2D.RectangleRec(_b, r, A(stateColor));
 
@@ -490,9 +490,6 @@ internal sealed class UiRenderSystem(
 
     /// <summary>The color with the current node's fade (world-space anchors) applied.</summary>
     private Color A(Color c) => _alpha >= 1f ? c : new Color(c.R, c.G, c.B, (byte)(c.A * _alpha));
-
-    private static Color Multiply(Color a, Color b) =>
-        new((byte)(a.R * b.R / 255), (byte)(a.G * b.G / 255), (byte)(a.B * b.B / 255), (byte)(a.A * b.A / 255));
 }
 
 /// <summary>

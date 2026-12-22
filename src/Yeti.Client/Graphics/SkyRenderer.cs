@@ -126,6 +126,16 @@ internal sealed class SkyRenderer(Textures textures)
         batch.End();
     }
 
+    /// <summary>Puts the images <paramref name="mode"/> samples in <paramref name="bindings"/>, from <see cref="FirstUnit"/>; returns how many.</summary>
+    private static int Bind(Span<TextureBinding> bindings, SkyMode mode, GpuTexture panorama, ReadOnlySpan<GpuTexture> faces, GpuSampler sampler)
+    {
+        var n = 0;
+        if (mode == SkyMode.Panorama) bindings[n++] = new TextureBinding(FirstUnit, panorama, sampler);
+        else if (mode == SkyMode.Cubemap)
+            for (var i = 0; i < 6; i++) bindings[n++] = new TextureBinding(FirstUnit + i, faces[i], sampler);
+        return n;
+    }
+
     /// <summary>
     /// The camera's sky with the v2 twin (M23 A6d): the batch's quad (two triangles, no depth test or write, both faces,
     /// alpha blending) through the camera's custom v2 path, its values and images in one draw record. False when the
@@ -143,10 +153,7 @@ internal sealed class SkyRenderer(Textures textures)
         if (!camera.BindCustomV2(program, pipeline, _quad, default, IndexFormat.UInt16)) return false;
         var clamped = GpuInterop.Device.GetSampler(SamplerDesc.ClampedLinear);
         Span<TextureBinding> bindings = stackalloc TextureBinding[6];
-        var n = 0;
-        if (mode == SkyMode.Panorama) bindings[n++] = new TextureBinding(FirstUnit, panorama, clamped);
-        else if (mode == SkyMode.Cubemap)
-            for (var i = 0; i < 6; i++) bindings[n++] = new TextureBinding(FirstUnit + i, faces[i], clamped);
+        var n = Bind(bindings, mode, panorama, faces, clamped);
         camera.CustomRecordV2(bindings[..n]);
         camera.DrawCustomV2(Quad.Length);
         camera.CountDraws(1);
@@ -169,10 +176,7 @@ internal sealed class SkyRenderer(Textures textures)
         var rect = new RectI(0, 0, size, size);
         var clamped = device.GetSampler(SamplerDesc.ClampedLinear);
         Span<TextureBinding> bindings = stackalloc TextureBinding[6];
-        var n = 0;
-        if (mode == SkyMode.Panorama) bindings[n++] = new TextureBinding(FirstUnit, panorama, clamped);
-        else if (mode == SkyMode.Cubemap)
-            for (var i = 0; i < 6; i++) bindings[n++] = new TextureBinding(FirstUnit + i, faces[i], clamped);
+        var n = Bind(bindings, mode, panorama, faces, clamped);
         var formats = new TargetFormats(device.Describe(target).Format);
         if (FullscreenPassV2.For(cmd, _capture.Program) is { } list)
         {

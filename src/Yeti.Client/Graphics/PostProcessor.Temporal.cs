@@ -208,7 +208,7 @@ internal sealed partial class PostProcessor
     private TemporalState? _temporalNow;
     private GpuProgram _taaResolve = null!, _taaSharpen = null!, _aoTemporal = null!;
     private bool _taaOk, _aoTemporalOk, _temporalLoaded, _warnedUnsupported;
-    private Kernel? _hizDepthKernel, _hizReduceKernel, _ssrKernel;
+    private GpuKernel? _hizDepthKernel, _hizReduceKernel, _ssrKernel;
     private ILogger? _log;
     private readonly TextureBinding[] _ssrTextures = new TextureBinding[3];
 
@@ -244,7 +244,7 @@ internal sealed partial class PostProcessor
         if (!_taaOk) log.LogWarning("The temporal anti-aliasing shaders failed to compile; TemporalAntiAliasing is ignored.");
         _aoTemporal = Compile(vert, "ao_temporal.frag", out _aoTemporalOk, log);
         if (!_aoTemporalOk) log.LogWarning("The ambient occlusion history shader failed to compile; ambient occlusion keeps no history.");
-        var kernels = new Kernel[TemporalKernelFiles.Length];
+        var kernels = new GpuKernel[TemporalKernelFiles.Length];
         for (var i = 0; i < kernels.Length; i++)
         {
             var result = device.CreateComputeShader(new ComputeShaderDesc(PrepareKernel(TemporalKernelFiles[i], device.Conventions), TemporalKernelFiles[i]));
@@ -255,7 +255,7 @@ internal sealed partial class PostProcessor
                 log.LogWarning("The screen-space reflection kernel {Kernel} failed to compile; ScreenSpaceReflections is ignored. {Log}", TemporalKernelFiles[i], result.Log);
                 return;
             }
-            kernels[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
+            kernels[i] = new GpuKernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
         (_hizDepthKernel, _hizReduceKernel, _ssrKernel) = (kernels[0], kernels[1], kernels[2]);
         // M23 A6d: on the native device's full tier the trace dispatches through its v2 twin (KernelTwin); since M23b B5a the
@@ -276,11 +276,8 @@ internal sealed partial class PostProcessor
         if (_aoTemporalOk) _aoTemporal.Release();
         _taaOk = _aoTemporalOk = false;
         if (GpuInterop.HasDevice)
-            foreach (var k in (ReadOnlySpan<Kernel?>)[_hizDepthKernel, _hizReduceKernel, _ssrKernel])
-            {
-                if (k != null) GpuInterop.Device.Destroy(k.Shader);
-                k?.V2?.Release(GpuInterop.Device);
-            }
+            foreach (var k in (ReadOnlySpan<GpuKernel?>)[_hizDepthKernel, _hizReduceKernel, _ssrKernel])
+                k?.Release(GpuInterop.Device);
         _hizDepthKernel = _hizReduceKernel = _ssrKernel = null;
         Motion?.Unload(GpuInterop.HasDevice ? GpuInterop.Device : null);
         if (Motion != null) Motion.Supported = false;

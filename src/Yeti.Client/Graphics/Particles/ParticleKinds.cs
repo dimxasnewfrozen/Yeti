@@ -241,13 +241,7 @@ internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind
         foreach (var pool in _particles.Pools)
         {
             if (!pool.Is3D || pool.Count == 0 || pool.Config.Mesh.IsValid || pool.GpuSlot >= 0) continue; // mesh particles: MeshParticleKind3D; GPU: GpuParticleKind3D
-            var center = (pool.Min + pool.Max) * 0.5f;
-            var radius = (pool.Max - pool.Min).Length() * 0.5f;
-            if (pool.Config.Space == ParticleSpace.Local)
-            {
-                radius *= RenderQueue3D.MaxScale(pool.Matrix);
-                center = Vector3.Transform(center, pool.Matrix);
-            }
+            var (center, radius) = pool.WorldSphere();
             var payload = AddPayload(new Item { Pool = pool });
             queue.Add(Id, payload, pool.Order.Layer, 0, transparent: true, center, radius);
         }
@@ -314,13 +308,7 @@ internal sealed class ParticleLights(Lighting lighting)
     /// <summary>Gets ready to shade <paramref name="pool"/>; false when it needs nothing (no fog to apply, say).</summary>
     public bool Prepare(ParticlePool pool, Renderer3D? source, int maxLights)
     {
-        var center = (pool.Min + pool.Max) * 0.5f;
-        var radius = (pool.Max - pool.Min).Length() * 0.5f;
-        if (pool.Config.Space == ParticleSpace.Local)
-        {
-            radius *= RenderQueue3D.MaxScale(pool.Matrix);
-            center = Vector3.Transform(center, pool.Matrix);
-        }
+        var (center, radius) = pool.WorldSphere();
         return Prepare(pool.Config.Lighting, center, radius, source, maxLights);
     }
 

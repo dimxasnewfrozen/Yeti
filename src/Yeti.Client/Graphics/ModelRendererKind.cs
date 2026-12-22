@@ -264,6 +264,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         }
     }
 
+    /// <summary>The product of two colours, component by component (0..255 each, rounded down).</summary>
     internal static Color Multiply(Color a, Color b) => new(
         (byte)(a.R * b.R / 255), (byte)(a.G * b.G / 255), (byte)(a.B * b.B / 255), (byte)(a.A * b.A / 255));
 }

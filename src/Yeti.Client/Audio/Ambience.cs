@@ -377,7 +377,7 @@ internal sealed class AmbienceSystem(AudioPlayer audio, Ambience settings) : Que
                 if (s.Gain > settings.Threshold && dt > 0f && s.Sprinkles.Advance(z, dt, out var sprinkle))
                 {
                     var sound = z.Sprinkles[sprinkle.Index];
-                    if (sound.IsValid) audio.PlayOneShot(sound, sprinkle.Volume * s.Gain, sprinkle.Pitch, sprinkle.Pan, z.Bus);
+                    if (sound.IsValid) audio.Play(sound, sprinkle.Volume * s.Gain, sprinkle.Pitch, sprinkle.Pan, z.Bus);
                 }
             }
         }

@@ -95,26 +95,6 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         public GpuTexture Next => Flip ? A : B;
     }
 
-    /// <summary>A compute kernel and its uniform block.</summary>
-    private sealed class Kernel(GpuShader shader, ShaderReflection reflection, GpuComputePipeline pipeline)
-    {
-        private readonly byte[] _block = new byte[Math.Max(16, reflection.BlockSize)];
-
-        public GpuShader Shader { get; } = shader;
-        public ShaderReflection Reflection { get; } = reflection;
-        public GpuComputePipeline Pipeline { get; } = pipeline;
-
-        public int Find(string name) => Reflection.Find(name);
-
-        public UniformWriter Begin() => new(Shader, Reflection, _block);
-
-        /// <summary>The uniform values as last written (M23 A6d: what the v2 twin's record copies).</summary>
-        public ReadOnlySpan<byte> Block => _block;
-
-        /// <summary>The kernel's v2 twin on the full tier (M23 A6d), or null.</summary>
-        public KernelTwin? V2 { get; set; }
-    }
-
     /// <summary>The ambient occlusion a camera asks for, from <see cref="AmbientOcclusion"/> or the deprecated <c>PostProcess.Ssao</c>.</summary>
     private struct AoParams
     {
@@ -137,7 +117,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     private GpuProgram _down = null!, _up = null!, _final = null!, _ssao = null!, _ssaoBlur = null!, _gtao = null!,
         _meterLum = null!, _meterReduce = null!, _meterAdapt = null!, _dofPrepare = null!, _dofBokeh = null!;
     private bool _ssaoOk, _gtaoOk, _meterOk, _dofOk;
-    private Kernel? _histogramKernel, _adaptKernel;
+    private GpuKernel? _histogramKernel, _adaptKernel;
     private GpuBuffer _histogram;
     private GpuSampler _linearClamp, _pointClamp;
     private GpuTexture _noise;
@@ -232,7 +212,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     private void LoadHistogram(IGpuDevice device, ILogger log)
     {
         if (!device.Caps.Compute || !device.Caps.StorageBuffers) return;
-        var kernels = new Kernel[KernelFiles.Length];
+        var kernels = new GpuKernel[KernelFiles.Length];
         for (var i = 0; i < KernelFiles.Length; i++)
         {
             var result = device.CreateComputeShader(new ComputeShaderDesc(PrepareKernel(KernelFiles[i], device.Conventions), KernelFiles[i]));
@@ -243,7 +223,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
                 log.LogWarning("The auto-exposure kernel {Kernel} failed to compile; auto-exposure meters with fragment passes. {Log}", KernelFiles[i], result.Log);
                 return;
             }
-            kernels[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
+            kernels[i] = new GpuKernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
         (_histogramKernel, _adaptKernel) = (kernels[0], kernels[1]);
         // M23 A6d: on the native device's full tier both kernels dispatch through their v2 twins (KernelTwin).
@@ -328,10 +308,8 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         if (GpuInterop.HasDevice)
         {
             var device = GpuInterop.Device;
-            if (_histogramKernel != null) device.Destroy(_histogramKernel.Shader);
-            if (_adaptKernel != null) device.Destroy(_adaptKernel.Shader);
-            _histogramKernel?.V2?.Release(device);
-            _adaptKernel?.V2?.Release(device);
+            _histogramKernel?.Release(device);
+            _adaptKernel?.Release(device);
             if (!_histogram.IsNull) device.Destroy(_histogram);
         }
         _histogramKernel = _adaptKernel = null;

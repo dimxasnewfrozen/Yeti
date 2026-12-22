@@ -822,7 +822,4 @@ internal sealed partial class MeshDraw
         var t = Matrix4x4.Transpose(raylib);
         MemoryMarshal.Write(data[offset..], in t);
     }
-
-    /// <summary>An <c>ivec4</c>.</summary>
-    private readonly record struct Int4(int X, int Y, int Z, int W);
 }

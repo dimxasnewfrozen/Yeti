@@ -45,7 +45,7 @@ internal sealed class MeshletOcclusion
     private static readonly byte[] Zeros = new byte[Counters * 4];
 
     private readonly Dictionary<int, View> _views = [];
-    private Kernel? _depth, _reduce;
+    private GpuKernel? _depth, _reduce;
     private bool _failed;
     private IGpuDevice? _device;
     private GpuBuffer _counters;
@@ -141,6 +141,7 @@ internal sealed class MeshletOcclusion
     /// <summary>The camera's eye and forward direction from a view matrix (raylib order, rigid).</summary>
     internal static (Vector3 Eye, Vector3 Forward) EyeOf(in Matrix4x4 view)
     {
+        // Column-vector matrices: the eye is -Rᵀ t, with R the top-left 3x3 and t the last column.
         var t = new Vector3(view.M14, view.M24, view.M34);
         var eye = -new Vector3(view.M11 * t.X + view.M21 * t.Y + view.M31 * t.Z, view.M12 * t.X + view.M22 * t.Y + view.M32 * t.Z,
             view.M13 * t.X + view.M23 * t.Y + view.M33 * t.Z);
@@ -281,7 +282,7 @@ internal sealed class MeshletOcclusion
 
     private bool Compile(IGpuDevice device)
     {
-        var programs = new Kernel[KernelFiles.Length];
+        var programs = new GpuKernel[KernelFiles.Length];
         for (var i = 0; i < KernelFiles.Length; i++)
         {
             var result = device.CreateComputeShader(new ComputeShaderDesc(GpuFoliage.PrepareKernel(KernelFiles[i], device.Conventions), KernelFiles[i]));
@@ -292,7 +293,7 @@ internal sealed class MeshletOcclusion
                 Warning?.Invoke($"The meshlet Hi-Z kernel {KernelFiles[i]} failed to compile; meshlets draw without occlusion culling. {result.Log}");
                 return false;
             }
-            programs[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
+            programs[i] = new GpuKernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
             // M23b B5a: on the native device's full tier the pyramid's kernels dispatch through their v2 twins.
             programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null);
         }
@@ -337,30 +338,5 @@ internal sealed class MeshletOcclusion
         var names = new string[MaxLevels];
         for (var k = 0; k < MaxLevels; k++) names[k] = "meshlet hi-z " + k.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return names;
-    }
-
-    /// <summary>A compiled kernel with its uniform block.</summary>
-    private sealed class Kernel(GpuShader shader, ShaderReflection reflection, GpuComputePipeline pipeline)
-    {
-        private readonly byte[] _block = new byte[Math.Max(16, reflection.BlockSize)];
-
-        public ShaderReflection Reflection { get; } = reflection;
-        public GpuComputePipeline Pipeline { get; } = pipeline;
-
-        public int Find(string name) => Reflection.Find(name);
-
-        public UniformWriter Begin() => new(shader, Reflection, _block);
-
-        /// <summary>The uniform values as last written (what the v2 twin's record copies).</summary>
-        public ReadOnlySpan<byte> Block => _block;
-
-        /// <summary>The kernel's v2 twin on the full tier (M23b B5a), or null.</summary>
-        public KernelTwin? V2 { get; set; }
-
-        public void Release(IGpuDevice device)
-        {
-            if (!shader.IsNull) device.Destroy(shader);
-            V2?.Release(device);
-        }
     }
 }

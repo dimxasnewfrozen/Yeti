@@ -43,13 +43,7 @@ internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableK
         foreach (var pool in _particles.Pools)
         {
             if (pool.GpuSlot < 0 || pool.Count == 0) continue;
-            var center = (pool.Min + pool.Max) * 0.5f;
-            var radius = (pool.Max - pool.Min).Length() * 0.5f;
-            if (pool.Config.Space == ParticleSpace.Local)
-            {
-                radius *= RenderQueue3D.MaxScale(pool.Matrix);
-                center = Vector3.Transform(center, pool.Matrix);
-            }
+            var (center, radius) = pool.WorldSphere();
             var payload = AddPayload(new Item { Pool = pool });
             queue.Add(Id, payload, pool.Order.Layer, 0, transparent: true, center, radius);
         }
@@ -122,13 +116,7 @@ internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableK
         result.Ambient = LitShader.ToVector(_lighting.Ambient.Color, _lighting.Ambient.Intensity);
         var max = Math.Min(_particles.MaxLightsPerEmitter, GpuParticleSettings.MaxLightsPerEmitter);
         if (Lights == null || max <= 0) return result;
-        var center = (pool.Min + pool.Max) * 0.5f;
-        var radius = (pool.Max - pool.Min).Length() * 0.5f;
-        if (pool.Config.Space == ParticleSpace.Local)
-        {
-            radius *= RenderQueue3D.MaxScale(pool.Matrix);
-            center = Vector3.Transform(center, pool.Matrix);
-        }
+        var (center, radius) = pool.WorldSphere();
         points = ParticleShading.Select(Lights.GatheredPointLights, center, radius, _points.AsSpan(0, max), _scores);
         spots = ParticleShading.Select(Lights.GatheredSpotLights, center, radius, _spots.AsSpan(0, max), _scores);
         return result;

@@ -245,7 +245,7 @@ internal sealed class RayTracingScene(RayTracing settings)
             var material = ModelRendererKind.MeshMaterial(model, i);
             var index = ModelRendererKind.MaterialIndex(model, i);
             ref readonly var albedo = ref material.Maps[DrawMaterial.Albedo];
-            var surface = new RayTracingSurface(albedo.Texture, Multiply(albedo.Color, tint), cutoff > 0 ? cutoff : asset.Cutoff(index),
+            var surface = new RayTracingSurface(albedo.Texture, ModelRendererKind.Multiply(albedo.Color, tint), cutoff > 0 ? cutoff : asset.Cutoff(index),
                 twoSided || asset.TwoSided(index), transparent, material.Pbr.Emissive);
             Add(model.Meshes[i], world, surface, kind);
         }
@@ -255,8 +255,6 @@ internal sealed class RayTracingScene(RayTracing settings)
     public static RayTracingSurface SurfaceOf(in Material material, Textures textures) =>
         new(material.Texture.IsValid ? textures.Resolve(material.Texture.Id).Handle : default, material.Albedo, material.AlphaCutoff, material.TwoSided,
             material.IsTransparent, PbrSurface.Of(material, 0).Emission.AsVector3());
-
-    private static Color Multiply(Color a, Color b) => new((byte)(a.R * b.R / 255), (byte)(a.G * b.G / 255), (byte)(a.B * b.B / 255), (byte)(a.A * b.A / 255));
 
     /// <summary>The geometry of a mesh on the device: its position stream and indices (null when it has no triangles).</summary>
     internal static RayTracingGeometry? GeometryOf(MeshGpu gpu)

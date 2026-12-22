@@ -332,10 +332,4 @@ internal sealed class ShadingRateImages(VariableRateShading settings)
         Active = settings.Active = true;
         settings.Supported = Supports(device.Caps2);
     }
-
-    /// <summary>An <c>ivec4</c>.</summary>
-    private readonly record struct Int4(int X, int Y, int Z, int W);
-
-    /// <summary>A <c>uvec4</c>.</summary>
-    private readonly record struct UInt4(uint X, uint Y, uint Z, uint W);
 }

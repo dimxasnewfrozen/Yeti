@@ -48,10 +48,7 @@ internal static class MeshletCulling
     /// </summary>
     public static Vector3 CameraInObject(in Matrix4x4 view, in Matrix4x4 model)
     {
-        // Column-vector matrices: the eye is -Rᵀ t, with R the top-left 3x3 and t the last column.
-        var t = new Vector3(view.M14, view.M24, view.M34);
-        var eye = -new Vector3(view.M11 * t.X + view.M21 * t.Y + view.M31 * t.Z, view.M12 * t.X + view.M22 * t.Y + view.M32 * t.Z,
-            view.M13 * t.X + view.M23 * t.Y + view.M33 * t.Z);
+        var eye = MeshletOcclusion.EyeOf(view).Eye;
         if (!Matrix4x4.Invert(Matrix4x4.Transpose(model), out var inverse)) return eye;
         return Vector3.Transform(eye, inverse);
     }

@@ -64,7 +64,7 @@ internal sealed class GpuParticles
         get
         {
             var n = 0;
-            foreach (var p in (ReadOnlySpan<Program?>)[_emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack]) n += p?.V2?.Dispatches ?? 0;
+            foreach (var p in (ReadOnlySpan<GpuKernel?>)[_emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack]) n += p?.V2?.Dispatches ?? 0;
             return n;
         }
     }
@@ -83,7 +83,7 @@ internal sealed class GpuParticles
 
     private IGpuDevice? _device;
     private bool _failed;
-    private Program? _emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack, _draw;
+    private GpuKernel? _emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack, _draw;
     private GpuBuffer _particles, _dead, _aliveA, _aliveB, _counters, _ranges, _emitters, _batches, _dispatch, _drawArgs, _drawList, _pairs, _quad;
     private int _allocated, _pairCapacity, _batchCapacity;
     private bool _flip;
@@ -502,7 +502,7 @@ internal sealed class GpuParticles
     private ICommandListV2? V2List(ICommandList cmd)
     {
         if (cmd is not ICommandListV2 { DrawsV2: true } list) return null;
-        foreach (var p in (ReadOnlySpan<Program?>)[_emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack])
+        foreach (var p in (ReadOnlySpan<GpuKernel?>)[_emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack])
             if (p?.V2 == null) return null;
         return list;
     }
@@ -516,7 +516,7 @@ internal sealed class GpuParticles
     /// pipeline, the read bindings, the textures and (with <paramref name="push"/>) the uniforms. <paramref name="groups"/>
     /// groups, or the arguments in <paramref name="indirect"/> when it has a buffer.
     /// </summary>
-    private void Dispatch(ICommandList cmd, Program p, ReadOnlySpan<StorageBinding> writes, ReadOnlySpan<StorageBinding> reads,
+    private void Dispatch(ICommandList cmd, GpuKernel p, ReadOnlySpan<StorageBinding> writes, ReadOnlySpan<StorageBinding> reads,
         ReadOnlySpan<TextureBinding> textures, scoped in UniformWriter w, bool push, int groups, BufferSlice indirect = default)
     {
         if (_v2 is { } v2)
@@ -807,7 +807,7 @@ internal sealed class GpuParticles
     private bool Compile(IGpuDevice device)
     {
         var conventions = device.Conventions;
-        var programs = new Program[KernelFiles.Length];
+        var programs = new GpuKernel[KernelFiles.Length];
         for (var i = 0; i < KernelFiles.Length; i++)
         {
             var result = device.CreateComputeShader(new ComputeShaderDesc(PrepareKernel(KernelFiles[i], conventions), KernelFiles[i]));
@@ -816,7 +816,7 @@ internal sealed class GpuParticles
                 foreach (var p in programs) p?.Release(device);
                 return Fail($"The GPU particle kernel {KernelFiles[i]} failed to compile; GPU emitters run on the CPU. {result.Log}");
             }
-            programs[i] = new Program(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
+            programs[i] = new GpuKernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
             // M23b B5a: on the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
             programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null, Include);
         }
@@ -829,7 +829,7 @@ internal sealed class GpuParticles
         }
         (_emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack) =
             (programs[0], programs[1], programs[2], programs[3], programs[4], programs[5], programs[6], programs[7], programs[8]);
-        _draw = new Program(draw.Shader, draw.Reflection!, default);
+        _draw = new GpuKernel(draw.Shader, draw.Reflection!, default);
         CompileDrawV2(device);
         return true;
     }
@@ -913,7 +913,7 @@ internal sealed class GpuParticles
         _fogHeader = default;
         _fogVolume = default;
         if (_device != null)
-            foreach (var p in (ReadOnlySpan<Program?>)[_emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack, _draw])
+            foreach (var p in (ReadOnlySpan<GpuKernel?>)[_emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack, _draw])
                 p?.Release(_device);
         _emit = _args = _simulate = _prefix = _scatter = _keys = _sort = _sortLocal = _unpack = _draw = null;
         if (_drawV2 is { } v2Shader && _device != null) _device.Destroy(v2Shader);
@@ -992,30 +992,6 @@ internal sealed class GpuParticles
         {
             f[0] = curve.Key0.Time; f[1] = curve.Key1.Time; f[2] = curve.Key2.Time; f[3] = curve.Key3.Time;
             f[4] = curve.Key0.Value; f[5] = curve.Key1.Value; f[6] = curve.Key2.Value; f[7] = curve.Key3.Value;
-        }
-    }
-
-    /// <summary>A compiled kernel or the draw program, with its uniform block.</summary>
-    private sealed class Program(GpuShader shader, ShaderReflection reflection, GpuComputePipeline pipeline)
-    {
-        public GpuShader Shader { get; } = shader;
-        public ShaderReflection Reflection { get; } = reflection;
-        public GpuComputePipeline Pipeline { get; } = pipeline;
-
-        /// <summary>The uniform block (what a v2 twin's record copies).</summary>
-        public byte[] Block { get; } = new byte[Math.Max(16, reflection.BlockSize)];
-
-        /// <summary>The kernel's v2 twin on the full tier (M23b B5a), or null.</summary>
-        public KernelTwin? V2 { get; set; }
-
-        public int Find(string name) => Reflection.Find(name);
-
-        public UniformWriter Begin() => new(Shader, Reflection, Block);
-
-        public void Release(IGpuDevice device)
-        {
-            if (!Shader.IsNull) device.Destroy(Shader);
-            V2?.Release(device);
         }
     }
 }

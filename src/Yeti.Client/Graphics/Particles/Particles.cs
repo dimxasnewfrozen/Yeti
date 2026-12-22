@@ -43,6 +43,15 @@ internal sealed class ParticlePool
     /// <summary>Bounds of the particles (including their size) in simulation space.</summary>
     public Vector3 Min, Max;
 
+    /// <summary>A sphere around <see cref="Min"/>..<see cref="Max"/> in the world.</summary>
+    public (Vector3 Center, float Radius) WorldSphere()
+    {
+        var center = (Min + Max) * 0.5f;
+        var radius = (Max - Min).Length() * 0.5f;
+        if (Config.Space != ParticleSpace.Local) return (center, radius);
+        return (Vector3.Transform(center, Matrix), radius * RenderQueue3D.MaxScale(Matrix));
+    }
+
     // M22 S6: GPU simulation. The particles live on the GPU; Count is an estimate (see SpawnGpu).
     /// <summary>The emitter slot on the GPU, or -1 while simulated on the CPU.</summary>
     public int GpuSlot = -1;

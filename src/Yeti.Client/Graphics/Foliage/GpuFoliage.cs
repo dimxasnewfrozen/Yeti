@@ -47,7 +47,7 @@ internal sealed class GpuFoliage
     private readonly FoliageSettings _settings;
     private IGpuDevice? _device;
     private bool _failed;
-    private Program? _hizDepth, _hizReduce, _reset, _place, _args;
+    private GpuKernel? _hizDepth, _hizReduce, _reset, _place, _args;
     private GpuBuffer _instances, _counters, _slots, _draws, _argsBuffer, _dummy;
     private int _instanceCapacity, _counterCapacity, _drawCapacity;
     private static readonly string[] HiZNames = ["foliage hi-z 0", "foliage hi-z 1", "foliage hi-z 2", "foliage hi-z 3", "foliage hi-z 4", "foliage hi-z 5"];
@@ -143,7 +143,7 @@ internal sealed class GpuFoliage
         get
         {
             var n = 0;
-            foreach (var p in (ReadOnlySpan<Program?>)[_hizDepth, _hizReduce, _reset, _place, _args]) n += p?.V2?.Dispatches ?? 0;
+            foreach (var p in (ReadOnlySpan<GpuKernel?>)[_hizDepth, _hizReduce, _reset, _place, _args]) n += p?.V2?.Dispatches ?? 0;
             return n;
         }
     }
@@ -511,7 +511,7 @@ internal sealed class GpuFoliage
         return new Vector4(proto.Thresholds[4], proto.SlotCount, proto.MeshLevels, Finite(shadows, 1e30f));
     }
 
-    private void WritePrototypes(ref UniformWriter w, Program place, FoliageLayerState layer)
+    private void WritePrototypes(ref UniformWriter w, GpuKernel place, FoliageLayerState layer)
     {
         var count = layer.ProtoCount;
         Span<float> pick = stackalloc float[8];
@@ -656,7 +656,7 @@ internal sealed class GpuFoliage
     /// <summary>Level <paramref name="k"/>'s size: a quarter of the viewport at 0, then halved (rounded down, at least 1).</summary>
     public (int Width, int Height) HiZSize(int k) => (Math.Max(1, _hizWidth >> k), Math.Max(1, _hizHeight >> k));
 
-    private void WriteHiZ(ref UniformWriter w, Program place)
+    private void WriteHiZ(ref UniformWriter w, GpuKernel place)
     {
         var vp = _depthViewport;
         w.Set(place.Find("hizLevels"), FoliageSettings.HiZLevels);
@@ -684,7 +684,7 @@ internal sealed class GpuFoliage
     private bool Compile(IGpuDevice device)
     {
         var conventions = device.Conventions;
-        var programs = new Program[KernelFiles.Length];
+        var programs = new GpuKernel[KernelFiles.Length];
         for (var i = 0; i < KernelFiles.Length; i++)
         {
             var result = device.CreateComputeShader(new ComputeShaderDesc(PrepareKernel(KernelFiles[i], conventions), KernelFiles[i]));
@@ -695,7 +695,7 @@ internal sealed class GpuFoliage
                 Warning?.Invoke($"The GPU foliage kernel {KernelFiles[i]} failed to compile; foliage layers place on the CPU. {result.Log}");
                 return false;
             }
-            programs[i] = new Program(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
+            programs[i] = new GpuKernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
         // M23b B5a: on the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
         for (var i = 0; i < programs.Length; i++)
@@ -717,7 +717,7 @@ internal sealed class GpuFoliage
                 if (!b.IsNull) _device.Destroy(b);
             if (!_hizDummy.IsNull) _device.Destroy(_hizDummy);
             FreeHiZ();
-            foreach (var p in (ReadOnlySpan<Program?>)[_hizDepth, _hizReduce, _reset, _place, _args]) p?.Release(_device);
+            foreach (var p in (ReadOnlySpan<GpuKernel?>)[_hizDepth, _hizReduce, _reset, _place, _args]) p?.Release(_device);
         }
         _instances = _counters = _slots = _draws = _argsBuffer = _dummy = default;
         _hizDummy = default;
@@ -737,28 +737,4 @@ internal sealed class GpuFoliage
     }
 
     private static StorageBinding Of(int slot, GpuBuffer buffer) => StorageBinding.Of(slot, buffer);
-
-    /// <summary>A compiled kernel with its uniform block.</summary>
-    private sealed class Program(GpuShader shader, ShaderReflection reflection, GpuComputePipeline pipeline)
-    {
-        public GpuShader Shader { get; } = shader;
-        public ShaderReflection Reflection { get; } = reflection;
-        public GpuComputePipeline Pipeline { get; } = pipeline;
-
-        /// <summary>The uniform block (what a v2 twin's record copies).</summary>
-        public byte[] Block { get; } = new byte[Math.Max(16, reflection.BlockSize)];
-
-        /// <summary>The kernel's v2 twin on the full tier (M23b B5a), or null.</summary>
-        public KernelTwin? V2 { get; set; }
-
-        public int Find(string name) => Reflection.Find(name);
-
-        public UniformWriter Begin() => new(Shader, Reflection, Block);
-
-        public void Release(IGpuDevice device)
-        {
-            if (!Shader.IsNull) device.Destroy(Shader);
-            V2?.Release(device);
-        }
-    }
 }

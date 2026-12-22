@@ -98,18 +98,6 @@ internal sealed class FroxelFog
     /// <summary>Frames a camera's history is kept without being used.</summary>
     private const int StaleFrames = 120;
 
-    private sealed class Kernel(GpuShader shader, ShaderReflection reflection, GpuComputePipeline pipeline)
-    {
-        public readonly GpuShader Shader = shader;
-        public readonly ShaderReflection Reflection = reflection;
-        public readonly GpuComputePipeline Pipeline = pipeline;
-        public readonly byte[] Block = new byte[Math.Max(16, reflection.BlockSize)];
-        public UniformWriter Begin() => new(Shader, Reflection, Block);
-
-        /// <summary>The kernel's v2 twin on the full tier (M23b B5a), or null.</summary>
-        public KernelTwin? V2;
-    }
-
     private sealed class CameraState
     {
         public GpuTexture A, B;
@@ -121,7 +109,7 @@ internal sealed class FroxelFog
 
     private IGpuDevice? _device;
     private bool _failed;
-    private Kernel? _inject, _scatter, _integrate;
+    private GpuKernel? _inject, _scatter, _integrate;
     private GpuTexture _material, _emissive, _integrated, _placeholderVolume;
     private GpuBuffer _volumes, _header, _placeholderHeader;
     private (int X, int Y, int Z) _sharedGrid;
@@ -556,7 +544,7 @@ internal sealed class FroxelFog
 
     private bool Compile(IGpuDevice device)
     {
-        var kernels = new Kernel[KernelFiles.Length];
+        var kernels = new GpuKernel[KernelFiles.Length];
         for (var i = 0; i < KernelFiles.Length; i++)
         {
             var result = device.CreateComputeShader(new ComputeShaderDesc(PrepareKernel(KernelFiles[i], device.Conventions), KernelFiles[i]));
@@ -567,7 +555,7 @@ internal sealed class FroxelFog
                 Warning?.Invoke($"The volumetric fog kernel {KernelFiles[i]} failed to compile; surfaces keep the distance fog. {result.Log}");
                 return false;
             }
-            kernels[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
+            kernels[i] = new GpuKernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
         // M23b B5a: on the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
         foreach (var (k, file) in kernels.Zip(KernelFiles))
@@ -594,12 +582,8 @@ internal sealed class FroxelFog
             foreach (var b in (ReadOnlySpan<GpuBuffer>)[_volumes, _header, _placeholderHeader])
                 if (!b.IsNull) _device.Destroy(b);
             foreach (var state in _cameras.Values) FreeCamera(state);
-            foreach (var k in (ReadOnlySpan<Kernel?>)[_inject, _scatter, _integrate])
-                if (k != null)
-                {
-                    _device.Destroy(k.Shader);
-                    k.V2?.Release(_device);
-                }
+            foreach (var k in (ReadOnlySpan<GpuKernel?>)[_inject, _scatter, _integrate])
+                k?.Release(_device);
         }
         _cameras.Clear();
         _material = _emissive = _integrated = _placeholderVolume = default;

@@ -431,10 +431,4 @@ internal sealed partial class RayTracedFrame(RayTracing settings, RayTracingScen
         _noise = default;
         _device = null;
     }
-
-    /// <summary>An <c>ivec4</c>.</summary>
-    private readonly record struct Int4(int X, int Y, int Z, int W);
-
-    /// <summary>A <c>uvec4</c>.</summary>
-    private readonly record struct UInt4(uint X, uint Y, uint Z, uint W);
 }

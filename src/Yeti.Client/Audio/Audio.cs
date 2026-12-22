@@ -423,14 +423,6 @@ public sealed class AudioPlayer
         return PlayVoice(asset, volume, 1f, 0f, busId, loop: true, 1f, 0f);
     }
 
-    /// <summary>Plays a one-shot with a pitch and pan (ambience sprinkles).</summary>
-    internal Voice PlayOneShot(Sound sound, float volume, float pitch, float pan, AudioBus bus)
-    {
-        var busId = BusIndex(bus, AudioBus.Sfx);
-        if (!_assets.TryGet<SoundAsset>(sound.Id, out var asset) || !asset.HasBase) return default;
-        return PlayVoice(asset, volume, pitch, pan, busId, loop: false, 1f, 0f);
-    }
-
     /// <summary>The listener now (as <see cref="Update"/> finds it): its position and right axis.</summary>
     internal bool TryGetListener(out Vector3 position, out Vector3 right)
     {
