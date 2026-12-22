@@ -21,6 +21,10 @@ namespace Yeti.Graphics;
 /// field and the composite), and the composite encodes after the tone-mapping curve.</para>
 /// <para>M22 S4 (SDL3): temporal anti-aliasing and screen-space reflections run first (PostProcessor.Temporal.cs); the
 /// passes after them read the anti-aliased image in place of the scene colour.</para>
+/// <para>M24 temporal upscaling: a TAA camera with a render scale below 1 draws into a smaller scene buffer set (the
+/// camera's <c>render</c> buffers: scene colour and depth, motion vectors, surface, occlusion, reflections), and TAA
+/// resolves into a second set at the output size (the <c>output</c> buffers: history, the anti-aliased scene, exposure,
+/// depth of field, bloom, ping-pong), which the rest of the stack reads. Without upscaling both are the same set.</para>
 /// </remarks>
 internal sealed partial class PostProcessor(Shaders shaders, Textures textures, Time time, Batch2D batch, Lighting? lighting = null)
 {
@@ -124,6 +128,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     private readonly List<int> _evict = [];
     private readonly Buffer[] _meter = new Buffer[MeterLevels];
     private Buffers? _current;
+    private Buffers? _output; // M24: the output-size buffers while the camera upscales (TAAU), else null
     private int _frame;
     private bool _loaded, _failed;
     // The last buffer size the GPU refused; retried once the size changes (a resize, another camera's viewport).
@@ -390,16 +395,49 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     /// whose first pass clears it to <paramref name="background"/> (and its depth to 1). False if the buffer can't be
     /// made (the camera then draws straight to its output).
     /// </summary>
-    public bool Begin(in RenderSurface output, Color background, out RenderSurface scene)
+    public bool Begin(in RenderSurface output, Color background, out RenderSurface scene) => Begin(output, background, 1f, out scene);
+
+    /// <summary>
+    /// <see cref="Begin(in RenderSurface, Color, out RenderSurface)"/> at <paramref name="renderScale"/> (M24 temporal
+    /// upscaling): below 1 the scene buffer is that fraction of the output's size (<see cref="TemporalMath.RenderSize"/>),
+    /// addressed in the output's logical size (each axis with its own scale, <see cref="RenderSurface.Scaled"/>), and an
+    /// output-size buffer set is taken for TAA and the passes after it.
+    /// Falls back to the output size if the output set can't be made.
+    /// </summary>
+    private bool Begin(in RenderSurface output, Color background, float renderScale, out RenderSurface scene)
     {
         scene = default;
-        var buffers = Acquire(output.PixelWidth, output.PixelHeight);
+        _output = null;
+        var (width, height) = TemporalMath.RenderSize(output.PixelWidth, output.PixelHeight, renderScale);
+        Buffers? buffers = null;
+        if (width != output.PixelWidth || height != output.PixelHeight)
+        {
+            buffers = Acquire(width, height);
+            _output = buffers != null ? Acquire(output.PixelWidth, output.PixelHeight, depth: false) : null;
+            if (_output == null) buffers = null;
+        }
+        buffers ??= Acquire(output.PixelWidth, output.PixelHeight);
         if (buffers == null) return false;
         _current = buffers;
         _temporalNow = null;
-        scene = RenderSurface.Target(buffers.SceneColor, buffers.SceneDepth, buffers.Width, buffers.Height, output.Width, output.Height).WithClear(background);
+        scene = _output != null
+            ? RenderSurface.Scaled(buffers.SceneColor, buffers.SceneDepth, buffers.Width, buffers.Height, output.Width, output.Height).WithClear(background)
+            : RenderSurface.Target(buffers.SceneColor, buffers.SceneDepth, buffers.Width, buffers.Height, output.Width, output.Height).WithClear(background);
         _sceneSurface = scene;
         return true;
+    }
+
+    /// <summary>
+    /// The render scale a camera with <paramref name="p"/> draws at this frame (M24): its TAA's
+    /// <see cref="TemporalAntiAliasing.RenderScale"/> or the quality's, when TAA runs for it (a 3D camera prepared by
+    /// <see cref="PrepareTemporal"/>); otherwise 1.
+    /// </summary>
+    internal float RenderScaleOf(in PostProcess p, in CameraView view)
+    {
+        if (!view.Is3D || !TaaActive(p)) return 1f;
+        var key = view.Entity.IsAlive ? view.Entity.Id : -1;
+        if (!_temporal.TryGetValue(key, out var state) || state.Prepared != _frame || !state.Taa) return 1f;
+        return TemporalMath.RenderScale(p.TemporalAntiAliasing.RenderScale, QualityRenderScale);
     }
 
     /// <summary>
@@ -411,7 +449,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     public bool Begin(in RenderSurface output, Color background, in PostProcess p, ref CameraView view, out RenderSurface scene, out TemporalFrame temporal)
     {
         temporal = default;
-        if (!Begin(output, background, out scene)) return false;
+        if (!Begin(output, background, RenderScaleOf(p, view), out scene)) return false;
         if (view.Is3D) BeginTemporal(p, ref view, out temporal);
         return true;
     }
@@ -424,11 +462,12 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     public void End(in PostProcess p, in RenderSurface output, in CameraView view)
     {
         var b = _current!;
-        _current = null;
+        var o = _output ?? b;
+        _current = _output = null;
         if (!GpuInterop.HasDevice || GpuInterop.Commands(GpuInterop.Device) is not { } cmd) return; // no frame: nothing was drawn
         try
         {
-            Run(cmd, p, b, output, view);
+            Run(cmd, p, b, o, output, view);
         }
         finally
         {
@@ -442,51 +481,66 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     /// </summary>
     private bool Linear(in CameraView view) => view.Is3D && (lighting?.Model ?? LightingModel.Pbr) == LightingModel.Pbr;
 
-    private void Run(ICommandList cmd, in PostProcess p, Buffers b, in RenderSurface output, in CameraView view)
+    /// <summary>
+    /// The camera's post stack. <paramref name="b"/> holds the scene as drawn (render size) and <paramref name="o"/> the
+    /// buffers at the output size, the same set unless the camera upscales (M24): the passes that read the scene's depth,
+    /// motion or surface (TAA's input, occlusion, reflections) work on <paramref name="b"/>, and TAA's output and every
+    /// pass after it on <paramref name="o"/>.
+    /// </summary>
+    private void Run(ICommandList cmd, in PostProcess p, Buffers b, Buffers o, in RenderSurface output, in CameraView view)
     {
-        // The viewport inside the scene buffer, in pixels and in uv.
-        var s = output.Scale;
-        var src = new Rect(view.ViewportX * s, view.ViewportY * s, view.ViewportWidth * s, view.ViewportHeight * s);
+        // The viewport inside the scene buffer, in pixels and in uv; and inside the output-size buffers.
+        float s = _sceneSurface.Scale, sy = _sceneSurface.ScaleY;
+        var src = new Rect(view.ViewportX * s, view.ViewportY * sy, view.ViewportWidth * s, view.ViewportHeight * sy);
         var viewRect = new Vector4(src.X / b.Width, src.Y / b.Height, src.Width / b.Width, src.Height / b.Height);
+        var so = output.Scale;
+        var srcOut = ReferenceEquals(o, b) ? src : new Rect(view.ViewportX * so, view.ViewportY * so, view.ViewportWidth * so, view.ViewportHeight * so);
+        var viewRectOut = new Vector4(srcOut.X / o.Width, srcOut.Y / o.Height, srcOut.Width / o.Width, srcOut.Height / o.Height);
         var dest = new Rect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
         var linear = Linear(view);
         var projection = _sceneSurface.Projection(view.Projection); // as drawn: Y flipped
         Matrix4x4.Invert(projection, out var inverse);
         _sceneColor = b.SceneColor;
         var temporal = _temporalNow; // the camera's motion vectors and history this frame, or null (RunTemporal ends it)
-        if (temporal != null) RunTemporal(cmd, p, b, view, src, viewRect, projection, inverse, linear); // M22 S4: may replace _sceneColor
-        var scene = new TextureView(_sceneColor, b.Width, b.Height);
+        if (temporal != null) RunTemporal(cmd, p, b, o, view, src, viewRect, srcOut, viewRectOut, projection, inverse, linear); // M22 S4: may replace _sceneColor
+        if (_sceneColor == b.SceneColor && !ReferenceEquals(o, b))
+        {
+            // M24: TAA didn't resolve into the output size after all: the stack runs at the render size, and the
+            // composite stretches it onto the output (a bilinear upscale).
+            (o, srcOut, viewRectOut) = (b, src, viewRect);
+        }
+        var scene = new TextureView(_sceneColor, o.Width, o.Height);
 
         var ao = view.Is3D && ResolveAo(p, out var aoParams) ? RunAo(cmd, aoParams, b, inverse, projection, viewRect, view, src, temporal) : default;
-        var exposure = ExposureActive(p.AutoExposure) ? RunExposure(cmd, p.AutoExposure, b, view, src, viewRect, linear) : default;
+        var exposure = ExposureActive(p.AutoExposure) ? RunExposure(cmd, p.AutoExposure, o, view, srcOut, viewRectOut, linear) : default;
         var dofLens = Vector4.Zero;
         var dof = view.Is3D && DofActive(p.DepthOfField) && !b.SceneDepth.IsNull
-            ? RunDof(cmd, p.DepthOfField, b, view, src, viewRect, inverse, linear, out dofLens) : default;
-        var bloom = BloomActive(p.Bloom) && b.MipCount > 0;
-        if (bloom) RunBloom(cmd, p.Bloom, b, linear);
-        var bloomTexture = bloom ? b.Mips[0].Texture : default;
+            ? RunDof(cmd, p.DepthOfField, b, o, view, srcOut, viewRect, inverse, linear, out dofLens) : default;
+        var bloom = BloomActive(p.Bloom) && o.MipCount > 0;
+        if (bloom) RunBloom(cmd, p.Bloom, o, linear);
+        var bloomTexture = bloom ? o.Mips[0].Texture : default;
         var dirt = bloom && p.Bloom.LensDirt.IsValid && textures != null ? textures.View(p.Bloom.LensDirt.Id).Handle : default;
 
         var effects = CountEffects(p.Effects);
         // Composite pass: into the output, or into Ping when user effects follow.
-        SetFinalUniforms(p, b, bloomTexture.IsNull ? 0 : b.MipCount, !ao.IsNull, !exposure.IsNull, !dirt.IsNull, linear, !dof.IsNull, dofLens, inverse, viewRect);
+        SetFinalUniforms(p, b, bloomTexture.IsNull ? 0 : o.MipCount, !ao.IsNull, !exposure.IsNull, !dirt.IsNull, linear, !dof.IsNull, dofLens, inverse, viewRect);
         var extras = FinalExtras(bloomTexture, ao, exposure, dof, dof.IsNull ? default : b.SceneDepth, dirt);
         if (effects == 0)
         {
-            Draw(cmd, _final, scene, src, output, dest, Batch2D.Blend.Alpha, clear: true, default, extras, CompositePass);
+            Draw(cmd, _final, scene, srcOut, output, dest, Batch2D.Blend.Alpha, clear: true, default, extras, CompositePass);
             return;
         }
-        Draw(cmd, _final, scene, Whole(scene), b.Ping.Surface, Whole(b.Ping.View), Batch2D.Blend.None, clear: false, default, extras, CompositePass);
+        Draw(cmd, _final, scene, Whole(scene), o.Ping.Surface, Whole(o.Ping.View), Batch2D.Blend.None, clear: false, default, extras, CompositePass);
 
         // User effects, ping-ponging; the last one writes the output.
-        var source = b.Ping;
-        var spare = b.Pong;
+        var source = o.Ping;
+        var spare = o.Pong;
         var done = 0;
         foreach (ref readonly var e in p.Effects.AsSpan())
         {
             if (!e.Enabled || !shaders.TryGetProgram(e.Shader.Id, out var program)) continue;
             done++;
-            Apply(program, e.Uniforms, new Vector2(b.Width, b.Height), (float)time.Elapsed);
+            Apply(program, e.Uniforms, new Vector2(o.Width, o.Height), (float)time.Elapsed);
             if (done == effects)
             {
                 Draw(cmd, program, source.View, Whole(source.View), output, dest, Batch2D.Blend.Alpha, clear: true, e.Uniforms, [], EffectPass);
@@ -969,11 +1023,16 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     /// The half-resolution bokeh: the prepared scene with each pixel's blur radius, then the gather. Returns the bokeh
     /// for the composite, and the lens uniform both share in <paramref name="lens"/>.
     /// </summary>
-    private GpuTexture RunDof(ICommandList cmd, in DepthOfField d, Buffers b, in CameraView view, Rect src, Vector4 viewRect, in Matrix4x4 inverse,
+    /// <remarks>
+    /// M24: <paramref name="b"/> gives the depth (render size) and <paramref name="o"/> the scene and the half-resolution
+    /// buffers (output size); <paramref name="src"/> is the viewport in <paramref name="o"/> and <paramref name="viewRect"/>
+    /// in <paramref name="b"/> (the same uv).
+    /// </remarks>
+    private GpuTexture RunDof(ICommandList cmd, in DepthOfField d, Buffers b, Buffers o, in CameraView view, Rect src, Vector4 viewRect, in Matrix4x4 inverse,
         bool linear, out Vector4 lens)
     {
         lens = default;
-        if (!EnsureDof(b)) return default;
+        if (!EnsureDof(o)) return default;
         var height = MathF.Max(src.Height, 1f);
         var projectionY = MathF.Abs(view.Projection.M22);
         var maxRadius = Math.Clamp(d.MaxBlur, 0f, 0.1f) * height; // full-resolution pixels
@@ -988,16 +1047,16 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         w.Set(prepare.Find("dofLens"), lens);
         w.Set(prepare.Find("decode"), linear ? 1 : 0);
         prepare.Stage(w);
-        Draw(cmd, prepare, new TextureView(_sceneColor, b.Width, b.Height), b.DofA, prepare.FindTexture("depthTex"), b.SceneDepth, name: DofPass);
+        Draw(cmd, prepare, new TextureView(_sceneColor, o.Width, o.Height), o.DofA, prepare.FindTexture("depthTex"), b.SceneDepth, name: DofPass);
 
         var bokeh = _dofBokeh;
         var bw = bokeh.Begin();
-        bw.Set(bokeh.Find("texel"), new Vector2(1f / b.DofA.Width, 1f / b.DofA.Height));
+        bw.Set(bokeh.Find("texel"), new Vector2(1f / o.DofA.Width, 1f / o.DofA.Height));
         bw.Set(bokeh.Find("maxRadius"), maxRadius * 0.5f);
         bw.Set(bokeh.Find("spacing"), DofSpacing);
         bokeh.Stage(bw);
-        Draw(cmd, bokeh, b.DofA.View, b.DofB, name: DofPass);
-        return b.DofB.Texture;
+        Draw(cmd, bokeh, o.DofA.View, o.DofB, name: DofPass);
+        return o.DofB.Texture;
     }
 
     private static bool EnsureDof(Buffers b)
@@ -1052,13 +1111,23 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         }
     }
 
-    private Buffers? Acquire(int width, int height)
+    /// <summary>
+    /// The pooled buffer set of <paramref name="width"/>×<paramref name="height"/>, made on first use. Without
+    /// <paramref name="depth"/> (M24: the output-size set of an upscaling camera, which never draws the scene) a new set
+    /// gets no depth; a set without depth gets one when a camera draws into it later.
+    /// </summary>
+    private Buffers? Acquire(int width, int height, bool depth = true)
     {
         if (width <= 0 || height <= 0) return null;
         if (width == _failedWidth && height == _failedHeight) return null;
         foreach (var b in _pool)
         {
             if (b.Width != width || b.Height != height) continue;
+            if (depth && b.SceneDepth.IsNull)
+            {
+                b.SceneDepth = CreateDepth(width, height);
+                if (b.SceneDepth.IsNull) return null;
+            }
             b.LastUsed = _frame;
             return b;
         }
@@ -1066,7 +1135,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         // The scene: half-float colour (HDR: values above 1 survive for exposure, tone mapping and bloom) and a depth
         // texture the occlusion, the depth of field and decals sample (M19 S11: device textures, no framebuffer).
         created.SceneColor = CreateBuffer(width, height, hdr: true, "post scene").Texture;
-        created.SceneDepth = CreateDepth(width, height);
+        if (depth) created.SceneDepth = CreateDepth(width, height);
         created.Ping = CreateBuffer(width, height, hdr: true, "post ping");
         created.Pong = CreateBuffer(width, height, hdr: true, "post pong");
         int w = width, h = height;
@@ -1079,7 +1148,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             if (!created.Mips[i].Ok) break;
             created.MipCount++;
         }
-        if (created.SceneColor.IsNull || created.SceneDepth.IsNull || !created.Ping.Ok || !created.Pong.Ok)
+        if (created.SceneColor.IsNull || (depth && created.SceneDepth.IsNull) || !created.Ping.Ok || !created.Pong.Ok)
         {
             Free(created);
             // Don't retry this size every frame; another size (e.g. after a resize) gets a fresh attempt.

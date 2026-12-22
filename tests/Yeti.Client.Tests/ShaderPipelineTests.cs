@@ -452,11 +452,12 @@ public class ShaderPipelineTests
     public void Every_depth_texture_read_decodes_through_yeti_depth()
     {
         // M23 A6b (D-077 A6 answer 3): depth targets hold reverse-Z on the native backend; each read of one (shadow atlases,
-        // the scene depth and its copies) goes through yetiDepth, the identity elsewhere.
+        // the scene depth and its copies) goes through yetiDepth, the identity elsewhere. M24: the TAA resolve reads it twice
+        // (plain TAA and the temporal-upscaling path).
         (string File, int Reads)[] sites =
         [
             ("yeti_lighting.glsl", 2), ("decal.frag", 1), ("dof_prepare.frag", 1), ("gtao.frag", 2), ("ssao.frag", 2), ("ssao_blur.frag", 1),
-            ("post_final.frag", 1), ("taa_resolve.frag", 1), ("fog_scatter.comp", 1), ("particles_simulate.comp", 2), ("ssr_trace.comp", 1),
+            ("post_final.frag", 1), ("taa_resolve.frag", 2), ("fog_scatter.comp", 1), ("particles_simulate.comp", 2), ("ssr_trace.comp", 1),
             ("foliage_hiz_depth.comp", 1),
         ];
         foreach (var (file, reads) in sites)

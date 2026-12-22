@@ -60,8 +60,9 @@ graphics.Value.Quality = "Medium";
 graphics.NotifyChanged();      // a preview: applied now, saved later
 ```
 
-- **Applied live:** `Width`/`Height` (physical pixels), `Mode`, `Monitor`, `VSync`, `TargetFps`, `Quality` and `Anisotropy`.
+- **Applied live:** `Width`/`Height` (physical pixels), `Mode`, `Monitor`, `VSync`, `TargetFps`, `Quality`, `Anisotropy` and `RenderScale`.
 - **`Anisotropy`** (1 off, 2, 4, 8 or 16; `null` = the tier's) sets anisotropic texture filtering, which keeps textures seen at a grazing angle sharp: distant terrain, floors, roads. The player's value wins over the tier's `QualityTier.Anisotropy` (see [Anisotropic filtering](textures-and-import.md#anisotropic-filtering)).
+- **`RenderScale`** (1 native, down to 0.25; `null` = the tier's) renders 3D at that fraction of the window's width and height and rebuilds the full image with temporal upscaling (M24; cameras with temporal anti-aliasing on native Vulkan and SDL3). A menu can offer the presets `TemporalAntiAliasing.QualityScale` (0.77), `BalancedScale` (0.67) and `PerformanceScale` (0.5). The player's value wins over `QualityTier.RenderScale` (see [Temporal upscaling](rendering-and-shadows.md#temporal-upscaling)).
 - **Applied at the next launch:** `MsaaSamples` and `Backend`. `GraphicsSettingsState.PendingRestart()` lists those that differ from what the app launched with, so your menu can say "applies after restart".
 
 If you build your own `WindowConfig` from the settings without the plugin, use `config.With(settings)`.
@@ -115,6 +116,7 @@ The M22 flags of the default tiers. A flag only **allows** a feature: it still r
 | `FoliageDensity` | 0.4 | 0.7 | 1 | 1.25 | multiplies every foliage layer's density |
 | `FoliageDistance` | 0.6 | 0.8 | 1 | 1.25 | multiplies foliage rings and draw distances |
 | `Anisotropy` | 2 | 4 | 8 | 16 | [anisotropic filtering](textures-and-import.md#anisotropic-filtering) of tiling, mipmapped textures; `GraphicsSettings.Anisotropy` overrides it |
+| `RenderScale` | 1 | 1 | 1 | 1 | [temporal upscaling](rendering-and-shadows.md#temporal-upscaling) for TAA cameras that leave theirs at 0; `GraphicsSettings.RenderScale` overrides it |
 
 PBR lighting itself is on at every tier; `Lighting.Model` is your choice, not the tier's. `ClusteredLightingMode.On` and `VolumetricFogMode.On` ignore their tier flags, so a game that wants a feature at every tier can say so.
 
@@ -229,6 +231,7 @@ Its texts are localization keys with English fallbacks: `settings.title`, `setti
 | Profile `"default"` | `new InputBindingsPlugin("p1")` |
 | Tiers Low/Medium/High/Ultra, default High | `GraphicsSettingsPlugin.Tiers`, `QualityTiers.DefaultTier` |
 | Anisotropic filtering 8× (the tier's: 2/4/8/16; 8 without tiers) | `GraphicsSettings.Anisotropy`, `QualityTier.Anisotropy`, `RenderQuality.Anisotropy` |
+| Render scale 1 (native; every default tier) | `GraphicsSettings.RenderScale`, `QualityTier.RenderScale`, `RenderQuality.RenderScale`, per camera `TemporalAntiAliasing.RenderScale` |
 | Backends: `"raylib"` | `GraphicsSettingsPlugin.Backends` |
 | Rebinding: all devices, Escape/Start cancel, axis threshold 0.6 | `RebindOptions` |
 | Conflicts: within a `ConflictGroup` (`""`; the UI's `"ui"`), the menu swaps | `InputAction.ConflictGroup`, `SettingsMenuOptions.ResolveConflict` |

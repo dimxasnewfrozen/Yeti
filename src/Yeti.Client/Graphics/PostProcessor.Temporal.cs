@@ -106,6 +106,44 @@ internal static class TemporalMath
         var scale = renderWidth > 0 && outputWidth > 0 ? MathF.Log2(renderWidth / (float)outputWidth) : 0f;
         return Math.Clamp(bias + scale, -SamplerDesc.MaxMipLodBias, 0f);
     }
+
+    /// <summary>
+    /// The render scale a TAA camera uses (M24 temporal upscaling): its own <paramref name="camera"/>
+    /// (<see cref="TemporalAntiAliasing.RenderScale"/>) when positive, else the quality's <paramref name="quality"/>
+    /// (<see cref="RenderQuality.RenderScale"/>); not finite or not positive: 1. Clamped to
+    /// <see cref="TemporalAntiAliasing.MinRenderScale"/>..1.
+    /// </summary>
+    public static float RenderScale(float camera, float quality)
+    {
+        var k = float.IsFinite(camera) && camera > 0f ? camera : float.IsFinite(quality) && quality > 0f ? quality : 1f;
+        return Math.Clamp(k, TemporalAntiAliasing.MinRenderScale, 1f);
+    }
+
+    /// <summary>
+    /// The scene buffer's size for an output of <paramref name="outputWidth"/>×<paramref name="outputHeight"/> pixels at
+    /// <paramref name="scale"/>: each side rounded on its own, at least 1 (the scene surface then maps each axis with its
+    /// own scale, <see cref="RenderSurface.Scaled"/>). The output size when the width rounds back to it (scale 1: native).
+    /// </summary>
+    public static (int Width, int Height) RenderSize(int outputWidth, int outputHeight, float scale)
+    {
+        if (outputWidth <= 0 || outputHeight <= 0 || !(scale < 1f)) return (outputWidth, outputHeight);
+        var width = Math.Clamp((int)MathF.Round(outputWidth * scale), 1, outputWidth);
+        if (width == outputWidth) return (outputWidth, outputHeight);
+        return (width, Math.Clamp((int)MathF.Round(outputHeight * scale), 1, outputHeight));
+    }
+
+    /// <summary>
+    /// The jitter sequence's length (M24): <paramref name="samples"/> (1..64) times the square of the upscale ratio
+    /// (<paramref name="outputWidth"/> / <paramref name="renderWidth"/>) when the camera renders below its output, rounded
+    /// up, at most 64: each output pixel then sees about as many samples near its centre as without upscaling.
+    /// </summary>
+    public static int JitterSamples(int samples, int renderWidth, int outputWidth)
+    {
+        var n = Math.Clamp(samples, 1, 64);
+        if (renderWidth <= 0 || outputWidth <= renderWidth) return n;
+        var ratio = outputWidth / (double)renderWidth;
+        return Math.Clamp((int)Math.Ceiling(n * ratio * ratio - 1e-3), 1, 64);
+    }
 }
 
 internal sealed partial class PostProcessor
@@ -161,6 +199,20 @@ internal sealed partial class PostProcessor
     private Kernel? _hizDepthKernel, _hizReduceKernel, _ssrKernel;
     private ILogger? _log;
     private readonly TextureBinding[] _ssrTextures = new TextureBinding[3];
+
+    /// <summary>
+    /// <c>YETI_DEBUG_RENDER_SCALE</c> (M24): a render scale (e.g. 0.67) that replaces <see cref="RenderQuality.RenderScale"/>
+    /// for every TAA camera that leaves its own <see cref="TemporalAntiAliasing.RenderScale"/> at 0, to measure temporal
+    /// upscaling in any game without changing it.
+    /// </summary>
+    internal const string RenderScaleVariable = "YETI_DEBUG_RENDER_SCALE";
+
+    private static readonly float? DebugRenderScale =
+        float.TryParse(Environment.GetEnvironmentVariable(RenderScaleVariable), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var k) && k > 0f ? k : null;
+
+    /// <summary>The quality's render scale (<see cref="RenderQuality.RenderScale"/>), or <c>YETI_DEBUG_RENDER_SCALE</c>'s.</summary>
+    private float QualityRenderScale => DebugRenderScale ?? Quality?.RenderScale ?? 1f;
 
     /// <summary>The motion vectors' entity history and the cameras' history resets (M22 S4); null: no resets.</summary>
     internal MotionVectors? Motion { get; set; }
@@ -304,9 +356,14 @@ internal sealed partial class PostProcessor
         var intensity = float.IsFinite(p.ScreenSpaceReflections.Intensity) ? Math.Max(0f, p.ScreenSpaceReflections.Intensity) : 1f;
         state.MotionView = motion.AddView(previous, state.Reflections ? new Vector2(1f, intensity) : Vector2.Zero, state.SsrRect);
         state.Prepared = _frame;
-        // M24: textures sample finer mips while TAA's jitter averages them (the AnisotropySystem applies it next frame).
-        // The camera renders at its output size until temporal upscaling lands, so the size ratio is 1 for now.
-        if (taa) GpuInterop.TemporalMipBias = MathF.Min(GpuInterop.TemporalMipBias, TemporalMath.MipBias(t.MipBias, 1, 1));
+        // M24: textures sample finer mips while TAA's jitter averages them (the AnisotropySystem applies it next frame),
+        // plus log2 of the render scale when the camera upscales, so they sample the output size's mips.
+        if (taa)
+        {
+            const int steps = 10_000;
+            var scale = TemporalMath.RenderScale(t.RenderScale, QualityRenderScale);
+            GpuInterop.TemporalMipBias = MathF.Min(GpuInterop.TemporalMipBias, TemporalMath.MipBias(t.MipBias, (int)MathF.Round(scale * steps), steps));
+        }
     }
 
     /// <summary>
@@ -321,10 +378,11 @@ internal sealed partial class PostProcessor
         var key = view.Entity.IsAlive ? view.Entity.Id : -1;
         if (!_temporal.TryGetValue(key, out var state) || state.Prepared != _frame || Motion is not { } motion) return;
         var b = _current!;
-        if (!EnsureGBuffer(b)) return;
+        var o = _output ?? b; // M24: the output-size buffers when the camera upscales
+        if (!EnsureGBuffer(b, taaOut: ReferenceEquals(o, b))) return;
         var taa = state.Taa;
         if (taa && state.TaaFrame != _frame - 1) state.HistoryValid = false; // TAA was off last frame: the history is stale
-        if (taa && !EnsureHistory(state, b))
+        if (taa && !EnsureHistory(state, o.Width, o.Height))
         {
             state.Taa = taa = false;
             if (!state.Ssr) return;
@@ -333,8 +391,10 @@ internal sealed partial class PostProcessor
         // This frame's jitter, on the projection as the camera draws it (System.Numerics, then as drawn: Y flipped).
         ref readonly var t = ref p.TemporalAntiAliasing;
         var s = _sceneSurface.Scale;
-        int width = Math.Max(1, (int)(view.ViewportWidth * s)), height = Math.Max(1, (int)(view.ViewportHeight * s));
-        var jitter = taa ? TemporalMath.Jitter(state.Frame, t.JitterSamples, t.JitterScale) : Vector2.Zero;
+        int width = Math.Max(1, (int)(view.ViewportWidth * s)), height = Math.Max(1, (int)(view.ViewportHeight * _sceneSurface.ScaleY));
+        // M24: the sequence grows with the upscale ratio, so each output pixel still gets samples near its centre.
+        var samples = TemporalMath.JitterSamples(t.JitterSamples, b.Width, o.Width);
+        var jitter = taa ? TemporalMath.Jitter(state.Frame, samples, t.JitterScale) : Vector2.Zero;
         if (jitter != Vector2.Zero) view.Projection = TemporalMath.Jittered(view.Projection, jitter, width, height);
         state.JitteredViewProjection = view.View * _sceneSurface.Projection(view.Projection);
         state.JitterUv = new Vector2(jitter.X / width, (_sceneSurface.FlipY ? -jitter.Y : jitter.Y) / height);
@@ -347,13 +407,17 @@ internal sealed partial class PostProcessor
             state.Reflections ? state.SsrPrevious : default);
     }
 
-    /// <summary>The camera's TAA resolve and sharpening, then its reflection trace; ends its temporal frame.</summary>
-    private void RunTemporal(ICommandList cmd, in PostProcess p, Buffers b, in CameraView view, Rect src, Vector4 viewRect, in Matrix4x4 projection,
-        in Matrix4x4 inverse, bool linear)
+    /// <summary>
+    /// The camera's TAA resolve and sharpening (from the render-size <paramref name="b"/> into the output-size
+    /// <paramref name="o"/>, the same set unless the camera upscales), then its reflection trace (render size); ends its
+    /// temporal frame.
+    /// </summary>
+    private void RunTemporal(ICommandList cmd, in PostProcess p, Buffers b, Buffers o, in CameraView view, Rect src, Vector4 viewRect, Rect srcOut,
+        Vector4 viewRectOut, in Matrix4x4 projection, in Matrix4x4 inverse, bool linear)
     {
         var state = _temporalNow!;
         _temporalNow = null;
-        if (state.Taa) RunTaa(cmd, p.TemporalAntiAliasing, b, state, src, viewRect, linear);
+        if (state.Taa) RunTaa(cmd, p.TemporalAntiAliasing, b, o, state, src, viewRect, srcOut, viewRectOut, linear);
         if (state.Ssr) RunSsr(cmd, p.ScreenSpaceReflections, b, state, view, src, projection, inverse, linear);
         state.PreviousViewProjection = state.ViewProjection;
         state.PreviousView = view.View;
@@ -363,12 +427,18 @@ internal sealed partial class PostProcessor
         state.Flip = !state.Flip;
     }
 
-    /// <summary>TAA: the resolve into the next history, then the sharpening into the anti-aliased scene the rest of the stack reads.</summary>
-    private void RunTaa(ICommandList cmd, in TemporalAntiAliasing t, Buffers b, TemporalState state, Rect src, Vector4 viewRect, bool linear)
+    /// <summary>
+    /// TAA: the resolve into the next history, then the sharpening into the anti-aliased scene the rest of the stack reads.
+    /// M24 temporal upscaling: when <paramref name="o"/> is not <paramref name="b"/>, the resolve reads the render-size
+    /// scene and writes the output-size history (taa_resolve.frag's reconstruction), and the sharpening writes
+    /// <paramref name="o"/>'s scene colour.
+    /// </summary>
+    private void RunTaa(ICommandList cmd, in TemporalAntiAliasing t, Buffers b, Buffers o, TemporalState state, Rect src, Vector4 viewRect, Rect srcOut,
+        Vector4 viewRectOut, bool linear)
     {
-        {
-        }
+        var upscale = !ReferenceEquals(o, b);
         var texel = new Vector2(1f / b.Width, 1f / b.Height);
+        var outTexel = new Vector2(1f / o.Width, 1f / o.Height);
         var previous = state.Reset ? state.ViewProjection : state.PreviousViewProjection;
         var r = _taaResolve;
         var w = r.Begin();
@@ -382,24 +452,29 @@ internal sealed partial class PostProcessor
         w.Set(r.Find("motionReject"), float.IsFinite(t.MotionRejection) && t.MotionRejection > 0f ? t.MotionRejection : TemporalAntiAliasing.DefaultMotionRejection);
         w.Set(r.Find("decode"), linear ? 1 : 0);
         w.Set(r.Find("historyValid"), state.HistoryValid ? 1 : 0);
+        // M24: the output's viewport and texel for the history, and the upscale ratio (0: the plain TAA path).
+        w.Set(r.Find("outRect"), viewRectOut);
+        w.Set(r.Find("outTexel"), outTexel);
+        w.Set(r.Find("upscale"), upscale ? srcOut.Width / MathF.Max(src.Width, 1f) : 0f);
         r.Stage(w);
-        var history = new Buffer { Texture = state.HistoryNext, Width = b.Width, Height = b.Height };
+        var history = new Buffer { Texture = state.HistoryNext, Width = o.Width, Height = o.Height };
         var extras = TaaExtras(r, state.HistoryValid ? state.HistoryPrevious : GpuInterop.Device.White, b.Velocity, b.SceneDepth);
-        Draw(cmd, r, new TextureView(b.SceneColor, b.Width, b.Height), src, history.Surface, src, Batch2D.Blend.None, clear: false, default, extras, TaaPass);
+        Draw(cmd, r, new TextureView(b.SceneColor, b.Width, b.Height), src, history.Surface, srcOut, Batch2D.Blend.None, clear: false, default, extras, TaaPass);
         TemporalPasses++;
 
+        var target = upscale ? new Buffer { Texture = o.SceneColor, Width = o.Width, Height = o.Height } : b.TaaOut;
         var sh = _taaSharpen;
         var sw = sh.Begin();
-        sw.Set(sh.Find("viewRect"), viewRect);
-        sw.Set(sh.Find("texel"), texel);
+        sw.Set(sh.Find("viewRect"), viewRectOut);
+        sw.Set(sh.Find("texel"), outTexel);
         sw.Set(sh.Find("sharpness"), Unit(t.Sharpness, TemporalAntiAliasing.DefaultSharpness));
         sw.Set(sh.Find("encode"), linear ? 1 : 0);
         sh.Stage(sw);
-        Draw(cmd, sh, history.View, src, b.TaaOut.Surface, src, Batch2D.Blend.None, clear: false, default, [], TaaPass);
+        Draw(cmd, sh, history.View, srcOut, target.Surface, srcOut, Batch2D.Blend.None, clear: false, default, [], TaaPass);
         TemporalPasses++;
         state.HistoryValid = true;
         state.TaaFrame = _frame;
-        _sceneColor = b.TaaOut.Texture;
+        _sceneColor = target.Texture;
 
         static float Unit(float v, float fallback) => float.IsFinite(v) ? Math.Clamp(v, 0f, 1f) : fallback;
     }
@@ -638,17 +713,25 @@ internal sealed partial class PostProcessor
 
     private static (int Width, int Height) HiZSize(TemporalState state, int k) => (Math.Max(1, state.HiZWidth >> k), Math.Max(1, state.HiZHeight >> k));
 
-    /// <summary>The buffers' motion vectors, surface and anti-aliased scene, made on first use.</summary>
-    private static bool EnsureGBuffer(Buffers b)
+    /// <summary>
+    /// The buffers' motion vectors and surface, and (with <paramref name="taaOut"/>: the camera resolves at this size, not
+    /// upscaling) the anti-aliased scene, made on first use.
+    /// </summary>
+    private static bool EnsureGBuffer(Buffers b, bool taaOut)
     {
-        if (!b.Velocity.IsNull) return true;
+        if (!b.Velocity.IsNull)
+        {
+            if (!taaOut || b.TaaOut.Ok) return true;
+            b.TaaOut = CreateBuffer(b.Width, b.Height, hdr: true, "taa output");
+            return b.TaaOut.Ok;
+        }
         var device = GpuInterop.Device;
         b.Velocity = device.CreateTexture(new TextureDesc(b.Width, b.Height, TextureFormat.Rg16F, TextureUsage.Sampled | TextureUsage.RenderTarget,
             Name: "motion vectors"));
         b.Surface = device.CreateTexture(new TextureDesc(b.Width, b.Height, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget,
             Name: "surface"));
-        b.TaaOut = CreateBuffer(b.Width, b.Height, hdr: true, "taa output");
-        if (!b.Velocity.IsNull && !b.Surface.IsNull && b.TaaOut.Ok) return true;
+        if (taaOut) b.TaaOut = CreateBuffer(b.Width, b.Height, hdr: true, "taa output");
+        if (!b.Velocity.IsNull && !b.Surface.IsNull && (!taaOut || b.TaaOut.Ok)) return true;
         FreeGBuffer(b);
         return false;
     }
@@ -662,18 +745,21 @@ internal sealed partial class PostProcessor
         b.TaaOut = default;
     }
 
-    /// <summary>The camera's two histories at the buffer's size (a new size starts them again), checked against the textures themselves.</summary>
-    private static bool EnsureHistory(TemporalState state, Buffers b)
+    /// <summary>
+    /// The camera's two histories at <paramref name="width"/>×<paramref name="height"/>, the output size (a new size
+    /// starts them again), checked against the textures themselves.
+    /// </summary>
+    private static bool EnsureHistory(TemporalState state, int width, int height)
     {
         if (!state.HistoryA.IsNull && !state.HistoryB.IsNull)
         {
             var desc = GpuInterop.Device.Describe(state.HistoryA);
-            if (desc.Width == b.Width && desc.Height == b.Height) return true;
+            if (desc.Width == width && desc.Height == height) return true;
         }
         GpuInterop.Destroy(state.HistoryA);
         GpuInterop.Destroy(state.HistoryB);
-        state.HistoryA = CreateBuffer(b.Width, b.Height, hdr: true, "taa history A").Texture;
-        state.HistoryB = CreateBuffer(b.Width, b.Height, hdr: true, "taa history B").Texture;
+        state.HistoryA = CreateBuffer(width, height, hdr: true, "taa history A").Texture;
+        state.HistoryB = CreateBuffer(width, height, hdr: true, "taa history B").Texture;
         state.HistoryValid = false;
         return !state.HistoryA.IsNull && !state.HistoryB.IsNull;
     }

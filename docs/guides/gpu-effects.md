@@ -18,6 +18,7 @@ M22 was built on two client backends. raylib draws with OpenGL 3.3, which has no
 | [Depth of field](rendering-and-shadows.md#depth-of-field) | yes | yes | yes | |
 | [Clustered lighting](rendering-and-shadows.md#clustered-lighting) | no: the per-camera light limits | yes | yes | `Compute`, `StorageBuffers` |
 | [Temporal anti-aliasing](rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections) | no: a warning, no AA on post-processed cameras | yes | yes | `Compute`, `StorageBuffers` |
+| [Temporal upscaling](rendering-and-shadows.md#temporal-upscaling) (M24) | no: renders at the output size | yes | yes | as TAA |
 | [Screen-space reflections](rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections) | no: a warning; probes and sky reflect | yes | yes | `Compute`, `StorageBuffers` |
 | [Volumetric fog](sky-and-atmosphere.md#volumetric-fog) and `FogVolume` | no: distance fog | yes | most GPUs; distance fog on GPUs without 3D storage writes | `Compute`, `StorageBuffers`, `Textures3D`, `StorageTextures3D` |
 | [GPU particles](#gpu-particles) | no: the CPU simulation | yes | yes | `Compute`, `StorageBuffers`, `IndirectDraws` |

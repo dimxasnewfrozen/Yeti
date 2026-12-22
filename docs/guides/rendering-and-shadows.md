@@ -622,6 +622,39 @@ Both are **SDL3 only** and per camera. On OpenGL a camera that enables one logs 
 
 Measured in the Showcase at dawn (1280x720, mean gradient magnitude of the frame, with the sample's lighter bloom): still 2.29 → 2.89, panning at 0.5 rad/s 2.28 → 3.15 (without TAA: 3.09), while the still-camera flicker (pixels in the lower half changing by more than 20 luma between frames) went from 0.097 % to 0.118 %. The TAA passes cost about 0.06 ms more (0.23 ms at 1600x900 on an RTX 4060 Laptop).
 
+#### Temporal upscaling
+
+**`TemporalAntiAliasing.RenderScale`** (M24, D-078) renders a TAA camera's 3D scene at a fraction of its output's width and height and lets the resolve rebuild the output from the jittered frames: Yeti's own temporal upscaler (TAAU; no FSR or DLSS). 1 is native; 0, the default, follows `RenderQuality.RenderScale`, which a quality tier (`QualityTier.RenderScale`) or the player (`GraphicsSettings.RenderScale`) sets and which is 1 unless someone picks another. The presets are `QualityScale` 0.77, `BalancedScale` 0.67 and `PerformanceScale` 0.5; the smallest is 0.25. Native Vulkan and SDL3 only: the GL backend has no TAA, so it renders at the output size (no plain bilinear upscale either).
+
+```csharp
+// The game's choice for one camera...
+post.TemporalAntiAliasing = new TemporalAntiAliasing { Enabled = true, RenderScale = TemporalAntiAliasing.BalancedScale };
+// ...or for every TAA camera that leaves it at 0: a tier's default, or the player's setting.
+tiers.Tiers[0] = tiers.Tiers[0] with { RenderScale = TemporalAntiAliasing.PerformanceScale };
+graphics.Value.RenderScale = 0.77f;   // Settings<GraphicsSettings>; then graphics.Save() (applied at the next frame)
+```
+
+How it rebuilds a pixel: the frame's colour at the output pixel's centre is a Catmull-Rom filter of the render pixels at its unjittered place (its overshoot clamped to the 3x3 render neighbourhood); its weight in the blend is the square of a Blackman-Harris-like confidence in how close the nearest render sample landed, so the frames whose samples fall on the pixel build its detail. The history is kept at the output size, read with Catmull-Rom and clipped to the min/max box of the render neighbourhood, widened with the ratio (a box as tight as plain TAA's would pull it back to a blur). The jitter sequence grows with the square of the ratio (`JitterSamples` 8 becomes 14 at 0.77, 18 at 0.67, 32 at 0.5), and the mip bias adds log2 of the scale (-1.58 at 0.67), so textures sample the output size's mips. The sharpening then runs at the output size.
+
+Which size each pass runs at:
+
+| Render size (the scene and what reads it) | Output size (TAA's output and after) |
+|---|---|
+| The camera's scene, depth, motion vectors and surface G-buffer; decals; contact-shadow depth; the shading-rate image; Hi-Z and meshlet occlusion; foliage blade widening (render pixels); `BeforePostProcess` hooks; ambient occlusion (GTAO, SSAO, ray traced) and its history; reflections (SSR, ray traced). Volumetric fog and the light clusters are resolution-free. | TAA's history, resolve and sharpening; auto-exposure; depth of field; bloom; the composite (tone mapping); user effects; `AfterPostProcess` hooks; all 2D, text and UI. LOD selection keeps using the output's pixels. |
+
+`YETI_DEBUG_RENDER_SCALE=0.67` sets the quality's scale for any game without changing it (cameras with their own `RenderScale` keep theirs), to measure.
+
+Measured on an RTX 4060 Laptop (native Vulkan, 1600x900): sharpness is the frame's mean gradient magnitude (higher is crisper; panned at 0.5 rad/s with `--pan 0.5`), GPU time the frame's total over 200 frames (`YETI_DEBUG_GPU_PASSES`).
+
+| Scale (render size) | Showcase dawn, still | panned | GPU ms still / panned | Wildwood hunter view | GPU ms | TAA pass |
+|---|---|---|---|---|---|---|
+| 1 (1600x900) | 3.81 | 4.58 | 10.68 / 9.89 | 8.31 | 11.33 | 0.25 ms |
+| 0.77 (1232x693) | 3.35 (88 %) | 3.36 | 8.61 / 7.87 | 7.54 (91 %) | 9.85 | 0.35 ms |
+| 0.67 (1072x603) | 3.13 (82 %) | 3.13 | 7.25 / 7.19 | 7.01 (84 %) | 9.15 | 0.35 ms |
+| 0.5 (800x450) | 2.92 (77 %) | 2.78 | 6.07 / 5.84 | 6.36 (77 %) | 7.97 | 0.35 ms |
+
+At 0.67 the frame costs a third less on the GPU (the camera pass 9.3 → 6.0 ms in the Showcase) and a still image keeps most of its detail: edges, the hunter's cloth and the textures read close to native side by side; fine, moving grass is softer. The upscaling resolve costs about 0.1 ms more than plain TAA. Limits: cut-out foliage edges dithered for TAA (`Lighting.AntiAliasCutouts`) keep a coarse stair-step close to the camera, because the dither pattern is fixed to render pixels.
+
 **MSAA doesn't apply to post-processed cameras.** A camera with a `PostProcess` draws into a single-sampled HDR buffer, so the window's MSAA never reached it, before or after M22. With TAA on, the camera's anti-aliasing is TAA alone; without it, none.
 
 **Motion and teleports.** The camera's motion comes from the depth buffer. Meshes, models and skinned models drawn one by one also write their own motion (last frame's transform and bones); instanced batches, GPU particles, decals, terrain and the sky move with the camera only, and GPU foliage adds last frame's wind. A jump isn't motion, so tell the `MotionVectors` resource about one, or the surface smears for a frame:

@@ -23,7 +23,7 @@ public enum WindowDisplayMode
 /// changed, and a game that changes a default reaches every player who never touched it.
 /// </summary>
 /// <remarks>
-/// Applied live: size, mode, monitor, vsync, frame cap, quality and anisotropy. Applied at the next launch:
+/// Applied live: size, mode, monitor, vsync, frame cap, quality, anisotropy and render scale. Applied at the next launch:
 /// <see cref="MsaaSamples"/> and <see cref="Backend"/> (<see cref="RestartFields"/>;
 /// <see cref="GraphicsSettingsState.PendingRestart"/> says which changed). It describes the machine, not the player, so
 /// it isn't meant for cloud sync.
@@ -66,6 +66,15 @@ public sealed class GraphicsSettings
     /// floors). Applied live.
     /// </summary>
     public int? Anisotropy;
+
+    /// <summary>
+    /// The 3D render scale for temporal upscaling (M24, <see cref="TemporalAntiAliasing.RenderScale"/>): 1 native, down to
+    /// 0.25; the presets are <see cref="TemporalAntiAliasing.QualityScale"/> (0.77), <see cref="TemporalAntiAliasing.BalancedScale"/>
+    /// (0.67) and <see cref="TemporalAntiAliasing.PerformanceScale"/> (0.5). Null: the quality tier's
+    /// <see cref="QualityTier.RenderScale"/>. It reaches cameras that run temporal anti-aliasing and leave their own
+    /// <see cref="TemporalAntiAliasing.RenderScale"/> at 0. Applied live.
+    /// </summary>
+    public float? RenderScale;
 
     /// <summary>A backend registered in <see cref="ClientBackends"/> (<c>"vulkan"</c>, <c>"sdl3"</c>, <c>"raylib"</c>); null: the game's own. Applies at the next launch.</summary>
     public string? Backend;
@@ -241,6 +250,15 @@ public sealed record QualityTier(string Name)
     /// </summary>
     public int Anisotropy { get; init; } = RenderQuality.DefaultAnisotropy;
 
+    /// <summary>
+    /// The 3D render scale for temporal upscaling (<see cref="RenderQuality.RenderScale"/>, M24): cameras that run temporal
+    /// anti-aliasing and leave their own <see cref="TemporalAntiAliasing.RenderScale"/> at 0 render the scene at this
+    /// fraction of their output's width and height and reconstruct it to the output. Default 1 (native; every default tier
+    /// keeps 1, so upscaling is the game's or the player's choice). The player's <see cref="GraphicsSettings.RenderScale"/>
+    /// overrides it.
+    /// </summary>
+    public float RenderScale { get; init; } = 1f;
+
     /// <summary>The game's own knobs, run when the tier becomes current (after <see cref="RenderQuality"/> is written).</summary>
     public Action<App>? Apply { get; init; }
 }
@@ -270,6 +288,7 @@ public sealed record QualityTier(string Name)
 /// occlusion from High up, at half resolution on High and full on Ultra, and reflections and global illumination (M23b
 /// B3a) on Ultra.
 /// Anisotropic texture filtering: 2× Low, 4× Medium, 8× High, 16× Ultra.
+/// Render scale (temporal upscaling, M24): 1 (native) on every tier.
 /// </remarks>
 public sealed class QualityTiers
 {
@@ -329,6 +348,12 @@ public sealed class QualityTiers
     /// </summary>
     internal int? AnisotropyOverride { get; set; }
 
+    /// <summary>
+    /// The player's render scale (<see cref="GraphicsSettings.RenderScale"/>), which <see cref="Set"/> writes over the
+    /// tier's; null keeps the tier's. Set by <see cref="GraphicsSettingsPlugin"/>.
+    /// </summary>
+    internal float? RenderScaleOverride { get; set; }
+
     /// <summary>Raised after <see cref="Set"/> changes the tier.</summary>
     public event Action<QualityTier>? Changed;
 
@@ -356,6 +381,7 @@ public sealed class QualityTiers
         Current = tier;
         _quality?.Apply(tier);
         if (_quality != null && AnisotropyOverride is { } anisotropy) _quality.Anisotropy = anisotropy;
+        if (_quality != null && RenderScaleOverride is { } renderScale) _quality.RenderScale = renderScale;
         if (_app != null) tier.Apply?.Invoke(_app);
         if (changed) Changed?.Invoke(tier);
         return found;
@@ -371,7 +397,7 @@ public sealed class QualityTiers
 
 /// <summary>
 /// The caps and scales the renderers apply on top of the game's own settings: shadows, SSAO, bloom, LOD, scatter, cull
-/// distances, particles and texture anisotropy. A resource <see cref="ClientPlugin"/> adds; the defaults cap nothing. A
+/// distances, particles, texture anisotropy and the render scale. A resource <see cref="ClientPlugin"/> adds; the defaults cap nothing. A
 /// <see cref="QualityTier"/> writes it (<see cref="QualityTiers.Set"/>), or a game sets it directly.
 /// </summary>
 public sealed class RenderQuality
@@ -488,6 +514,15 @@ public sealed class RenderQuality
     /// <summary><see cref="Anisotropy"/> clamped to 1..16.</summary>
     internal int AnisotropyLevel => Math.Clamp(Anisotropy, 1, 16);
 
+    /// <summary>
+    /// The 3D render scale for temporal upscaling (M24): cameras that run temporal anti-aliasing and leave their own
+    /// <see cref="TemporalAntiAliasing.RenderScale"/> at 0 render the scene at this fraction of their output's width and
+    /// height (clamped to <see cref="TemporalAntiAliasing.MinRenderScale"/>..1), and the TAA resolve reconstructs it to the
+    /// output. Native Vulkan and SDL3 only; the GL backend (no TAA) renders at the output size. Changes apply on the next
+    /// frame. Default 1 (native).
+    /// </summary>
+    public float RenderScale { get; set; } = 1f;
+
     /// <summary>Writes <paramref name="tier"/>'s caps and scales.</summary>
     public void Apply(QualityTier tier)
     {
@@ -526,6 +561,7 @@ public sealed class RenderQuality
         FoliageDistance = tier.FoliageDistance;
         TextureBudgetBytes = tier.TextureBudgetBytes;
         Anisotropy = tier.Anisotropy;
+        RenderScale = tier.RenderScale;
     }
 
     /// <summary>Back to no caps (and the default <see cref="Anisotropy"/>).</summary>
@@ -544,6 +580,7 @@ public sealed class RenderQuality
         FoliageDensity = FoliageDistance = 1;
         TextureBudgetBytes = long.MaxValue;
         Anisotropy = DefaultAnisotropy;
+        RenderScale = 1f;
     }
 
     /// <summary>The shadow settings with the caps applied.</summary>

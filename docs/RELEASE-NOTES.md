@@ -39,6 +39,13 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 
 ### Added
 
+- **Temporal upscaling** (M24, D-078): Yeti's own TAAU. `TemporalAntiAliasing.RenderScale` (per camera; 0 follows
+  the quality), `RenderQuality.RenderScale`, `QualityTier.RenderScale` and the player's `GraphicsSettings.RenderScale`
+  render the 3D scene below the output size and rebuild it in the TAA resolve; presets `QualityScale` 0.77,
+  `BalancedScale` 0.67, `PerformanceScale` 0.5. Native Vulkan and SDL3; GL renders at the output size. Every default
+  is 1, so nothing changes unless a game or player picks a scale. At 0.67 the Showcase's GPU frame drops from 10.7 to
+  7.3 ms at 1600x900. `YETI_DEBUG_RENDER_SCALE` overrides the quality's scale for measurements. See
+  [Temporal upscaling](guides/rendering-and-shadows.md#temporal-upscaling).
 - **`TextureFilter.Trilinear`** (M24): a full mip chain generated on the GPU as an image loads, sampled trilinear, so
   tiling photo textures stay calm in the distance and anisotropic filtering and the TAA mip bias reach them.
 - **`TemporalAntiAliasing.MipBias`** and the `Default*` constants for the TAA settings; **`TerrainLayer.AntiTiling`**.
