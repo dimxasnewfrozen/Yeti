@@ -22,4 +22,22 @@ public class BackendProbeTests
         if (native.Level == VulkanSupportLevel.Baseline && sdlAsked && !OperatingSystem.IsMacOS()) Assert.True(sdl3, reason);
         if (native.Level == VulkanSupportLevel.None && !OperatingSystem.IsMacOS()) Assert.False(sdl3, reason);
     }
+
+    [Fact]
+    public void The_default_backends_probe_keeps_its_instance_for_the_native_device_until_released()
+    {
+        // The M23b review: destroying the probe's instance unloads the drivers just before the device loads them again.
+        Assert.False(VulkanSupport.HoldsProbeInstance);
+        var native = VulkanSupport.Probe(keepInstance: true);
+        try
+        {
+            Assert.Equal(native.Level == VulkanSupportLevel.Baseline, VulkanSupport.HoldsProbeInstance); // kept only when a native device comes next
+        }
+        finally
+        {
+            VulkanSupport.ReleaseProbeInstance();
+        }
+        Assert.False(VulkanSupport.HoldsProbeInstance);
+        VulkanSupport.ReleaseProbeInstance(); // again: nothing to do
+    }
 }

@@ -261,7 +261,17 @@ internal sealed unsafe class VulkanDevice : IDisposable
         var window = options.Window;
         var surfaceExtensions = window?.InstanceExtensions() ?? [];
         if (window != null && surfaceExtensions.Length == 0) throw new VulkanUnsupportedException("SDL reports no Vulkan surface extensions for the window");
-        var instance = VulkanInstance.Create(options.AppName, surfaceExtensions, options.Debug, options.SyncValidation, options.Log);
+        VulkanInstance instance;
+        try
+        {
+            instance = VulkanInstance.Create(options.AppName, surfaceExtensions, options.Debug, options.SyncValidation, options.Log);
+        }
+        finally
+        {
+            // The default backend's probe kept its instance so the drivers weren't unloaded and loaded again; now this one
+            // holds them (or creating it failed, and nothing native follows).
+            VulkanSupport.ReleaseProbeInstance();
+        }
         var device = new VulkanDevice(instance, options);
         try
         {

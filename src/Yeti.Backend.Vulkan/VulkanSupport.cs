@@ -22,13 +22,29 @@ internal readonly record struct VulkanSupportResult(VulkanSupportLevel Level, st
 /// <summary>
 /// The cheap check behind the default backend's choice (M23b, D-077): before any window exists, it loads the Vulkan
 /// loader, creates an instance with no extensions or layers, reads each physical device and asks
-/// <see cref="DevicePicker"/> (without the present check, which needs a window) whether one meets the baseline. Nothing
-/// is kept but the loader, which stays loaded for the device anyway. Never throws.
+/// <see cref="DevicePicker"/> (without the present check, which needs a window) whether one meets the baseline. Never throws.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>The probe's instance is handed over</b> (the M23b review, the rare NVIDIA exit crash in <c>nvoglv64.dll_unloaded</c>).
+/// Destroying the last instance makes the Khronos loader unload the drivers (ICDs), and the device's own instance loads
+/// them again moments later. A driver thread started during the probe can outlive that first unload, and fault once the
+/// driver is unloaded for good at exit. So with <c>keepInstance</c>, when a GPU meets the baseline (the native device
+/// comes next), the probe keeps its instance, and with it the drivers, until <see cref="ReleaseProbeInstance"/>, which
+/// <see cref="VulkanDevice.Create"/> calls once its own instance exists, so the drivers stay loaded from the probe to the
+/// device's last destroy, with no unload in between. If no native device follows (a tool that only asks which backend is the default), the
+/// instance stays until the process exits: a few kilobytes, and the drivers stay loaded.
+/// </para>
+/// </remarks>
 internal static class VulkanSupport
 {
-    /// <summary>Probes this machine. Start-up only, on the main thread.</summary>
-    public static VulkanSupportResult Probe()
+    private static VulkanInstance? _probeInstance;
+
+    /// <summary>
+    /// Probes this machine. Start-up only, on the main thread. With <paramref name="keepInstance"/> and a GPU that meets
+    /// the baseline, the probe's instance is kept until <see cref="ReleaseProbeInstance"/> (see the remarks).
+    /// </summary>
+    public static VulkanSupportResult Probe(bool keepInstance = false)
     {
         VulkanInstance? instance = null;
         try
@@ -39,9 +55,13 @@ internal static class VulkanSupport
             var probed = new VulkanFeatureSet[physical.Length];
             for (var i = 0; i < physical.Length; i++) probed[i] = VulkanProbe.Read(instance, physical[i], VkSurfaceKHR.Null);
             var choice = DevicePicker.Pick(probed, present: false, Environment.GetEnvironmentVariable(DevicePicker.Variable));
-            return choice.Index >= 0
-                ? new VulkanSupportResult(VulkanSupportLevel.Baseline, $"{probed[choice.Index].Name}, {choice.Reason}")
-                : new VulkanSupportResult(VulkanSupportLevel.BelowBaseline, choice.Reason);
+            if (choice.Index < 0) return new VulkanSupportResult(VulkanSupportLevel.BelowBaseline, choice.Reason);
+            if (keepInstance)
+            {
+                Interlocked.Exchange(ref _probeInstance, instance)?.Dispose();
+                instance = null; // handed over: the finally block leaves it alone
+            }
+            return new VulkanSupportResult(VulkanSupportLevel.Baseline, $"{probed[choice.Index].Name}, {choice.Reason}");
         }
         catch (VulkanUnsupportedException e)
         {
@@ -62,4 +82,13 @@ internal static class VulkanSupport
             instance?.Dispose();
         }
     }
+
+    /// <summary>
+    /// Destroys the instance a <see cref="Probe(bool)"/> kept, if any: once another instance holds the drivers (the
+    /// native device's, right after it is created). Safe to call any number of times.
+    /// </summary>
+    public static void ReleaseProbeInstance() => Interlocked.Exchange(ref _probeInstance, null)?.Dispose();
+
+    /// <summary>Whether a probe's instance is being kept (tests).</summary>
+    internal static bool HoldsProbeInstance => Volatile.Read(ref _probeInstance) != null;
 }

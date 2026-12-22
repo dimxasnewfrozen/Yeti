@@ -145,7 +145,7 @@ internal static class DefaultBackend
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static NativeProbe ProbeNative()
     {
-        var result = Backend.Vulkan.VulkanSupport.Probe();
+        var result = Backend.Vulkan.VulkanSupport.Probe(keepInstance: true); // the native device takes over its drivers (VulkanSupport's remarks)
         return new NativeProbe(result.Level switch
         {
             Backend.Vulkan.VulkanSupportLevel.Baseline => NativeVulkan.Baseline,
