@@ -11,7 +11,7 @@
         "Yeti.Name": { "Value": "Stag" },
         "Yeti.Transforms.PreviousTransform3D": {},
         "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.55, 0.55, 0.55] },
-        "wildwood.creature": { "WalkSpeed": 1.1, "GallopSpeed": 7.5, "TurnRate": 3, "HearingDistance": 26, "NoticeDistance": 9, "AlertSeconds": 2.5, "FleeSeconds": 6, "BodyHeight": 1.4, "BodyLength": 2, "BodyRadius": 0.6, "FallRoll": 80, "FallSeconds": 0.9, "Mood": "Calm", "Timer": 0, "Target": 0, "Speed": 0 },
+        "wildwood.creature": { "WalkSpeed": 1.1, "GallopSpeed": 7.5, "TurnRate": 3, "HearingDistance": 26, "NoticeDistance": 9, "AlertSeconds": 2.5, "FleeSeconds": 6, "BodyHeight": 1.4, "BodyLength": 2, "BodyRadius": 0.6, "Mood": "Calm", "Timer": 0, "Target": 0, "Speed": 0 },
         "wildwood.health": { "Current": 100, "Max": 100 },
         "yeti.animation-graph-player": { "Graph": "stag.animgraph.data.json" },
         "yeti.animation-parameters": {}

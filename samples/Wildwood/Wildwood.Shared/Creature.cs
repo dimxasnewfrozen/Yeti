@@ -43,14 +43,8 @@ public sealed class CreatureSystem(HuntState hunt) : QuerySystem<Transform3D, Cr
                 (c.Speed, c.Timer) = (0f, 0f);
                 hunt.Add(HuntEventKind.Fell, at, entity);
             }
-            // It tips over onto its side about its hooves, keeping its heading.
+            // The death clip lays the body down.
             c.Timer += Delta;
-            if (c.FallRoll != 0f)
-            {
-                var t = Math.Clamp(c.Timer / MathF.Max(0.01f, c.FallSeconds), 0f, 1f);
-                var roll = c.FallRoll * (MathF.PI / 180f) * t * t * (3f - 2f * t);
-                transform.Rotation = Placement.LocalRotation(entity, Quaternion.CreateFromYawPitchRoll(Placement.WorldYaw(entity), 0f, roll));
-            }
             Animate(entity, c, grazing: false);
             return;
         }

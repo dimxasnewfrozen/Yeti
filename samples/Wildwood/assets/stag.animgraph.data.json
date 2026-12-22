@@ -8,9 +8,9 @@
         "Entry": "Locomotion",
         "States": [
           { "Name": "Locomotion", "Tree": "Move" },
-          { "Name": "Graze", "Clip": "Eating" },
-          { "Name": "Alert", "Clip": "Idle_2" },
-          { "Name": "Down", "Clip": "Death", "Loop": false }
+          { "Name": "Graze", "Clip": "AnimalArmature|Eating" },
+          { "Name": "Alert", "Clip": "AnimalArmature|Idle_2" },
+          { "Name": "Down", "Clip": "AnimalArmature|Death", "Loop": false }
         ],
         "Transitions": [
           { "From": "*", "To": "Down", "Conditions": [ { "Parameter": "down", "Op": "True" } ], "Duration": 0.15 },
@@ -28,9 +28,9 @@
         "Kind": "Simple1D",
         "ParameterX": "speed",
         "Children": [
-          { "Clip": "Idle", "Threshold": 0 },
-          { "Clip": "Walk", "Threshold": 1.1 },
-          { "Clip": "Gallop", "Threshold": 7.5 }
+          { "Clip": "AnimalArmature|Idle", "Threshold": 0 },
+          { "Clip": "AnimalArmature|Walk", "Threshold": 1.1 },
+          { "Clip": "AnimalArmature|Gallop", "Threshold": 7.5 }
         ]
       }
     ]

@@ -288,7 +288,7 @@ internal static class WorldBuilder
             new Creature
             {
                 WalkSpeed = 1.1f, GallopSpeed = 7.5f, TurnRate = 3f, HearingDistance = 26f, NoticeDistance = 9f, AlertSeconds = 2.5f, FleeSeconds = 6f,
-                BodyHeight = 1.4f, BodyLength = 2f, BodyRadius = 0.6f, FallRoll = 80f, FallSeconds = 0.9f,
+                BodyHeight = 1.4f, BodyLength = 2f, BodyRadius = 0.6f,
             },
             new Health { Current = 100f, Max = 100f }, new Yeti.Animation.AnimationParameters());
         e.Add(new ModelRenderer(models.Load(StagModel)));
@@ -571,8 +571,8 @@ internal static class WorldBuilder
                 "Entry": "Locomotion",
                 "States": [
                   { "Name": "Locomotion", "Tree": "Move" },
-                  { "Name": "Aim", "Clip": "Idle_Gun_Pointing" },
-                  { "Name": "Loose", "Clip": "Gun_Shoot", "Loop": false }
+                  { "Name": "Aim", "Clip": "CharacterArmature|Idle_Gun_Pointing" },
+                  { "Name": "Loose", "Clip": "CharacterArmature|Gun_Shoot", "Loop": false }
                 ],
                 "Transitions": [
                   { "From": "*", "To": "Loose", "Conditions": [ { "Parameter": "shoot", "Op": "True" } ], "Duration": 0.05 },
@@ -589,9 +589,9 @@ internal static class WorldBuilder
                 "Kind": "Simple1D",
                 "ParameterX": "speed",
                 "Children": [
-                  { "Clip": "Idle", "Threshold": 0 },
-                  { "Clip": "Walk", "Threshold": 1.7 },
-                  { "Clip": "Run", "Threshold": 4.2 }
+                  { "Clip": "CharacterArmature|Idle", "Threshold": 0 },
+                  { "Clip": "CharacterArmature|Walk", "Threshold": 1.7 },
+                  { "Clip": "CharacterArmature|Run", "Threshold": 4.2 }
                 ]
               }
             ]
@@ -610,9 +610,9 @@ internal static class WorldBuilder
                 "Entry": "Locomotion",
                 "States": [
                   { "Name": "Locomotion", "Tree": "Move" },
-                  { "Name": "Graze", "Clip": "Eating" },
-                  { "Name": "Alert", "Clip": "Idle_2" },
-                  { "Name": "Down", "Clip": "Death", "Loop": false }
+                  { "Name": "Graze", "Clip": "AnimalArmature|Eating" },
+                  { "Name": "Alert", "Clip": "AnimalArmature|Idle_2" },
+                  { "Name": "Down", "Clip": "AnimalArmature|Death", "Loop": false }
                 ],
                 "Transitions": [
                   { "From": "*", "To": "Down", "Conditions": [ { "Parameter": "down", "Op": "True" } ], "Duration": 0.15 },
@@ -630,9 +630,9 @@ internal static class WorldBuilder
                 "Kind": "Simple1D",
                 "ParameterX": "speed",
                 "Children": [
-                  { "Clip": "Idle", "Threshold": 0 },
-                  { "Clip": "Walk", "Threshold": 1.1 },
-                  { "Clip": "Gallop", "Threshold": 7.5 }
+                  { "Clip": "AnimalArmature|Idle", "Threshold": 0 },
+                  { "Clip": "AnimalArmature|Walk", "Threshold": 1.1 },
+                  { "Clip": "AnimalArmature|Gallop", "Threshold": 7.5 }
                 ]
               }
             ]

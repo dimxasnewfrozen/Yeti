@@ -8,8 +8,8 @@
         "Entry": "Locomotion",
         "States": [
           { "Name": "Locomotion", "Tree": "Move" },
-          { "Name": "Aim", "Clip": "Idle_Gun_Pointing" },
-          { "Name": "Loose", "Clip": "Gun_Shoot", "Loop": false }
+          { "Name": "Aim", "Clip": "CharacterArmature|Idle_Gun_Pointing" },
+          { "Name": "Loose", "Clip": "CharacterArmature|Gun_Shoot", "Loop": false }
         ],
         "Transitions": [
           { "From": "*", "To": "Loose", "Conditions": [ { "Parameter": "shoot", "Op": "True" } ], "Duration": 0.05 },
@@ -26,9 +26,9 @@
         "Kind": "Simple1D",
         "ParameterX": "speed",
         "Children": [
-          { "Clip": "Idle", "Threshold": 0 },
-          { "Clip": "Walk", "Threshold": 1.7 },
-          { "Clip": "Run", "Threshold": 4.2 }
+          { "Clip": "CharacterArmature|Idle", "Threshold": 0 },
+          { "Clip": "CharacterArmature|Walk", "Threshold": 1.7 },
+          { "Clip": "CharacterArmature|Run", "Threshold": 4.2 }
         ]
       }
     ]

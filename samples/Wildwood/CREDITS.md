@@ -18,8 +18,8 @@ their image URIs pointed at those PNGs; geometry (`.bin`) is unchanged.
 
 | Asset | Author | Source | Licence | Used for | Changes | Size in repo |
 |---|---|---|---|---|---|---|
-| Hooded Adventurer (`models/quaternius/hunter.glb`) | Quaternius | https://poly.pizza/m/y9KWOVG21R | CC0 1.0 | the hunter, with its 24 clips (no bow clip exists, see below) | the sword's mesh unhooked from the hand; the four identical skins merged and the four body meshes made one skinned node; the clip names' `CharacterArmature\|` prefix dropped; the mesh re-bound to the node rest pose (positions and normals pre-skinned, inverse bind matrices rewritten), because Yeti's importer takes the bind pose from the rest pose | 1.56 MB |
-| Stag (`models/quaternius/stag.glb`) | Quaternius | https://poly.pizza/m/tQdzbZ1Cmw (Ultimate Animated Animal Pack) | CC0 1.0 | the creature: walk, gallop, graze, alert, death | none | 1.04 MB |
+| Hooded Adventurer (`models/quaternius/hunter.glb`) | Quaternius | https://poly.pizza/m/y9KWOVG21R | CC0 1.0 | the hunter, with its 24 clips (no bow clip exists, see below) | the sword's mesh unhooked from the hand (and dropped from the file); otherwise as downloaded | 1.49 MB |
+| Stag (`models/quaternius/stag.glb`) | Quaternius | https://poly.pizza/m/tQdzbZ1Cmw (Ultimate Animated Animal Pack) | CC0 1.0 | the creature: walk, gallop, graze, alert, death | the file carries every clip twice (short names and `AnimalArmature\|` names, the same keys to 0.003): the short-named copy dropped | 0.67 MB |
 | Wooden Bow (`models/quaternius/bow.glb`) | Quaternius | https://poly.pizza/m/QnpqjLSKFU | CC0 1.0 | the hunter's bow | none | 0.04 MB |
 | Arrow (`models/quaternius/arrow.glb`) | Quaternius | https://poly.pizza/m/Rt48KEPDGt | CC0 1.0 | arrows | none | 0.02 MB |
 | Dry Branches Medium 01 (`models/dry_branches_medium_01/`) | Rico Cilliers | https://polyhaven.com/a/dry_branches_medium_01 | CC0 1.0 | the broken-branch tracks | 8-bit PNG | 7.07 MB |
@@ -63,4 +63,4 @@ twig keeps all its needles), merges an alpha map into the leaves' colour map (th
 one mesh per part and level (`trunk.0` .. `foliage.2`); `plant.py` merges a plant's meshes into one. `Plants.cs` reads
 them into meshes with materials, so the leaves take translucency and the trees sway in the wind.
 
-**Total in the repo: 141.1 MB** (`samples/Wildwood/assets`).
+**Total in the repo: 140.7 MB** (`samples/Wildwood/assets`).

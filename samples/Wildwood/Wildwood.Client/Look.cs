@@ -54,6 +54,9 @@ internal sealed class LookSystem(ClientState state) : QuerySystem<ForestLook>
 /// </summary>
 internal sealed class DressingSystem(HuntState hunt, ClientState state) : GameSystem
 {
+    /// <summary>How far (meters) the woods cast shadows: a little past the sun's cascades, which end at 60 m.</summary>
+    private const float ShadowReach = 75f;
+
     private readonly List<Entity> _made = [];
     private readonly Dictionary<string, PlantPart[]> _plants = [];
     private ForestDressing? _built;
@@ -90,7 +93,10 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state) : GameSy
             var name = Path.GetFileNameWithoutExtension(kind.Model);
             if (!kind.Plant)
             {
-                prototypes[i] = Distances(ScatterPrototype.ForModel(models.Load(kind.Model), name), kind.DrawDistance, kind.FadeDistance, kind.CastShadows);
+                // The model up close, its impostor beyond a third of the draw distance (A8's one-call LOD path).
+                var model = ScatterPrototype.ForModel(models.Load(kind.Model), detailDistance: kind.DrawDistance * 0.35f, drawDistance: kind.DrawDistance,
+                    shadowDistance: ShadowReach, name: name);
+                prototypes[i] = model with { CastShadows = kind.CastShadows, FadeDistance = kind.FadeDistance };
                 continue;
             }
             foreach (var part in LoadPlant(kind.Model))
@@ -98,7 +104,7 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state) : GameSy
                 if (!parts.TryGetValue(part.Group, out var list)) parts[part.Group] = list = new ScatterPrototype[count];
                 var material = Leaves(part, kind.Translucency, kind.TranslucencyColor, kind.Thickness, kind.Wind);
                 if (part.Group != "foliage") material.Wind.Flutter = 0f; // wood sways and bends; only leaves flutter
-                var p = Distances(new ScatterPrototype { Name = $"{name} {part.Group}", Material = material }, kind.DrawDistance, kind.FadeDistance, kind.CastShadows);
+                var p = Distances(new ScatterPrototype { Name = $"{name} {part.Group}", Material = material, ShadowDistance = ShadowReach }, kind.DrawDistance, kind.FadeDistance, kind.CastShadows);
                 // Branches are hidden in the crown far away: they stop at the middle distance; trunk and crown go on
                 // to the lightest level, then billboards.
                 var branches = part.Group == "branches";

@@ -168,12 +168,6 @@ public struct Creature : IComponent
     /// <summary>The body for arrow hits: a capsule along the creature's facing, centred <see cref="BodyHeight"/> above its feet.</summary>
     public float BodyHeight, BodyLength, BodyRadius;
 
-    /// <summary>
-    /// How far (degrees) it rolls onto its side when it falls, over <see cref="FallSeconds"/>. The death clip plays on top;
-    /// 0 when the clip itself lays the body down.
-    /// </summary>
-    public float FallRoll, FallSeconds;
-
     /// <summary>What it is doing now.</summary>
     public CreatureMood Mood;
 

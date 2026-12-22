@@ -86,10 +86,9 @@ per-instance components; data assets; an ambience zone; physics character contro
 
 ## Rough edges (feedback for the engine)
 
-- Animation clip names longer than 31 characters are cut (`CharacterArmature|Idle_Gun_Pointing` became
-  `...Idle_Gun_Poin`), so graphs can't name them; the hunter's clips were renamed in the asset.
-- The glTF importer takes a skin's bind pose from the nodes' rest pose and ignores `inverseBindMatrices`. A model whose
-  rest pose isn't its bind pose (the Quaternius hunter) stays in a T-pose; the asset was re-bound offline (CREDITS.md).
+- Fixed in M24 (A8): clip names were cut at 31 characters, the importer ignored `inverseBindMatrices` (the hunter
+  stood in a T-pose), and a clip's last key wasn't held. The sample now uses the downloaded
+  models and their own clip names (`CharacterArmature|Idle_Gun_Pointing`), and the death clip lays the stag down.
 - No CC0 bow animation: the gun-pointing clip stands in.
 - About 13 to 16 ms a frame on an RTX 4060 laptop GPU at 1600×900 (`--bench`, quiet GPU; the laptop's speed varies
   between sessions): about 11 ms of scene and 4 ms of shadows. The B1c saplings, shrubs and ground cost about 0.4 ms
