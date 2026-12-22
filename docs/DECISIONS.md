@@ -1551,3 +1551,8 @@ The human's choices when M24 started:
   - Flicker 0.093 % → 0.009 %; sharpness within 3 % at native scale.
   - Open: at 0.67, thin grass near a moving camera smears slightly; contact-shadow noise shows as a faint checker while the camera moves.
 - **Wildwood's developer panel (2026-12-22):** F1 carries the Showcase's switches, measurements and flags; golden shots are data (`path`, `clearing`, `night`, `rain`). The level uses the engine's default shadow bias (the human). Before the Showcase is deleted, its lost coverage (hundreds of clustered lights, baked reflection probes, SSR on large water) moves to Sandbox3D.
+- **A7 texture streaming (2026-12-22):** design in `docs/design/texture-streaming.md`.
+  - Native Vulkan streams mips of KTX2, trilinear PNG, terrain and glTF material textures within a budget, by screen size and UV density from the CPU. SDL3 and GL load whole (SDL3 keeps M21's KTX2 streaming).
+  - Off in every tier: it touches every texture, and Wildwood fits without it. PNG streaming saves GPU memory only, since the whole file is decoded each time.
+  - Wildwood at 64 MiB instead of 308 MiB: one mip softer, no measurable frame cost.
+  - Left out: KTX2 inside glTF, OBJ and data-URI textures.
