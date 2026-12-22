@@ -21,6 +21,4 @@
     <Compile Include="../../Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
     <Compile Include="../../Shared/SmokeFrames.cs" Link="Shared/SmokeFrames.cs" />
   </ItemGroup>
-  <Import Project="../../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
-  <Import Project="../../../src/Yeti.Backend.Vulkan/buildTransitive/Yeti.Backend.Vulkan.targets" />
 </Project>

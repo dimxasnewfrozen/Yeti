@@ -17,9 +17,4 @@
     <Compile Include="../Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
     <Compile Include="../Shared/SmokeFrames.cs" Link="Shared/SmokeFrames.cs" />
   </ItemGroup>
-  <!-- A Yeti.Backend.Sdl3 package brings this target through buildTransitive; a project reference has to import it:
-       it keeps only the win-x64 and linux-x64 natives in bin/ (docs/design/sdl3-backend.md 6.1). -->
-  <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
-  <!-- The same for the native Vulkan backend: only the win-x64 and linux-x64 VMA natives. -->
-  <Import Project="../../src/Yeti.Backend.Vulkan/buildTransitive/Yeti.Backend.Vulkan.targets" />
 </Project>
