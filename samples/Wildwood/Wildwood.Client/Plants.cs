@@ -52,7 +52,11 @@ internal static class Plants
             var holder = slot == "normalTexture" ? material : material.GetProperty("pbrMetallicRoughness");
             if (!holder.TryGetProperty(slot, out var reference)) return default;
             var image = root.GetProperty("textures")[reference.GetProperty("index").GetInt32()].GetProperty("source").GetInt32();
-            return textures.Load($"{folder}/{root.GetProperty("images")[image].GetProperty("uri").GetString()}");
+            // Plants of a kind share maps through "../" (the pine's bark is the fir's).
+            var uri = root.GetProperty("images")[image].GetProperty("uri").GetString()!;
+            var dir = folder;
+            for (; uri.StartsWith("../", StringComparison.Ordinal); uri = uri[3..]) dir = dir[..Math.Max(0, dir.LastIndexOf('/'))];
+            return textures.Load($"{dir}/{uri}");
         }
 
         var parts = new Dictionary<int, List<(int Level, Mesh Mesh)>>();

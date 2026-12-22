@@ -167,14 +167,32 @@ public struct UndergrowthKind
     /// <summary>A terrain texture layer whose weight multiplies the density, or -1 for none.</summary>
     public int TerrainLayer;
 
+    /// <summary>
+    /// Where the layer grows: a world XZ rectangle from <see cref="AreaMin"/> (m) of <see cref="AreaSize"/> (m); a zero
+    /// size grows it everywhere. Keeps the clearing's grass in the woods when the rim hills share its terrain layer.
+    /// </summary>
+    public Vector2 AreaMin, AreaSize;
+
     /// <summary>Which bit of a <c>FoliageExclusion</c>'s mask clears this layer (paths clear ferns, not grass).</summary>
     public int ExclusionGroup;
 
     /// <summary>Whether it casts shadows.</summary>
     public bool CastShadows;
 
+    /// <summary>How far (m) its shadows reach, when shorter than <see cref="DrawDistance"/>; 0: as far as it is drawn.</summary>
+    public float ShadowDistance;
+
     /// <summary>How hard wind and passing characters bend it (1 grass, ~3 ferns, ~6 shrubs).</summary>
     public float Stiffness;
+
+    /// <summary>
+    /// A plant file with levels of detail (the saplings): its full detail up to this distance (m), the lighter level up
+    /// to <see cref="MidDistance"/>, the lightest to the edge of the ring. 0 draws the first level only.
+    /// </summary>
+    public float DetailDistance, MidDistance;
+
+    /// <summary>The height (m, before scaling) the wind bends the plant about; 0 takes each part's own height.</summary>
+    public float BendHeight;
 
     /// <summary>The thinnest blade's width (m) for distance-aware blade width; 0 off.</summary>
     public float BladeWidth;

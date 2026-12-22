@@ -126,44 +126,71 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state) : GameSy
         if (!terrain.IsAlive || state.NoUndergrowth) return;
         foreach (var kind in set.Undergrowth)
         {
-            ScatterPrototype prototype;
-            if (kind.Model != null)
-            {
-                var part = LoadPlant(kind.Model)[0];
-                prototype = ScatterPrototype.ForMesh(part.Levels[0], Leaves(part, kind.Translucency, Color.White, kind.Thickness, default), kind.Name);
-            }
-            else
+            if (kind.Model == null)
             {
                 if (!_grass.IsValid) _grass = GrassClump(Resources.Get<Meshes>());
-                prototype = ScatterPrototype.ForMesh(_grass, new Material(kind.Tint)
+                AddLayer(terrain, kind, ScatterPrototype.ForMesh(_grass, new Material(kind.Tint)
                 {
                     TwoSided = true, Roughness = 0.85f, Translucency = kind.Translucency, Thickness = kind.Thickness,
-                }, kind.Name);
+                }, kind.Name));
+                continue;
             }
-            prototype.DrawDistance = kind.DrawDistance;
-            prototype.FadeDistance = kind.FadeDistance;
-            prototype.CastShadows = kind.CastShadows;
-            var foliage = new FoliagePrototype(prototype)
+            // A plant with several parts (a sapling's stem and needles) is one layer per part over the same placement
+            // (same rules and seed), with levels of detail when the plant file has them.
+            foreach (var part in LoadPlant(kind.Model))
             {
-                Stiffness = kind.Stiffness > 0f ? kind.Stiffness : 1f,
-                BladeWidth = kind.BladeWidth,
-                RootOcclusion = kind.RootOcclusion,
-                Wind = kind.Wind,
-            };
-            var layer = World.CreateEntity(new Transform3D(), new FoliageLayer(kind.Rules, foliage)
-            {
-                Seed = kind.Seed,
-                TileSize = kind.TileSize > 0f ? kind.TileSize : 8f,
-                TerrainLayer = kind.TerrainLayer,
-                ExclusionGroup = kind.ExclusionGroup,
-                CastShadows = kind.CastShadows,
-                Distance = kind.DrawDistance,
-                Placement = FoliagePlacement.Auto,
-            }, new Name(kind.Name ?? "Undergrowth"));
-            terrain.AddChild(layer); // a layer scatters on its parent's terrain
-            _made.Add(layer);
+                var prototype = ScatterPrototype.ForMesh(part.Levels[0], Leaves(part, kind.Translucency, Color.White, kind.Thickness, default), kind.Name);
+                if (kind.DetailDistance > 0f && part.Levels.Length > 1)
+                    prototype.Lod = new LodGroup
+                    {
+                        Metric = LodMetric.Distance,
+                        Level0 = new LodLevel(part.Levels[0], kind.DetailDistance),
+                        Level1 = new LodLevel(part.Levels[1], part.Levels.Length > 2 ? kind.MidDistance : kind.DrawDistance),
+                        Level2 = part.Levels.Length > 2 ? new LodLevel(part.Levels[2], kind.DrawDistance) : default,
+                        FadeBand = 0.1f,
+                        Shadows = LodShadows.Coarsest,
+                    };
+                AddLayer(terrain, kind, prototype);
+            }
         }
         App.Log.LogInformation("Wildwood: dressed the forest ({Woods} woods prototypes, {Parts} tree parts, {Layers} undergrowth layers)", count, parts.Count, set.Undergrowth.Length);
+    }
+
+    private void AddLayer(Entity terrain, in UndergrowthKind kind, ScatterPrototype prototype)
+    {
+        prototype.DrawDistance = kind.DrawDistance;
+        prototype.FadeDistance = kind.FadeDistance;
+        prototype.CastShadows = kind.CastShadows;
+        prototype.ShadowDistance = kind.ShadowDistance;
+        var foliage = new FoliagePrototype(prototype)
+        {
+            Stiffness = kind.Stiffness > 0f ? kind.Stiffness : 1f,
+            BendHeight = kind.BendHeight, // one height for all of a plant's parts, so they bend together
+            BladeWidth = kind.BladeWidth,
+            RootOcclusion = kind.RootOcclusion,
+            Wind = kind.Wind,
+        };
+        var layer = World.CreateEntity(new Transform3D(), new FoliageLayer(kind.Rules, foliage)
+        {
+            Seed = kind.Seed,
+            TileSize = kind.TileSize > 0f ? kind.TileSize : 8f,
+            TerrainLayer = kind.TerrainLayer,
+            ExclusionGroup = kind.ExclusionGroup,
+            CastShadows = kind.CastShadows,
+            Distance = kind.DrawDistance,
+            Placement = FoliagePlacement.Auto,
+            DensityMap = kind.AreaSize.X > 0f && kind.AreaSize.Y > 0f ? Area(kind.AreaMin, kind.AreaSize) : null,
+        }, new Name(kind.Name ?? "Undergrowth"));
+        terrain.AddChild(layer); // a layer scatters on its parent's terrain
+        _made.Add(layer);
+    }
+
+    /// <summary>A density map of 1 over the rectangle (and 0 outside it).</summary>
+    private static FoliageDensityMap Area(Vector2 min, Vector2 size)
+    {
+        var map = new FoliageDensityMap(2, 2, min, size);
+        map.Fill(static (_, _) => 1f);
+        return map;
     }
 
     private void Add(Entity woods, ScatterRenderer renderer, string name)

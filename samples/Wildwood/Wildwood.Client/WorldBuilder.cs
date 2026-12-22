@@ -114,29 +114,30 @@ internal static class WorldBuilder
         {
             Mist = new VolumetricFog
             {
-                Mode = VolumetricFogMode.On, Distance = 140f, BaseHeight = 4f, HeightFalloff = 0.09f, Density = 0.01f,
-                Albedo = new Color(236, 240, 232), Anisotropy = 0.78f, DirectIntensity = 1.4f, NoiseScale = 0.07f, NoiseStrength = 0.6f,
+                // Clear air: a thin mist low down, so the sun's shafts show without a veil over the woods (B1c).
+                Mode = VolumetricFogMode.On, Distance = 140f, BaseHeight = 2f, HeightFalloff = 0.12f, Density = 0.0025f,
+                Albedo = new Color(236, 240, 232), Anisotropy = 0.8f, DirectIntensity = 0.45f, NoiseScale = 0.07f, NoiseStrength = 0.4f,
                 Wind = new Vector3(0.5f, 0.04f, 0.3f), Shadows = true,
             },
-            HazeColor = new Color(178, 196, 190), HazeStart = 55f, HazeEnd = 210f,
+            HazeColor = new Color(168, 188, 208), HazeStart = 140f, HazeEnd = 700f, // aerial perspective only far off
             Shadows = new ShadowSettings { Enabled = true, Distance = 60f, Cascades = 3, Resolution = 2048, Strength = 1f, Softness = 2, CascadeSplitLambda = 0.75f, CascadeBlend = 0.1f, DepthBias = 0.0005f, NormalBias = 0.02f },
-            ContactShadows = new ContactShadows(),
+            ContactShadows = new ContactShadows { Steps = 8 }, // no visible difference from 12 in the ferns
             TerrainLodDistance = 3f,
         }, new Name("Look")));
         var camera = world.CreateEntity(new Transform3D(new Vector3(-80, 8, -100)), new Camera3D { Far = 700f, FieldOfView = 55f },
             new Sky
             {
                 Mode = SkyMode.Panorama, Panorama = app.Resources.Get<Textures>().Load("textures/kloofendal_28d_misty_2k.png"),
-                Rotation = -35.6f, SunSize = 2.4f, SunGlow = 0.7f, FollowTimeOfDay = true, // the HDRI's sun (28.7°, u 0.6) on the clock's
+                Rotation = -35.6f, Exposure = 0.85f, SunSize = 2.4f, SunGlow = 0.7f, FollowTimeOfDay = true, // the HDRI's sun (28.7°, u 0.6) on the clock's
             },
             new PostProcess
             {
                 TemporalAntiAliasing = new TemporalAntiAliasing { Enabled = true },
                 AmbientOcclusion = new AmbientOcclusion { Enabled = true, Radius = 0.9f, Intensity = 1.2f },
-                AutoExposure = new AutoExposure { Enabled = true, MinEv = -1.5f, MaxEv = 3f, SpeedUp = 1.2f, SpeedDown = 0.8f, Metering = MeteringMode.CentreWeighted, Compensation = 0.3f },
-                Bloom = new Bloom { Enabled = true, EnergyConserving = true, Threshold = 0f, Intensity = 0.05f, Radius = 1.1f },
-                ToneMapping = new ToneMapping { Mode = ToneMapper.AgX },
-                ColorGrading = new ColorGrading { Enabled = true, Saturation = 1.1f, Vignette = 0.28f },
+                AutoExposure = new AutoExposure { Enabled = true, MinEv = -1.5f, MaxEv = 3f, SpeedUp = 1.2f, SpeedDown = 0.8f, Metering = MeteringMode.CentreWeighted },
+                Bloom = new Bloom { Enabled = true, EnergyConserving = true, Threshold = 1.2f, Intensity = 0.04f, Radius = 1.1f }, // only what is bright
+                ToneMapping = new ToneMapping { Mode = ToneMapper.AcesFitted }, // deeper shade and clearer sunlit colour than AgX's flat curve
+                ColorGrading = new ColorGrading { Enabled = true, Contrast = 1.05f, Saturation = 1.05f, Vignette = 0.2f },
             },
             new HuntCamera
             {
@@ -186,7 +187,7 @@ internal static class WorldBuilder
         {
             var p = Clearing + new Vector2(MathF.Cos(i * 2.1f), MathF.Sin(i * 2.1f)) * 6f;
             trailParent.AddChild(world.CreateEntity(new Transform3D(new Vector3(p.X, Ground(p) + 0.8f, p.Y)) { Scale = new Vector3(16f, 3f, 14f) },
-                new FogVolume { Shape = FogVolumeShape.Sphere, Density = 0.006f, EdgeFalloff = 0.8f, Albedo = new Color(236, 240, 236) }, new Name("Clearing mist")));
+                new FogVolume { Shape = FogVolumeShape.Sphere, Density = 0.0015f, EdgeFalloff = 0.8f, Albedo = new Color(236, 240, 236) }, new Name("Clearing mist")));
         }
 
         // The stag's route: a loop of grazing stops on the far side of the clearing.
@@ -334,16 +335,19 @@ internal static class WorldBuilder
             new UndergrowthKind
             {
                 Name = "Shrubs", Model = "models/plants/shrub.gltf", Seed = 5, DrawDistance = 45f, FadeDistance = 12f, TileSize = 12f, TerrainLayer = -1, ExclusionGroup = 1,
-                Rules = new ScatterBrushSettings { Density = 0.02f, SlopeMax = 30f, ScaleMin = 3.5f, ScaleMax = 6f, RandomYaw = 360f, AlignToNormal = 0.3f },
-                CastShadows = true, Stiffness = 6f, RootOcclusion = 0.3f, Translucency = 0.7f, Thickness = 0.3f, Wind = new WindResponse(0f, 0.05f, 0.015f),
+                Rules = new ScatterBrushSettings { Density = 0.035f, SlopeMax = 30f, ScaleMin = 3.5f, ScaleMax = 6f, RandomYaw = 360f, AlignToNormal = 0.3f },
+                CastShadows = true, ShadowDistance = 25f, Stiffness = 6f, RootOcclusion = 0.3f, Translucency = 0.7f, Thickness = 0.3f, Wind = new WindResponse(0f, 0.05f, 0.015f),
             },
             new UndergrowthKind
             {
                 Name = "Clearing grass", Model = null, Seed = 9, DrawDistance = 35f, FadeDistance = 10f, TileSize = 6f, TerrainLayer = 1, ExclusionGroup = 0,
+                AreaMin = new Vector2(-90f), AreaSize = new Vector2(180f), // the woods, not the rim hills (whose grass is the same layer)
                 Rules = new ScatterBrushSettings { Density = 20f, SlopeMax = 32f, ScaleMin = 0.8f, ScaleMax = 1.5f, RandomYaw = 360f, AlignToNormal = 0.5f },
                 Stiffness = 1f, BladeWidth = 0.02f, RootOcclusion = 0.6f, Tint = new Color(104, 128, 58), Translucency = 0.8f, Thickness = 0.1f,
             },
             WoodsGrass(),
+            Sapling("Fir saplings", "models/trees/fir/sapling_fir.gltf", 13, 0.016f),
+            Sapling("Pine saplings", "models/trees/pine/sapling_pine.gltf", 17, 0.01f),
         ],
     };
 
@@ -353,6 +357,15 @@ internal static class WorldBuilder
         Name = "Woods grass", Model = "models/plants/grass.gltf", Seed = 11, DrawDistance = 35f, FadeDistance = 8f, TileSize = 8f, TerrainLayer = -1, ExclusionGroup = 1,
         Rules = new ScatterBrushSettings { Density = 0.25f, SlopeMax = 32f, ScaleMin = 1f, ScaleMax = 2f, RandomYaw = 360f, AlignToNormal = 0.5f },
         Stiffness = 1f, RootOcclusion = 0.6f, Translucency = 0.9f, Thickness = 0.1f, Wind = new WindResponse(0f, 0.02f, 0.01f),
+    };
+
+    /// <summary>Young firs and pines (plant files, 3 to 5 m) between the trees: the woods at eye level, with levels of detail.</summary>
+    private static UndergrowthKind Sapling(string name, string model, uint seed, float density) => new()
+    {
+        Name = name, Model = model, Seed = seed, DrawDistance = 60f, FadeDistance = 12f, TileSize = 12f, TerrainLayer = -1, ExclusionGroup = 1,
+        Rules = new ScatterBrushSettings { Density = density, SlopeMax = 30f, ScaleMin = 2.2f, ScaleMax = 4f, RandomYaw = 360f, AlignToNormal = 0.1f, Offset = -0.05f },
+        DetailDistance = 7f, MidDistance = 20f, BendHeight = 1.3f, CastShadows = true, ShadowDistance = 25f, Stiffness = 5f, RootOcclusion = 0.3f, Translucency = 0.8f, Thickness = 0.3f,
+        Wind = new WindResponse(0f, 0.04f, 0.012f),
     };
 
     /// <summary>A scanned tree (a plant file): full detail near, a lighter level, then an impostor; sunlit leaves, wind.</summary>
@@ -429,10 +442,10 @@ internal static class WorldBuilder
         {
             Layers =
             [
-                new TerrainLayer("textures/forest_leaves_02_diffuse_1k.png", 3.5f) { NormalMap = "textures/forest_leaves_02_nor_gl_1k.png", Tint = new Color(118, 114, 96) },
-                new TerrainLayer("textures/forest_ground_04_diff_1k.png", 4f) { NormalMap = "textures/forest_ground_04_nor_gl_1k.png" },
+                new TerrainLayer("textures/forest_leaves_04_diff_2k.png", 3f) { NormalMap = "textures/forest_leaves_04_nor_gl_1k.png", Tint = new Color(150, 148, 124) },
+                new TerrainLayer("textures/forrest_ground_01_diff_1k.png", 4f) { NormalMap = "textures/forrest_ground_01_nor_gl_1k.png", Tint = new Color(88, 132, 52) },
                 new TerrainLayer("textures/dirt_floor_diff_1k.png", 3f) { NormalMap = "textures/dirt_floor_nor_gl_1k.png" },
-                new TerrainLayer("textures/aerial_grass_rock_diff_1k.png", 9f) { NormalMap = "textures/aerial_grass_rock_nor_gl_1k.png" },
+                new TerrainLayer("textures/mossy_rock_diff_1k.png", 6f) { NormalMap = "textures/mossy_rock_nor_gl_1k.png", Triplanar = true, Tint = new Color(150, 158, 128) },
             ],
             BlendSharpness = 0.25f,
         };
@@ -453,16 +466,39 @@ internal static class WorldBuilder
                     0.5f * Smooth(0.55f, 0.95f, 0.5f + 0.5f * MathF.Sin(p.X * 0.07f + 2f) * MathF.Cos(p.Y * 0.06f)));
                 moss *= 1f - dirt;
                 var leaves = MathF.Max(0f, 1f - dirt - moss);
-                // Beyond the woods: grass and rock on the rim hills, with a wavy edge.
+                // Beyond the woods: the rim hills, with a wavy edge (split into grass, litter and rock below).
                 var far = Smooth(84f, 104f, rim + 6f * MathF.Sin(p.X * 0.05f) * MathF.Cos(p.Y * 0.045f));
                 data.SetWeight(x, z, 0, (byte)(255 * leaves * (1f - far)));
                 data.SetWeight(x, z, 1, (byte)(255 * moss * (1f - far)));
                 data.SetWeight(x, z, 2, (byte)(255 * dirt * (1f - far)));
                 data.SetWeight(x, z, 3, (byte)(255 * far));
             }
+        // The rim hills: grass with patches of litter, mossy rock on the steeper slopes (needs the finished heights).
+        for (var z = 0; z < data.SamplesZ; z++)
+            for (var x = 0; x < data.SamplesX; x++)
+            {
+                var far = data.GetWeight(x, z, 3) / 255f;
+                if (far <= 0f) continue;
+                var p = new Vector2(Corner.X + x * data.CellSize.X, Corner.Z + z * data.CellSize.Y);
+                var (litter, grass, rock) = HillLayers(p, 1f - data.GridNormal(x, z).Y);
+                data.SetWeight(x, z, 0, Weight(data.GetWeight(x, z, 0) / 255f + far * litter));
+                data.SetWeight(x, z, 1, Weight(data.GetWeight(x, z, 1) / 255f + far * grass));
+                data.SetWeight(x, z, 3, Weight(far * rock));
+            }
         data.MarkHeightsChanged();
         data.MarkSplatChanged();
         return data;
+    }
+
+    private static byte Weight(float w) => (byte)Math.Clamp(MathF.Round(255 * w), 0f, 255f);
+
+    /// <summary>A rim hill's ground at <paramref name="p"/>: shares of leaf litter, grass and rock (by slope, 1 - normal.y).</summary>
+    private static (float Litter, float Grass, float Rock) HillLayers(Vector2 p, float slope)
+    {
+        var n = 0.5f * MathF.Sin(p.X * 0.13f + 0.7f) * MathF.Cos(p.Y * 0.11f - 1.1f) + 0.5f * MathF.Sin((p.X - p.Y) * 0.071f + 2.3f);
+        var rock = Smooth(0.2f + 0.06f * n, 0.32f + 0.06f * n, slope); // the steeper slopes, with a ragged edge
+        var litter = 0.4f * Smooth(0.35f, 0.75f, 0.5f + 0.5f * MathF.Sin(p.X * 0.045f - 0.4f) * MathF.Sin(p.Y * 0.052f + 0.8f));
+        return ((1f - rock) * litter, (1f - rock) * (1f - litter), rock);
     }
 
     private static ScatterData Woods(TerrainData terrain, TrailPath trail)
