@@ -136,7 +136,7 @@ public sealed class InteractionFinder
     {
         target = default;
         if (!interactor.IsAlive) return false;
-        var m = WorldOf(interactor);
+        var m = WorldTransforms.WorldOf(interactor);
         var eye = Vector3.Transform(EyeOffset, m);
         var forward = Vector3.TransformNormal(Forward, m);
         var forwardLength = forward.Length();
@@ -151,7 +151,7 @@ public sealed class InteractionFinder
                 ref readonly var it = ref span[i];
                 var entity = chunk.Entities[i];
                 if (!it.Enabled || entity == interactor) continue;
-                var point = Vector3.Transform(it.Offset, WorldOf(entity));
+                var point = Vector3.Transform(it.Offset, WorldTransforms.WorldOf(entity));
                 var to = point - eye;
                 var distance = to.Length();
                 if (distance > it.Radius || MaxDistance > 0 && distance > MaxDistance) continue;
@@ -221,10 +221,6 @@ public sealed class InteractionFinder
 
     /// <summary>Clears <see cref="Events"/>; the plugin's system calls it at the start of each fixed step.</summary>
     public void ClearEvents() => _eventCount = 0;
-
-    private static Matrix4x4 WorldOf(Entity entity) =>
-        entity.Has<Transform3D>() || entity.Has<Transform2D>() ? entity.ComputeWorldMatrix()
-        : entity.TryGet<WorldMatrix>(out var world) ? world.Value : Matrix4x4.Identity;
 }
 
 /// <summary>Clears interaction events at the start of each fixed step and finds the script runner.</summary>

@@ -477,7 +477,7 @@ public sealed class EditorState
         Authoring.AssignMissingIds(_app.World); // so "keep changes" can match entities created since the last save
         Scripts?.Flush(); // script fields edited in edit mode are in the snapshot
         _kept.Clear();
-        var roots = CollectRoots(_app.World);
+        var roots = Scenes.Scenes.RootsOf(_app.World);
         _snapshot = WorldSnapshot.Capture(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));
         // Scene instances live in the manager, not in components: save them too, holding their scenes' assets.
         _sceneState = _app.Resources.TryGet<SceneManager>(out var manager) ? manager.CaptureState() : null;
@@ -936,17 +936,8 @@ public sealed class EditorState
         UpdateScriptsRunning();
     }
 
-    internal static List<Entity> CollectRoots(World world)
-    {
-        var roots = new List<Entity>();
-        foreach (var handle in world.Store.Entities)
-        {
-            var entity = new Entity(handle);
-            if (!entity.Parent.IsAlive) roots.Add(entity);
-        }
-        roots.Sort(static (a, b) => a.Id.CompareTo(b.Id));
-        return roots;
-    }
+    /// <summary>The root entities of <paramref name="world"/>, in id order (for the editor's tools and tests, which can't see Core's).</summary>
+    internal static List<Entity> CollectRoots(World world) => Scenes.Scenes.RootsOf(world);
 
     /// <summary>
     /// Deletes every root entity with its subtree; with <paramref name="keepPersistent"/>, not the game's own
@@ -955,7 +946,7 @@ public sealed class EditorState
     /// </summary>
     internal static void DeleteAll(World world, bool keepPersistent = false)
     {
-        foreach (var root in CollectRoots(world))
+        foreach (var root in Scenes.Scenes.RootsOf(world))
             if (root.IsAlive && !(keepPersistent && IsGamePersistent(root))) root.DeleteTree();
     }
 

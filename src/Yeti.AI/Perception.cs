@@ -365,7 +365,7 @@ public sealed class AIPerception
                     Array.Resize(ref _srcNext, n);
                     Array.Resize(ref _srcStamp, n);
                 }
-                var pos = Vector3.Transform(src.Offset, WorldOf(e));
+                var pos = Vector3.Transform(src.Offset, WorldTransforms.WorldOf(e));
                 var k = _srcCount++;
                 _srcEntity[k] = e;
                 _srcPos[k] = pos;
@@ -478,7 +478,7 @@ public sealed class AIPerception
 
     private static int Primary(PerceiverState s, Entity agent)
     {
-        var at = WorldOf(agent).Translation;
+        var at = WorldTransforms.WorldOf(agent).Translation;
         var best = -1;
         for (var i = 0; i < s.KnownCount; i++)
         {
@@ -537,13 +537,9 @@ public sealed class AIPerception
     /// </summary>
     public static void GetEye(Entity agent, in Perception perception, out Vector3 eye, out Vector3 forward)
     {
-        var m = WorldOf(agent);
+        var m = WorldTransforms.WorldOf(agent);
         eye = Vector3.Transform(perception.EyeOffset, m);
         forward = Vector3.TransformNormal(perception.Forward, m);
         forward = forward.LengthSquared() > 1e-12f ? Vector3.Normalize(forward) : Vector3.Zero;
     }
-
-    internal static Matrix4x4 WorldOf(Entity entity) =>
-        entity.Has<Transform3D>() || entity.Has<Transform2D>() ? entity.ComputeWorldMatrix()
-        : entity.TryGet<WorldMatrix>(out var world) ? world.Value : Matrix4x4.Identity;
 }

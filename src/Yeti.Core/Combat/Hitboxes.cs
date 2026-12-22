@@ -346,7 +346,7 @@ public sealed class Hitboxes
                 if (_hurtCount == _hurt.Length) Array.Resize(ref _hurt, _hurt.Length * 2);
                 _hurt[_hurtCount++] = new HurtItem
                 {
-                    Entity = entity, Owner = h.Owner == default ? entity : h.Owner, Shape = h.Shape.ToWorld(WorldOf(entity)),
+                    Entity = entity, Owner = h.Owner == default ? entity : h.Owner, Shape = h.Shape.ToWorld(WorldTransforms.WorldOf(entity)),
                     Layer = h.Layer, Mask = h.Mask, Team = h.Team, Id = h.Id,
                 };
             }
@@ -356,7 +356,7 @@ public sealed class Hitboxes
     private void TestHitbox(Entity entity, in Hitbox h, Window window)
     {
         var attacker = h.Owner == default ? entity : h.Owner;
-        var shape = h.Shape.ToWorld(WorldOf(entity));
+        var shape = h.Shape.ToWorld(WorldTransforms.WorldOf(entity));
         for (var k = 0; k < _hurtCount; k++)
         {
             ref readonly var hurt = ref _hurt[k];
@@ -408,11 +408,6 @@ public sealed class Hitboxes
             if (e.Hurtbox != e.Victim && e.Hurtbox.IsAlive) runner.Raise(e.Hurtbox, in e);
         }
     }
-
-    private static Matrix4x4 WorldOf(Entity entity) =>
-        entity.Has<Transform3D>() || entity.Has<Transform2D>() ? entity.ComputeWorldMatrix()
-        : entity.TryGet<WorldMatrix>(out var world) ? world.Value : Matrix4x4.Identity;
-
 }
 
 /// <summary>Runs <see cref="Hitboxes.Step"/> once per fixed step.</summary>

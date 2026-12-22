@@ -168,7 +168,8 @@ public sealed class Scenes
         Save(world, stream, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(RootsOf(world)), options);
     }
 
-    private static List<Entity> RootsOf(World world)
+    /// <summary>The entities of <paramref name="world"/> without a parent, in id order.</summary>
+    internal static List<Entity> RootsOf(World world)
     {
         var roots = new List<Entity>();
         foreach (var handle in world.Store.Entities)
