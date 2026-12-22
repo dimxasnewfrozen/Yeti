@@ -6,6 +6,28 @@
 #include "particles_common.glsl"
 layout(local_size_x = 256) in;
 
+#ifdef YETI_V2
+// M23b B5a: the v2 kernel (KernelTwin): its values from the record, its buffers through the heap at their v1 slots.
+#include "yeti_v2_draw.glsl"
+layout(set = 0, binding = 3, std430) buffer YetiPParticles { Particle particles[]; } yetiPParticles[];
+#define particles (yetiPParticles[yetiDraw.yetiBuffers[0]].particles)
+layout(set = 0, binding = 3, std430) buffer YetiPDeadList { uint deadList[]; } yetiPDeadList[];
+#define deadList (yetiPDeadList[yetiDraw.yetiBuffers[1]].deadList)
+layout(set = 0, binding = 3, std430) readonly buffer YetiPAliveList { uvec2 alive[]; } yetiPAliveList[];
+#define alive (yetiPAliveList[yetiDraw.yetiBuffers[2]].alive)
+layout(set = 0, binding = 3, std430) buffer YetiPNextList { uvec2 next[]; } yetiPNextList[];
+#define next (yetiPNextList[yetiDraw.yetiBuffers[3]].next)
+layout(set = 0, binding = 3, std430) buffer YetiPCounters { int deadCount; int aliveCount; int nextCount; int spare; } yetiPCounters[];
+#define deadCount (yetiPCounters[yetiDraw.yetiBuffers[4]].deadCount)
+#define aliveCount (yetiPCounters[yetiDraw.yetiBuffers[4]].aliveCount)
+#define nextCount (yetiPCounters[yetiDraw.yetiBuffers[4]].nextCount)
+#define spare (yetiPCounters[yetiDraw.yetiBuffers[4]].spare)
+layout(set = 0, binding = 3, std430) buffer YetiPRanges { uint rangeStart[256]; uint rangeCount[256]; } yetiPRanges[];
+#define rangeStart (yetiPRanges[yetiDraw.yetiBuffers[5]].rangeStart)
+#define rangeCount (yetiPRanges[yetiDraw.yetiBuffers[5]].rangeCount)
+layout(set = 0, binding = 3, std430) readonly buffer YetiPEmitters { Emitter emitters[]; } yetiPEmitters[];
+#define emitters (yetiPEmitters[yetiDraw.yetiBuffers[6]].emitters)
+#else
 layout(std430, binding = 0) buffer Particles { Particle particles[]; };
 layout(std430, binding = 1) buffer DeadList { uint deadList[]; };
 layout(std430, binding = 2) readonly buffer AliveList { uvec2 alive[]; };
@@ -24,6 +46,7 @@ uniform mat4 depthInverseView;
 uniform vec4 depthUvRect;         // the camera's viewport in the depth texture: uv offset xy, scale zw
 uniform vec2 depthTexel;          // 1 / the depth texture's size
 uniform sampler2D sceneDepth;
+#endif
 
 shared uint groupCount[256];
 shared uint groupBase[256];

@@ -337,6 +337,58 @@ internal sealed partial class MeshDraw
         V2Draws++;
     }
 
+    /// <summary>
+    /// Binds a v2 program that has no v1 <see cref="GpuProgram"/> (M23b B5a: the GPU particles' draw) for
+    /// <paramref name="pipeline"/> (its shader replaced, the full tier's depth compare and winding as <see cref="Pipeline2"/>
+    /// gives them), no vertex streams and <paramref name="indices"/>, and declares the camera's heap resources. False where
+    /// the open camera doesn't draw v2 programs (nothing is bound). The caller then writes a record
+    /// (<see cref="RawRecordV2"/>) and draws (<see cref="DrawRawIndexedIndirectV2"/>).
+    /// </summary>
+    public bool BindRawV2(GpuShader shader, in PipelineDesc pipeline, BufferSlice indices, IndexFormat format)
+    {
+        if (_v2 == null) return false;
+        if (!Active) throw new InvalidOperationException("MeshDraw needs a camera on the device (MeshDraw.Active).");
+        OpenSection();
+        var cmd = _cmd!;
+        var list = _v2;
+        if (_v2CameraDirty) PrepareCameraV2();
+        if (!_v2Declared)
+        {
+            list.UseHeap(_heapUses.AsSpan(0, _heapUseCount));
+            _v2Declared = true;
+        }
+        cmd.BindPipeline(list.Device2.GetPipeline2(pipeline with
+        {
+            Shader = shader,
+            FrontCcw = !pipeline.FrontCcw,
+            Depth = pipeline.Depth with { Compare = GpuConventions2.Full.DepthCompare(pipeline.Depth.Compare) },
+        }));
+        if (!indices.Buffer.IsNull) cmd.BindIndexBuffer(indices, format);
+        _customTwin = null;
+        _customProgram = null;
+        _customRecord = RecordRef.None;
+        return true;
+    }
+
+    /// <summary>
+    /// Writes <paramref name="record"/> (a record of <paramref name="family"/>, built by the caller) as the next raw draws'
+    /// record (<see cref="BindRawV2"/>), and declares <paramref name="uses"/>, the heap resources it names that earlier passes wrote.
+    /// </summary>
+    public void RawRecordV2(V2DrawInterface family, ReadOnlySpan<byte> record, ReadOnlySpan<HeapUse> uses)
+    {
+        var list = _v2 ?? throw new InvalidOperationException("No v2 camera is open (BindRawV2).");
+        if (!uses.IsEmpty) list.UseHeap(uses);
+        _customRecord = ArenaFor(family).Write(_cmd!, list.Device2, _device!.Frame, record);
+    }
+
+    /// <summary>One indexed indirect raw v2 draw with the current record (<see cref="RawRecordV2"/>). Count the draws with <see cref="CountDraws"/>.</summary>
+    public void DrawRawIndexedIndirectV2(BufferSlice args)
+    {
+        PushCustom(0, 0);
+        _cmd!.DrawIndexedIndirect(args);
+        V2Draws++;
+    }
+
     private void PushCustom(uint word2, uint word3)
     {
         if (!_customRecord.IsValid) throw new InvalidOperationException("No custom v2 record is written (CustomRecordV2).");

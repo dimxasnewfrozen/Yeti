@@ -4,6 +4,7 @@ using Yeti.Backend.Vulkan;
 using Yeti.Graphics;
 using Yeti.Scatter;
 using Yeti.Terrains;
+using Yeti.Transforms;
 
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
 
@@ -259,6 +260,100 @@ public class VulkanFeatureV2DeviceTests
         }
         foreach (var info in b.Info)
             for (var d = info.FirstDraw; d < info.FirstDraw + info.DrawCount; d++) Assert.Equal((uint)info.Base, b.Args[d * 5 + 4]);
+        NoValidationErrors(device);
+    }
+    [Fact]
+    public void The_gpu_particles_v2_twins_simulate_sort_and_draw_as_the_v1_kernels_and_program()
+    {
+        using var device = Make();
+        (int[] Counters, List<byte[]> Alive, float[] Depths, byte[] Pixels, int Dispatches) Run(bool v1) => With(GpuParticles.NoV2Variable, v1, () =>
+        {
+            var app = new App(new AppConfig { FixedHz = 60 });
+            var particles = app.Resources.Insert(new Particles());
+            particles.Gpu.Capacity = 4096;
+            var gpu = new GpuParticles(particles.Gpu) { DeviceSource = () => device, Warning = m => Assert.Fail(m) };
+            particles.GpuSim = gpu;
+            app.AddSystem(Phase.PostUpdate, new ParticleSystem(particles), SystemOrder.Late);
+            app.Startup();
+            var color = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "color"));
+            var depth = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Depth24, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "depth"));
+            try
+            {
+                var config = new ParticleEmitter
+                {
+                    Simulation = ParticleSimulation.Gpu, PlayOnStart = false, Loop = false, Rate = 0, MaxParticles = 3000, Shape = ParticleShape.Box,
+                    BoxSize = new Vector3(8, 8, 8), Direction = new Vector3(0, 1, 0), Speed = new ParticleRange(0.5f, 1.5f), Lifetime = new ParticleRange(5f),
+                    Gravity = new Vector3(0, -1f, 0), Drag = 0.2f, Size = new ParticleRange(0.3f, 0.6f), Look = ParticleLook.Square, Blend = ParticleBlend.Alpha,
+                    Tint = new Color(255, 160, 64, 200),
+                };
+                var e = app.World.CreateEntity(new Transform3D(), config);
+                var eye = new Vector3(0, 0, 20);
+                var draws = new MeshDraw();
+                var view = Matrix4x4.CreateLookAt(eye, Vector3.Zero, Vector3.UnitY);
+                var projection = Matrix4x4.CreatePerspectiveFieldOfView(0.6f, 1f, 0.1f, 100f);
+                var target = new RectI(0, 0, Size, Size);
+                ImageData? image = null;
+                for (var frame = 0; frame < 4; frame++)
+                {
+                    if (frame == 1) particles.Emit(e, 1200);
+                    app.Update(0.05f);
+                    var last = frame == 3;
+                    Frame(device, cmd =>
+                    {
+                        gpu.Simulate(cmd);
+                        if (!last) return;
+                        Assert.True(gpu.Sort(cmd, eye, -Vector3.UnitZ) > 3);
+                        Assert.True(draws.BeginCamera(device, color, depth, target, ViewState.Create(view, projection, offscreen: true, device.Conventions, target, null),
+                            fullTarget: true, Color.Black));
+                        Assert.True(gpu.Draw(draws, particles.Pools.Single(p => p.Owner == e), device.White, Vector3.UnitX, Vector3.UnitY, eye, default, null, [], []));
+                        draws.EndCamera();
+                        cmd.Readback(color, data => image = data);
+                    });
+                }
+                device.EndFrame(device.BeginFrame(Size, Size)!); // the readback arrives
+                Assert.NotNull(image);
+                var counters = MemoryMarshal.Cast<byte, int>(device.ReadBufferForTests(gpu.Buffers.Counters, 0, 16)).ToArray();
+                var alive = counters[1];
+                var data = device.ReadBufferForTests(gpu.Buffers.Particles, 0, 4096 * GpuParticles.ParticleStride);
+                var list = MemoryMarshal.Cast<byte, uint>(device.ReadBufferForTests(gpu.Buffers.DrawList, 0, alive * 4)).ToArray();
+                var aliveData = new List<byte[]>();
+                var depths = new float[alive];
+                for (var i = 0; i < alive; i++)
+                {
+                    var o = (int)list[i] * GpuParticles.ParticleStride;
+                    var particle = data.AsSpan(o, GpuParticles.ParticleStride).ToArray();
+                    particle.AsSpan(44, 4).Clear(); // meta: the dead-list index order isn't fixed (atomics), the rest is
+                    aliveData.Add(particle);
+                    depths[i] = MemoryMarshal.Read<float>(particle.AsSpan(8)); // z, in sorted draw order
+                }
+                aliveData.Sort((a, b) => a.AsSpan().SequenceCompareTo(b));
+                return (counters, aliveData, depths, image!.Pixels.ToArray(), gpu.V2Dispatches);
+            }
+            finally
+            {
+                gpu.Unload();
+                device.Destroy(color);
+                device.Destroy(depth);
+            }
+        });
+
+        var a = Run(v1: true);
+        var b = Run(v1: false);
+        Assert.Equal(0, a.Dispatches);
+        Assert.True(b.Dispatches > 10, $"{b.Dispatches} v2 dispatches");
+        Assert.Equal(1200, a.Counters[1]);
+        Assert.Equal(a.Counters, b.Counters);
+        Assert.Equal(a.Alive.Count, b.Alive.Count);
+        for (var i = 0; i < a.Alive.Count; i++) Assert.Equal(a.Alive[i], b.Alive[i]);
+        // Back to front on both: the sort keys are quantized, and particles with equal keys keep the alive list's order, which
+        // the emit kernel's atomics leave unordered (on v1 too), so near-equal depths may swap.
+        Assert.Equal(a.Depths.Order(), b.Depths.Order());
+        for (var i = 1; i < b.Depths.Length; i++) Assert.True(b.Depths[i] >= b.Depths[i - 1] - 1e-3f, $"{b.Depths[i]} after {b.Depths[i - 1]}");
+        Assert.Contains(a.Pixels.Chunk(4), p => p[0] > 50); // particles were drawn
+        // The same pixels, but where two overlapping particles with near-equal depths swapped (see above).
+        var differ = 0;
+        for (var i = 0; i < a.Pixels.Length; i++) differ += a.Pixels[i] != b.Pixels[i] ? 1 : 0;
+        Assert.True(differ <= a.Pixels.Length / 100, $"{differ} of {a.Pixels.Length} channels differ");
         NoValidationErrors(device);
     }
 }

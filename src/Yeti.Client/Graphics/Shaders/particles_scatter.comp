@@ -4,10 +4,27 @@
 #include "particles_common.glsl"
 layout(local_size_x = 256) in;
 
+#ifdef YETI_V2
+// M23b B5a: the v2 kernel (KernelTwin): its values from the record, its buffers through the heap at their v1 slots.
+#include "yeti_v2_draw.glsl"
+layout(set = 0, binding = 3, std430) readonly buffer YetiPNextList { uvec2 next[]; } yetiPNextList[];
+#define next (yetiPNextList[yetiDraw.yetiBuffers[3]].next)
+layout(set = 0, binding = 3, std430) readonly buffer YetiPCounters { int deadCount; int aliveCount; int nextCount; int spare; } yetiPCounters[];
+#define deadCount (yetiPCounters[yetiDraw.yetiBuffers[4]].deadCount)
+#define aliveCount (yetiPCounters[yetiDraw.yetiBuffers[4]].aliveCount)
+#define nextCount (yetiPCounters[yetiDraw.yetiBuffers[4]].nextCount)
+#define spare (yetiPCounters[yetiDraw.yetiBuffers[4]].spare)
+layout(set = 0, binding = 3, std430) readonly buffer YetiPRanges { uint rangeStart[256]; uint rangeCount[256]; } yetiPRanges[];
+#define rangeStart (yetiPRanges[yetiDraw.yetiBuffers[5]].rangeStart)
+#define rangeCount (yetiPRanges[yetiDraw.yetiBuffers[5]].rangeCount)
+layout(set = 0, binding = 3, std430) buffer YetiPDrawList { uint drawList[]; } yetiPDrawList[];
+#define drawList (yetiPDrawList[yetiDraw.yetiBuffers[10]].drawList)
+#else
 layout(std430, binding = 3) readonly buffer NextList { uvec2 next[]; };
 layout(std430, binding = 4) readonly buffer Counters { int deadCount; int aliveCount; int nextCount; int spare; };
 layout(std430, binding = 5) readonly buffer Ranges { uint rangeStart[256]; uint rangeCount[256]; };
 layout(std430, binding = 10) buffer DrawList { uint drawList[]; };
+#endif
 
 void main()
 {

@@ -11,6 +11,25 @@ struct Batch
     vec4 extra;   // x prewarm steps (PREWARM_STEP each)
 };
 
+#ifdef YETI_V2
+// M23b B5a: the v2 kernel (KernelTwin): its values from the record, its buffers through the heap at their v1 slots.
+#include "yeti_v2_draw.glsl"
+layout(set = 0, binding = 3, std430) buffer YetiPParticles { Particle particles[]; } yetiPParticles[];
+#define particles (yetiPParticles[yetiDraw.yetiBuffers[0]].particles)
+layout(set = 0, binding = 3, std430) readonly buffer YetiPDeadList { uint deadList[]; } yetiPDeadList[];
+#define deadList (yetiPDeadList[yetiDraw.yetiBuffers[1]].deadList)
+layout(set = 0, binding = 3, std430) buffer YetiPAliveList { uvec2 alive[]; } yetiPAliveList[];
+#define alive (yetiPAliveList[yetiDraw.yetiBuffers[2]].alive)
+layout(set = 0, binding = 3, std430) buffer YetiPCounters { int deadCount; int aliveCount; int nextCount; int spare; } yetiPCounters[];
+#define deadCount (yetiPCounters[yetiDraw.yetiBuffers[4]].deadCount)
+#define aliveCount (yetiPCounters[yetiDraw.yetiBuffers[4]].aliveCount)
+#define nextCount (yetiPCounters[yetiDraw.yetiBuffers[4]].nextCount)
+#define spare (yetiPCounters[yetiDraw.yetiBuffers[4]].spare)
+layout(set = 0, binding = 3, std430) readonly buffer YetiPEmitters { Emitter emitters[]; } yetiPEmitters[];
+#define emitters (yetiPEmitters[yetiDraw.yetiBuffers[6]].emitters)
+layout(set = 0, binding = 3, std430) readonly buffer YetiPBatches { Batch batches[]; } yetiPBatches[];
+#define batches (yetiPBatches[yetiDraw.yetiBuffers[7]].batches)
+#else
 layout(std430, binding = 0) buffer Particles { Particle particles[]; };
 layout(std430, binding = 1) readonly buffer DeadList { uint deadList[]; };
 layout(std430, binding = 2) buffer AliveList { uvec2 alive[]; };
@@ -20,6 +39,7 @@ layout(std430, binding = 7) readonly buffer Batches { Batch batches[]; };
 
 uniform int spawnTotal;
 uniform int batchCount;
+#endif
 
 vec3 perpendicular(vec3 v)
 {
