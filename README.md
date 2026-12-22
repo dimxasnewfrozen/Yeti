@@ -80,3 +80,7 @@ dotnet test
 ```
 
 [Working on Yeti](docs/CONTRIBUTING.md) covers the checks, CI and the documentation site. [AGENTS.md](AGENTS.md) has the engine rules, [docs/ROADMAP.md](docs/ROADMAP.md) the plans and [docs/DECISIONS.md](docs/DECISIONS.md) the reasons. To run servers in Docker or on Linux, see [deploy/README.md](deploy/README.md).
+
+## Licence
+
+Yeti is [MIT licensed](LICENSE): free to use, change and sell with, and there are no royalties on games made with it. The libraries, fonts and sample art it includes keep their own licences.
