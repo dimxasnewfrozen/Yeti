@@ -1,6 +1,7 @@
 using System.Numerics;
 using ImGuiNET;
 using Yeti.Editor;
+using Widgets = Yeti.Editor.Ui;
 
 namespace Yeti.EditorApp;
 
@@ -84,7 +85,7 @@ internal sealed partial class ProjectHost
         if (_publishCancelAction is not { } action || !ImGui.BeginPopupModal(PublishCancelPrompt, ImGuiWindowFlags.AlwaysAutoResize)) return;
         ImGui.TextUnformatted($"A publish to {_publishing} is running.");
         ImGui.TextUnformatted($"Cancel it and {action}? The output it wrote so far is left incomplete.");
-        if (!Publishing) ImGui.TextDisabled("(It has just finished.)");
+        if (!Publishing) Widgets.Dim("(It has just finished.)");
         if (ImGui.Button(Publishing ? "Cancel Publish" : "Go On", new Vector2(UiScaling.Px(140), 0)))
         {
             var proceed = _afterPublishCancel;
@@ -135,32 +136,31 @@ internal sealed partial class ProjectHost
         for (var i = 0; i < PublishRids.Length; i++)
         {
             if (i > 0) ImGui.SameLine();
-            ImGui.Checkbox(PublishRids[i], ref _publishRid[i]);
+            Widgets.Checkbox(PublishRids[i], ref _publishRid[i]);
         }
-        ImGui.TextDisabled("osx-arm64 builds aren't signed; see PUBLISHING.md.");
+        Widgets.Dim("osx-arm64 builds aren't signed; see PUBLISHING.md.");
         ImGui.SeparatorText("Options");
         ImGui.SetNextItemWidth(UiScaling.Px(200));
         ImGui.InputTextWithHint("Version", "the project's Version", ref _publishVersion, 64);
-        ImGui.Checkbox("Pack assets into assets.yetipak", ref _publishPack);
+        Widgets.Checkbox("Pack assets into assets.yetipak", ref _publishPack);
         if (_project.ServerProjectPath != null)
         {
-            ImGui.Checkbox("Server", ref _publishServer);
+            Widgets.Checkbox("Server", ref _publishServer);
             ImGui.BeginDisabled(!_publishServer);
             ImGui.SameLine();
-            ImGui.Checkbox("Docker image (Linux server, when Docker runs)", ref _publishDocker);
+            Widgets.Checkbox("Docker image (Linux server, when Docker runs)", ref _publishDocker);
             ImGui.EndDisabled();
         }
-        ImGui.Checkbox("Zip each folder", ref _publishZip);
+        Widgets.Checkbox("Zip each folder", ref _publishZip);
         var output = _publishOutput ?? DefaultPublishOutput;
         ImGui.SetNextItemWidth(UiScaling.Px(420));
         if (ImGui.InputText("Output folder", ref output, 1024)) _publishOutput = output;
-        ImGui.TextDisabled($"{_project.Name}-<version>-<platform>/ and {Path.GetFileNameWithoutExtension(_project.ServerProject ?? "Server")}-<version>-<platform>/");
+        Widgets.Dim($"{_project.Name}-<version>-<platform>/ and {Path.GetFileNameWithoutExtension(_project.ServerProject ?? "Server")}-<version>-<platform>/");
         var (problem, warning) = CheckPublishOutput(output);
-        var red = new Vector4(1f, 0.45f, 0.4f, 1f);
-        if (problem != null) ImGui.TextColored(red, problem);
-        else if (warning != null) ImGui.TextColored(new Vector4(1f, 0.8f, 0.3f, 1f), warning);
-        if (_publishError != null) ImGui.TextColored(red, _publishError);
-        if (BuildBusy) ImGui.TextDisabled("Waiting for the build, run or reload under way.");
+        if (problem != null) Widgets.Error(problem);
+        else if (warning != null) Widgets.Warning(warning);
+        if (_publishError != null) Widgets.Error(_publishError);
+        if (BuildBusy) Widgets.Dim("Waiting for the build, run or reload under way.");
 
         var any = _publishRid.Any(on => on);
         ImGui.BeginDisabled(!any || problem != null || BuildBusy || Publishing);

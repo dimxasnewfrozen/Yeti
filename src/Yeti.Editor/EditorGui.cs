@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using ImGuiNET;
 using Yeti.Assets;
 using Yeti.Scenes;
@@ -33,6 +34,26 @@ public sealed class EditorGui
         _fields = new FieldEditor(assets, world, labels, extensions, this);
     }
 
+    /// <summary>
+    /// Draws labelled fields as the inspector does: the label on the left, in the column its rows share. On while the
+    /// inspector and the built-in settings panels draw; other panels keep the label on the right, since they lay fields
+    /// out with <see cref="SetNextWidth"/> and <see cref="SameLine"/>.
+    /// </summary>
+    internal bool LeftLabels { get; set; }
+
+    private bool _hasWidth; // SetNextWidth sized the next field
+    private float _sameLineAt = float.NaN; // the line SameLine last continued
+
+    /// <summary>Begins a field row if this field takes one: then draw the widget as <c>##v</c> and call <see cref="Ui.EndField"/>.</summary>
+    private bool Row(string label)
+    {
+        var sized = _hasWidth;
+        _hasWidth = false;
+        if (!LeftLabels || sized || label.StartsWith("##", StringComparison.Ordinal) || ImGui.GetCursorPosY() == _sameLineAt) return false;
+        Ui.BeginField(label);
+        return true;
+    }
+
     /// <summary>The asset loads the last <see cref="Fields{T}"/> edit took (handed to the undo command by <see cref="EditorContext.SetComponent{T}"/>).</summary>
     internal (int Old, int New)[]? TakeAssetChanges() => _fields.TakeAssetChanges();
 
@@ -60,7 +81,11 @@ public sealed class EditorGui
     public void Separator() => ImGui.Separator();
 
     /// <summary>Puts the next widget on the same line as the previous one.</summary>
-    public void SameLine() => ImGui.SameLine();
+    public void SameLine()
+    {
+        ImGui.SameLine();
+        _sameLineAt = ImGui.GetCursorPosY();
+    }
 
     /// <summary>A little vertical space.</summary>
     public void Spacing() => ImGui.Spacing();
@@ -84,7 +109,11 @@ public sealed class EditorGui
     /// The width of the next widget, in pixels at 100% (multiplied by <see cref="UiScale"/>); negative values leave
     /// that much room on the right (-1: fill the line).
     /// </summary>
-    public void SetNextWidth(float width) => ImGui.SetNextItemWidth(width * UiScaling.Current);
+    public void SetNextWidth(float width)
+    {
+        ImGui.SetNextItemWidth(width * UiScaling.Current);
+        _hasWidth = true;
+    }
 
     /// <summary>
     /// The editor's current UI scale: the display's content scale × <see cref="DebugOverlayConfig.UiScale"/> ×
@@ -119,8 +148,7 @@ public sealed class EditorGui
     public void TreePop() => ImGui.TreePop();
 
     /// <summary>A full-width section header; true while expanded. Needs no closing call.</summary>
-    public bool CollapsingHeader(string label, bool defaultOpen = true) =>
-        ImGui.CollapsingHeader(label, defaultOpen ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None);
+    public bool CollapsingHeader(string label, bool defaultOpen = true) => Ui.Header(label, defaultOpen);
 
     // ---------------------------------------------------------------- text
 
@@ -128,12 +156,7 @@ public sealed class EditorGui
     public void Label(string text) => ImGui.TextUnformatted(text);
 
     /// <summary>A line of greyed-out text, for hints.</summary>
-    public void LabelDim(string text)
-    {
-        ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
-        ImGui.TextUnformatted(text);
-        ImGui.PopStyleColor();
-    }
+    public void LabelDim(string text) => Ui.Dim(text);
 
     /// <summary>Text in <paramref name="color"/>.</summary>
     public void LabelColored(Color color, string text)
@@ -175,33 +198,74 @@ public sealed class EditorGui
     public bool Selectable(string label, bool selected = false) => ImGui.Selectable(label, selected);
 
     /// <summary>A checkbox bound to <paramref name="value"/>; true on the frame it is toggled.</summary>
-    public bool Checkbox(string label, ref bool value) => ImGui.Checkbox(label, ref value);
+    public bool Checkbox(string label, ref bool value)
+    {
+        if (!Row(label)) return Ui.Checkbox(label, ref value);
+        var changed = Ui.Checkbox("##v", ref value);
+        Ui.EndField();
+        return changed;
+    }
 
     /// <summary>
     /// A float, dragged by <paramref name="speed"/> per pixel or typed after a double-click. With
     /// <paramref name="min"/> &lt; <paramref name="max"/> the value is clamped to that range.
     /// </summary>
-    public bool FloatField(string label, ref float value, float speed = 0.1f, float min = 0, float max = 0) =>
-        ImGui.DragFloat(label, ref value, speed, min, max);
+    public bool FloatField(string label, ref float value, float speed = 0.1f, float min = 0, float max = 0)
+    {
+        if (!Row(label)) return Ui.Number(label, ref value, speed, min, max);
+        var changed = Ui.Number("##v", ref value, speed, min, max);
+        Ui.EndField();
+        return changed;
+    }
 
     /// <summary>An integer, dragged or typed; clamped like <see cref="FloatField"/>.</summary>
-    public bool IntField(string label, ref int value, float speed = 0.2f, int min = 0, int max = 0) =>
-        ImGui.DragInt(label, ref value, speed, min, max);
+    public bool IntField(string label, ref int value, float speed = 0.2f, int min = 0, int max = 0)
+    {
+        if (!Row(label)) return Ui.Integer(label, ref value, speed, min, max);
+        var changed = Ui.Integer("##v", ref value, speed, min, max);
+        Ui.EndField();
+        return changed;
+    }
 
     /// <summary>A 2-component vector.</summary>
-    public bool VectorField(string label, ref Vector2 value, float speed = 0.1f) => ImGui.DragFloat2(label, ref value, speed);
+    public bool VectorField(string label, ref Vector2 value, float speed = 0.1f)
+    {
+        if (!Row(label)) return ImGui.DragFloat2(label, ref value, speed);
+        var changed = Ui.Vector(MemoryMarshal.CreateSpan(ref Unsafe.As<Vector2, float>(ref value), 2), speed);
+        Ui.EndField();
+        return changed;
+    }
 
     /// <summary>A 3-component vector.</summary>
-    public bool VectorField(string label, ref Vector3 value, float speed = 0.1f) => ImGui.DragFloat3(label, ref value, speed);
+    public bool VectorField(string label, ref Vector3 value, float speed = 0.1f)
+    {
+        if (!Row(label)) return ImGui.DragFloat3(label, ref value, speed);
+        var changed = Ui.Vector(MemoryMarshal.CreateSpan(ref Unsafe.As<Vector3, float>(ref value), 3), speed);
+        Ui.EndField();
+        return changed;
+    }
 
     /// <summary>A 4-component vector.</summary>
-    public bool VectorField(string label, ref Vector4 value, float speed = 0.1f) => ImGui.DragFloat4(label, ref value, speed);
+    public bool VectorField(string label, ref Vector4 value, float speed = 0.1f)
+    {
+        if (!Row(label)) return ImGui.DragFloat4(label, ref value, speed);
+        var changed = Ui.Vector(MemoryMarshal.CreateSpan(ref Unsafe.As<Vector4, float>(ref value), 4), speed);
+        Ui.EndField();
+        return changed;
+    }
 
     /// <summary>A colour with alpha: a swatch that opens a picker, plus RGBA fields.</summary>
     public bool ColorField(string label, ref Color value)
     {
         var v = new Vector4(value.R, value.G, value.B, value.A) / 255f;
-        if (!ImGui.ColorEdit4(label, ref v, ImGuiColorEditFlags.AlphaBar)) return false;
+        bool changed;
+        if (Row(label))
+        {
+            changed = Ui.Swatch("##v", ref v);
+            Ui.EndField();
+        }
+        else changed = ImGui.ColorEdit4(label, ref v, ImGuiColorEditFlags.AlphaBar);
+        if (!changed) return false;
         v = Vector4.Clamp(v, Vector4.Zero, Vector4.One) * 255f + new Vector4(0.5f);
         value = new Color((byte)v.X, (byte)v.Y, (byte)v.Z, (byte)v.W);
         return true;
@@ -211,11 +275,22 @@ public sealed class EditorGui
     public bool TextField(string label, ref string value, int maxLength = 256)
     {
         value ??= "";
-        return ImGui.InputText(label, ref value, (uint)Math.Max(1, maxLength));
+        if (!Row(label)) return ImGui.InputText(label, ref value, (uint)Math.Max(1, maxLength));
+        var changed = ImGui.InputText("##v", ref value, (uint)Math.Max(1, maxLength));
+        Ui.EndField();
+        return changed;
     }
 
     /// <summary>A drop-down of <paramref name="items"/>; <paramref name="index"/> is the selected one (-1: none).</summary>
     public bool Combo(string label, ref int index, string[] items)
+    {
+        if (!Row(label)) return ComboBox(label, ref index, items);
+        var changed = ComboBox("##v", ref index, items);
+        Ui.EndField();
+        return changed;
+    }
+
+    private static bool ComboBox(string label, ref int index, string[] items)
     {
         if (!ImGui.BeginCombo(label, (uint)index < (uint)items.Length ? items[index] : "")) return false;
         var changed = false;
@@ -308,7 +383,10 @@ public sealed class EditorGui
         var box = HandleCache<T>.Box; // reused: no allocation per frame
         Unsafe.Unbox<T>(box) = handle;
         var value = box;
-        if (!_fields.DrawAssetHandle(label, meta, ref value) || value is not T changed) return false;
+        var row = Row(label);
+        var edited = _fields.DrawAssetHandle(row ? "##v" : label, meta, ref value);
+        if (row) Ui.EndField();
+        if (!edited || value is not T changed) return false;
         handle = changed;
         return true;
     }
@@ -412,7 +490,13 @@ public sealed class EditorGui
             new Vector2(width < 0 ? width : width * UiScaling.Current, 0), overlay ?? "");
 
     /// <summary>A float slider from <paramref name="min"/> to <paramref name="max"/>; Ctrl+click types a value.</summary>
-    public bool SliderField(string label, ref float value, float min, float max) => ImGui.SliderFloat(label, ref value, min, max);
+    public bool SliderField(string label, ref float value, float min, float max)
+    {
+        if (!Row(label)) return Ui.Slider(label, ref value, min, max);
+        var changed = Ui.Slider("##v", ref value, min, max);
+        Ui.EndField();
+        return changed;
+    }
 
     /// <summary>Whether the current window (or one of its child regions) has keyboard focus.</summary>
     public bool IsWindowFocused => ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);

@@ -221,7 +221,7 @@ app.AddPlugin(new NetServerPlugin(new NetServerConfig { GameId = GameNet.GameId,
 
 ## Run Server + Clients from the editor
 
-In YetiEditor, **Server+Clients** in the toolbar (or **Game > Run Server + Clients...**) asks for the number of clients, the port and any extra client arguments. It builds both projects, starts the headless server with `--port P`, then starts N clients with `--connect localhost:P`. Their output appears in the Output panel. **Game > Stop Running Games** stops them all, and they're also stopped if the editor exits, reloads or crashes.
+In YetiEditor, **Game > Run Server + Clients...** (or its button in the toolbar) asks for the number of clients, the port and any extra client arguments. It builds both projects, starts the headless server with `--port P`, then starts N clients with `--connect localhost:P`. Their output appears in the Output panel. **Game > Stop Running Games** stops them all, and they're also stopped if the editor exits, reloads or crashes.
 
 It needs `serverProject` and `clientProject` in `yeti.project.json`, and your server and client must accept `--port` and `--connect host:port`, as the `yeti-net` template's do.
 

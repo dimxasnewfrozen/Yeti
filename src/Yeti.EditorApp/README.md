@@ -117,7 +117,8 @@ Then name it in `yeti.project.json` (`editorPlugins` above). With it:
   Publish..., Open Publish Folder) come first in the editor's menu bar. The editor's own toolbar File menu is off
   (`EditorConfig.ShowFileMenu = false`); the scene commands are the same ones. Ctrl+S and Ctrl+R are
   `EditorConfig.Keys.SaveScene` and `.RebuildAndReload`.
-- **Toolbar buttons:** Reload, Run and Server+Clients.
+- **Toolbar buttons:** Rebuild & Reload, Build & Run and Run Server + Clients, as icons with tooltips. In a narrow window
+  they fold into the toolbar's menu.
 - **Output panel:** docked with Assets. It shows the log, build output and the output of the games you started; double-click
   an error to open it (VS Code through `code --goto` when installed, otherwise the system's editor).
 - **Change detection:** the editor watches the gameplay project's `.cs` files. After a change, the Reload button lights up.

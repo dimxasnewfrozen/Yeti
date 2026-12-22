@@ -85,7 +85,7 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | Vulkan binding | [Vortice.Vulkan](https://github.com/amerkoleci/Vortice.Vulkan) 3.4.0 (approved 2026-12-20; managed only, the loader comes with the GPU driver) | MIT | Backend.Vulkan, the native Vulkan backend (M23, D-077) |
 | Meshlet building (build time only) | [meshoptimizer](https://github.com/zeux/meshoptimizer) v1.3, vendored in `native/meshoptimizer` and built by Yeti's CI behind its own `yeti_meshopt` C wrapper (approved 2026-12-21) | MIT | Import (M23, D-077 A7); never in a published game |
 | GPU memory allocation | [VulkanMemoryAllocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator) 3.4.0 through Vortice.VulkanMemoryAllocator 1.9.0 (approved 2026-12-20; natives for win-x64 and linux-x64) | MIT | Backend.Vulkan (M23, D-077) |
-| Editor UI | ImGui.NET, drawn by Yeti's own `ImGuiRenderer`/`ImGuiPlatform` on the GPU device (D-073); Font Awesome icons (SIL OFL 1.1) | MIT / OFL | Editor |
+| Editor UI | ImGui.NET, drawn by Yeti's own `ImGuiRenderer`/`ImGuiPlatform` on the GPU device (D-073); Inter text and Font Awesome icons (SIL OFL 1.1) | MIT / OFL | Editor |
 | Networking | [LiteNetLib](https://github.com/RevenantX/LiteNetLib) | MIT | Net (D-023) |
 | 2D physics | [Box2D.NET](https://github.com/ikpil/Box2D.NET) | MIT | Physics2D (D-015) |
 | 3D physics | [BepuPhysics v2](https://github.com/bepu/bepuphysics2) | Apache-2.0 | Physics3D (D-020) |

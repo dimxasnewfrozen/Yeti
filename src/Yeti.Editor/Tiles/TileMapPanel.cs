@@ -67,7 +67,7 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
         {
             // A narrow dock: the palette (sized to the tileset, at most 60% of the height), then the layers.
             DrawPalette(ctx, map, ImGui.GetContentRegionAvail().Y * 0.6f);
-            if (ImGui.CollapsingHeader("Layers", ImGuiTreeNodeFlags.DefaultOpen)) DrawLayers(ctx, target, map);
+            if (Ui.Header("Layers")) DrawLayers(ctx, target, map);
             return;
         }
         if (ImGui.BeginTable("tilemap", 2, ImGuiTableFlags.Resizable | ImGuiTableFlags.BordersInnerV))
@@ -104,11 +104,11 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(key.ToString());
             ImGui.SameLine();
         }
-        ImGui.TextDisabled("|");
+        Ui.Dim("|");
         ImGui.SameLine();
-        ImGui.Checkbox("Show collision", ref editor.ShowCollision);
+        Ui.Checkbox("Show collision", ref editor.ShowCollision);
         ImGui.SameLine();
-        ImGui.TextDisabled($"Brush {editor.StampWidth}x{editor.StampHeight}");
+        Ui.Dim($"Brush {editor.StampWidth}x{editor.StampHeight}");
     }
 
     // ---------------------------------------------------------------- layers
@@ -117,7 +117,7 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
     {
         var layers = map.Layers ?? [];
         editor.Layer = layers.Length == 0 ? 0 : Math.Clamp(editor.Layer, 0, layers.Length - 1);
-        ImGui.TextDisabled("Layers (top first)   show lock solid");
+        Ui.Dim("Layers (top first)   show lock solid");
         for (var i = layers.Length - 1; i >= 0; i--)
         {
             ImGui.PushID(i);
@@ -127,15 +127,15 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
                     new Vector2(120f * ctx.Gui.UiScale, 0)))
                 editor.Layer = i;
             ImGui.SameLine();
-            if (ImGui.Checkbox("##show", ref visible)) Edit(ctx, target, map, i, (ref TileMapLayer l) => l.Hidden = !l.Hidden);
+            if (Ui.Checkbox("##show", ref visible)) Edit(ctx, target, map, i, (ref TileMapLayer l) => l.Hidden = !l.Hidden);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Visible");
             ImGui.SameLine();
             var locked = layer.Locked;
-            if (ImGui.Checkbox("##lock", ref locked)) Edit(ctx, target, map, i, (ref TileMapLayer l) => l.Locked = !l.Locked);
+            if (Ui.Checkbox("##lock", ref locked)) Edit(ctx, target, map, i, (ref TileMapLayer l) => l.Locked = !l.Locked);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Locked: the tile tools don't change it");
             ImGui.SameLine();
             var solid = layer.Collision;
-            if (ImGui.Checkbox("##solid", ref solid)) Edit(ctx, target, map, i, (ref TileMapLayer l) => l.Collision = !l.Collision);
+            if (Ui.Checkbox("##solid", ref solid)) Edit(ctx, target, map, i, (ref TileMapLayer l) => l.Collision = !l.Collision);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Collision layer: solid tiles become static boxes (Yeti.Physics2D)");
             ImGui.PopID();
         }
@@ -173,13 +173,13 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
             Edit(ctx, target, map, editor.Layer, (ref TileMapLayer l) => l.Name = name);
         }
         var grid = current.Tiles;
-        ImGui.TextDisabled(grid is { Width: > 0 } ? $"{grid.Width}x{grid.Height} cells at {grid.Origin.X},{grid.Origin.Y}" : "empty");
+        Ui.Dim(grid is { Width: > 0 } ? $"{grid.Width}x{grid.Height} cells at {grid.Origin.X},{grid.Origin.Y}" : "empty");
         if (grid is { Width: > 0 } && ImGui.SmallButton("Trim bounds"))
         {
             var copy = TileEditor.DeepCopy(map);
             if (copy.Layers[editor.Layer].Tiles.Trim()) ctx.SetComponent(target, copy);
         }
-        ImGui.TextDisabled("Objects: place entities or prefabs.");
+        Ui.Dim("Objects: place entities or prefabs.");
     }
 
     private delegate void LayerEdit(ref TileMapLayer layer);
@@ -206,17 +206,17 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
     {
         if (!editor.TryGetTileSet(map, out var set))
         {
-            ImGui.TextDisabled("No tileset: set the TileMap2D's TileSet in the inspector.");
+            Ui.Dim("No tileset: set the TileMap2D's TileSet in the inspector.");
             return;
         }
         var tex = editor.Image(set.Image);
-        ImGui.TextDisabled($"{set.Image}  {set.TileWidth}x{set.TileHeight}");
+        Ui.Dim($"{set.Image}  {set.TileWidth}x{set.TileHeight}");
         ImGui.SameLine();
         ImGui.SetNextItemWidth(90f * ctx.Gui.UiScale);
         ImGui.SliderFloat("Zoom", ref _zoom, 1f, 6f, "%.1fx");
         if (tex.Handle.IsNull || tex.Width == 0)
         {
-            ImGui.TextDisabled("The tileset image isn't loaded.");
+            Ui.Dim("The tileset image isn't loaded.");
             return;
         }
 
@@ -236,7 +236,7 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
         }
         var origin = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
-        dl.AddRectFilled(origin, origin + size, 0xFF303030);
+        dl.AddRectFilled(origin, origin + size, ImGui.GetColorU32(EditorTheme.Current.ImageBack));
         dl.AddImage(ImGuiRenderer.TextureId(tex.Handle), origin, origin + size);
         ImGui.InvisibleButton("tiles", Vector2.Max(size, Vector2.One));
         var hoveredTile = TileAt(set, columns, count, (ImGui.GetIO().MousePos - origin) / zoom);
@@ -326,7 +326,7 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
     private void DrawCreate(EditorContext ctx)
     {
         ImGui.TextUnformatted("Create Tile Map");
-        ImGui.TextDisabled("Select an entity with a TileMap2D to paint it, or make a new one from a tileset image.");
+        Ui.Dim("Select an entity with a TileMap2D to paint it, or make a new one from a tileset image.");
         var assets = ctx.App.Resources.Get<AssetServer>();
         _images ??= ListFiles(assets.Root, ImageExtensions);
         FilePicker("Image", ref _image, _images, ref _images, assets.Root, ImageExtensions);
@@ -370,7 +370,7 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
     private void DrawImport(EditorContext ctx)
     {
         ImGui.TextUnformatted("Import Tiled Map");
-        ImGui.TextDisabled("Converts a .tmx/.tmj into a TileMap2D and writes a .tileset.data.json per tileset. Object layers are skipped.");
+        Ui.Dim("Converts a .tmx/.tmj into a TileMap2D and writes a .tileset.data.json per tileset. Object layers are skipped.");
         var assets = ctx.App.Resources.Get<AssetServer>();
         _tiledFiles ??= ListFiles(assets.Root, TiledExtensions);
         FilePicker("Map", ref _tiledPath, _tiledFiles, ref _tiledFiles, assets.Root, TiledExtensions);
@@ -423,7 +423,7 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
         {
             foreach (var f in files)
                 if (ImGui.Selectable(f, f == value)) value = f;
-            if (files.Length == 0) ImGui.TextDisabled("No files under the asset root.");
+            if (files.Length == 0) Ui.Dim("No files under the asset root.");
             ImGui.EndCombo();
         }
         ImGui.SameLine();

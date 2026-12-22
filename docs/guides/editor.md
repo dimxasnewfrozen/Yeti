@@ -9,6 +9,28 @@ Both edit the same runtime: the editor runs your real game code, not a separate 
 
 [Getting started](getting-started.md) has a tour of the panels. This page is the reference.
 
+## The window
+
+**The toolbar**, left to right:
+
+- **Menus.** In YetiEditor, **File** and **Game** come first; the in-game editor has its own **File**. **Edit** has Undo, Redo, Cut, Copy, Paste, Duplicate, Delete and **Align** (align and distribute two or more selected entities). **View** has the grid, the game's HUD and the UI zoom ([below](#shortcuts)). **Window** opens and closes panels.
+- **Move, Rotate, Scale**, then **World/Local** (the gizmo's axes) and **Centre/Active** (its pivot).
+- **Snap** (the magnet) and, next to it, the arrow with the snap steps. Hold Ctrl while dragging to invert it.
+- **3D/2D** switches the editor camera.
+- **Play/Stop, Pause and Step.** The text after them says whether the game is playing or paused, and what the last command did.
+- **YetiEditor's buttons:** Rebuild & Reload, Build & Run, and Run Server + Clients. They're in the Game menu too.
+- **The open scene**, with a `*` while it has unsaved changes. Click it to type the path of another and open it. The disk saves.
+
+Hover a button to see what it does and its shortcut. When the window is too narrow for the whole toolbar, at a high zoom say, the menus and YetiEditor's buttons fold into one menu (the three lines).
+
+**The Hierarchy** shows an icon for what each entity is: a light, a camera, a prefab. Hover a row to see its components; the search box looks through names and components. A chain at the right marks a linked prefab or scene, and `</>` with a grey name an entity that your code made, which isn't saved.
+
+**The Inspector** starts with the entity's icon, its name (click to edit it) and what it is to the scene file, such as **prefab**. Each component is a section you can collapse. Drag a number to change it, or double-click to type one. A field that has a range is filled up to its value. Click a colour to open the picker.
+
+**Assets** shows one folder at a time as tiles. Double-click a folder to go in, and click a folder in the path to go back. The button next to the filter switches to a list of all folders and remembers your choice.
+
+Drag a tab to dock its panel elsewhere. The layout is saved.
+
 ## Shortcuts
 
 All of these are settings in `EditorConfig.Keys` (and `EditorConfig.Tiles` for the tile tools), so a game can change them. YetiEditor uses the same defaults.
@@ -33,7 +55,7 @@ All of these are settings in `EditorConfig.Keys` (and `EditorConfig.Tiles` for t
 
 **The view:** middle- or right-drag pans; the wheel zooms. In 3D, right-drag orbits and middle-drag pans. Game input is turned off while you're editing.
 
-**The View menu:** UI zoom, and:
+**The View menu:** the grid, **Hide HUD** (the game's immediate `Draw.Screen` drawing; UI canvases stay), **Game View** (F2), UI zoom, and:
 
 - **Physics > Joints** draws every acting physics joint (anchors, axes, limits, lengths) in edit mode and during Play.
 - **Physics > Controllers** draws every character controller, not only the selected ones (see [Gameplay tools](#gameplay-tools)).
@@ -147,7 +169,7 @@ The Inspector lists what's kept, and the Stop button reads **Stop (keep)**. When
 
 ## Saving
 
-**Save** (File > Save Scene, the toolbar's Save, or Ctrl+S) writes the open scene: only the entities you placed, not the ones your code made ([Scenes and prefabs](scenes-and-prefabs.md#authored-and-runtime-entities) explains this).
+**Save** (File > Save Scene, the disk in the toolbar, or Ctrl+S) writes the open scene: only the entities you placed, not the ones your code made ([Scenes and prefabs](scenes-and-prefabs.md#authored-and-runtime-entities) explains this).
 
 The **File** menu also has:
 
@@ -156,7 +178,7 @@ The **File** menu also has:
 
 **Save as Prefab...** (right-click an entity in the Hierarchy) writes that entity and its children to a `.prefab.json`, with the entity at the origin, then puts a linked instance of the new prefab where it was: same parent, position, name, id and place among its siblings. References from the rest of the scene to the entity (a script's `Entity` field, a joint's body) now point at the new instance's root; references to its children, which are now read-only prefab content, can't be kept. It's one undo step; undo brings the original entities back and leaves the file. Linked content can't be saved this way (open its source scene instead).
 
-In the in-game editor the File menu is in the toolbar; `EditorConfig.ShowFileMenu = false` hides it.
+`EditorConfig.ShowFileMenu = false` hides the in-game editor's File menu.
 
 YetiEditor edits your project's source `assets/` folder directly. The in-game editor works on the copies in `bin/.../assets`, so copy any files you change back to your source folder.
 
@@ -193,8 +215,8 @@ If a reload never comes back, for example because your new code throws on startu
 
 ## Running the game
 
-- **Run** (or **Game > Build & Run**) builds the client project and starts the game in its own window.
-- **Server+Clients** (or **Game > Run Server + Clients...**) starts a headless server and N clients connected to it. See [Multiplayer](multiplayer.md).
+- **Game > Build & Run** (the gamepad in the toolbar) builds the client project and starts the game in its own window.
+- **Game > Run Server + Clients...** (also in the toolbar) starts a headless server and N clients connected to it. See [Multiplayer](multiplayer.md).
 - **Game > Stop Running Games** stops them. They're also stopped when you reload, switch projects or exit, and even if the editor crashes.
 
 ## Publishing
@@ -222,7 +244,9 @@ app.AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig
 
 ## How the editor draws
 
-The editor's ImGui panels draw through Yeti's own ImGui renderer on the same GPU device as the game (D-073), so the editor runs on whichever backend the game uses. Asset previews do too: a model's turntable renders unlit (its textures times their colours) into an off-screen target on the device. The icons are Font Awesome 6 Free Solid (SIL OFL 1.1), embedded in `Yeti.Editor` with its licence.
+The editor's ImGui panels draw through Yeti's own ImGui renderer on the same GPU device as the game (D-073), so the editor runs on whichever backend the game uses. Asset previews do too: a model's turntable renders unlit (its textures times their colours) into an off-screen target on the device. Text is [Inter](https://github.com/rsms/inter) and the icons are Font Awesome 6 Free Solid; both are SIL OFL 1.1 and embedded in `Yeti.Editor` with their licences. Fonts are rebuilt at the size the display and zoom need, so text stays sharp. File previews use Dear ImGui's built-in fixed-width font.
+
+Every colour and size of the panels is in one theme, so your panels match the editor without any styling. `DebugOverlayConfig.DarkTheme = false` uses Dear ImGui's light colours instead. The viewport's colours (gizmos, selection, grid) are `EditorConfig.Colors`.
 
 ## Extending the editor
 
@@ -268,6 +292,7 @@ editor.AddInspector<Health>((EditorContext ctx, Entity e, ref Health h) => ctx.G
 | Custom widget for a field type | `AddFieldDrawer<T>(FieldDrawer<T>)` |
 | A menu item (with an optional shortcut) | `AddMenuItem(path, onClick, EditorShortcut)` |
 | A toolbar button or toggle | `AddToolbarButton(label, onClick, tooltip, isOn)` |
+| An icon for entities with a component | `AddEntityIcon<T>(icon)`, one Font Awesome 6 Free Solid character |
 | Drawing in the viewport | `AddGizmo(IEditorGizmo)`, mapping positions with `context.Viewport` |
 | Code that runs every editor frame | `AddUpdate(Action<EditorContext>)` |
 

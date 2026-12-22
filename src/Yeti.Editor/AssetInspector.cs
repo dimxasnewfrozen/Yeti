@@ -128,18 +128,21 @@ internal sealed class AssetInspector
     public void Draw(string path)
     {
         if (!string.Equals(path, _path, StringComparison.Ordinal)) Select(path);
-        ImGui.TextUnformatted(path);
+        Ui.Colored(EditorTheme.Current.Accent, ObjectIcons.ForAsset(_kind));
+        ImGui.SameLine();
+        ImGui.PushTextWrapPos(0);
+        Ui.Bold(path);
+        ImGui.PopTextWrapPos();
         Ui.Dim(_kind + (_dataDirty ? "  (unsaved changes)" : ""));
         if (_error != null)
         {
-            ImGui.PushTextWrapPos(0);
-            ImGui.TextColored(new Vector4(1f, 0.45f, 0.4f, 1f), _error);
-            ImGui.PopTextWrapPos();
+            Ui.Error(_error, wrap: 0f);
         }
         ImGui.Separator();
         if (_dataType != null) DrawDataAsset();
         ImGui.SetNextItemOpen(_previewOpen, ImGuiCond.Once);
-        _previewOpen = ImGui.CollapsingHeader("Preview", ImGuiTreeNodeFlags.DefaultOpen);
+        var keep = true;
+        _previewOpen = Ui.Section(Icons.Eye, "Preview", null, closable: false, ref keep);
         if (_previewOpen) DrawPreview();
     }
 
@@ -247,7 +250,7 @@ internal sealed class AssetInspector
             AfterEdit(target);
             _dataDirty = true;
         }
-        if (_fields.Error is { } error) ImGui.TextColored(new Vector4(1, 0.4f, 0.4f, 1), error);
+        if (_fields.Error is { } error) Ui.Error(error, wrap: 0f);
     }
 
     /// <summary>Announces an in-place edit to a data asset that tracks changes (<see cref="IChangeTracked"/>, e.g. a tileset's revision).</summary>
@@ -309,7 +312,11 @@ internal sealed class AssetInspector
         {
             Ui.Dim($"First lines (up to {_textLines}):");
             if (ImGui.BeginChild("text", new Vector2(-1, Math.Min(size * 1.5f, ImGui.GetTextLineHeightWithSpacing() * (_textLines + 1))), ImGuiChildFlags.Borders))
+            {
+                ImGui.PushFont(UiScaling.Code);
                 ImGui.TextUnformatted(_text);
+                ImGui.PopFont();
+            }
             ImGui.EndChild();
         }
         if (!_texture.IsValid && !_model.IsValid && !_sound.IsValid && _text == null && _sceneSummary == null && _dataType == null)
@@ -337,7 +344,7 @@ internal sealed class AssetInspector
         if (ImGui.InputInt("Rows", ref _rows)) _rows = Math.Clamp(_rows, 1, 256);
         if (_columns * _rows <= 1) return;
         var dl = ImGui.GetWindowDrawList();
-        var col = ImGui.GetColorU32(new Vector4(1f, 0.85f, 0.3f, 0.6f));
+        var col = ImGui.GetColorU32(EditorTheme.Current.OverlayLine);
         for (var c = 1; c < _columns; c++)
         {
             var x = origin.X + shown.X * c / _columns;

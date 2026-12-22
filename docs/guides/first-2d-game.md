@@ -154,7 +154,7 @@ A prefab is just a scene file you place inside other scenes. There are two ways 
 ### The player
 
 1. **Save** the level first. Then choose **File > New Scene...**, type `player.prefab.json` and click **Create**. The editor writes the empty file and opens it; the world is now empty.
-2. In the Hierarchy, click **Create**. Select the new entity and set its `Name` to `Player` in the Inspector.
+2. In the Hierarchy, click **+** (Create an entity). Select the new entity and set its name to `Player` at the top of the Inspector.
 3. **Add Component** each of these, and set the fields shown:
    - `Transform2D`
    - `RectShape`: Size 10 × 16, any colour you like. (Or use a `Sprite` with the Platformer's `player.png`.)
@@ -184,7 +184,7 @@ Now make the coin in place, in the level:
 3. Right-click `Coin` in the Hierarchy, choose **Save as Prefab...**, keep the suggested `coin.prefab.json` and click **Save**. The editor writes the prefab and swaps your coin for a linked instance of it, in the same spot. (Ctrl+Z undoes the swap; the file stays.)
 4. Drag `coin.prefab.json` from Assets into the view a few more times, along your platforms.
 
-Placed prefabs show `[link]` in the Hierarchy. They're **linked**: if you change `coin.prefab.json` later, every coin in every level follows. You can move a linked instance, but its content is read-only. To edit it, right-click and choose **Open Source Scene**. [Scenes and prefabs](scenes-and-prefabs.md) explains linking and **Make Local**.
+Placed prefabs show a chain icon in the Hierarchy. They're **linked**: if you change `coin.prefab.json` later, every coin in every level follows. You can move a linked instance, but its content is read-only. To edit it, right-click and choose **Open Source Scene**. [Scenes and prefabs](scenes-and-prefabs.md) explains linking and **Make Local**.
 
 Press **Play**. Run with A/D or the arrow keys, jump with Space or W, and collect the coins. Press **Stop** to put everything back.
 
@@ -225,7 +225,7 @@ app.AddSystem(Phase.RenderUI, new Yeti.Systems.ActionSystem(() =>
 }));
 ```
 
-Click **Run** in YetiEditor's toolbar. It builds the client and starts the real game in its own window, on `main.scene.json` (the `startupScene` in `yeti.project.json`).
+Click **Build & Run** (the gamepad) in YetiEditor's toolbar. It builds the client and starts the real game in its own window, on `main.scene.json` (the `startupScene` in `yeti.project.json`).
 
 The HUD only shows in the game window. Inside the editor, Play runs your shared gameplay, but not the client's `Program.cs`.
 

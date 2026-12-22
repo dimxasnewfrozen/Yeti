@@ -66,11 +66,7 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
         if (path != null && path == _failedPath && linked == _failedLinked && LastError != null && dragging)
         {
             ImGui.BeginTooltip(); // the refused drop's reason (a cycle names its chain) follows the cursor
-            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.45f, 0.4f, 1f));
-            ImGui.PushTextWrapPos(UiScaling.Px(420));
-            ImGui.TextUnformatted(LastError);
-            ImGui.PopTextWrapPos();
-            ImGui.PopStyleColor();
+            Ui.Error(LastError, wrap: UiScaling.Px(420));
             ImGui.EndTooltip();
         }
         if (path == null || !dragging || !overViewport || !CanPlace(path, is3D) || (path == _failedPath && linked == _failedLinked) || state.NetworkRole != null)

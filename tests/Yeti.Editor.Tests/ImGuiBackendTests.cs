@@ -159,21 +159,87 @@ public class ImGuiBackendTests
     }
 
     [Fact]
-    public void TheEmbeddedFontAwesomeIconsAreMergedIntoTheDefaultFont()
+    public void TheTextFontCoversWhatImGuisOwnFontDidAndEveryIcon()
     {
-        Assert.Equal(394668, UiScaling.IconFont().Length); // Font Awesome 6.4.2 Free Solid, as rlImGui-cs 3.2.0 embedded it
+        Assert.Equal(394668, UiScaling.FontFile(UiScaling.IconFontResource).Length); // Font Awesome 6.4.2 Free Solid, as rlImGui-cs 3.2.0 embedded it
         var context = ImGui.CreateContext();
         try
         {
             UiScaling.Setup(null); // no GPU: the atlas is built, not uploaded
-            Assert.True(UiScaling.HasGlyph('A'));
-            Assert.True(UiScaling.HasGlyph(0xf015)); // house
-            Assert.True(UiScaling.HasGlyph(0xf0c7)); // floppy disk
-            Assert.True(UiScaling.HasGlyph(0xf04b)); // play
+            for (var c = 0x20; c <= 0xff; c++)
+                if (c is < 0x7f or (> 0x9f and not 0xad) && UiScaling.HasGlyph(UiScaling.Code, (ushort)c))
+                {
+                    Assert.True(UiScaling.HasGlyph((ushort)c), $"U+{c:X4} in the text font");
+                    Assert.True(UiScaling.HasGlyph(UiScaling.Bold, (ushort)c), $"U+{c:X4} in the SemiBold");
+                }
+            foreach (var field in typeof(Icons).GetFields())
+                foreach (var icon in (string)field.GetValue(null)!)
+                    Assert.True(UiScaling.HasGlyph(icon), $"Icons.{field.Name}");
+            foreach (var icon in Icons.Large) Assert.True(UiScaling.HasGlyph(UiScaling.Title, icon));
+            Assert.True(UiScaling.HasGlyph('…'));
         }
         finally
         {
             UiScaling.Shutdown();
+            ImGui.DestroyContext(context);
+        }
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.25f)]
+    [InlineData(1.5f)]
+    [InlineData(2f)]
+    public void TextIsRasterizedAtWholePixelsForTheScaleAndDigitsShareAWidth(float scale)
+    {
+        var context = ImGui.CreateContext();
+        try
+        {
+            EditorTheme.Apply(dark: true);
+            UiScaling.Setup(null);
+            UiScaling.CaptureBaseStyle();
+            UiScaling.Apply(2.75f); // another size first: applying a scale doesn't build on the last one
+            UiScaling.Apply(scale);
+            var regular = ImGui.GetIO().Fonts.Fonts[0];
+            Assert.Equal(MathF.Round(EditorTheme.Current.TextSize * scale), regular.FontSize);
+            Assert.Equal(MathF.Truncate(7 * scale), ImGui.GetStyle().FramePadding.X);
+            Assert.Equal(EditorTheme.Current.Panel, ImGui.GetStyle().Colors[(int)ImGuiCol.WindowBg]);
+            foreach (var font in new[] { regular, UiScaling.Bold, UiScaling.Title })
+            {
+                var width = font.FindGlyph('0').AdvanceX;
+                for (var c = '0'; c <= '9'; c++) Assert.Equal(width, font.FindGlyph(c).AdvanceX);
+                for (var c = ' '; c <= '~'; c++)
+                {
+                    var glyph = font.FindGlyph(c);
+                    Assert.Equal(MathF.Round(glyph.AdvanceX), glyph.AdvanceX);
+                    Assert.Equal(MathF.Round(glyph.X0), glyph.X0); // one texel per pixel, on the pixel grid
+                }
+            }
+        }
+        finally
+        {
+            UiScaling.Shutdown();
+            ImGui.DestroyContext(context);
+        }
+    }
+
+    [Fact]
+    public void WithoutTheDarkThemeThePanelsUseImGuisLightColoursAndStayReadable()
+    {
+        var context = ImGui.CreateContext();
+        try
+        {
+            EditorTheme.Apply(dark: false);
+            var t = EditorTheme.Current;
+            Assert.NotSame(EditorTheme.Graphite, t);
+            Assert.Equal(new Vector4(0.94f, 0.94f, 0.94f, 1f), t.Panel); // ImGui's light window
+            foreach (var on in new[] { t.Panel, t.Field, t.Raised, t.Selection })
+                foreach (var text in new[] { t.Text, t.Muted, t.Link, t.Error, t.Warning })
+                    if (on != t.Selection || text == t.Text) Assert.True(EditorTheme.Contrast(text, on) >= 4.5f, $"{text} on {on}");
+        }
+        finally
+        {
+            EditorTheme.Apply(dark: true); // the theme is process-wide
             ImGui.DestroyContext(context);
         }
     }

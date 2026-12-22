@@ -5,13 +5,13 @@ using Yeti.Assets;
 namespace Yeti.Editor;
 
 /// <summary>
-/// The files under <see cref="AssetServer.Root"/> (as <see cref="AssetServer.Files"/> lists them) as a folder tree, with
-/// a filter. Rescanned on Refresh, after a hot reload event or a scene save; never per frame.
+/// The files under <see cref="AssetServer.Root"/> (as <see cref="AssetServer.Files"/> lists them): one folder at a time as
+/// tiles with an icon per kind, or all of them as a folder tree (<see cref="EditorPreferences.AssetList"/>), with a filter. Rescanned on Refresh, after a hot reload event or a scene save; never per frame.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
 /// <item>Click a file to inspect it (data assets are edited there; other files get a preview). Double-click a scene to
-/// open it.</item>
+/// open it, a folder's tile to go into it; the path above the tiles goes back up.</item>
 /// <item>Drag a file onto an asset field in the inspector to assign it, or a scene, prefab or (2D) texture into the
 /// viewport to place it (<see cref="Placement"/>). Drag a file or folder onto a folder to move it.</item>
 /// <item>Right-click: Rename, and Create Data Asset (also a toolbar button), which lists the game's
@@ -31,12 +31,17 @@ internal sealed class AssetBrowser
 
     private sealed class Folder(string name, string path)
     {
+        public FittedText Tile;
         public readonly string Name = name, Path = path;
         public readonly List<Folder> Folders = [];
         public readonly List<FileEntry> Files = [];
     }
 
-    private sealed record FileEntry(string Name, string Path, string Kind);
+    private sealed class FileEntry(string name, string path, string kind)
+    {
+        public FittedText Tile;
+        public readonly string Name = name, Path = path, Kind = kind, ShortName = ShortNameOf(name), Icon = ObjectIcons.ForAsset(kind);
+    }
 
     private readonly App _app;
     private readonly AssetServer _assets;
@@ -44,7 +49,11 @@ internal sealed class AssetBrowser
     private readonly Action<string> _openScene;
     private readonly ILogger _log;
     private readonly TypePicker _dataPicker;
+    private readonly EditorPreferences _prefs;
     private Folder? _root;
+    private readonly List<Folder> _trail = []; // the folder the tiles show, from the root down
+    private readonly List<FileEntry> _matches = [];
+    private string _matchesFor = "";
     private readonly List<FileEntry> _all = [];
     private bool _dirty = true;
     private string _filter = "";
@@ -73,6 +82,7 @@ internal sealed class AssetBrowser
         _assets = app.Resources.Get<AssetServer>();
         _state = state;
         _openScene = openScene;
+        _prefs = prefs;
         _log = app.CreateLogger<AssetBrowser>();
         _dataPicker = new TypePicker("create-data", "data-assets", prefs, state.Config.RecentTypeCount);
     }
@@ -84,33 +94,28 @@ internal sealed class AssetBrowser
         foreach (var e in _assets.Events)
             if (e.Kind == AssetEventKind.Reloaded) _dirty = true;
 
-        if (ImGui.Begin(Window))
+        if (Ui.BeginWindow(Window))
         {
-            if (ImGui.Button("Refresh")) _dirty = true;
-            ImGui.SameLine();
-            if (ImGui.Button("Create Data Asset...")) _openDataPicker = true;
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("A new .data.json file of one of the game's [DataAsset] types, in the selected folder.");
-            ImGui.SameLine();
-            ImGui.SetNextItemWidth(-1);
-            ImGui.InputTextWithHint("##filter", "Filter files", ref _filter, 64);
             if (_dirty) Scan();
+            DrawHeader();
             if (_error != null || _root == null) Ui.Dim(_error ?? "");
             else
             {
                 if (ImGui.BeginChild("files"))
                 {
-                    if (_filter.Length == 0) DrawFolder(_root, true);
+                    if (!_prefs.AssetList) DrawTiles();
+                    else if (_filter.Length == 0) DrawFolder(_root, true);
                     else
                         foreach (var file in _all)
-                            if (file.Path.Contains(_filter, StringComparison.OrdinalIgnoreCase) || file.Kind.Contains(_filter, StringComparison.OrdinalIgnoreCase))
-                                DrawFile(file, file.Path);
+                            if (Matches(file)) DrawFile(file, file.Path);
                     // Empty space: the root folder as a drop target, and its menu.
                     var avail = ImGui.GetContentRegionAvail();
                     ImGui.InvisibleButton("##root", new System.Numerics.Vector2(Math.Max(avail.X, 1), Math.Max(avail.Y, UiScaling.Px(24))));
-                    FolderDropTarget("");
+                    var shown = _prefs.AssetList || _trail.Count == 0 ? "" : _trail[^1].Path;
+                    FolderDropTarget(shown);
                     if (ImGui.BeginPopupContextItem("##root-menu"))
                     {
-                        _currentFolder = "";
+                        _currentFolder = shown;
                         if (ImGui.MenuItem("Create Data Asset...")) _openDataPicker = true;
                         ImGui.EndPopup();
                     }
@@ -128,29 +133,174 @@ internal sealed class AssetBrowser
         }
     }
 
+    /// <summary>The path of the folder shown, then Create Data Asset, Refresh, the tiles/list switch and the filter.</summary>
+    private void DrawHeader()
+    {
+        if (!_prefs.AssetList) DrawTrail();
+        var filter = UiScaling.Px(170);
+        var buttons = UiScaling.Px(EditorTheme.Current.IconButton) * 3 + ImGui.GetStyle().ItemSpacing.X;
+        var at = ImGui.GetWindowWidth() - ImGui.GetStyle().WindowPadding.X - filter - buttons;
+        if (!_prefs.AssetList) ImGui.SameLine();
+        if (at > ImGui.GetCursorPosX()) ImGui.SetCursorPosX(at); // else right after a long path
+        if (Ui.IconButton(Icons.Add + "##create", "Create Data Asset: a new .data.json file of one of the game's [DataAsset] types, in the selected folder"))
+            _openDataPicker = true;
+        ImGui.SameLine(0, 0);
+        if (Ui.IconButton(Icons.Refresh + "##refresh", "Refresh: scan the asset folder again")) _dirty = true;
+        ImGui.SameLine(0, 0);
+        if (Ui.IconButton(_prefs.AssetList ? Icons.Tiles + "##view" : Icons.List + "##view", _prefs.AssetList ? "Show tiles" : "Show a list"))
+        {
+            _prefs.AssetList = !_prefs.AssetList;
+            _prefs.Save();
+        }
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(Ui.Fill);
+        ImGui.InputTextWithHint("##filter", Icons.Search + "  Filter files", ref _filter, 64);
+    }
+
+    /// <summary>The folders from the asset root down to the one shown: click to go there, or drop a file on one to move it.</summary>
+    private void DrawTrail()
+    {
+        var go = -1;
+        for (var i = 0; i < _trail.Count; i++)
+        {
+            ImGui.PushID(i);
+            if (i > 0)
+            {
+                ImGui.SameLine(0, 0);
+                ImGui.AlignTextToFramePadding();
+                Ui.Dim("/");
+                ImGui.SameLine(0, 0);
+            }
+            if (Ui.FlatButton(i == 0 ? Icons.Folder + " assets" : _trail[i].Name)) go = i;
+            FolderDropTarget(_trail[i].Path);
+            ImGui.PopID();
+        }
+        if (go >= 0) Show(_trail[go]);
+    }
+
+    /// <summary>Shows <paramref name="folder"/> as tiles and makes it the folder new files go to.</summary>
+    private void Show(Folder folder)
+    {
+        _currentFolder = folder.Path;
+        FindTrail();
+    }
+
+    /// <summary>The trail to <see cref="_currentFolder"/>, as far as it still exists.</summary>
+    private void FindTrail()
+    {
+        _trail.Clear();
+        if (_root == null) return;
+        _trail.Add(_root);
+        while (_trail[^1].Folders.Find(f => _currentFolder == f.Path || _currentFolder.StartsWith(f.Path + "/", StringComparison.Ordinal)) is { } next)
+            _trail.Add(next);
+    }
+
+    /// <summary>The shown folder's folders and files, or every file matching the filter, as tiles; only the visible rows are drawn.</summary>
+    private void DrawTiles()
+    {
+        if (_trail.Count == 0 || _trail[^1].Path != _currentFolder) FindTrail(); // the selection moved, or files changed
+        var folder = _trail[^1];
+        _currentFolder = folder.Path; // the folder it named may be gone
+        var files = folder.Files;
+        var folders = folder.Folders.Count;
+        if (_filter.Length > 0)
+        {
+            if (_matchesFor != _filter)
+            {
+                _matchesFor = _filter;
+                _matches.Clear();
+                foreach (var file in _all)
+                    if (Matches(file)) _matches.Add(file);
+            }
+            (files, folders) = (_matches, 0);
+            if (files.Count == 0) Ui.Dim("No file matches the filter.");
+        }
+        var theme = EditorTheme.Current;
+        var gap = UiScaling.Px(theme.Gap);
+        var size = new System.Numerics.Vector2(UiScaling.Px(theme.Tile.X), UiScaling.Px(theme.Tile.Y + 3f) + ImGui.GetFontSize());
+        var columns = Math.Max(1, (int)((ImGui.GetContentRegionAvail().X + gap) / (size.X + gap)));
+        var count = folders + files.Count;
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new System.Numerics.Vector2(gap));
+        Folder? open = null;
+        var clipper = Ui.NewClipper();
+        clipper.Begin((count + columns - 1) / columns, size.Y + gap);
+        while (clipper.Step())
+            for (var i = clipper.DisplayStart * columns; i < Math.Min(count, clipper.DisplayEnd * columns); i++)
+            {
+                if (i % columns != 0) ImGui.SameLine();
+                if (i >= folders) FileTile(files[i - folders], size);
+                else if (FolderTile(folder.Folders[i], size)) open = folder.Folders[i];
+            }
+        clipper.End();
+        clipper.Destroy();
+        ImGui.PopStyleVar();
+        if (open != null) Show(open);
+    }
+
+    private bool Matches(FileEntry file) =>
+        file.Path.Contains(_filter, StringComparison.OrdinalIgnoreCase) || file.Kind.Contains(_filter, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A folder's tile; true when it is double-clicked.</summary>
+    private bool FolderTile(Folder folder, System.Numerics.Vector2 size)
+    {
+        ImGui.PushID(folder.Path);
+        ImGui.InvisibleButton("##tile", size);
+        var open = ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left);
+        DrawTile(Icons.Folder, folder.Name, ref folder.Tile, selected: false);
+        Ui.Tooltip(folder.Path + "/");
+        FolderInteractions(folder);
+        ImGui.PopID();
+        return open;
+    }
+
+    private void FileTile(FileEntry file, System.Numerics.Vector2 size)
+    {
+        ImGui.PushID(file.Path);
+        ImGui.InvisibleButton("##tile", size);
+        DrawTile(file.Icon, file.ShortName, ref file.Tile, string.Equals(_state.SelectedAsset, file.Path, StringComparison.Ordinal));
+        FileInteractions(file);
+        ImGui.PopID();
+    }
+
+    /// <summary>A tile over the button just drawn: a box with the icon (outlined when selected), and the name below, cut to the tile.</summary>
+    private static void DrawTile(string icon, string name, ref FittedText fitted, bool selected)
+    {
+        var theme = EditorTheme.Current;
+        var min = ImGui.GetItemRectMin();
+        var max = ImGui.GetItemRectMax();
+        var box = new System.Numerics.Vector2(max.X, min.Y + UiScaling.Px(theme.Tile.Y));
+        var dl = ImGui.GetWindowDrawList();
+        var rounding = ImGui.GetStyle().FrameRounding;
+        dl.AddRectFilled(min, box, ImGui.GetColorU32(ImGui.IsItemHovered() ? theme.Hover : theme.Field), rounding);
+        if (selected) dl.AddRect(min, box, ImGui.GetColorU32(theme.Accent), rounding, ImDrawFlags.None, MathF.Max(1f, UiScaling.Px(1.5f)));
+
+        ImGui.PushFont(UiScaling.Title); // it has the large icons
+        var iconSize = ImGui.CalcTextSize(icon);
+        var center = (min + box) * 0.5f;
+        dl.AddText(new System.Numerics.Vector2(MathF.Floor(center.X - iconSize.X * 0.5f), MathF.Floor(center.Y - iconSize.Y * 0.5f)), ImGui.GetColorU32(theme.Accent), icon);
+        ImGui.PopFont();
+
+        var text = fitted.Get(name, max.X - min.X);
+        var width = ImGui.CalcTextSize(text).X;
+        dl.AddText(new System.Numerics.Vector2(MathF.Floor((min.X + max.X - width) * 0.5f), max.Y - ImGui.GetFontSize()),
+            ImGui.GetColorU32(selected ? theme.Text : theme.Muted), text);
+    }
+
+    /// <summary>A file's name without the endings its icon already tells: "campfire" for campfire.prefab.json.</summary>
+    internal static string ShortNameOf(string name)
+    {
+        foreach (var ending in (ReadOnlySpan<string>)[".prefab.json", ".scene.json", ".data.json"])
+            if (name.Length > ending.Length && name.EndsWith(ending, StringComparison.OrdinalIgnoreCase)) return name[..^ending.Length];
+        return KindOf(name) is "Texture" or "Model" or "Audio" or "Font" ? Path.GetFileNameWithoutExtension(name) : name;
+    }
+
     private void DrawFolder(Folder folder, bool isRoot)
     {
         if (!isRoot)
         {
-            var open = ImGui.TreeNodeEx(folder.Name + "/", ImGuiTreeNodeFlags.SpanAvailWidth);
+            var open = ImGui.TreeNodeEx(folder.Name + "/", ImGuiTreeNodeFlags.SpanAvailWidth); // the name says it is a folder
             if (ImGui.IsItemClicked()) _currentFolder = folder.Path;
-            if (ImGui.BeginDragDropSource())
-            {
-                DraggedPath = folder.Path;
-                _draggingFolder = true;
-                DraggingFolder = true;
-                ImGui.SetDragDropPayload(Payload, IntPtr.Zero, 0);
-                ImGui.TextUnformatted(folder.Path + "/");
-                ImGui.EndDragDropSource();
-            }
-            FolderDropTarget(folder.Path);
-            if (ImGui.BeginPopupContextItem("##folder-menu"))
-            {
-                _currentFolder = folder.Path;
-                if (ImGui.MenuItem("Rename...")) BeginRename(folder.Path);
-                if (ImGui.MenuItem("Create Data Asset...")) _openDataPicker = true;
-                ImGui.EndPopup();
-            }
+            FolderInteractions(folder);
             if (!open) return;
         }
         foreach (var sub in folder.Folders)
@@ -161,6 +311,31 @@ internal sealed class AssetBrowser
         }
         foreach (var file in folder.Files) DrawFile(file, file.Name);
         if (!isRoot) ImGui.TreePop();
+    }
+
+    /// <summary>Dragging a folder, dropping onto it, and its menu: for the row or tile just drawn.</summary>
+    private void FolderInteractions(Folder folder)
+    {
+        if (ImGui.BeginDragDropSource())
+        {
+            DraggedPath = folder.Path;
+            _draggingFolder = true;
+            DraggingFolder = true;
+            ImGui.SetDragDropPayload(Payload, IntPtr.Zero, 0);
+            ImGui.TextUnformatted(folder.Path + "/");
+            ImGui.EndDragDropSource();
+        }
+        FolderDropTarget(folder.Path);
+        if (!ImGui.BeginPopupContextItem("##folder-menu")) return;
+        if (_prefs.AssetList) _currentFolder = folder.Path; // among tiles that would go into the folder
+        else if (ImGui.MenuItem("Open")) _currentFolder = folder.Path;
+        if (ImGui.MenuItem("Rename...")) BeginRename(folder.Path);
+        if (ImGui.MenuItem("Create Data Asset..."))
+        {
+            _currentFolder = folder.Path;
+            _openDataPicker = true;
+        }
+        ImGui.EndPopup();
     }
 
     /// <summary>Dropping a dragged file or folder onto a folder moves it there (with reference rewriting).</summary>
@@ -185,7 +360,18 @@ internal sealed class AssetBrowser
         var selected = string.Equals(_state.SelectedAsset, file.Path, StringComparison.Ordinal);
         var flags = ImGuiTreeNodeFlags.Leaf | ImGuiTreeNodeFlags.NoTreePushOnOpen | ImGuiTreeNodeFlags.SpanAvailWidth;
         if (selected) flags |= ImGuiTreeNodeFlags.Selected;
-        ImGui.TreeNodeEx(label, flags);
+        ImGui.TreeNodeEx("##row", flags);
+        var theme = EditorTheme.Current;
+        var end = Ui.IconText(file.Icon, label, ImGui.GetItemRectMin().X + ImGui.GetTreeNodeToLabelSpacing(), ImGui.GetItemRectMax().X, selected ? theme.Text : theme.Muted, theme.Text);
+        if (selected) Ui.MarkLeft();
+        ImGui.GetWindowDrawList().AddText(new System.Numerics.Vector2(end + UiScaling.Px(10f), ImGui.GetItemRectMin().Y), ImGui.GetColorU32(selected ? theme.Text : theme.Muted), file.Kind);
+        FileInteractions(file);
+        ImGui.PopID();
+    }
+
+    /// <summary>Selecting a file, opening a scene, its tooltip, dragging it and its menu: for the row or tile just drawn.</summary>
+    private void FileInteractions(FileEntry file)
+    {
         if (ImGui.IsItemClicked())
         {
             _state.SelectedAsset = file.Path;
@@ -194,7 +380,7 @@ internal sealed class AssetBrowser
         }
         if (ImGui.IsItemHovered())
         {
-            ImGui.SetTooltip(file.Kind == "Scene" ? $"{file.Path}  (double-click to open; drag into the view to place)"
+            Ui.Tooltip(file.Kind == "Scene" ? $"{file.Path}  (double-click to open; drag into the view to place)"
                 : file.Kind == "Prefab" ? $"{file.Path}  (drag into the view to place)" : file.Path);
             if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) && file.Kind == "Scene")
                 _state.ConfirmUnsaved("open " + file.Path, () => _openScene(file.Path));
@@ -217,9 +403,6 @@ internal sealed class AssetBrowser
             if (file.Kind == "Scene" && ImGui.MenuItem("Open Scene")) _state.ConfirmUnsaved("open " + file.Path, () => _openScene(file.Path));
             ImGui.EndPopup();
         }
-        ImGui.SameLine();
-        Ui.Dim(file.Kind);
-        ImGui.PopID();
     }
 
     // ---------------------------------------------------------------- dialogs
@@ -255,7 +438,7 @@ internal sealed class AssetBrowser
             ImGui.SetNextItemWidth(UiScaling.Px(380));
             if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
             var enter = ImGui.InputText("##to", ref _renameTo, 260, ImGuiInputTextFlags.EnterReturnsTrue);
-            if (_dialogError.Length > 0) ImGui.TextColored(new System.Numerics.Vector4(1f, 0.45f, 0.4f, 1f), _dialogError);
+            if (_dialogError.Length > 0) Ui.Error(_dialogError);
             if (ImGui.Button("Rename") || enter)
             {
                 var to = _renameTo.Trim().Replace('\\', '/');
@@ -277,7 +460,7 @@ internal sealed class AssetBrowser
             ImGui.SetNextItemWidth(UiScaling.Px(380));
             if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
             var enter = ImGui.InputText("Path", ref _createPath, 260, ImGuiInputTextFlags.EnterReturnsTrue);
-            if (_dialogError.Length > 0) ImGui.TextColored(new System.Numerics.Vector4(1f, 0.45f, 0.4f, 1f), _dialogError);
+            if (_dialogError.Length > 0) Ui.Error(_dialogError);
             if (ImGui.Button("Create") || enter)
             {
                 var error = "Pick a type.";
@@ -468,6 +651,7 @@ internal sealed class AssetBrowser
     {
         _dirty = false;
         _all.Clear();
+        _trail.Clear();
         _error = null;
         _root = null;
         var root = AssetServer.ToKey(Path.GetFullPath(_assets.Root)).TrimEnd('/') + "/";
@@ -512,6 +696,8 @@ internal sealed class AssetBrowser
             _all.Add(entry);
         }
         SortFolders(_root);
+        _matchesFor = "";
+        FindTrail();
     }
 
     private static void SortFolders(Folder folder)

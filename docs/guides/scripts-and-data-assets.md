@@ -208,7 +208,7 @@ Add `[SceneName("game.enemy-stats")]` too if you want the file to keep working w
 
 ### Making and editing one
 
-In the editor's Assets panel, click **Create Data Asset...** and pick the type. Select the new file to edit it in the Inspector, then click **Save**. The file is plain JSON, one field per line, so it diffs and merges well:
+In the editor's Assets panel, click **+** (Create Data Asset) and pick the type. Select the new file to edit it in the Inspector, then click **Save**. The file is plain JSON, one field per line, so it diffs and merges well:
 
 ```json
 {

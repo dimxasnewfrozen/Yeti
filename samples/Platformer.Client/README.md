@@ -68,14 +68,14 @@ Both live in the per-user data folder, `%APPDATA%\Platformer` on Windows and `~/
 
 ## Editor (Debug builds)
 
-Press F2, or start with `--editor`, to open the in-game editor (`EditorPlugin`). The game pauses and shows the hierarchy and stats (left), the inspector and asset browser (right; the player is selected once a level starts) and a toolbar.
+Press F2, or start with `--editor`, to open the in-game editor (`EditorPlugin`). The game pauses and shows the hierarchy (left), the assets and stats (bottom), the inspector (right; the player is selected once a level starts) and a toolbar.
 
-**Editing a level.** Start with `dotnet run -- --editor --open level1.scene.json` from this folder (or type the path in the toolbar's Open box). The hierarchy lists the level's map and its linked instances (`[link]`). Move a coin with the gizmo, drag `coin.prefab.json` from the Assets panel into the view to place another, paint tiles with the Tiles panel, edit the `LevelDef` in the inspector, then Save: only the changed lines of the scene file change. Opening a prefab (`coin.prefab.json`) edits it, and every instance follows when it is saved. The editor works on the copies in `bin/Debug/net10.0/assets`; copy the files you changed back into this folder's `assets/` to keep them.
+**Editing a level.** Start with `dotnet run -- --editor --open level1.scene.json` from this folder (or click the scene's name in the toolbar and type the path). The hierarchy lists the level's map and its linked instances (a chain icon). Move a coin with the gizmo, drag `coin.prefab.json` from the Assets panel into the view to place another, paint tiles with the Tiles panel, edit the `LevelDef` in the inspector, then Save: only the changed lines of the scene file change. Opening a prefab (`coin.prefab.json`) edits it, and every instance follows when it is saved. The editor works on the copies in `bin/Debug/net10.0/assets`; copy the files you changed back into this folder's `assets/` to keep them.
 
 - **View:** the scene is drawn through an editor camera. Middle- or right-drag pans, the wheel zooms, F frames the selection. Game input is off while editing.
 - **Select and edit:** left-click an entity in the scene or the hierarchy. W/E/R switch the move/rotate/scale gizmo; hold Ctrl to snap. Edit any component in the inspector; drag a file from the Assets panel onto an asset field. Drag entities in the hierarchy to reparent them (hold Alt to keep the local transform instead of the world one).
 - **Undo:** Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z to redo. Delete and Ctrl+D delete and duplicate the selection.
-- **Play/Stop:** Play runs the game with its own cameras and input; Stop returns to the world as it was before Play. The toolbar's Open/Save box reads and writes `*.scene.json` files under the asset root (double-click a scene in Assets to open it). F2 returns to the game view.
+- **Play/Stop:** Play runs the game with its own cameras and input; Stop returns to the world as it was before Play. The scene's name in the toolbar opens and saves `*.scene.json` files under the asset root (double-click a scene in Assets to open it). F2 returns to the game view.
 
 Stop recreates every entity, so the camera finds the player by query rather than through `Level.Player`; the coin counter (a resource) isn't reset by Stop. The editor is a debugging aid here: the game flow (menus, the level's `GameEvents`) isn't designed around Play/Stop.
 

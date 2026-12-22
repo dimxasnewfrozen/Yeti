@@ -286,7 +286,7 @@ public sealed class EditorState
         }
     }
 
-    /// <summary>The path in the toolbar's Open/Save box, relative to <see cref="Assets.AssetServer.Root"/>.</summary>
+    /// <summary>The open scene's path (the toolbar's scene button), relative to <see cref="Assets.AssetServer.Root"/>.</summary>
     public string ScenePath { get; set; }
 
     /// <summary>

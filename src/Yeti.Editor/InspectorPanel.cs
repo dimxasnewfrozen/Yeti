@@ -49,6 +49,7 @@ internal sealed class InspectorPanel
     private List<TypePicker.Item>? _scriptItems;
     private int _scriptAssemblies = -1;
     private bool _openAddComponent;
+    private const string Kept = Icons.Keep + " kept after Stop";
 
     public InspectorPanel(App app, EditorState state, UndoStack undo, EntityLabels labels, EditorExtensions extensions, EditorContext context,
         EditorPreferences prefs, Action<string> openScene, Action<Entity> makeLocal)
@@ -89,7 +90,7 @@ internal sealed class InspectorPanel
 
     public void Draw()
     {
-        if (ImGui.Begin(EditorUi.InspectorWindow))
+        if (Ui.BeginWindow(EditorUi.InspectorWindow))
         {
             DrawKeptList();
             var entity = _state.Selected;
@@ -101,6 +102,7 @@ internal sealed class InspectorPanel
                     Ui.Dim($"{_state.Selection.Count} selected; editing the active one ({_labels.Label(entity)}).");
                 // Networked (D-025 net guard) and linked content: look, don't touch.
                 var readOnly = _state.IsReadOnly(entity, _labels);
+                DrawNameRow(entity, readOnly);
                 DrawAuthoringHeader(entity, readOnly);
                 ImGui.BeginDisabled(readOnly);
                 DrawEntity(entity);
@@ -128,6 +130,54 @@ internal sealed class InspectorPanel
 
     // ---------------------------------------------------------------- authoring and play-mode keep
 
+    /// <summary>The entity's icon, its name (a text box without a frame) and, at the right, what it is to the scene file.</summary>
+    private void DrawNameRow(Entity entity, bool readOnly)
+    {
+        var theme = EditorTheme.Current;
+        var (state, tip) = StateOf(entity);
+        ImGui.AlignTextToFramePadding();
+        Ui.Colored(theme.Accent, _labels.Of(entity).Icon);
+        ImGui.SameLine();
+        var room = ImGui.GetContentRegionAvail().X;
+        var stateWidth = state.Length > 0 ? ImGui.CalcTextSize(state).X + ImGui.GetStyle().ItemSpacing.X : 0f;
+        ImGui.SetNextItemWidth(MathF.Max(UiScaling.Px(60), room - stateWidth));
+        ImGui.BeginDisabled(readOnly);
+        ImGui.PushStyleColor(ImGuiCol.FrameBg, theme.Panel with { W = 0f });
+        ImGui.PushFont(UiScaling.Bold);
+        var name = entity.TryGet<Name>(out var n) ? n.Value ?? "" : "";
+        if (ImGui.InputTextWithHint("##name", _labels.Label(entity), ref name, 128))
+        {
+            var nameInfo = ComponentInfo.For(typeof(Name))!;
+            if (entity.TryGet<Name>(out var before))
+                _undo.Execute(new SetComponentCommand(entity, nameInfo, before, new Name(name), (entity, nameInfo)));
+            else _undo.Execute(new AddComponentCommand(entity, nameInfo, new Name(name), (entity, nameInfo))); // later keystrokes merge into it
+        }
+        ImGui.PopFont();
+        ImGui.PopStyleColor();
+        ImGui.EndDisabled();
+        Ui.Tooltip("Name");
+        if (state.Length == 0) return;
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        Ui.Dim(state);
+        Ui.Tooltip(tip);
+    }
+
+    /// <summary>What an entity is to the scene file: a linked prefab or scene, part of one, or made by code; empty for an ordinary one.</summary>
+    private (string State, string Tooltip) StateOf(Entity entity)
+    {
+        var root = Authoring.LinkRootOf(entity);
+        if (root.IsAlive)
+        {
+            if (root != entity) return (Icons.Lock + " linked content", "Part of a linked instance: read-only here.");
+            // The asset's own path: SourcePath makes a new string every call.
+            return root.TryGet<SceneLink>(out var link) && _assets.GetPath(link.Scene.Id)?.EndsWith(".prefab.json", StringComparison.OrdinalIgnoreCase) == true
+                ? (Icons.Link + " prefab", "A linked prefab instance: it follows its source file.")
+                : (Icons.Link + " linked scene", "A linked scene instance: it follows its source file.");
+        }
+        return _authored.Count > 0 && !entity.Has<Authored>() ? (Icons.Runtime + " runtime", "Created by code, not saved.") : ("", "");
+    }
+
     /// <summary>Runtime entities, linked instance roots and linked content: what they are and what can be done.</summary>
     private void DrawAuthoringHeader(Entity entity, bool readOnly)
     {
@@ -141,12 +191,7 @@ internal sealed class InspectorPanel
         if (linkRoot.IsAlive)
         {
             var source = Authoring.SourcePath(linkRoot, _assets);
-            if (linkRoot == entity)
-            {
-                ImGui.TextColored(new Vector4(0.45f, 0.75f, 1f, 1f), "[link]");
-                ImGui.SameLine();
-                ImGui.TextUnformatted(source ?? "(no source)");
-            }
+            if (linkRoot == entity) Ui.Dim(source ?? "(no source)");
             ImGui.BeginDisabled(source == null || _state.IsPlaying);
             if (ImGui.SmallButton("Open Source Scene")) _state.ConfirmUnsaved("open " + source, () => _openScene(source!));
             ImGui.EndDisabled();
@@ -156,12 +201,10 @@ internal sealed class InspectorPanel
                 if (ImGui.SmallButton("Make Local")) _makeLocal(entity);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Unlink: the content becomes ordinary entities of this scene and stops following the source.");
             }
-            ImGui.Separator();
         }
         else if (_authored.Count > 0 && !entity.Has<Authored>())
         {
             Ui.Dim("Created by code, not saved: it isn't part of the scene file.");
-            ImGui.Separator();
         }
     }
 
@@ -169,17 +212,15 @@ internal sealed class InspectorPanel
     private void DrawKeptList()
     {
         if (!_state.IsPlaying || _state.Kept.Count == 0) return;
-        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.4f, 1f));
-        ImGui.TextUnformatted("Kept after Stop:");
-        ImGui.PopStyleColor();
+        Ui.Colored(EditorTheme.Current.Warning, Icons.Keep + " Kept after Stop");
         EditorState.KeptItem? remove = null;
         for (var i = 0; i < _state.Kept.Count; i++)
         {
             var k = _state.Kept[i];
             ImGui.PushID(i);
-            if (ImGui.SmallButton("x")) remove = k;
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Don't keep this");
+            if (Ui.IconButton(Icons.Remove + "##unkeep", "Don't keep this")) remove = k;
             ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(k.Label);
             ImGui.PopID();
         }
@@ -212,7 +253,7 @@ internal sealed class InspectorPanel
 
     private void DrawEntity(Entity entity)
     {
-        ImGui.TextUnformatted($"Entity #{entity.Id}");
+        Ui.Dim($"Entity #{entity.Id}");
         var parent = entity.Parent;
         if (parent.IsAlive)
         {
@@ -222,7 +263,7 @@ internal sealed class InspectorPanel
         if (_state.IsPlaying)
         {
             ImGui.SameLine();
-            if (ImGui.SmallButton("...")) ImGui.OpenPopup("##entity-keep");
+            if (ImGui.SmallButton(Icons.More + "##keep")) ImGui.OpenPopup("##entity-keep");
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Play mode: keep this entity's state after Stop");
             if (ImGui.BeginPopup("##entity-keep"))
             {
@@ -234,39 +275,33 @@ internal sealed class InspectorPanel
             }
         }
 
-        var name = entity.TryGet<Name>(out var n) ? n.Value ?? "" : "";
-        ImGui.SetNextItemWidth(-UiScaling.Px(60));
-        if (ImGui.InputText("Name", ref name, 128))
-        {
-            var nameInfo = ComponentInfo.For(typeof(Name))!;
-            if (entity.TryGet<Name>(out var before))
-                _undo.Execute(new SetComponentCommand(entity, nameInfo, before, new Name(name), (entity, nameInfo)));
-            else _undo.Execute(new AddComponentCommand(entity, nameInfo, new Name(name), (entity, nameInfo))); // later keystrokes merge into it
-        }
-
         var info = _labels.Of(entity);
         DrawTags(entity, info.Tags);
-        ImGui.Separator();
+        ImGui.Spacing();
 
-        if (_fields.Error is { } error) { ImGui.TextColored(new Vector4(1, 0.4f, 0.4f, 1), "!"); ImGui.SameLine(); ImGui.TextWrapped(error.Replace("%", "%%")); }
+        if (_fields.Error is { } error) Ui.Error(error, wrap: 0f);
 
         foreach (var component in info.Components)
             if (Shown(component.Type)) DrawComponent(entity, component);
         DrawScripts(entity);
 
+        ImGui.Separator();
         ImGui.Spacing();
+        ImGui.PushStyleColor(ImGuiCol.Button, EditorTheme.Current.Field);
+        ImGui.PushStyleColor(ImGuiCol.Text, EditorTheme.Current.Link);
         var half = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) * 0.5f;
-        if (ImGui.Button("Add Component", new Vector2(half, 0)) || _openAddComponent)
+        if (ImGui.Button(Icons.Add + " Add Component", new Vector2(half, 0)) || _openAddComponent)
         {
             _openAddComponent = false;
             _componentPicker.Open();
         }
         ImGui.SameLine();
         ImGui.BeginDisabled(_state.Scripts == null);
-        if (ImGui.Button("Add Script", new Vector2(-1, 0))) _scriptPicker.Open();
+        if (ImGui.Button(Icons.Add + " Add Script", new Vector2(-1, 0))) _scriptPicker.Open();
         ImGui.EndDisabled();
         if (_state.Scripts == null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip("Scripts are off: the app has no ScriptsPlugin (DefaultPlugins.Scripts).");
+        ImGui.PopStyleColor(2);
         if (_componentPicker.Draw(TypeCatalog.ComponentItems, t => ComponentInfo.For(t) is not { } c || c.Has(entity),
                 "Components and tags, by namespace") is { } picked)
             _toAdd = ComponentInfo.For(picked);
@@ -286,7 +321,7 @@ internal sealed class InspectorPanel
             ImGui.PushID(tag.Name);
             if (tag.Addable)
             {
-                if (ImGui.SmallButton(tag.Name + "  x")) _toRemove = tag;
+                if (ImGui.SmallButton(tag.Name + " " + Icons.Remove)) _toRemove = tag;
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Remove tag " + tag.Type.FullName);
             }
             else
@@ -298,7 +333,7 @@ internal sealed class InspectorPanel
             ImGui.PopID();
         }
         ImGui.SameLine();
-        if (ImGui.SmallButton("+")) _tagPicker.Open();
+        if (ImGui.SmallButton(Icons.Add + "##tag")) _tagPicker.Open();
         if (_tagPicker.Draw(TypeCatalog.TagItems, t => ComponentInfo.For(t) is not { } c || c.Has(entity), "Tags, by namespace") is { } picked)
             _toAdd = ComponentInfo.For(picked);
     }
@@ -308,9 +343,8 @@ internal sealed class InspectorPanel
         ImGui.PushID(component.Name);
         if (component.ReadOnly)
         {
-            ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
-            var open = ImGui.CollapsingHeader(component.Name);
-            ImGui.PopStyleColor();
+            var keep = true;
+            var open = Ui.Section(_extensions.EntityIcons.ForComponent(component.Type), component.Name, "read-only", closable: false, ref keep, defaultOpen: false, dim: true);
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip(component.Unsupported ?? (component.Meta.Transient ? "[Transient]: runtime or derived state, read-only" : "Engine-managed, read-only"));
             if (open)
@@ -324,16 +358,18 @@ internal sealed class InspectorPanel
         {
             var keep = true;
             var kept = _state.IsPlaying && _state.IsKept(entity, component);
-            var open = ImGui.CollapsingHeader(kept ? component.Name + "  (kept after Stop)###header" : component.Name, ref keep, ImGuiTreeNodeFlags.DefaultOpen);
+            var open = Ui.Section(_extensions.EntityIcons.ForComponent(component.Type), component.Name, kept ? Kept : null, closable: true, ref keep);
             ComponentMenu(entity, component);
             if (open)
             {
                 _context.Gui.TakeAssetChanges(); // only loads made while drawing this component belong to its edit
                 // A box reused every frame: reading the component doesn't allocate (field values still box).
                 var box = component.ReadShared(entity);
+                _context.Gui.LeftLabels = true; // a game's drawer lines up with the built-in fields
                 var changed = _extensions.Inspectors.TryGetValue(component.Type, out var custom)
                     ? custom.Draw(_context, entity, box) // a game's drawer (EditorExtensions.AddInspector)
                     : _fields.DrawStruct(component.Struct!, box, entity.Id);
+                _context.Gui.LeftLabels = false;
                 if (changed)
                 {
                     var before = component.Get!(entity); // the entity still holds the old value
@@ -343,6 +379,7 @@ internal sealed class InspectorPanel
                     _undo.Execute(new SetComponentCommand(entity, component, before, after, (entity, component), refs));
                 }
                 if (component.Type == typeof(UI.UiRect)) AnchorPresets.Draw(entity, _undo);
+                ImGui.Spacing();
             }
             if (!keep) _toRemove = component;
         }
@@ -406,9 +443,7 @@ internal sealed class InspectorPanel
     private void DrawMissingScript(int index, ScriptData data)
     {
         var keep = true;
-        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.45f, 0.4f, 1f));
-        var open = ImGui.CollapsingHeader($"Missing script: {data.Type}###missing", ref keep, ImGuiTreeNodeFlags.DefaultOpen);
-        ImGui.PopStyleColor();
+        var open = Ui.Section(Icons.Warning, data.Type ?? "(no type)", "missing script", closable: true, ref keep);
         if (open)
         {
             ImGui.PushTextWrapPos(0);
@@ -424,8 +459,7 @@ internal sealed class InspectorPanel
         var serialized = SerializedType.For(type);
         var keep = true;
         var kept = _state.IsPlaying && _state.IsKept(entity, ComponentInfo.For(typeof(Scripts)));
-        var open = ImGui.CollapsingHeader(kept ? type.Name + "  (script, kept after Stop)###header" : type.Name + "  (script)###header",
-            ref keep, ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.AllowOverlap);
+        var open = Ui.Section(Icons.Script, type.Name, kept ? "script, kept after Stop" : "script", closable: true, ref keep);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(type.FullName);
         if (ImGui.BeginPopupContextItem("##script-menu"))
         {
@@ -444,14 +478,14 @@ internal sealed class InspectorPanel
         if (!open) return;
 
         var enabled = script.Enabled;
-        if (ImGui.Checkbox("Enabled", ref enabled)) _undo.Execute(new ScriptEnabledCommand(runner, entity, index, type, enabled));
+        if (Ui.Checkbox("Enabled", ref enabled)) _undo.Execute(new ScriptEnabledCommand(runner, entity, index, type, enabled));
         ImGui.SameLine();
         ImGui.BeginDisabled(index == 0);
-        if (ImGui.SmallButton("Up")) _scriptMove = (index, index - 1);
+        if (Ui.IconButton(Icons.Up + "##up", "Move up")) _scriptMove = (index, index - 1);
         ImGui.EndDisabled();
-        ImGui.SameLine();
+        ImGui.SameLine(0, 0);
         ImGui.BeginDisabled(index == count - 1);
-        if (ImGui.SmallButton("Down")) _scriptMove = (index, index + 1);
+        if (Ui.IconButton(Icons.Down + "##down", "Move down")) _scriptMove = (index, index + 1);
         ImGui.EndDisabled();
         if (script.IsStarted)
         {

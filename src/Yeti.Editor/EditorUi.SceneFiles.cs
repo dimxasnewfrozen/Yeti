@@ -29,14 +29,6 @@ internal sealed partial class EditorUi
     private string? _fileDialogError;
     private const string FileDialogTitle = "##scene-file";
 
-    /// <summary>The toolbar's File menu (when <see cref="EditorConfig.ShowFileMenu"/> is on).</summary>
-    private void DrawFileMenu()
-    {
-        if (!ImGui.BeginMenu("File")) return;
-        DrawSceneFileMenuItems();
-        ImGui.EndMenu();
-    }
-
     /// <summary>New Scene..., Save Scene, Save Scene As...: for a File menu (the toolbar's, or a host's own).</summary>
     internal void DrawSceneFileMenuItems()
     {
@@ -140,7 +132,7 @@ internal sealed partial class EditorUi
             SceneFileDialog.SaveSceneAs => ("Save Scene As", ".scene.json", "Save"),
             _ => ("Save as Prefab", ".prefab.json", "Save"),
         };
-        ImGui.TextUnformatted(title);
+        Ui.Bold(title);
         ImGui.Separator();
         if (kind == SceneFileDialog.SavePrefab)
         {
@@ -166,9 +158,9 @@ internal sealed partial class EditorUi
                 problem = "That is the open scene; pick another name.";
         }
         catch (ArgumentException e) { problem = e.Message; }
-        if (problem != null) ImGui.TextColored(new Vector4(1f, 0.45f, 0.4f, 1f), problem);
+        if (problem != null) Ui.Error(problem);
         else if (note != null) Ui.Dim(note);
-        if (_fileDialogError != null) ImGui.TextColored(new Vector4(1f, 0.45f, 0.4f, 1f), _fileDialogError);
+        if (_fileDialogError != null) Ui.Error(_fileDialogError);
 
         var width = UiScaling.Px(110);
         ImGui.BeginDisabled(problem != null);

@@ -97,6 +97,8 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         _entityId = entityId;
         _assetChanges.Clear();
         var changed = false;
+        var labels = gui.LeftLabels;
+        gui.LeftLabels = true; // field drawers line up with the built-in fields
         foreach (var field in meta.Fields)
         {
             var value = field.Field.GetValue(box);
@@ -104,6 +106,7 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             field.Field.SetValue(box, value);
             changed = true;
         }
+        gui.LeftLabels = labels;
         return changed;
     }
 
@@ -117,6 +120,8 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         _assetChanges.Clear();
         changedField = null;
         before = after = null;
+        var labels = gui.LeftLabels;
+        gui.LeftLabels = true;
         foreach (var field in meta.Fields)
         {
             var value = field.Field.GetValue(instance);
@@ -129,43 +134,110 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             before = old;
             after = value;
         }
+        gui.LeftLabels = labels;
         return changedField != null;
     }
 
     /// <summary>One asset handle field (<see cref="EditorGui.AssetField{T}"/>): a path box with drop target, as in the inspector.</summary>
     public bool DrawAssetHandle(string label, ValueMeta meta, ref object? value) => DrawAsset(label, meta, ref value);
 
-    private unsafe bool DrawValue(string label, ValueMeta meta, FieldInfo field, ref object? value)
+    /// <summary>Whether a value is one widget on a labelled row (not a tree of its own, a custom drawer, or a toggle and a value).</summary>
+    private bool IsRow(ValueMeta meta) => meta.Kind switch
     {
-        if (extensions.FieldDrawers.Count > 0 && meta.Kind != ValueKind.Nullable
-            && extensions.FieldDrawers.TryGetValue(meta.Type, out var custom))
-            return custom.Draw(gui, label, ref value);
+        ValueKind.Array or ValueKind.List or ValueKind.Nullable => false,
+        _ when extensions.FieldDrawers.ContainsKey(meta.Type) => false,
+        ValueKind.Struct => meta.Type == typeof(Rect),
+        _ => true,
+    };
+
+    /// <summary>One field: a labelled row, a tree of rows (collections, nested structs), or its extension's drawer.</summary>
+    private bool DrawValue(string label, ValueMeta meta, FieldInfo field, ref object? value)
+    {
+        if (meta.Kind == ValueKind.Nullable) return DrawNullable(label, meta, field, ref value);
+        if (extensions.FieldDrawers.TryGetValue(meta.Type, out var custom)) return custom.Draw(gui, label, ref value);
+        if (meta.Kind is ValueKind.Array or ValueKind.List) return DrawCollection(label, meta, field, ref value);
+        if (meta.Kind == ValueKind.Struct && meta.Type != typeof(Rect)) return DrawNested(label, meta, ref value);
+        Ui.BeginField(label);
+        var changed = DrawWidget(meta, field, ref value);
+        Ui.EndField();
+        return changed;
+    }
+
+    /// <summary>A checkbox that sets or clears the value, then the value's editor (greyed out while there is none).</summary>
+    private bool DrawNullable(string label, ValueMeta meta, FieldInfo field, ref object? value)
+    {
+        var inner = meta.Inner!;
+        var row = IsRow(inner);
+        var has = value != null;
+        ImGui.PushID(label);
+        if (row) Ui.Label(label);
+        var toggled = Ui.Checkbox("##has", ref has);
+        ImGui.PopID();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Has a value");
+        if (toggled)
+        {
+            value = has ? DefaultOf(inner.Type) : null;
+            return true;
+        }
+        ImGui.SameLine();
+        if (row) Ui.Labelled();
+        if (value != null) return DrawValue(label, inner, field, ref value);
+        // Off: the value's editor greyed out (its default), so the row reads "enable checkbox + editor".
+        var placeholder = Placeholder(inner.Type); // cached: no boxing per frame
+        ImGui.BeginDisabled();
+        DrawValue(label, inner, field, ref placeholder);
+        ImGui.EndDisabled();
+        return false;
+    }
+
+    /// <summary>A nested struct: a tree node with a row per field.</summary>
+    private bool DrawNested(string label, ValueMeta meta, ref object? value)
+    {
+        if (!ImGui.TreeNodeEx(label, ImGuiTreeNodeFlags.DefaultOpen)) return false;
+        var nested = value!; // a boxed copy of the nested struct
+        var changed = false;
+        foreach (var f in meta.Struct!.Fields)
+        {
+            var inner = f.Field.GetValue(nested);
+            if (!DrawValue(f.Name, f.Value, f.Field, ref inner)) continue;
+            f.Field.SetValue(nested, inner);
+            changed = true;
+        }
+        ImGui.TreePop();
+        if (changed) value = nested;
+        return changed;
+    }
+
+    /// <summary>The widget of a row (the label is drawn, the width set and the id scoped).</summary>
+    private unsafe bool DrawWidget(ValueMeta meta, FieldInfo field, ref object? value)
+    {
+        const string id = "##v";
         switch (meta.Kind)
         {
             case ValueKind.Bool:
             {
                 var v = (bool)value!;
-                if (!ImGui.Checkbox(label, ref v)) return false;
+                if (!Ui.Checkbox(id, ref v)) return false;
                 value = v;
                 return true;
             }
             case ValueKind.Int32:
             {
                 var v = (int)value!;
-                if (!ImGui.DragInt(label, ref v, 0.2f)) return false;
+                if (!Ui.Integer(id, ref v, 0.2f)) return false;
                 value = v;
                 return true;
             }
             case ValueKind.Byte or ValueKind.SByte or ValueKind.Int16 or ValueKind.UInt16 or ValueKind.UInt32 or ValueKind.Int64:
             {
                 var v = Convert.ToInt64(value, CultureInfo.InvariantCulture);
-                if (!ImGui.DragScalar(label, ImGuiDataType.S64, (IntPtr)(&v), 0.2f)) return false;
+                if (!ImGui.DragScalar(id, ImGuiDataType.S64, (IntPtr)(&v), 0.2f)) return false;
                 return TryConvert(v, meta.Type, ref value);
             }
             case ValueKind.UInt64:
             {
                 var v = (ulong)value!;
-                if (!ImGui.DragScalar(label, ImGuiDataType.U64, (IntPtr)(&v), 0.2f)) return false;
+                if (!ImGui.DragScalar(id, ImGuiDataType.U64, (IntPtr)(&v), 0.2f)) return false;
                 value = v;
                 return true;
             }
@@ -174,126 +246,86 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
                 var v = (float)value!;
                 if (DegreeRange(field) is { } degrees)
                 {
-                    if (!ImGui.SliderFloat(label, ref v, degrees.Min, degrees.Max, "%.1f deg")) return false;
+                    if (!Ui.Slider(id, ref v, degrees.Min, degrees.Max, "%.1f deg")) return false;
                     value = Math.Clamp(v, degrees.Min, degrees.Max);
                     return true;
                 }
-                if (!ImGui.DragFloat(label, ref v, 0.1f)) return false;
+                if (!Ui.Number(id, ref v, 0.1f)) return false;
                 value = v;
                 return true;
             }
             case ValueKind.Double or ValueKind.Decimal:
             {
                 var v = Convert.ToDouble(value, CultureInfo.InvariantCulture);
-                if (!ImGui.DragScalar(label, ImGuiDataType.Double, (IntPtr)(&v), 0.1f)) return false;
+                if (!ImGui.DragScalar(id, ImGuiDataType.Double, (IntPtr)(&v), 0.1f)) return false;
                 return TryConvert(v, meta.Type, ref value);
             }
             case ValueKind.Char:
             {
                 var s = value is char c && c != '\0' ? c.ToString() : "";
-                if (!ImGui.InputText(label, ref s, 2) || s.Length == 0) return false;
+                if (!ImGui.InputText(id, ref s, 2) || s.Length == 0) return false;
                 value = s[0];
                 return true;
             }
             case ValueKind.String:
             {
                 var s = (string?)value ?? "";
-                if (!ImGui.InputText(label, ref s, 1024)) return false;
+                if (!ImGui.InputText(id, ref s, 1024)) return false;
                 // A cleared `string?` field goes back to null (its "unset" meaning, e.g. TwoBoneIK.MidBone), not "".
                 value = s.Length == 0 && IsNullableString(field) ? null : s;
                 return true;
             }
-            case ValueKind.Enum: return DrawEnum(label, meta.Type, ref value);
+            case ValueKind.Enum: return DrawEnum(id, meta.Type, ref value);
             case ValueKind.Vector2:
             {
                 var v = (Vector2)value!;
-                if (!ImGui.DragFloat2(label, ref v, 0.1f)) return false;
+                if (!Ui.Vector(new Span<float>(&v, 2), 0.1f)) return false;
                 value = v;
                 return true;
             }
             case ValueKind.Vector3:
             {
                 var v = (Vector3)value!;
-                if (!ImGui.DragFloat3(label, ref v, 0.1f)) return false;
+                if (!Ui.Vector(new Span<float>(&v, 3), 0.1f)) return false;
                 value = v;
                 return true;
             }
             case ValueKind.Vector4:
             {
                 var v = (Vector4)value!;
-                if (!ImGui.DragFloat4(label, ref v, 0.1f)) return false;
+                if (!Ui.Vector(new Span<float>(&v, 4), 0.1f)) return false;
                 value = v;
                 return true;
             }
-            case ValueKind.Quaternion: return DrawQuaternion(label, field, ref value);
+            case ValueKind.Quaternion: return DrawQuaternion(field, ref value);
             case ValueKind.Color:
             {
                 var c = (Color)value!;
                 var v = new Vector4(c.R, c.G, c.B, c.A) / 255f;
-                if (!ImGui.ColorEdit4(label, ref v, ImGuiColorEditFlags.AlphaBar)) return false;
+                if (!Ui.Swatch(id, ref v)) return false;
                 v = Vector4.Clamp(v, Vector4.Zero, Vector4.One) * 255f + new Vector4(0.5f);
                 value = new Color((byte)v.X, (byte)v.Y, (byte)v.Z, (byte)v.W);
                 return true;
             }
-            case ValueKind.Entity: return DrawEntity(label, ref value);
-            case ValueKind.Array or ValueKind.List: return DrawCollection(label, meta, field, ref value);
+            case ValueKind.Entity: return DrawEntity(id, ref value);
             case ValueKind.Custom:
             {
                 // A converter type: shown as text unless a field drawer is registered (EditorExtensions.AddFieldDrawer).
-                ImGui.TextUnformatted(label);
-                ImGui.SameLine();
+                ImGui.AlignTextToFramePadding();
                 Ui.Dim(value?.ToString() ?? "null");
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip($"{meta.Type.Name}: saved by a scene converter. Register a field drawer to edit it.");
                 return false;
             }
-            case ValueKind.AssetHandle: return DrawAsset(label, meta, ref value, field);
-            case ValueKind.Nullable:
+            case ValueKind.AssetHandle: return DrawAsset(id, meta, ref value, field);
+            case ValueKind.Struct: // a Rect
             {
-                var has = value != null;
-                ImGui.PushID(label);
-                var toggled = ImGui.Checkbox("##has", ref has);
-                ImGui.PopID();
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Has a value");
-                ImGui.SameLine();
-                if (toggled)
-                {
-                    value = has ? DefaultOf(meta.Inner!.Type) : null;
-                    return true;
-                }
-                if (value == null)
-                {
-                    // Off: the value's editor greyed out (its default), so the row reads "enable checkbox + editor".
-                    var placeholder = Placeholder(meta.Inner!.Type); // cached: no boxing per frame
-                    ImGui.BeginDisabled();
-                    DrawValue(label, meta.Inner!, field, ref placeholder);
-                    ImGui.EndDisabled();
-                    return false;
-                }
-                return DrawValue(label, meta.Inner!, field, ref value);
-            }
-            case ValueKind.Struct:
-            {
-                if (meta.Type == typeof(Rect))
-                {
-                    var r = (Rect)value!;
-                    var v = new Vector4(r.X, r.Y, r.Width, r.Height);
-                    if (!ImGui.DragFloat4(label + " (x y w h)", ref v, 0.1f)) return false;
-                    value = new Rect(v.X, v.Y, v.Z, v.W);
-                    return true;
-                }
-                if (!ImGui.TreeNodeEx(label, ImGuiTreeNodeFlags.DefaultOpen)) return false;
-                var nested = value!; // a boxed copy of the nested struct
-                var changed = false;
-                foreach (var f in meta.Struct!.Fields)
-                {
-                    var inner = f.Field.GetValue(nested);
-                    if (!DrawValue(f.Name, f.Value, f.Field, ref inner)) continue;
-                    f.Field.SetValue(nested, inner);
-                    changed = true;
-                }
-                ImGui.TreePop();
-                if (changed) value = nested;
-                return changed;
+                var r = (Rect)value!;
+                var v = new Vector4(r.X, r.Y, r.Width, r.Height);
+                var changed = Ui.Vector(new Span<float>(&v, 4), 0.1f, axes: false);
+                Ui.Tooltip("x, y, width, height");
+                if (!changed) return false;
+                value = new Rect(v.X, v.Y, v.Z, v.W);
+                return true;
             }
         }
         return false;
@@ -320,24 +352,29 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         for (var i = 0; i < count; i++)
         {
             ImGui.PushID(i);
-            if (ImGui.SmallButton("x")) remove = i;
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Remove");
-            ImGui.SameLine();
+            if (Ui.IconButton(Icons.Remove + "##remove", "Remove")) remove = i;
+            ImGui.SameLine(0, 0);
             ImGui.BeginDisabled(i == 0);
-            if (ImGui.SmallButton("^")) (from, to) = (i, i - 1);
+            if (Ui.IconButton(Icons.Up + "##up", "Move up")) (from, to) = (i, i - 1);
             ImGui.EndDisabled();
-            ImGui.SameLine();
+            ImGui.SameLine(0, 0);
             ImGui.BeginDisabled(i == count - 1);
-            if (ImGui.SmallButton("v")) (from, to) = (i, i + 1);
+            if (Ui.IconButton(Icons.Down + "##down", "Move down")) (from, to) = (i, i + 1);
             ImGui.EndDisabled();
             ImGui.SameLine();
             var item = items![i];
             _element = outer * 31 + i + 1;
+            if (IsRow(meta.Element!))
+            {
+                Ui.Dim(IndexLabel(i, "[", "]"));
+                ImGui.SameLine();
+                Ui.Labelled();
+            }
             if (DrawValue(IndexLabel(i, "[", "]"), meta.Element!, field, ref item)) (edited, editedValue) = (i, item);
             _element = outer;
             ImGui.PopID();
         }
-        if (ImGui.SmallButton("+ Add")) add = true;
+        if (ImGui.Button(Icons.Add + " Add")) add = true;
         ImGui.TreePop();
         if (remove < 0 && from < 0 && edited < 0 && !add) return false;
 
@@ -428,13 +465,15 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     }
 
     /// <summary>Edited as yaw/pitch/roll-style Euler degrees (X pitch, Y yaw, Z roll, as <see cref="Quaternion.CreateFromYawPitchRoll"/>).</summary>
-    private bool DrawQuaternion(string label, FieldInfo field, ref object? value)
+    private unsafe bool DrawQuaternion(FieldInfo field, ref object? value)
     {
         var q = (Quaternion)value!;
         var key = (_entityId, field, _element);
         // Keep the angles the user typed while the quaternion is the one they produced, so they don't jump around.
         var euler = _euler.TryGetValue(key, out var cached) && cached.Q == q ? cached.Euler : ToEulerDegrees(q);
-        if (!ImGui.DragFloat3(label + " (deg)", ref euler, 0.5f))
+        var edited = Ui.Vector(new Span<float>(&euler, 3), 0.5f);
+        Ui.Tooltip("Degrees: pitch (X), yaw (Y), roll (Z)");
+        if (!edited)
         {
             _euler[key] = (q, euler);
             return false;

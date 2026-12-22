@@ -19,20 +19,20 @@ internal sealed class AnimationGraphPanel : IEditorPanel
     public const string WindowTitle = "Animation Graph";
 
     private static readonly Vector2 NodeSize = new(150, 38);
-    private static readonly Color CanvasBack = new(30, 32, 38, 255);
-    private static readonly Color GridLine = new(44, 47, 55, 255);
-    private static readonly Color NodeFill = new(58, 64, 78, 255);
-    private static readonly Color NodeTree = new(52, 74, 84, 255);
-    private static readonly Color NodeBorder = new(110, 118, 135, 255);
-    private static readonly Color Selected = new(255, 196, 64, 255);
-    private static readonly Color Active = new(214, 120, 40, 255);
-    private static readonly Color Next = new(250, 220, 90, 255);
-    private static readonly Color AnyFill = new(70, 92, 140, 255);
-    private static readonly Color EntryFill = new(60, 120, 70, 255);
-    private static readonly Color Edge = new(170, 176, 190, 255);
-    private static readonly Color Text = new(235, 235, 240, 255);
-    private static readonly Color Dim = new(150, 150, 160, 255);
-    private static readonly Color Warn = new(255, 120, 100, 255);
+    private static Color CanvasBack => EditorTheme.Current.Graph.Back;
+    private static Color GridLine => EditorTheme.Current.Graph.Grid;
+    private static Color NodeFill => EditorTheme.Current.Graph.Node;
+    private static Color NodeTree => EditorTheme.Current.Graph.TreeNode;
+    private static Color NodeBorder => EditorTheme.Current.Graph.Border;
+    private static Color Selected => EditorTheme.Current.Graph.Selected;
+    private static Color Active => EditorTheme.Current.Graph.Active;
+    private static Color Next => EditorTheme.Current.Graph.Next;
+    private static Color AnyFill => EditorTheme.Current.Graph.AnyState;
+    private static Color EntryFill => EditorTheme.Current.Graph.Entry;
+    private static Color Edge => EditorTheme.Current.Graph.Edge;
+    private static Color Text => EditorTheme.Current.Graph.Text;
+    private static Color Dim => EditorTheme.Current.Graph.Dim;
+    private static Color Warn => EditorTheme.Current.Graph.Warning;
     private static readonly string[] MotionKinds = ["Clip", "Blend tree"];
 
     private readonly Dictionary<string, AnimationGraphDocument> _docs = new(StringComparer.OrdinalIgnoreCase);
@@ -207,7 +207,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         _layer = Math.Clamp(_layer, 0, graph.Layers.Length - 1);
         RebuildCaches(graph);
 
-        _gui.BeginChild("##left", new Vector2(240, 0), border: true);
+        _gui.BeginChild("##left", new Vector2(270, 0), border: true);
         DrawLayers(graph);
         DrawTreeList(graph);
         DrawParameters();

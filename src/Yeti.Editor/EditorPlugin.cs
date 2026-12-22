@@ -23,7 +23,7 @@ namespace Yeti.Editor;
 /// space for a box), Ctrl+C/X/V through the system clipboard, and align/distribute. The Scene Settings tab edits the effective
 /// <see cref="SceneSettings"/>. Game UI canvases stay visible and editable in the edit view (click to select, drag to
 /// move, handles to resize, anchor presets in the inspector), while the game's <c>Draw.Screen</c> drawing is hidden
-/// (toolbar "Hide HUD"). 3D picking and prefab drops hit mesh triangles. Ctrl+Z and
+/// (View &gt; Hide HUD). 3D picking and prefab drops hit mesh triangles. Ctrl+Z and
 /// Ctrl+Y (or Ctrl+Shift+Z) undo and redo edits; Play, Stop and opening a scene clear the history, and edits made while
 /// playing aren't recorded (Stop discards them). The editor's shortcuts apply only in the edit view or while an editor
 /// window has focus. In a networked app (a <c>NetClient</c> or <c>NetServer</c> resource) Play/Stop are off and
@@ -33,7 +33,7 @@ namespace Yeti.Editor;
 /// </para>
 /// <para>
 /// <b>Authoring:</b> opening a scene marks its entities <see cref="Authored"/>, and Save writes only
-/// authored entities, so what game code spawns at run time stays out of the file (the Hierarchy greys it). Scenes
+/// authored entities, so what game code spawns at run time stays out of the file (the Hierarchy greys and marks it). Scenes
 /// dragged into the view are placed as linked instances (Alt: a flat copy); their content is read-only, with Make Local
 /// and Open Source Scene. The inspector adds components, tags and scripts from searchable lists, edits scripts and data
 /// assets, previews assets, and while playing can keep component values or a whole entity after Stop. Asset renames

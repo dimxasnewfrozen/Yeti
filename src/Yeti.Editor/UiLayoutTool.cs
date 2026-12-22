@@ -103,8 +103,8 @@ internal sealed class UiLayoutTool
             var p = HandlePoint(px, h);
             var hot = h == _hot || h == _drag;
             dl.AddRectFilled(p - new Vector2(HandleSize * 0.5f), p + new Vector2(HandleSize * 0.5f),
-                hot ? ImGui.GetColorU32(new Vector4(1, 1, 1, 1)) : EditorGui.ToU32(_state.Config.Colors.Handle));
-            dl.AddRect(p - new Vector2(HandleSize * 0.5f), p + new Vector2(HandleSize * 0.5f), ImGui.GetColorU32(new Vector4(0, 0, 0, 0.8f)));
+                hot ? ImGui.GetColorU32(EditorTheme.Current.OverlayMark) : EditorGui.ToU32(_state.Config.Colors.Handle));
+            dl.AddRect(p - new Vector2(HandleSize * 0.5f), p + new Vector2(HandleSize * 0.5f), ImGui.GetColorU32(EditorTheme.Current.OverlayEdge));
         }
 
         var took = false;
@@ -194,9 +194,9 @@ internal sealed class UiLayoutTool
         var size = ImGui.CalcTextSize(hint, wrap);
         var pad = new Vector2(UiScaling.Px(6f));
         var at = mouse + new Vector2(UiScaling.Px(18f), UiScaling.Px(12f));
-        dl.AddRectFilled(at - pad, at + size + pad, ImGui.GetColorU32(new Vector4(0.08f, 0.08f, 0.1f, 0.92f)), UiScaling.Px(4f));
-        dl.AddRect(at - pad, at + size + pad, ImGui.GetColorU32(new Vector4(1f, 0.8f, 0.3f, 0.9f)), UiScaling.Px(4f));
-        dl.AddText(ImGui.GetFont(), ImGui.GetFontSize(), at, ImGui.GetColorU32(new Vector4(1, 1, 1, 1)), hint, wrap);
+        dl.AddRectFilled(at - pad, at + size + pad, ImGui.GetColorU32(EditorTheme.Current.Raised), UiScaling.Px(4f));
+        dl.AddRect(at - pad, at + size + pad, ImGui.GetColorU32(EditorTheme.Current.Warning), UiScaling.Px(4f));
+        dl.AddText(ImGui.GetFont(), ImGui.GetFontSize(), at, ImGui.GetColorU32(EditorTheme.Current.Text), hint, wrap);
     }
 
     /// <summary>The element's laid-out rect (window pixels) and canvas scale, if it was laid out this frame.</summary>
@@ -303,9 +303,9 @@ internal sealed class UiLayoutTool
     {
         if (!ParentRect(e, out var p)) return;
         var r = e.Get<UiRect>();
-        var col = ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.9f));
-        var outline = ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.8f));
-        dl.AddRect(p.Position, p.Position + p.Size, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.25f)));
+        var col = ImGui.GetColorU32(EditorTheme.Current.OverlayMark);
+        var outline = ImGui.GetColorU32(EditorTheme.Current.OverlayEdge);
+        dl.AddRect(p.Position, p.Position + p.Size, ImGui.GetColorU32(EditorTheme.Current.OverlayMark with { W = 0.25f }));
         var min = p.Position + r.AnchorMin * p.Size;
         var max = p.Position + r.AnchorMax * p.Size;
         Marker(new Vector2(min.X, min.Y), -1, -1);

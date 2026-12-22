@@ -20,11 +20,11 @@ internal sealed class OutputView(OutputLog log)
 
     public void Draw(float height = 0)
     {
-        if (ImGui.SmallButton("Clear")) log.Clear();
+        if (ImGui.Button("Clear")) log.Clear();
         ImGui.SameLine();
-        if (ImGui.Checkbox("Errors and warnings only", ref _errorsOnly)) _version = -1;
+        if (Ui.Checkbox("Errors and warnings only", ref _errorsOnly)) _version = -1;
         ImGui.SameLine();
-        ImGui.Checkbox("Follow", ref _follow);
+        Ui.Checkbox("Follow", ref _follow);
 
         if (log.Version != _version)
         {
@@ -52,14 +52,17 @@ internal sealed class OutputView(OutputLog log)
 
     private static void DrawLine(OutputLine line, int index)
     {
-        var color = line.Kind switch
+        var theme = EditorTheme.Current;
+        var (color, icon) = line.Kind switch
         {
-            OutputKind.Error => new Vector4(1f, 0.45f, 0.4f, 1f),
-            OutputKind.Warning => new Vector4(1f, 0.8f, 0.35f, 1f),
-            OutputKind.Process => new Vector4(0.6f, 0.8f, 1f, 1f),
-            _ => new Vector4(0.85f, 0.85f, 0.85f, 1f),
+            OutputKind.Error => (theme.Error, Icons.Error),
+            OutputKind.Warning => (theme.Warning, Icons.Warning),
+            OutputKind.Process => (theme.Link, Icons.Right),
+            _ => (theme.Text, ""),
         };
         ImGui.PushStyleColor(ImGuiCol.Text, color);
+        ImGui.TextUnformatted(icon); // the kind, not by colour alone
+        ImGui.SameLine(UiScaling.Px(theme.IconWidth + 12f));
         if (line.File != null)
         {
             ImGui.PushID(index);

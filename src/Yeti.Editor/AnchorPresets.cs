@@ -58,6 +58,7 @@ internal static class AnchorPresets
     private static bool Cell(float x, float y, bool current, bool alt)
     {
         var k = UiScaling.Current; // sizes at 100%, scaled with the editor UI
+        var theme = EditorTheme.Current;
         var size = 40f * k;
         var clicked = ImGui.InvisibleButton("cell", new Vector2(size));
         var lo = ImGui.GetItemRectMin();
@@ -67,14 +68,14 @@ internal static class AnchorPresets
         var inner = lo + new Vector2(8 * k);
         var box = size - 16f * k;
         var t = 4f * k; // how far the anchor lines reach past the box
-        dl.AddRect(inner, inner + new Vector2(box), ImGui.GetColorU32(new Vector4(1, 1, 1, 0.45f)));
+        dl.AddRect(inner, inner + new Vector2(box), ImGui.GetColorU32(theme.Muted));
         // The element: a small square at the anchor point, or a bar along a stretched axis.
         var (x0, x1) = Span(x, box, k);
         var (y0, y1) = Span(y, box, k);
-        var col = alt ? new Vector4(0.35f, 0.75f, 1f, 1f) : new Vector4(1f, 1f, 1f, 0.9f);
+        var col = alt ? theme.Accent : theme.Text;
         dl.AddRectFilled(inner + new Vector2(x0, y0), inner + new Vector2(x1, y1), ImGui.GetColorU32(col));
         // The anchor itself in red.
-        var red = ImGui.GetColorU32(new Vector4(0.95f, 0.3f, 0.3f, 1f));
+        var red = ImGui.GetColorU32(theme.AxisX);
         if (x >= 0) dl.AddLine(inner + new Vector2(x * box, -t), inner + new Vector2(x * box, box + t), red, k);
         else { dl.AddLine(inner + new Vector2(0, -t), inner + new Vector2(0, box + t), red, k); dl.AddLine(inner + new Vector2(box, -t), inner + new Vector2(box, box + t), red, k); }
         if (y >= 0) dl.AddLine(inner + new Vector2(-t, y * box), inner + new Vector2(box + t, y * box), red, k);

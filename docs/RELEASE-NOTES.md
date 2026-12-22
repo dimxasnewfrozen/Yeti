@@ -59,6 +59,12 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   `Lighting.AntiAliasCutouts = false` for the old hard edges (it also turns blade widening off). See
   [Foliage](guides/rendering-and-shadows.md#foliage-translucency-cut-out-edges-and-thin-blades).
 
+- **The editor has a new look, "Graphite"**: Inter text, one theme for every panel (extension panels included), an icon per
+  kind of entity, labels in one column in the inspector, asset tiles, and a shorter toolbar. Undo, Redo and Align moved to
+  the new **Edit** menu, Grid and Hide HUD to **View**, the snap steps to the arrow beside the snap button, and the scene
+  path to the scene's name in the toolbar. `EditorExtensions.AddEntityIcon<T>` gives your components an icon, and menu items
+  added under Edit, View or Window now join the editor's own menus. Saved layouts are kept; delete `imgui.ini` (YetiEditor:
+  `.yeti/layout.ini`) for the new default layout. See [The window](guides/editor.md#the-window).
 - **Texture streaming keeps unneeded mips for 10 seconds** (`TextureStreaming.EvictAfterSeconds`) while the budget has room,
   instead of dropping them at once, and picks mips from the meshes' UVs instead of their bounding spheres. Only games
   that had turned streaming on see a difference.
