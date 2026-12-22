@@ -1572,3 +1572,4 @@ The human wants most of a game built by configuring it in the editor, with code 
 - **Every behaviour is an ordinary component** with its own system. A game can change its values, replace one part, or disable it and write its own.
 - **Event lists instead of visual scripting:** simple cause and effect is configured; anything beyond that is C#.
 - **The measure is a small third-person game made with no code,** shipped as a sample with a step-by-step guide.
+- **Packages are added from the editor (the human, 2026-12-22).** Yeti's own optional packages come first (M25), because `Yeti.Gameplay` must be addable without code. They stay ordinary references plus plugins, so code can do the same. Third-party packages use NuGet rather than a store of our own (M26), with consent before their code runs.

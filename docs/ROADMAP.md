@@ -471,11 +471,22 @@ Close the technical gap to an AAA forest shot (the human's reference: a sunlit f
 A developer should be able to build most of a game by configuring it in the editor, with little code and no hard maths, and override any part in code. Starts after the docs and code passes. Evidence: Forest writes about 200 lines for player movement and 170 for its camera.
 - [ ] **1. Settings that stick:** lighting, wind, post effects and quality saved with the scene (today the Lighting panel's edits are lost on restart). Ranges, units and tooltips on component and script fields (today three fields have a range, hard-coded in `FieldEditor.DegreeFields`). Edit several selected objects at once.
 - [ ] **2. Reusable pieces:** material assets shared by many objects; per-instance overrides on linked prefabs, with revert and apply to the prefab.
-- [ ] **3. Ready-made behaviours,** in a new optional package, `Yeti.Gameplay` (rule 10: Core stays neutral): player mover, follow camera, health and damage, pickups, doors, spawners, patrol and chase. An input panel for actions and bindings, saved as an asset.
+- [ ] **3a. Packages panel (the human, 2026-12-22):** add, set up and remove Yeti's optional packages from the editor (physics, navigation, AI, dialogue, networking, Tiled, Steam, `Yeti.Gameplay`). Adding one references it in the right projects, registers its plugin and reloads; its settings (the Steam app id, say) are a form saved with the project. Today that takes a `YetiReference` line and an `AddPlugin` call. A game that adds plugins in code keeps working, and code wins over the panel.
+- [ ] **3b. Ready-made behaviours,** in a new optional package, `Yeti.Gameplay` (rule 10: Core stays neutral): player mover, follow camera, health and damage, pickups, doors, spawners, patrol and chase. An input panel for actions and bindings, saved as an asset.
 - [ ] **4. Event lists:** "when this happens, do that" on an object (triggers, UI, health, pickups), picked from menus; scripts can add their own events and actions. No node-graph visual scripting.
 - [ ] **5. Paths and curves** drawn in the viewport and the inspector: patrol routes, doors and platforms, fades.
 - [ ] **6. The proof:** a small third-person game with a menu, enemies, pickups and a win screen, made with no code. Whatever forces code is the next gap to close. It ships as a sample.
 - [ ] **7. The tutorial (the human, 2026-12-22):** a docs guide that builds that game step by step from the empty `yeti-3d` template, with a picture per stage, ending with "now override it in code": change a value from a script, replace the jump, and swap a behaviour for your own.
+
+## M26: Ready to ship (queued by the human, 2026-12-22)
+- [ ] **Game icon** for the executable and window, set in the project settings.
+- [ ] **Licence notices:** publishing collects the licence text of every library and asset pack the game uses. A `LICENSE` file for Yeti itself (the packages say MIT; the human confirms).
+- [ ] **Steam for real:** a trial build of the M25 sample against the real client (app 480). `Yeti.Steam` has only run against a fake. Needs the human's Steamworks SDK.
+- [ ] **Upload:** a SteamPipe script made from the publish output, with branches; credentials never stored by Yeti.
+- [ ] **Controller button pictures** that follow the player's device, and a pass at Steam Deck size (a human check on a real Deck).
+- [ ] **Third-party packages in the Packages panel:** search NuGet for packages that declare Yeti support, showing author, licence, version and compatibility. Installing one runs its code, so it needs explicit consent. Also: publish Yeti's own packages, which this depends on.
+- [ ] **Guide:** "Ship your game on Steam".
+- Not planned: lobbies and Workshop, until a game needs them.
 
 ## After M24: Forest, built the way a studio would (queued 2026-12-21, the human; moved after M24, whose demo is built the same way)
 Rework the Forest sample so it models a real team's workflow on Yeti. Engineers write systems and components with tunable fields; designers build the level and tune the game in the editor. Code finds things by what they are (components), never by coordinates. Sample only, no engine features (editor friction is recorded as feedback).
