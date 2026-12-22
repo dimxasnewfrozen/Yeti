@@ -15,7 +15,7 @@ namespace Yeti.Animation;
 /// <remarks>
 /// <para><b>Loading.</b> <see cref="LoadNow"/> (or <c>AssetServer.Load&lt;AnimationTiming&gt;</c>) reads a <c>.gltf</c>
 /// or <c>.glb</c> file; the sidecar is a dependency, so editing it hot-reloads the timing. Clip names and lengths
-/// follow the client's loader exactly: names are cut to 31 characters and a clip lasts its last keyframe's time
+/// follow the client's loader exactly: names are kept whole (since M24) and a clip lasts its last keyframe's time
 /// rounded down to the 60 keyframes per second the client samples at, so normalized event times resolve to the same
 /// seconds on both sides. Clips can also be declared in code (<see cref="AddClip"/>), e.g. for tests or clips the
 /// server only knows by length.</para>
@@ -30,7 +30,11 @@ public sealed class AnimationTiming
     /// <summary>The keyframe rate the client samples glTF clips at; a clip's length is a whole number of these frames.</summary>
     public const float FramesPerSecond = 60f;
 
-    /// <summary>The longest clip name the client keeps (raylib's 32-byte name buffer, minus the terminator).</summary>
+    /// <summary>
+    /// The length clip names were cut to before M24 (raylib's 32-byte name buffer, minus the terminator). Names are kept
+    /// whole now; a name of exactly this length (characters or UTF-8 bytes) still finds the first longer clip it begins,
+    /// so assets saved with cut names keep working.
+    /// </summary>
     public const int MaxNameLength = 31;
 
     private readonly List<string> _names = [];
@@ -48,16 +52,11 @@ public sealed class AnimationTiming
     /// <summary>Clip <paramref name="clip"/>'s length in seconds.</summary>
     public float Duration(int clip) => _durations[clip];
 
-    /// <summary>The index of the clip named <paramref name="name"/> (exact match first, then ignoring case), or -1.</summary>
-    public int FindClip(string? name)
-    {
-        if (string.IsNullOrEmpty(name)) return -1;
-        for (var i = 0; i < _names.Count; i++)
-            if (string.Equals(_names[i], name, StringComparison.Ordinal)) return i;
-        for (var i = 0; i < _names.Count; i++)
-            if (string.Equals(_names[i], name, StringComparison.OrdinalIgnoreCase)) return i;
-        return -1;
-    }
+    /// <summary>
+    /// The index of the clip named <paramref name="name"/> (exact match first, then ignoring case, then a name cut to
+    /// <see cref="MaxNameLength"/> as before M24 matching the clip it begins), or -1.
+    /// </summary>
+    public int FindClip(string? name) => AnimationNames.Find(_names, name);
 
     /// <summary>Declares a clip of <paramref name="duration"/> seconds (or changes an existing clip's length); returns its index.</summary>
     /// <exception cref="ArgumentException">The name is empty.</exception>
@@ -265,7 +264,6 @@ public sealed class AnimationTiming
         {
             if (animation.ValueKind != JsonValueKind.Object) continue;
             var name = animation.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
-            if (name.Length > MaxNameLength) name = name[..MaxNameLength];
             // The last keyframe's time: the largest "max" of the samplers' input accessors (required by the glTF spec).
             var last = 0f;
             if (animation.TryGetProperty("samplers", out var samplers) && samplers.ValueKind == JsonValueKind.Array && accessors.ValueKind == JsonValueKind.Array)

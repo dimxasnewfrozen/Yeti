@@ -32,6 +32,10 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   a one-shot clip such as a death snapped back towards its start (Wildwood's stag stood back up), and it placed only
   joint 0 in the armature's space, so IK and helper bones beside the hip collapsed. See
   [How a glTF skin is read](guides/animation.md#how-a-gltf-skin-is-read).
+- **Animation clip and bone names are no longer cut to 31 bytes** (M24 A8, every backend and `AnimationTiming`):
+  `CharacterArmature|Idle_Gun_Pointing` is found by that name. Names saved cut to exactly 31 characters (scenes,
+  animation graphs, event tables) still find the first clip or bone they begin, so older assets keep loading.
+  `AnimationTiming.MaxNameLength` now documents that old cut length.
 
 ### Added
 

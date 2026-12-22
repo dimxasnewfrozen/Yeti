@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json;
 using SharpGLTF.Schema2;
 using SharpGLTF.Validation;
@@ -33,7 +32,6 @@ namespace Yeti.Backend.Sdl3;
 internal static class GltfImporter
 {
     private const float FrameRate = 60.0f; // GLTF_FRAMERATE
-    private const int NameBytes = 31;      // raylib's 32-byte name fields, null-terminated
 
     /// <summary>Imports a glTF/GLB model's meshes, materials and skeleton on the CPU.</summary>
     /// <exception cref="InvalidDataException">The file isn't valid glTF, a buffer is missing, or it has no triangles.</exception>
@@ -337,7 +335,7 @@ internal static class GltfImporter
                 }
                 BuildPoseFromParents(bones, pose);
             }
-            var animName = anim.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? Truncate(n.GetString()) : "";
+            var animName = anim.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : ""; // whole (M24 A8; raylib cut names to 31 bytes)
             result[a] = new AnimationData { Name = animName, BoneCount = skin.Length, Frames = frames };
         }
         return result;
@@ -482,25 +480,16 @@ internal static class GltfImporter
         }
     }
 
-    /// <summary><c>LoadBoneInfoGLTF</c>: names (truncated as raylib stores them) and parents among the joints.</summary>
+    /// <summary><c>LoadBoneInfoGLTF</c>: names (whole; raylib cut them to 31 bytes) and parents among the joints.</summary>
     private static BoneData[] Bones(Document doc, int[] joints)
     {
         var bones = new BoneData[joints.Length];
         for (var i = 0; i < joints.Length; i++)
         {
             var node = doc.Nodes[joints[i]];
-            bones[i] = new BoneData(Truncate(node.Name), node.Parent < 0 ? -1 : Array.IndexOf(joints, node.Parent));
+            bones[i] = new BoneData(node.Name ?? "", node.Parent < 0 ? -1 : Array.IndexOf(joints, node.Parent));
         }
         return bones;
-    }
-
-    /// <summary>A name as raylib's 32-byte fields keep it: at most 31 UTF-8 bytes.</summary>
-    private static string Truncate(string? name)
-    {
-        if (string.IsNullOrEmpty(name)) return "";
-        var bytes = Encoding.UTF8.GetBytes(name);
-        if (bytes.Length <= NameBytes) return name;
-        return Encoding.UTF8.GetString(bytes, 0, NameBytes);
     }
 
     /// <summary>

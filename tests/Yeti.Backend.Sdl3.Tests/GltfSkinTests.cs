@@ -105,6 +105,17 @@ public sealed class GltfSkinTests : IDisposable
         Assert.Equal(model.BindPose[2].Translation, rest[2].Translation, Near);
     }
 
+    [Fact]
+    public void Clip_and_bone_names_are_whole()
+    {
+        var doc = Gltf(d => d["nodes"]![1]!["name"] = LongBone);
+        Assert.Equal(LongBone, LoadModel(doc).Bones[1].Name);   // raylib's fields cut it to 31 bytes
+        Assert.Equal(LongClip, LoadAnimations(doc)[0].Name);
+        var file = System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()); // what the raylib backend puts back
+        Assert.Equal([LongClip], GltfSkins.AnimationNames(file)!);
+        Assert.Equal(["Root", LongBone, "Ik"], GltfSkins.JointNames(file)!);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static readonly IEqualityComparer<Vector3> Near = EqualityComparer<Vector3>.Create((a, b) => Vector3.Distance(a, b) < 1e-4f, v => 0);

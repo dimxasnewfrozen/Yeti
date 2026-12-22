@@ -438,7 +438,9 @@ public sealed class CombatInteractionTests
         var timing = AnimationTiming.Read(Encoding.UTF8.GetBytes(gltf), Encoding.UTF8.GetBytes(table));
         Assert.Equal(2, timing.ClipCount);
         Assert.Equal(1f, timing.Duration(0));
-        Assert.Equal(AnimationTiming.MaxNameLength, timing.ClipName(1).Length); // cut like the client's names
+        Assert.Equal("AVeryLongAnimationNameThatGoesOnAndOn", timing.ClipName(1)); // whole, like the client's names (M24)
+        Assert.Equal(1, timing.FindClip("AVeryLongAnimationNameThatGoesO")); // a name cut to 31 as before M24 still finds it
+        Assert.Equal(-1, timing.FindClip("AVeryLong")); // only the old cut length counts as a cut name
         Assert.Equal(0.5f, timing.Duration(1));
         Assert.Equal([0.1f, 0.25f, 0.6f], timing.EventTimes(0).ToArray());
         Assert.Equal("whoosh", timing.EventName(0, 0));

@@ -43,6 +43,7 @@ In the editor, add `ModelRenderer` and `Animator` components and drop the `.glb`
 The importer uses the first skin of the file, with its bones in the skin's joint order. On every backend:
 
 - **The bind pose is the skin's `inverseBindMatrices`**, as the glTF spec says, not the joints' rest pose (the node transforms). Exporters often leave the two apart (a character saved in an idle pose but bound in a T-pose), and skinning against the rest pose would leave such a model in a T-pose or twisted. Where the two agree, nothing changes. A skin without inverse bind matrices binds at the rest pose. A mesh with no joints of its own under a joint node (a helmet under the head bone) follows that joint as it does at rest.
+- **Clip and bone names are whole.** Names of any length, such as `CharacterArmature|Idle_Gun_Pointing`, are kept as the file has them (before M24 they were cut to 31 bytes). A scene, graph or event table saved with a name cut to exactly 31 characters still finds the first clip or bone that begins with it.
 
 On the native Vulkan and SDL3 backends, clips are sampled by Yeti's importer (60 poses per second):
 
@@ -56,7 +57,7 @@ The frozen raylib backend samples clips with raylib itself and keeps its behavio
 | Field | Default | What |
 |---|---|---|
 | `Animations` | | The clips, from `Models.LoadAnimations`. They must match the model's skeleton. |
-| `Clip` | first clip | The clip's name (exact match first, then ignoring case). |
+| `Clip` | first clip | The clip's name (exact match first, then ignoring case, then an old name cut to 31 characters). |
 | `Time` | 0 | Seconds into the clip. |
 | `Speed` | 1 | Playback speed; negative plays backwards. |
 | `Loop` | true | Wrap at the end, or stop on the last frame and set `Finished`. |

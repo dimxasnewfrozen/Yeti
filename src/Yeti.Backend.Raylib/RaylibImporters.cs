@@ -206,12 +206,14 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
     }
 
     /// <summary>
-    /// M24 A8: raylib takes the bind pose from the joints' rest pose; put back the file's inverse bind matrices
-    /// (<see cref="GltfSkins.ApplyInverseBinds"/>).
+    /// M24 A8: raylib takes the bind pose from the joints' rest pose and keeps bone names in 32-byte fields; put back the
+    /// file's inverse bind matrices (<see cref="GltfSkins.ApplyInverseBinds"/>) and the joints' whole names.
     /// </summary>
     private static void ApplyGltfSkin(ModelData model, AssetLoadContext context, string? stagedPath)
     {
         if (!GltfMaterials.IsGltf(context.Path) || ReadModelFile(context, stagedPath) is not { } file) return;
+        if (GltfSkins.JointNames(file) is { } names && names.Length == model.Bones.Length) // whole names (raylib cuts them to 31 bytes)
+            for (var b = 0; b < names.Length; b++) model.Bones[b] = new BoneData(names[b], model.Bones[b].Parent);
         var folder = stagedPath != null ? Path.GetDirectoryName(Path.GetFullPath(stagedPath)) : null;
         GltfSkins.ApplyInverseBinds(model, file, uri => ReadSide(context, folder, uri), context.Path);
     }
@@ -384,12 +386,25 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
                     frames[k] = clip.KeyframePoses == null ? [] : new ReadOnlySpan<PoseData>(clip.KeyframePoses[k], clip.BoneCount).ToArray();
                 result[i] = new AnimationData { Name = clip.NameToString(), BoneCount = clip.BoneCount, Frames = frames };
             }
+            WholeClipNames(result, context);
             return result;
         }
         finally
         {
             Raylib_cs.Raylib.UnloadModelAnimations(clips, count);
         }
+    }
+
+    /// <summary>
+    /// M24 A8: raylib keeps clip names in 32-byte fields (31 UTF-8 bytes); a glTF file's own names are whole. raylib loads
+    /// every animation in file order, so the names pair up by index (only when the counts agree).
+    /// </summary>
+    private static void WholeClipNames(AnimationData[] clips, AssetLoadContext context)
+    {
+        if (!GltfMaterials.IsGltf(context.Path) || ReadModelFile(context, null) is not { } file) return;
+        if (GltfSkins.AnimationNames(file) is not { } names || names.Length != clips.Length) return;
+        for (var i = 0; i < clips.Length; i++)
+            if (names[i].Length > 0) clips[i].Name = names[i];
     }
 
     /// <inheritdoc />
