@@ -127,7 +127,7 @@ With the optional `Yeti.Dialogue.Editor` package, **Window > Dialogue** edits di
 
 - **Profile** turns the app's `FrameProfiler` on. Off (the default), profiling costs one flag test per phase and nothing per system.
 - On, the app times every phase and every system with a high-resolution timestamp and allocates nothing after the first frame. The client also times its render passes: shadows, the scene, and post-processing.
-- **GPU timings** adds the GPU time of those passes. It uses OpenGL timer queries (`glQueryCounter`, core in GL 3.3, loaded through rlgl's procedure loader) and reads them back a few frames later, so it never stalls. Each timed pass flushes the draw batch. If the driver has no timer queries, the GPU rows stay empty and the CPU rows still work. The SDL3 backend has no timestamp queries at all, so it shows "GPU n/a"; there, measure a feature's cost with the A/B [frame-time probe](rendering-and-shadows.md#measuring-what-a-feature-costs) instead.
+- **GPU timings** adds the GPU time of those passes. It reads them back a few frames later, so it never stalls. It works on native Vulkan and raylib. SDL3 has no GPU timers, so it shows "GPU n/a"; there, measure a feature's cost with the A/B [frame-time probe](rendering-performance.md#measuring-what-a-feature-costs) instead.
 - **The graph** shows frame times over the history, the last 120 frames by default (`FrameProfiler.HistoryLength`).
 - **The table** lists each phase with its systems under it, then the render passes (CPU, then GPU), then your own scopes. Each row has the last, average, min and max milliseconds per frame. **Sort by average** puts the costliest systems first. FixedUpdate sums its steps.
 - **Capture** records every scope of the next N frames. When they're in, it saves them as a Chrome trace (`profiler-capture.json` by default). Open the file in `chrome://tracing`, `ui.perfetto.dev` or Speedscope.
@@ -209,7 +209,7 @@ It takes about four seconds on the 2D template; the Output panel prints the timi
 
 ### Why a restart?
 
-The ECS library under Yeti builds its table of component types once per process, when the first world is created. A game DLL loaded later can't add new types to it, and a loaded DLL can never be unloaded. So instead of reloading code inside the running editor, YetiEditor restarts itself quickly and carries the world across ([D-045](../DECISIONS.md)). One consequence: your game and the editor must be built against the same Yeti version.
+The ECS library under Yeti builds its table of component types once per process, when the first world is created. A game DLL loaded later can't add new types to it, and a loaded DLL can never be unloaded. So instead of reloading code inside the running editor, YetiEditor restarts itself quickly and carries the world across. One consequence: your game and the editor must be built against the same Yeti version.
 
 If a reload never comes back, for example because your new code throws on startup, the supervisor reopens the hub with the error. Your unsaved changes are still in the session file: the next time you open the project, the editor offers to restore them.
 
@@ -244,13 +244,13 @@ app.AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig
 
 ## How the editor draws
 
-The editor's ImGui panels draw through Yeti's own ImGui renderer on the same GPU device as the game (D-073), so the editor runs on whichever backend the game uses. Asset previews do too: a model's turntable renders unlit (its textures times their colours) into an off-screen target on the device. Text is [Inter](https://github.com/rsms/inter) and the icons are Font Awesome 6 Free Solid; both are SIL OFL 1.1 and embedded in `Yeti.Editor` with their licences. Fonts are rebuilt at the size the display and zoom need, so text stays sharp. File previews use Dear ImGui's built-in fixed-width font.
+The editor runs on whichever backend the game uses. Text is [Inter](https://github.com/rsms/inter) and the icons are Font Awesome 6 Free Solid; both are SIL OFL 1.1 and embedded in `Yeti.Editor` with their licences. Fonts are rebuilt at the size the display and zoom need, so text stays sharp.
 
 Every colour and size of the panels is in one theme, so your panels match the editor without any styling. `DebugOverlayConfig.DarkTheme = false` uses Dear ImGui's light colours instead. The viewport's colours (gizmos, selection, grid) are `EditorConfig.Colors`.
 
 ## Extending the editor
 
-Games can add their own panels, inspector drawers, menu items, toolbar buttons, viewport gizmos and per-frame hooks through the `EditorExtensions` resource ([D-040](../DECISIONS.md)). Extensions draw with `EditorGui`, a small widget API in Yeti types, and edit through `EditorContext`, so their changes are undoable. The editor's own Scene Settings panel is built this way.
+Games can add their own panels, inspector drawers, menu items, toolbar buttons, viewport gizmos and per-frame hooks through the `EditorExtensions` resource. Extensions draw with `EditorGui`, a small widget API in Yeti types, and edit through `EditorContext`, so their changes are undoable. The editor's own Scene Settings panel is built this way.
 
 Editor code needs `Yeti.Editor`, which is a client-only Debug package. Put it in your client project behind `#if DEBUG`:
 

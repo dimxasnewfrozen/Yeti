@@ -203,7 +203,7 @@ static class PropLayers
 - Null, a missing entry or 0 means no limit, and `Camera3D.Far` still clips everything.
 - The array is shared between copies of the component, like `PostProcess.Effects`. Assign a new array to give a camera its own.
 
-**Occlusion culling is out of scope.** Yeti has no occluders and no hardware occlusion queries: a mountain doesn't hide the forest behind it from the renderer. Frustum culling, per-layer distances, fog that ends before the far plane, and streaming far cells out are the tools for big open worlds.
+**Occlusion culling is out of scope.** Yeti has no occluders (GPU foliage and [meshlets](large-scenes.md#gpu-driven-meshlets-native-vulkan) test against the depth buffer, nothing else does): a mountain doesn't hide the forest behind it from the renderer. Frustum culling, per-layer distances, fog that ends before the far plane, and streaming far cells out are the tools for big open worlds.
 
 ## Float precision
 

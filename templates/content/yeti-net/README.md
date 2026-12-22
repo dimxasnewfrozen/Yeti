@@ -2,7 +2,8 @@
 
 A networked game made with [Yeti](https://github.com/dimxasnewfrozen/Yeti), from the `yeti-net` template. The server
 is authoritative: it simulates everything and replicates it; clients send their input and draw what they receive
-(no client-side prediction, so movement shows one round trip later; see Yeti's Bounce sample for prediction).
+(no client-side prediction, so movement shows one round trip later; the
+[Multiplayer guide](https://dimxasnewfrozen.github.io/Yeti/guides/multiplayer.html#prediction) adds it).
 
 | Project | What |
 |---|---|
@@ -31,6 +32,12 @@ Writes `dist/YetiGame-<version>-<rid>/` (a self-contained client, no .NET instal
 `--no-client`, `--zip`, `--docker`, `--output`, `--prop Name=value`. In the Yeti editor: **Game > Publish...**. The
 `Yeti.Build` package does the work; every setting is in
 [docs/PUBLISHING.md](https://github.com/dimxasnewfrozen/Yeti/blob/main/docs/PUBLISHING.md).
+
+## Learn more
+- [How-to guides](https://dimxasnewfrozen.github.io/Yeti/guides/how-to/index.html): a character, enemies, menus, saving, a
+  forest, multiplayer, with the full code.
+- [All guides](https://dimxasnewfrozen.github.io/Yeti/guides/index.html) and the
+  [API reference](https://dimxasnewfrozen.github.io/Yeti/api/index.html).
 
 ## Engine packages
 `Directory.Build.props` sets the Yeti package version (`YetiVersion`, also used for `Yeti.Build`). To work against a

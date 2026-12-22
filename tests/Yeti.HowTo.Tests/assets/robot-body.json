@@ -1,0 +1,15 @@
+{
+  "note": "Not loaded: the model child of the animated-model guide, kept here so the guide's JSON is checked.",
+  "entity": {
+      "id": 2,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.Animator": { "Animations": "robot.glb" },
+        "Yeti.Graphics.ModelRenderer": { "Model": "robot.glb" },
+        "Yeti.Name": { "Value": "Body" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Scale": [0.4, 0.4, 0.4] },
+        "yeti.animation-graph-player": { "Graph": "robot.animgraph.data.json" },
+        "yeti.animation-parameters": {}
+      }
+  }
+}

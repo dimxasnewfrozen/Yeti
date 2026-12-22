@@ -1,6 +1,6 @@
 # Publishing a Yeti game
 
-One command turns a Yeti game into a ready-to-ship client per OS and a headless server (M13, D-049). The work is done
+One command turns a Yeti game into a ready-to-ship client per OS and a headless server. The work is done
 by **Yeti.Build**, a build-time-only package of MSBuild props and targets: no runtime code, and nothing of it ships
 with the game. Games from the templates reference it already; the samples import it from `src/Yeti.Build/build/`.
 
@@ -9,7 +9,7 @@ with the game. Games from the templates reference it already; the samples import
 | Where | Command |
 |---|---|
 | A game from a template | Windows: `publish.cmd [flags]`. Linux and macOS: `bash publish.sh [flags]` |
-| A sample in this repo | Windows: `samples\publish.cmd <Platformer\|Sandbox3D\|Bounce> [flags]`. Elsewhere: `bash samples/publish.sh ...` |
+| A sample in this repo | Windows: `samples\publish.cmd <Platformer\|Sandbox3D\|Bounce\|Forest\|Wildwood> [flags]`. Elsewhere: `bash samples/publish.sh ...` |
 | The Yeti editor | **Game > Publish...**: platforms, version, asset pack, server, Docker and output folder; the output goes to the Output panel |
 | Anything else | `dotnet msbuild <Game>.Client/<Game>.Client.csproj -restore -t:YetiPublish -p:...` |
 
@@ -47,15 +47,15 @@ The client is the project the target runs on; the server defaults to `../<Game>.
 
 ```
 dist/
-  MyGame-1.0.0-win-x64/            MyGame.Client.exe, raylib.dll, the .NET runtime, assets/ or assets.yetipak
+  MyGame-1.0.0-win-x64/            MyGame.Client.exe, SDL3.dll, raylib.dll, the .NET runtime, assets/ or assets.yetipak
   MyGame-1.0.0-linux-x64/          MyGame.Client, libraylib.so, ...
   MyGame.Server-1.0.0-linux-x64/   MyGame.Server, no graphics libraries, Dockerfile
   MyGame.Server-1.0.0-win-x64/
   MyGame-1.0.0-win-x64.zip         with --zip, one per folder
 ```
 
-Each folder is deleted and published again from scratch. Sizes for the Platformer sample: about 90 MB per client
-folder, 85 MB per server folder, and 40 MB zipped. Most of that is the .NET runtime.
+Each folder is deleted and published again from scratch. A small 3D game takes
+about 120 MB for Windows and 145 MB for Linux, and a server about 90 MB. Most of that is the .NET runtime.
 
 ## Publish defaults
 
@@ -82,17 +82,10 @@ or publish through `publish.cmd`/`publish.sh` or the editor: `YetiPublish` passe
 components, scripts and data assets by type name and set their fields by reflection, and the network codec reflects
 over replicated fields. The trimmer can't see those uses, so a trimmed game loses types it needs at run time.
 
-**Native libraries:** raylib comes with the default backend (`Yeti.Backend.Raylib`, which `Yeti.Client` references):
-its Raylib-cs dependency's `runtimes/<rid>/native` folder, which a RID-specific publish copies next to the executable
-(`raylib.dll`, `libraylib.so`, `libraylib.dylib`). The client packages are `Yeti.Client`, `Yeti.Backend` and
-`Yeti.Backend.Raylib`; a game references only `Yeti.Client` (and `Yeti.Editor` in Debug).
-
-**The SDL3 backend** (`Yeti.Backend.Sdl3`, opt in) adds SDL3, glslang and SPIRV-Cross natives: about 14 MB on win-x64
-and 29 MB on linux-x64, on top of raylib's library, which still ships (audio and decoding; on Linux it needs
-`libX11.so.6`). Its packages carry natives for many more platforms; the package's `buildTransitive` target keeps only
-win-x64 and linux-x64 (and one `libSDL3.so`) in a RID-less `bin/`, and a RID-specific publish copies only its own RID
-anyway. `YetiSdl3PruneNatives=false` or `YetiSdl3NativeRids` override it. SDL3 games need a Vulkan driver on the
-player's machine. See [Choosing a backend](guides/backends.md#packaging-and-rids).
+**Native libraries.** A client folder holds SDL3 and its shader compilers (native Vulkan and SDL3 use them), the Vulkan
+memory allocator, and raylib (audio, image and font decoding, and the OpenGL fallback). A RID-specific publish copies
+only that platform's files. The player needs a GPU driver with Vulkan, or OpenGL 3.3 as the last resort. On Linux,
+raylib's library needs `libX11.so.6`. See [Choosing a backend](guides/backends.md#packaging-and-rids).
 
 ## Asset packs
 
@@ -190,7 +183,7 @@ Windows loses the executable bit, so zip a Mac build on the Mac (`ditto -c -k --
 ## Servers and Docker
 
 A server project sets `<YetiHeadless>true</YetiHeadless>`. Its publish then fails if raylib, ImGui, GLFW,
-`Yeti.Client`, `Yeti.Editor` or a client backend (`Yeti.Backend*`) reach the output (AGENTS.md rule 1), and a Linux publish writes a `Dockerfile` next to
+`Yeti.Client`, `Yeti.Editor` or a client backend (`Yeti.Backend*`) reach the output, and a Linux publish writes a `Dockerfile` next to
 the server, plus a `.dockerignore` that keeps the Dockerfile out of the image. That Dockerfile copies the folder into
 `mcr.microsoft.com/dotnet/runtime-deps:10.0` (`10.0-alpine` for a `linux-musl-*` RID), which has no .NET and no
 graphics libraries, runs it as a non-root user, and exposes the UDP port:
@@ -218,22 +211,10 @@ and `YetiDockerfile=false` to skip the file.
   `docker run -v /srv/crashes:/data/crashes ...`. `-p:YetiServerCrashDumps=false` comments those lines out. See the
   [Crash reports](guides/crash-reports.md) guide.
 
-## Checked in CI
-
-Every push to `main` and every pull request runs the publish path end to end (`.github/workflows/ci.yml`):
-
-- **`package-e2e`** (Ubuntu): packs the engine and templates, generates a game from the packages, publishes it with an asset pack, then runs the server and the client from `dist/` (the client reads its assets from the pack).
-- **`publish-windows`**: a generated game's `publish.cmd` under Windows PowerShell 5.1, including the version and `-p:` argument handling.
-- **`docker`** (Ubuntu): builds the published server's image and the from-source image (`deploy/`), runs each as a non-root user and checks that it stops cleanly.
-- **`build`**: publishes the samples on Windows and Linux, and the tests publish a scratch `yeti-3d` game through
-  Yeti.Build: KTX2 products in the pack whose redirects load, the Steam copy and its errors against a fake SDK, and the
-  `.app` layout and Info.plist of an `osx-arm64` publish.
-- **`macos`**: publishes a `yeti-3d` game as an ad-hoc signed `.app` on a Mac, and checks its layout, its Info.plist and
-  `codesign --verify --deep --strict`.
-
 ## Known limits
-- **macOS is experimental** (D-075): CI builds and signs a bundle ad hoc, but nobody has run a Developer ID signed and
-  notarized build, or seen it on a real Mac. Those are human checks. Bundles are per architecture (no universal
+
+- **macOS is experimental**: CI builds and signs a bundle ad hoc, but nobody has run a Developer ID signed and
+  notarized build, or seen it on a real Mac. Bundles are per architecture (no universal
   binary). There is no macOS editor.
 - **Zips made on Windows** don't keep the Unix execute bit: after unzipping a Linux build, `chmod +x <Game>.Client`.
   The Dockerfile sets it itself.
@@ -245,3 +226,8 @@ Every push to `main` and every pull request runs the publish path end to end (`.
   target machine then needs the .NET 10 runtime.
 - **Cross-publishing** to any RID works from Windows or Linux. The first publish for a RID downloads its runtime pack
   from nuget.org.
+
+## See also
+
+- [Publish a build for Windows and Linux](guides/how-to/publish-a-build.md): the short version.
+- [Textures and import](guides/textures-and-import.md#the-publish-step), [Steam](guides/steam.md) and [Crash reports](guides/crash-reports.md).

@@ -4,7 +4,7 @@ Yeti is a library, not a framework. Your game owns `Main`, and every engine feat
 
 ## The philosophy: mechanism, not policy
 
-The engine's rule 10 (in `AGENTS.md`) says Yeti provides **mechanisms** and leaves **policy** to the game:
+Yeti provides **mechanisms** and leaves **policy** to the game:
 
 - **Every feature is opt-in or replaceable.** You can leave out a plugin, swap a default system, or supply your own implementation.
 - **Every constant a game might care about is a setting** with a documented default: tick rate, units, limits, key bindings, file locations, light and shader limits.
@@ -199,7 +199,7 @@ app.Resources.Get<RenderPipeline>().Add(new OrbitRing(new Vector3(4, 1, 5), 2f))
 
 Sandbox3D's `CustomRendering.cs` is this example in full. For thousands of copies of one mesh, draw them with `pass.MeshInstanced(mesh, material, worlds)` instead of one `Mesh` call each, or use the ready-made `MeshInstances` renderable ([Rendering and shadows](rendering-and-shadows.md#instancing)).
 
-**Texture units.** OpenGL 3.3 guarantees 16 texture units, and the engine reserves some: 0 for a material's texture, 1..4 for `MaterialUniforms` textures, **9..12** for the M22 lighting inputs (motion data, last frame's bones, the screen-space reflections and the image-based lighting atlas), **13** for the GPU skinning bone texture, **14** for the directional shadow atlas and **15** for the spot/point shadow atlas. A renderable that binds its own textures should use units **5..8** (before M22 it was 5..12). On SDL3 the lit shaders also take storage buffers 12..15 and storage texture 12. [The table](rendering-and-shadows.md#texture-units) has the details.
+**Texture units.** A renderable that binds its own textures should use units **5..8**: the engine reserves the rest ([the table](custom-shaders.md#texture-units)). Keep your own storage buffers and storage textures below slot 12.
 
 ### Shaders: includes and hooks
 
@@ -208,9 +208,9 @@ A surface shader (`Shaders.LoadSurface`, for `Material.Shader`, `ModelRenderer.S
 - `#include "yeti_lighting.glsl"` in the `.frag`: every light, shadow and fog uniform, plus `yetiLight`, `yetiFog` and `yetiFacingNormal`.
 - `#include "yeti_vertex.glsl"` in a `.vert`: the matrices and instancing attributes, `yetiModelMatrix`, `yetiNormalMatrix`, `yetiInstanceColor`, `yetiClipPosition` and the **`yetiDeform`** hook.
 
-`yetiDeform(position, normal)` is where the engine bends vertices: it's empty for ordinary meshes and does GPU skinning in the variant the engine compiles for animated models. Call it first, on the object-space position and normal, and your vertex shader works for static meshes, instanced batches and skinned characters alike. The engine also compiles your `.vert` with `#define SHADOW_PASS 1` for the shadow maps, so vertex animation casts matching shadows. [Rendering and shadows](rendering-and-shadows.md#custom-surface-shaders) has a complete example.
+`yetiDeform(position, normal)` is where the engine bends vertices: it's empty for ordinary meshes and does GPU skinning in the variant the engine compiles for animated models. Call it first, on the object-space position and normal, and your vertex shader works for static meshes, instanced batches and skinned characters alike. The engine also compiles your `.vert` with `#define SHADOW_PASS 1` for the shadow maps, so vertex animation casts matching shadows. [Custom shaders](custom-shaders.md#a-complete-example) has a complete one.
 
-Post-processing effects of your own are `PostEffect` screen shaders in a camera's `PostProcess.Effects` ([Rendering and shadows](rendering-and-shadows.md#post-processing)).
+Post-processing effects of your own are `PostEffect` screen shaders in a camera's `PostProcess.Effects` ([Screen shaders](post-processing.md#screen-shaders)).
 
 ## Input from anywhere
 
@@ -221,7 +221,7 @@ var touchJumpHeld = false; // set by your own on-screen button
 var jump = actions.Button("jump").Bind(Key.Space).Bind(() => touchJumpHeld ? 1f : 0f);
 ```
 
-Bindings are also plain values. `InputAction.Bindings` lists them as `InputBinding`s of `InputControl`s, and `SetControl`, `SetBinding`, `AddBinding`, `RemoveBinding` and `ResetBindings` change them, so players can rebind any action. `InputRebinder` listens for the next key or button, `InputActions.FindConflicts` reports clashes within a `ConflictGroup`, `InputNames` names controls for display (Xbox, PlayStation or Nintendo labels, and the player's keyboard layout on SDL3), and `InputBindingsPlugin` saves only the player's changes. Sources and delegates stay game-owned and aren't rebindable. See [Settings and rebinding](settings-and-rebinding.md).
+Bindings are also plain values. `InputAction.Bindings` lists them as `InputBinding`s of `InputControl`s, and `SetControl`, `SetBinding`, `AddBinding`, `RemoveBinding` and `ResetBindings` change them, so players can rebind any action. `InputRebinder` listens for the next key or button, `InputActions.FindConflicts` reports clashes within a `ConflictGroup`, `InputNames` names controls for display (Xbox, PlayStation or Nintendo labels, and the player's keyboard layout, except on raylib), and `InputBindingsPlugin` saves only the player's changes. Sources and delegates stay game-owned and aren't rebindable. See [Settings and rebinding](settings-and-rebinding.md).
 
 ## Save storage
 
@@ -233,14 +233,7 @@ Games can add panels, inspectors, menu items, toolbar buttons and gizmos to the 
 
 ## Backends
 
-The window, input, audio, GPU and asset decoding sit behind Yeti's backend layer (M19, D-073). The renderers, the UI and the editor draw through a GPU device that the backend provides, so the same game runs on any backend without changes. Pick one in `WindowConfig.Backend`; leave it null for the default, native Vulkan on Windows and Linux (SDL3 on macOS, and on GPUs below native Vulkan's baseline):
-
-```csharp
-// The default: the same as leaving Backend out.
-app.AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720, Backend = null }));
-```
-
-`ClientBackend` is opaque: backend packages hand out instances, and the interfaces behind it stay internal. Null (the default) means native Vulkan (SDL3 on macOS), so you don't need to name it. To name a backend, reference its package directly: `RaylibBackend.Create()` lives in `Yeti.Backend.Raylib`, `Sdl3Backend.Create()` in `Yeti.Backend.Sdl3` and `VulkanBackend.Create()` in `Yeti.Backend.Vulkan`; `Yeti.Client`'s own references to those packages don't expose their types to your game (they are compile-private dependencies), so add the `<PackageReference>` first ([Choosing a backend](backends.md)). What stays the same on every backend: your shaders (shader interface v2, or the deprecated GLSL 330) with the engine's includes, the [texture units](rendering-and-shadows.md#texture-units), and the coordinate helpers in `yeti_platform.glsl` (use `yetiFragCoord()`, not `gl_FragCoord`).
+The window, input, audio, GPU and asset decoding sit behind Yeti's backend layer, so the same game runs on native Vulkan, SDL3 and raylib without changes. `WindowConfig.Backend` picks one; leave it null for the default. `ClientBackend` is opaque: the backend packages hand out instances, and the interfaces behind it stay internal, so you can't write your own backend outside the engine. See [Choosing a backend](backends.md).
 
 ## The SDK boundary
 
@@ -248,5 +241,5 @@ Yeti hides its backend libraries (the ECS, raylib, ImGui, Box2D, BepuPhysics, Li
 
 ## See also
 
-- `docs/DESIGN.md`, the "Principles" section, and decisions D-038 to D-041 and D-053 to D-056 in [DECISIONS.md](../DECISIONS.md).
+- [Design](../DESIGN.md): how the engine is built.
 - API: [AppConfig](xref:Yeti.AppConfig), [IAssetLoader&lt;T&gt;](xref:Yeti.Assets.IAssetLoader`1), [RenderPipeline](xref:Yeti.Graphics.RenderPipeline).

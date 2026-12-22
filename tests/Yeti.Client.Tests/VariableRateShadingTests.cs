@@ -212,7 +212,7 @@ public class VariableRateShadingTests
     public void The_rendering_guides_vrs_examples_run()
     {
         var app = new App(new AppConfig { FixedHz = 60 });
-        // rendering-and-shadows.md: variable-rate shading.
+        // rendering-performance.md: variable-rate shading.
         app.Resources.Insert(new VariableRateShading
         {
             Mode = VariableRateShadingMode.On, // Auto: only at the Low and Medium tiers

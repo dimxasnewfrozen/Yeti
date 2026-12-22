@@ -66,6 +66,7 @@
     <Project Path="tests/Yeti.Dialogue.Tests/Yeti.Dialogue.Tests.csproj" />
     <Project Path="tests/Yeti.Editor.Tests/Yeti.Editor.Tests.csproj" />
     <Project Path="tests/Yeti.Editor.Tests.Sleeper/Yeti.Editor.Tests.Sleeper.csproj" />
+    <Project Path="tests/Yeti.HowTo.Tests/Yeti.HowTo.Tests.csproj" />
     <Project Path="tests/Yeti.Import.Tests/Yeti.Import.Tests.csproj" />
     <Project Path="tests/Yeti.Navigation.Tests/Yeti.Navigation.Tests.csproj" />
     <Project Path="tests/Yeti.Net.Tests/Yeti.Net.Tests.csproj" />

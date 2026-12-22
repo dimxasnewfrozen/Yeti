@@ -248,5 +248,5 @@ The tile map's `TileSet` is a data asset too (`*.tileset.data.json`), which is h
 ## See also
 
 - The templates' `Bob.cs` has an example script (`Bob`) and data asset (`GameSettings`).
-- The Platformer's `LevelScripts.cs` has `CoinPickup`, `GoalTrigger` and `PlankHinge`.
+- The Platformer's `LevelScripts.cs` has `CoinPickup` and `GoalTrigger`.
 - API: [Script](xref:Yeti.Scripting.Script), [ScriptRunner](xref:Yeti.Scripting.ScriptRunner), [DataAssets](xref:Yeti.Assets.DataAssets).

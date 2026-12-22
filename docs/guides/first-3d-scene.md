@@ -22,7 +22,7 @@ Select **Camera** in the Hierarchy. It has a `Transform3D` and a `Camera3D`:
 
 Rotations show as Euler angles in degrees in the Inspector. Use the gizmo (E) to aim the camera, or click **2D/3D** in the toolbar and look through the editor camera: right-drag orbits, middle-drag pans, the wheel zooms, and F frames the selection.
 
-A camera can also have a `PostProcess` component for bloom, tone mapping (`Reinhard` or `Aces`) and colour grading. Each part has an `Enabled` flag.
+A camera can also have a `PostProcess` component for bloom, tone mapping, ambient occlusion, anti-aliasing and colour grading ([Post-processing](post-processing.md)). Each part has an `Enabled` flag.
 
 ## Lights and shadows
 
@@ -86,7 +86,7 @@ Type one into the `Mesh` field. Missing parameters take their defaults.
 
 Copy a glTF (`.gltf`/`.glb`) or OBJ file into `assets/`. Sandbox3D has one you can borrow: `samples/Sandbox3D.Client/assets/robot.glb` (CC0, see the `LICENSE.txt` next to it). Then:
 
-1. **Create** an entity with a `Transform3D`.
+1. Create an entity (**+** in the Hierarchy) with a `Transform3D`.
 2. **Add Component > ModelRenderer**, and drag `robot.glb` onto its `Model` field.
 
 Click the file in Assets first to see a turntable preview. A model brings its own meshes and materials; `Tint` colours the whole thing.
@@ -145,7 +145,7 @@ app.OnStartup(a =>
 
 ### A custom shader
 
-A **surface shader** is a GLSL fragment shader that replaces the lighting for one material ([shader interface v2](shader-migration.md); GLSL 330 still works but is deprecated). The engine compiles it with its own vertex shader (or yours, from a `.vert` file of the same name) and fills in the camera, light, shadow and fog uniforms. `#include "yeti_lighting.glsl"` gives your shader the engine's lighting as one function call. Sandbox3D's `assets/toon.frag` is a complete example, and [Rendering and shadows](rendering-and-shadows.md#custom-surface-shaders) explains the includes and the rules for your own vertex shader.
+A **surface shader** is a GLSL fragment shader that replaces the lighting for one material ([shader interface v2](shader-migration.md); GLSL 330 still works but is deprecated). The engine compiles it with its own vertex shader (or yours, from a `.vert` file of the same name) and fills in the camera, light, shadow and fog uniforms. `#include "yeti_lighting.glsl"` gives your shader the engine's lighting as one function call. Sandbox3D's `assets/toon.frag` is a complete example, and [Custom shaders](custom-shaders.md#surface-shaders) explains the includes and the rules for your own vertex shader.
 
 ```csharp
 var material = new Material(new Color(90, 170, 255));
@@ -222,8 +222,7 @@ On a server, the same prefab loads without its `MeshRenderer` (one log line says
 ## What's not there yet
 
 - Only one directional light casts shadows (spot and point lights can cast too, within the per-camera limits).
-- No lightmaps or global illumination. Materials are PBR, lit by the sky and reflection probes ([Rendering and shadows](rendering-and-shadows.md#materials-and-the-lighting-model)); terrain and level of detail have guides of their own ([Terrain](terrain.md), [Large scenes](large-scenes.md)).
-- No animation state machines or blend trees: you pick and crossfade clips in code.
+- No lightmaps. Bounce light needs [ray tracing](ray-tracing.md). Materials are PBR, lit by the sky and reflection probes ([Rendering and shadows](rendering-and-shadows.md#materials-and-the-lighting-model)); terrain and level of detail have guides of their own ([Terrain](terrain.md), [Large scenes](large-scenes.md)).
 - Triangle-mesh colliders are for static and kinematic bodies only; moving parts use convex hulls.
 
 ## See also
@@ -231,5 +230,5 @@ On a server, the same prefab loads without its `MeshRenderer` (one log line says
 - [Rendering and shadows](rendering-and-shadows.md), [Animation](animation.md) and [Physics](physics.md) go deeper.
 - [ECS basics](ecs-basics.md) and [Scenes and prefabs](scenes-and-prefabs.md).
 - [Extending Yeti](extending-yeti.md#custom-rendering): your own renderables and render passes.
-- The Sandbox3D README lists its controls (F3 the instanced field, F6 post-processing, F7 shadows, F8 robot animations, F10 cascade tints, G a robot crowd).
+- The Sandbox3D README lists its controls (H shows them in the game).
 - API: [Camera3D](xref:Yeti.Graphics.Camera3D), [Material](xref:Yeti.Graphics.Material), [Lighting](xref:Yeti.Graphics.Lighting), [PhysicsWorld3D](xref:Yeti.Physics3D.PhysicsWorld3D).

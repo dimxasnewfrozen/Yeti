@@ -1,61 +1,76 @@
 # Guides
 
-These guides walk you through making games with Yeti. Start at the top if you're new; the later ones go deeper.
+New to Yeti? Read [Getting started](getting-started.md) and one of the first-project guides. After that, pick a [how-to guide](how-to/index.md) for the thing you want to build, and come back to the reference pages when you need the details.
 
 ## Start here
 
 | Guide | What you'll learn |
 |---|---|
 | [Getting started](getting-started.md) | Install .NET, open YetiEditor, make a 2D project, tour the editor and run the game |
-| [Your first 2D game](first-2d-game.md) | A tiny platformer end to end: tile map, player prefab, movement system, coin script, scene switch |
-| [Your first 3D scene](first-3d-scene.md) | Camera, lights and shadows, meshes and animated models, instancing, materials and shaders, physics |
-| [Coming from Unity, Godot or Unreal](coming-from-unity-godot-unreal.md) | How the concepts you know (character controllers, animator state machines, navmesh agents included) map to Yeti, and what Yeti doesn't have yet |
+| [Your first 2D game](first-2d-game.md) | A tiny platformer: tile map, player prefab, movement, coins, a second level |
+| [Your first 3D scene](first-3d-scene.md) | Camera, lights and shadows, meshes and models, materials, physics |
+| [Coming from Unity, Godot or Unreal](coming-from-unity-godot-unreal.md) | How the concepts you know map to Yeti, and what Yeti doesn't have yet |
+
+## How-to guides
+
+[Start-to-finish recipes](how-to/index.md) with the full code: [a third-person character](how-to/third-person-character.md), [an enemy that chases](how-to/patrolling-enemy.md), [health and damage](how-to/health-and-damage.md), [items and a HUD](how-to/pick-up-items.md), [menus](how-to/menus.md), [saving](how-to/save-and-load.md), [an animated model](how-to/animated-model.md), [a small forest](how-to/small-forest.md), [day and night](how-to/day-and-night.md), [a slow scene](how-to/slow-scene.md), [a second player](how-to/second-player.md) and [publishing](how-to/publish-a-build.md).
 
 ## Core concepts
 
 | Guide | What you'll learn |
 |---|---|
-| [ECS basics](ecs-basics.md) | World, entities, components, systems, queries, phases, the fixed timestep, resources and plugins |
+| [ECS basics](ecs-basics.md) | Entities, components, systems, queries, phases, the fixed timestep, resources and plugins |
 | [Scripts and data assets](scripts-and-data-assets.md) | Per-entity C# scripts and typed data files, and when to use them |
-| [Scenes and prefabs](scenes-and-prefabs.md) | Scene files, authored vs runtime entities, linked scenes, Make Local, safe renames |
-| [The editor](editor.md) | Shortcuts, Play/Stop, keeping play-mode changes, Ctrl+R reload (with undo and selection), close prompts, the profiler, extending the editor |
-| [Painting tools](painting-tools.md) | The tile map, terrain and scatter brushes side by side: what each paints, how to open it, its keys, undo and saving |
+| [Scenes and prefabs](scenes-and-prefabs.md) | Scene files, linked prefabs, values per instance, safe renames |
+| [The editor](editor.md) | The window, shortcuts, Play and Stop, reloading code, the profiler, your own panels |
+| [Painting tools](painting-tools.md) | The tile map, terrain and scatter brushes side by side |
 
 ## Features
 
 | Guide | What you'll learn |
 |---|---|
-| [Rendering and shadows](rendering-and-shadows.md) | Lights, PBR materials (and the Classic model), image-based lighting, reflection probes, clustered lighting, the four kinds of shadow, cascades and their debug view, budgets and limits, texture units, instancing, custom surface shaders and the includes, render targets, the post stack (GTAO, auto-exposure, AgX, bloom, depth of field, TAA, SSR), the frame-time probe, lit particles, mesh particles, trails, the camera-occluder fade |
-| [Tile maps](tile-maps.md) | `TileMap2D` and tilesets, the Tile Map panel (palette, paint, erase, rectangle, fill, pick), layers, per-tile solidity, class and animation, merged and chunked collision, Tiled import, the scene format, painting from code |
-| [Large scenes](large-scenes.md) | Level of detail with crossfades, billboard impostors, alpha-cutout materials, scatter sets of thousands of instances, the scatter brush, streamed scatter colliders and navigation |
-| [GPU particles and foliage](gpu-effects.md) | What runs on which backend (the M22 capability table), GPU-simulated particles with turbulence and depth collisions, procedural foliage layers placed and culled on the GPU, wind and interaction, the Wildwood sample |
-| [Animation](animation.md) | Models and clips, crossfades, GPU and CPU skinning, bone attachments, animation events, animation graphs (state machines, blend trees, layers), parameters from shared code, IK and foot placement, sprite animation and frame events |
-| [Cameras](cameras.md) | Camera rigs (third person and top-down presets, springs, look-ahead, dead zone), collision through a physics sphere cast, occluders that fade or get cut away, trauma camera shake |
-| [Audio](audio.md) | Ambience zones with priorities, crossfades and seeded one-shot sprinkles, reverb areas, surface materials on colliders and terrain layers for footsteps |
-| [Physics](physics.md) | Bodies and colliders, sleeping and parenting, convex-hull and mesh colliders, raycasts and triggers, joints and anchors in prefabs, character controllers (slopes, steps, platforms, jump assist, prediction) |
-| [Navigation](navigation.md) | Navmeshes baked at runtime or saved as assets, path queries, area costs, off-mesh links, obstacles, the 2D grid, agents driven through character controllers, the physics bridge, servers |
-| [AI](ai.md) | Behaviour trees and utility brains as hot-reloaded data assets, typed blackboards, perception (sight, hearing, memory), MoveTo through navigation, writing your own actions, the Behaviour Tree editor and live debugging |
-| [Terrain](terrain.md) | Heightfield terrains: the data asset, height and raycast queries, splat layers, chunked LOD rendering with shadows, collision, navmesh bakes, brushes in code and the editor's sculpt and paint tools |
-| [Sky and atmosphere](sky-and-atmosphere.md) | Procedural, panorama and cubemap skies, fog and hemispheric ambient from the sky, time of day driven by a data asset, volumetric fog and god rays, ambient occlusion (GTAO, SSAO), projected decals |
-| [World streaming and scale](world-streaming.md) | Streaming grid cells of scenes around the player (budgets, events, servers), per-layer cull distances, float precision and why there's no origin shift |
-| [Game UI](ui.md) | Canvases, layout and widgets; world-space nameplates and health bars, floating damage numbers, rich text with icons and links, inventory slot grids with mouse and gamepad drag and drop, tooltips |
-| [Localization](localization.md) | String tables per locale, fallbacks, placeholders and plurals, hot reload, UI text that follows the locale, fonts with exactly the glyphs a language needs, what's out of scope (right-to-left) |
-| [Dialogue](dialogue.md) | Branching conversations as data assets: lines, choices, branches and events; a safe expression language; variables saved with the game; the runner and its events; the dialogue box and speech bubbles; localized lines; the Dialogue panel with validation and preview; running dialogue on a server |
+| [Rendering and shadows](rendering-and-shadows.md) | Lights, materials, light from the sky, reflection probes, shadows, instancing, render targets |
+| [Post-processing](post-processing.md) | Anti-aliasing, upscaling, reflections, exposure, tone mapping, bloom, depth of field, screen shaders |
+| [Particles and trails](particles-and-trails.md) | Lit, fogged and mesh particles, sword and projectile trails |
+| [Foliage and wind](foliage-and-wind.md) | Leaves the sun shines through, smooth cut-out edges, wind |
+| [GPU particles and foliage](gpu-effects.md) | Rain, embers and meadows on the GPU, and the table of what runs on which backend |
+| [Large scenes](large-scenes.md) | Level of detail, impostors, cut-out materials, scatter sets and their brush |
+| [Terrain](terrain.md) | Heightfields: sculpting, painting, queries, collision |
+| [Sky and atmosphere](sky-and-atmosphere.md) | Skies, time of day, volumetric fog, ambient occlusion, decals |
+| [Ray tracing](ray-tracing.md) | Ray-traced shadows, occlusion, reflections and global light on native Vulkan |
+| [World streaming and scale](world-streaming.md) | Loading a big world around the player, draw distances, float precision |
+| [Tile maps](tile-maps.md) | Tilesets, layers, collision, Tiled import, painting from code |
+| [Animation](animation.md) | Clips, graphs, events, IK, root motion, ragdolls, sprite animation |
+| [Cameras](cameras.md) | Rigs that follow, collision, objects that fade, shake |
+| [Audio](audio.md) | Sounds, music and buses, ambience zones, reverb, surface materials |
+| [Physics](physics.md) | Bodies, colliders, raycasts, triggers, joints, character controllers |
+| [Combat and interaction](combat-and-interaction.md) | Hitboxes, attack windows, hit-stop, using doors and chests |
+| [Navigation](navigation.md) | Navmeshes, the 2D grid, agents |
+| [AI](ai.md) | Behaviour trees, utility brains, sight and hearing |
+| [Game UI](ui.md) | Layout and widgets, nameplates, damage numbers, rich text, inventories |
+| [Localization](localization.md) | String tables, plurals, fonts |
+| [Settings and rebinding](settings-and-rebinding.md) | Graphics, audio and key bindings the player can change, quality tiers |
+| [Dialogue](dialogue.md) | Branching conversations as data, their editor, the dialogue box |
 
 ## Going further
 
 | Guide | What you'll learn |
 |---|---|
-| [Multiplayer](multiplayer.md) | Server/client/shared projects, replication, prediction (predicted character controllers too), animation parameters, host mode, connect tokens and session salts, timeouts, Run Server + Clients |
-| [Extending Yeti](extending-yeti.md) | Replacing built-in plugins, file providers, asset loaders and their containment, scene value converters, custom rendering, shader includes and texture units |
-| [Testing your game](testing.md) | Headless gameplay tests with `Yeti.Testing`: stepping time, simulated input, in-memory scenes and saves, networked tests over a loopback network |
-| [Choosing a backend](backends.md) | raylib (OpenGL 3.3), SDL3 (Vulkan, Metal) or native Vulkan (opt-in): switching, requirements and fallback, shaders on SDL3 and native, the shader cache, packaging, macOS, which advanced visuals need SDL3, debug switches and validation |
-| [Migrating your shaders](shader-migration.md) | GLSL 330 custom shaders are deprecated (M23b, removed no earlier than M24): shader interface v2 (`#version 460`, `YETI_UNIFORM`, `YETI_TEXTURE`, `yetiClip`), before and after examples for surface, vertex and screen shaders, what each backend does with them |
+| [Multiplayer](multiplayer.md) | Servers and clients, replication, prediction, hosting, connect tokens |
+| [Testing your game](testing.md) | Gameplay tests without a window |
+| [Measuring rendering cost](rendering-performance.md) | GPU times per feature, the A/B probe, variable-rate shading |
+| [Custom shaders](custom-shaders.md) | Surface shaders, the engine's includes, texture units |
+| [Migrating your shaders](shader-migration.md) | From GLSL 330 to shader interface v2 |
+| [Extending Yeti](extending-yeti.md) | Replacing plugins, asset loaders, your own rendering |
+| [Choosing a backend](backends.md) | Native Vulkan, SDL3 or raylib: requirements, fallback, differences |
+| [Textures and import](textures-and-import.md) | Compression, streaming, filtering |
+| [FBX](fbx.md) | Converting FBX models |
+| [Crash reports](crash-reports.md) | What a crash leaves behind, and how to collect it |
+| [Steam](steam.md) | Achievements, stats, cloud saves |
+| [Publishing](../PUBLISHING.md) | Every option of a release build |
 
 ## Reference
 
 - [API reference](../api/index.md): every public type in the engine packages.
 - [Design](../DESIGN.md): how the engine is built, package by package.
-- [Decisions](../DECISIONS.md): the settled choices and why they were made.
-- [Roadmap](../ROADMAP.md): what's done and what's next.
-- [Publishing](../PUBLISHING.md): building a game for release.
+- [Release notes](../RELEASE-NOTES.md): what changed.

@@ -77,7 +77,7 @@ public struct Health : IComponent { public int Value; }
 app.AddSystem(Phase.FixedUpdate, new DamageSystem(app.Resources.Get<Hitboxes>()), SystemOrder.Late + 10);
 ```
 
-Scripts receive them as well, through `IScriptHandler<HitEvent>`: the attacker's, the victim's, and the hitbox's and hurtbox's entities when those are different (D-047). The events are in a stable order, so the same world gives the same hits on every machine. The test is every active hitbox against every hurtbox, after a bounding-sphere check: fine for dozens of fighters, and it allocates nothing.
+Scripts receive them as well, through `IScriptHandler<HitEvent>`: the attacker's, the victim's, and the hitbox's and hurtbox's entities when those are different. The events are in a stable order, so the same world gives the same hits on every machine. The test is every active hitbox against every hurtbox, after a bounding-sphere check: fine for dozens of fighters, and it allocates nothing.
 
 `Hitboxes.Activate(entity)` turns a hitbox on and opens a new window even if it was on (the next swing of a combo can hit the same enemy). A window opened and closed between two fixed steps (a short window at a low frame rate) is still tested once. `Deactivate` turns it off; `VictimCount` says how many it has hit this window.
 
@@ -124,7 +124,7 @@ sealed class AttackWindowSystem(AnimationTiming timing, Hitboxes hitboxes) : Que
     }
 }
 
-// Startup: the same file the client animates, read without raylib.
+// Startup: the same file the client animates, read without a window.
 var timing = AnimationTiming.LoadNow(a.Resources.Get<AssetServer>(), "robot.glb");
 var punch = timing.FindClip("Robot_Punch");
 a.AddSystem(Phase.FixedUpdate, new AttackWindowSystem(timing, a.Resources.Get<Hitboxes>()), SystemOrder.BeforePhysics);
@@ -132,7 +132,7 @@ a.AddSystem(Phase.FixedUpdate, new AttackWindowSystem(timing, a.Resources.Get<Hi
 knight.Add(new Attack { Playhead = new ClipPlayhead(punch) });
 ```
 
-- Clip lengths match the client's loader exactly (60 keyframes per second, names cut to 31 characters), so normalized event times resolve to the same seconds.
+- Clip lengths match the client's loader exactly (60 keyframes per second), so normalized event times resolve to the same seconds.
 - `AnimationTiming.AddClip` and `AddEvent` declare clips and events in code, for clips the server only knows by length, and `TryGetWindow(clip, "hitbox_on:fist", "hitbox_off:fist", out start, out end)` gives a window's times directly.
 - The client plays its attack from an animation graph and the server from a playhead, so start them on the same tick (a replicated trigger or state) and play the attack clip at speed 1 in its own state. Blend-tree attacks and per-state speed parameters aren't modelled by the playhead.
 - Hitboxes on the server sit relative to the character, not to animated bones (the server has no bones). Shape the volumes to cover the swing, or move them from gameplay code.
@@ -198,6 +198,7 @@ Combat shapes are tested against each other, not against the world, so they don'
 
 ## See also
 
+- How-to: [health, damage and a hit reaction](how-to/health-and-damage.md), [pick up an item](how-to/pick-up-items.md) and [an enemy that chases](how-to/patrolling-enemy.md).
 - [Animation](animation.md): events, additive hit reactions, root motion, ragdolls.
 - [Physics](physics.md): raycasts for line of sight, ragdoll bodies.
 - API: [Hitbox](xref:Yeti.Combat.Hitbox), [Hurtbox](xref:Yeti.Combat.Hurtbox), [Hitboxes](xref:Yeti.Combat.Hitboxes), [HitEvent](xref:Yeti.Combat.HitEvent), [HitStop](xref:Yeti.Combat.HitStop), [AnimationTiming](xref:Yeti.Animation.AnimationTiming), [ClipPlayhead](xref:Yeti.Animation.ClipPlayhead), [Interactable](xref:Yeti.Interaction.Interactable), [InteractionFinder](xref:Yeti.Interaction.InteractionFinder).

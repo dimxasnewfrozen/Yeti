@@ -1,6 +1,6 @@
 # Wildwood: a forest hunt
 
-A short (2 to 5 minutes), playable, third-person hunt, built only from Yeti's packages (M24, D-078). A hunter with a
+A short (2 to 5 minutes), playable, third-person hunt, built only from Yeti's packages. A hunter with a
 bow follows a stag's tracks through a sunlit forest (scanned firs, pines and broadleaf trees, young firs and pines, ferns, shrubs and grass,
 clear air with thin sun shafts through the canopy) to a clearing, takes it with the bow, and the scene ends. The level is
 original; the assets are CC0 or CC-BY ([CREDITS.md](CREDITS.md)); it uses the style of the reference, never its
@@ -100,7 +100,7 @@ component with fields a designer can tune, and a system.
 
 | To change | Edit |
 |---|---|
-| Where the hunter starts, where the stag grazes, its route | `wildwood.scene.json`: move the `Hunter` and `Stag` instances and the `Stop` entities under `Stag route`; each `RoutePoint` names the next stop, how long the stag waits and whether it grazes. The stag's instance has a `CreatureRoute` naming its first stop (a per-instance value on the link root, D-043). |
+| Where the hunter starts, where the stag grazes, its route | `wildwood.scene.json`: move the `Hunter` and `Stag` instances and the `Stop` entities under `Stag route`; each `RoutePoint` names the next stop, how long the stag waits and whether it grazes. The stag's instance has a `CreatureRoute` naming its first stop (a per-instance value on the link root). |
 | The trail and its signs | The `Track N` instances: each link root has a `Track` (order, kind, the radius you find it in, the line it shows). Add one by placing `hoofprints.prefab.json` or `broken-branch.prefab.json` and giving it a `Track`. The `Trail point` entities (in order) guide the autopilot and keep ferns off the trail (`FoliageExclusion`). |
 | Speeds, the bow, the hunt's pacing | `hunt.data.json` (`HuntTuning`): run and walk speed, draw time, arrow speed, gravity and damage, the end's hold and fade. Saved changes hot-reload into a running game. |
 | How the stag behaves | `stag.prefab.json`'s `Creature`: walk and gallop speed, hearing and notice distance, how long it stays alert and flees, its body for hits. `Health` on the same entity. |
@@ -127,18 +127,14 @@ volumes; a panorama sky (a Poly Haven HDRI) turned to the time of day's sun; cas
 skinned models with animation graphs; a bone attachment for the bow; decals for the hoofprints; linked prefabs with
 per-instance components; data assets; an ambience zone; physics character controllers and raycasts.
 
-## Rough edges (feedback for the engine)
+## Things to know
 
-- Fixed in M24 (A8): clip names were cut at 31 characters, the importer ignored `inverseBindMatrices` (the hunter
-  stood in a T-pose), and a clip's last key wasn't held. The sample now uses the downloaded
-  models and their own clip names (`CharacterArmature|Idle_Gun_Pointing`), and the death clip lays the stag down.
 - No CC0 bow animation: the gun-pointing clip stands in.
-- About 13 to 16 ms a frame on an RTX 4060 laptop GPU at 1600×900 (`--bench`, quiet GPU; the laptop's speed varies
-  between sessions): about 11 ms of scene and 4 ms of shadows. The B1c saplings, shrubs and ground cost about 0.4 ms
-  over B1b in the same session.
+- About 13 to 16 ms a frame on an RTX 4060 laptop GPU at 1600×900 (`--bench`, quiet GPU): about 11 ms of scene and 4 ms
+  of shadows.
 - A glTF model's own materials take no translucency or wind, and scatter draws model levels without wind, so the trees
   are plant files read by the sample (`Plants.cs`) into meshes with materials, one scatter renderer per part over the
   same instances. `Meshes.Create` takes no vertex colours, so the wind weights come from the height.
-- The dev path doesn't decode `.hdr` (the sky's docs list it): the HDRI is a tone-mapped PNG.
+- The game can't load `.hdr` images, so the sky's HDRI is a tone-mapped PNG.
 - No CC0 or CC-BY rigged, animated realistic deer or hunter can be downloaded without an account: the stag and the
   hunter are still Quaternius' low-poly models (CREDITS.md).

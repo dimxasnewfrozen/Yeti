@@ -1,26 +1,11 @@
 # Migrating your shaders to shader interface v2
 
-Yeti's own shaders moved to **shader interface v2** in M23. Your shaders can move too. This guide shows the changes,
-with before and after examples for a surface shader, its own vertex shader and a screen shader. A test compiles every
-example on this page and draws each pair, checking that both versions give the same pixels.
+**Shader interface v2** is how you write a shader for Yeti now: GLSL 460 with a few macros for its parameters. Older
+shaders, in plain GLSL 330, are **deprecated**. They still work on every backend, but log a warning once per file, and a
+later release will remove them. This guide shows the changes, with before and after examples for a surface shader, its
+own vertex shader and a screen shader. Both versions of each example give the same pixels.
 
-## The timeline
-
-| Milestone | GLSL 330 custom shaders |
-|---|---|
-| M23 | Supported on every backend. |
-| **M23b** | **Deprecated.** They still work on every backend. Loading one logs a warning once per file. On native Vulkan they draw through a compatibility layer; one it can't translate fails there (see "Not supported" below). |
-| M24 or later | Removed, no earlier than M24. |
-
-The warning names the file, the timeline and this page:
-
-```text
-'toon.frag?surface' is a GLSL 330 shader: deprecated since M23b and removed no earlier than M24. Port it to shader
-interface v2 (#version 460, YETI_UNIFORM / YETI_TEXTURE declarations, yetiClip); see the shader migration guide
-(docs/guides/shader-migration.md).
-```
-
-A shader is treated as GLSL 330 unless its `#version` line says 460. A surface shader warns if its `.frag` or its own
+The warning names the file and this page. A shader is treated as GLSL 330 unless its `#version` line says 460. A surface shader warns if its `.frag` or its own
 `.vert` is GLSL 330.
 
 ## What changes
@@ -43,10 +28,10 @@ and `RenderPass.SetUniform` work as before, with the same uniform names. The eng
   already. On native Vulkan a parameter is a member of the draw's record. On SDL3 and raylib it is a GLSL 330
   `uniform` again, so the shader compiles there exactly as before.
 - **`yetiClip(clip)`** turns the clip position your vertex shader computes from the renderer's matrices into the
-  backend's own conventions. On native Vulkan that is the 0..1 depth range of contract v2. On SDL3 and raylib it is the
+  backend's own conventions. On native Vulkan that is a 0..1 depth range. On SDL3 and raylib it is the
   identity. `yetiClipPosition` from `yeti_vertex.glsl` already does it.
 - **Depth you read back** goes through `yetiDepth(d)`, as before. On native Vulkan a perspective camera's projection
-  (`matProjection`, `RenderPass.Projection`) has its far plane at infinity since M23b B5c, so unproject a depth with
+  (`matProjection`, `RenderPass.Projection`) has its far plane at infinity, so unproject a depth with
   that matrix, or use `near / (1.0 - yetiDepth(d))`, rather than a formula with the camera's far distance; `yetiDepth(d)`
   is 1 on the sky ([Depth on the native backend](backends.md#shaders-on-native-vulkan)).
 - **`discard`** in a v2 shader on native Vulkan ends the fragment, as SPIR-V 1.6 defines it. A GLSL 330 shader there
@@ -55,8 +40,7 @@ and `RenderPass.SetUniform` work as before, with the same uniform names. The eng
   discard if a neighbour needs them.
 - **Not supported:** sampler arrays, sampler types other than `sampler2D`, uniform blocks, and uniform types other
   than `float`, `int`, `bool`, the `vec` and `ivec` types, `mat3` and `mat4`. A shader that uses one of these still
-  compiles on SDL3 and raylib. On native Vulkan it has no native form, and since M23b the native backend has no older
-  path to draw it with: it fails to load like a shader with a compile error. The error names the shader, what has no
+  compiles on SDL3 and raylib. On native Vulkan it has no native form: it fails to load like a shader with a compile error. The error names the shader, what has no
   native form and this guide, and the game keeps running: draws that use it are skipped (a surface shader's shadow
   variant falls back to the built-in depth shader). Port it as this page shows, or run that game on SDL3 or raylib.
   Initializers on uniforms (`uniform float x = 1.0;`) aren't read either: set the value from C#.
@@ -270,18 +254,13 @@ void main()
 | | Native Vulkan | SDL3, raylib |
 |---|---|---|
 | Interface v2 | Compiled as GLSL 460 against the engine's own interface. Parameters are members of the draw's record, textures are slots of the bindless heap, and depth is the backend's own. | The same file as GLSL 330: `YETI_UNIFORM` and `YETI_TEXTURE` become `uniform` declarations and `yetiClip` is the identity. |
-| GLSL 330 (deprecated) | Rewritten into the same form when it loads: the `uniform` declarations are removed and each name reads the draw's record, `discard` demotes, and an own vertex shader gets the depth conversion after its `main`. It draws the same pixels as before M23b. | Compiled exactly as before. |
+| GLSL 330 (deprecated) | Rewritten into the same form when it loads: the `uniform` declarations are removed and each name reads the draw's record, `discard` demotes, and an own vertex shader gets the depth conversion after its `main`. It draws the same pixels. | Compiled exactly as before. |
 
-Since M23b B5c, GLSL 330 shaders and v2 shaders both draw through contract v2 on the native backend, like the
-engine's own shaders, and the older path is gone there (B5c part 2). A GLSL 330 shader the rewrite can't translate
-(the "Not supported" list above) fails on native Vulkan with an error naming it and this page; the translator was not
-extended for those cases, because each needs a new kind of heap slot or record member for a form this page asks you to
-leave anyway. The device tests in `tests/Yeti.Backend.Sdl3.Tests` (`VulkanUserShaderDeviceTests`) draw GLSL 330
-surface, shadow and screen shaders, and this page's examples, and check that the pixels and depth match the same
-shaders drawn on SDL3's device (the older path), and that an untranslatable shader fails with that error.
+A GLSL 330 shader the rewrite can't translate (the "Not supported" list above) fails on native Vulkan with an error naming
+it and this page.
 
 ## See also
 
-- [Rendering and shadows](rendering-and-shadows.md#custom-surface-shaders): surface shaders, the includes and the
+- [Custom shaders](custom-shaders.md#surface-shaders): surface shaders, the includes and the
   texture units.
 - [Choosing a backend](backends.md#shaders-on-native-vulkan): what the native backend does with shaders.

@@ -1,18 +1,21 @@
 # YetiEditor (src/Yeti.EditorApp)
 
-The standalone Yeti editor (M12, D-036, D-045): a project hub, and an editor that builds the game's gameplay
-library, loads it, and rebuilds and reloads it after code changes. It uses `Yeti.Editor`'s panels and its extension API
-(D-040), so the in-game editor (F2) and this app share one codebase. Windows and Linux. A tool, not packed as a NuGet
-package.
+The standalone Yeti editor: a project hub, and an editor that builds the game's gameplay library, loads it, and rebuilds and
+reloads it after code changes. It uses `Yeti.Editor`'s panels and its extension API, so the in-game editor (F2) and this
+app share one codebase. Windows and Linux. A tool, not packed as a NuGet package.
+
+To learn the editor, read [the guide](../../docs/guides/editor.md). This file is about how the app works.
 
 ## Run
+
 ```sh
 dotnet run --project src/Yeti.EditorApp                       # the hub
 dotnet run --project src/Yeti.EditorApp -- path/to/MyGame     # build and open a project (folder or yeti.project.json)
 src/Yeti.EditorApp/bin/Debug/net10.0/YetiEditor[.exe]         # the same, from the build output
-dotnet run --project src/Yeti.EditorApp -- --backend sdl3      # the editor's window on SDL3 + Vulkan (default raylib)
+dotnet run --project src/Yeti.EditorApp -- --backend sdl3      # the editor's window on another backend
 ```
-`--backend raylib|sdl3` picks the editor window's client backend (M20, D-074); the supervisor passes it on to every
+`--backend vulkan|sdl3|raylib` picks the editor window's backend. Without it the editor uses the engine's default: native
+Vulkan, else SDL3, else raylib, whichever the machine can run first. The supervisor passes it on to every
 editor process it starts (`YETI_EDITOR_BACKEND`), so it holds across project switches and Rebuild & Reload. Games the
 editor runs pick their own backend.
 It needs the .NET 10 SDK (the hub checks): it runs `dotnet new`, `dotnet build` and `dotnet run`. It always runs
@@ -67,7 +70,7 @@ then the usual install locations. The version check runs from the user's profile
 - `editorPlugins` is optional: the game's editor extensions (see below). Its `project` follows the same path rules.
 
 ## Game editor extensions (editorPlugins)
-The gameplay project can't reference `Yeti.Editor` (it is headless, rule 1), so a game's panels, inspectors and menu
+The gameplay project can't reference `Yeti.Editor` (it is headless), so a game's panels, inspectors and menu
 items live in their own class library, which references `Yeti.Editor` and the gameplay project and is referenced by
 nothing (the client and server never ship it). The templates don't include one; add it when you need it:
 
@@ -114,11 +117,11 @@ Then name it in `yeti.project.json` (`editorPlugins` above). With it:
   2. Opens `startupScene`.
 - **Menus:** **File** (New/Open Project, Recent, New Scene..., Save Scene Ctrl+S, Save Scene As..., Open Project
   Folder, Exit) and **Game** (Rebuild & Reload Ctrl+R, Build & Run, Run Server + Clients, Stop Running Games,
-  Publish..., Open Publish Folder) come first in the editor's menu bar. The editor's own toolbar File menu is off
+  Publish..., Open Publish Folder) come first in the editor's toolbar, before Edit, View and Window. The editor's own toolbar File menu is off
   (`EditorConfig.ShowFileMenu = false`); the scene commands are the same ones. Ctrl+S and Ctrl+R are
   `EditorConfig.Keys.SaveScene` and `.RebuildAndReload`.
 - **Toolbar buttons:** Rebuild & Reload, Build & Run and Run Server + Clients, as icons with tooltips. In a narrow window
-  they fold into the toolbar's menu.
+  they fold into the toolbar's menu (the three lines).
 - **Output panel:** docked with Assets. It shows the log, build output and the output of the games you started; double-click
   an error to open it (VS Code through `code --goto` when installed, otherwise the system's editor).
 - **Change detection:** the editor watches the gameplay project's `.cs` files. After a change, the Reload button lights up.
@@ -126,7 +129,7 @@ Then name it in `yeti.project.json` (`editorPlugins` above). With it:
 - **Run Server + Clients** asks for N, the port and extra client arguments (split like a shell: quote an argument with
   spaces, `--name "Big Bob"`). It builds both projects, starts the server (`--port P`), then starts N clients
   (`--connect localhost:P`). Stop Running Games (or a reload) while it builds or waits cancels what hasn't started.
-- **Publish... (M13):** a dialog with the platforms (`win-x64`, `linux-x64`, `osx-arm64`), the version (empty: the
+- **Publish...:** a dialog with the platforms (`win-x64`, `linux-x64`, `osx-arm64`), the version (empty: the
   project's `Version`), pack assets into `assets.yetipak`, the server, its Docker image, zip each folder, and the output
   folder (default `<project>/dist`). It runs Yeti.Build's `YetiPublish` target on the client project, the same as the
   project's `publish.ps1`/`publish.sh` (`dotnet msbuild <client> -restore -t:YetiPublish -p:...`, with the client,
@@ -145,19 +148,19 @@ Then name it in `yeti.project.json` (`editorPlugins` above). With it:
 - **Cleanup:** every game process started from the editor is stopped on exit, on reload and on switching projects,
   and also when the editor crashes or is killed (see Crashes).
 - **Window:** the title shows the project and scene, with `*` while the scene has unsaved changes. It scales with the
-  display (D-042), and the layout is kept per project in `.yeti/layout.ini`.
+  display, and the layout is kept per project in `.yeti/layout.ini`.
 - **Unsaved changes:** opening another scene, switching projects, Exit and Rebuild & Reload ask Save / Don't Save /
   Cancel first (`EditorConfig.ConfirmUnsavedChanges`). For a reload, Don't Save carries the changes over, still unsaved.
 
-## Authoring (M12 phase B)
+## Authoring
 The editing tools live in `Yeti.Editor`, so the in-game editor (F2) has them too.
 - **Authored entities:** opening a scene spawns it with `SpawnOptions.Authored`. Create, child, duplicate, paste and
   placement mark what they make `Authored` (fresh ids). Save uses `SceneSaveOptions.Editor`, so entities game code made
-  are left out. The Hierarchy greys them ("created by code, not saved"). A world with no authored entity at all, such as
+  are left out. The Hierarchy greys them and marks them `</>` ("created by code, not saved"). A world with no authored entity at all, such as
   a game's own scene seen through F2, is saved whole, with a warning.
 - **Linked scenes:** a scene dragged from Assets into the view is placed **linked** (`EditorConfig.PlaceLinkedByDefault`,
   default true); hold Alt for a flat copy. A drop that would make the edited scene contain itself is refused, and the
-  chain is shown. Instance roots show `[link]`. Their content is read-only, and a click in the view selects the root.
+  chain is shown. Instance roots show a chain icon. Their content is read-only, and a click in the view selects the root.
   Right-click (or the Inspector) offers **Make Local** (undoable) and **Open Source Scene**. Saving a nested scene
   refreshes its instances: through hot reload, or `AssetServer.ReloadFile` when hot reload is off.
 - **Scene files:** **File > New Scene...** asks for a path inside the asset folder, asks about unsaved changes, writes
@@ -189,9 +192,10 @@ The editing tools live in `Yeti.Editor`, so the in-game editor (F2) has them too
   then re-applies them onto the restored entities, matched by `Authored.Id`, as one undoable step. The hierarchy and
   children aren't kept.
 
-## The reload model (D-045)
-The plan (D-036) was a collectible `AssemblyLoadContext` reloaded in-process. A spike showed it can't work with
-Friflo.Engine.ECS 3.6:
+## The reload model
+
+Reloading the game DLL inside the running editor (a collectible `AssemblyLoadContext`) can't work with
+Friflo.Engine.ECS:
 - **The schema is fixed once.** Friflo builds its component schema once per process, from the assemblies loaded when
   the first `EntityStore` is created.
 - **Later types fail.** A component type from an assembly loaded later throws in `StructInfo<T>`'s type initializer
@@ -220,7 +224,7 @@ prints each reload's timing.
 runtime entities stay runtime), the open scene's path and whether it had unsaved changes, the editor camera (2D/3D,
 position, zoom, orbit) and the window size.
 
-**Kept (M15):** the selection and the undo/redo history, keyed by `Authored` id in `.yeti/session.history.json`. Create, delete, paste, Make Local and script edits can't carry over, so history stops at the newest one of those.
+**Also kept:** the selection and the undo/redo history, keyed by `Authored` id in `.yeti/session.history.json`. Create, delete, paste, Make Local and script edits can't carry over, so history stops at the newest one of those.
 **Lost:** Play state (Stop first), the window position, and anything scenes can't store.
 Code-made asset handles are saved empty, and `[Transient]` components are dropped.
 
@@ -283,6 +287,10 @@ Code-made asset handles are saved empty, and `[Transient]` components are droppe
 - `--smoke-publish <rid>`: opens Game > Publish..., screenshots the dialog (`yeti-editor-publish.png`), then publishes
   that RID with an asset pack, the server and version `0.0.1-smoke` to `<project>/dist`, and checks that the client
   folder has `assets.yetipak` and the server folder exists.
+- `--smoke-close`: with unsaved changes, asks for the window to close. The prompt's Cancel keeps the editor open; Don't Save
+  exits.
+- `--smoke-gameplay`: makes the project use 3D physics and navigation, reloads, bakes the navmesh and shows it with the
+  Animation Graph panel (`yeti-editor-navmesh.png`, `yeti-editor-animgraph.png`), then restores the project's files.
 - `--smoke-multiplayer N`: Run Server + N Clients. Waits until the server logs N connections (the clients get
   `--smoke 8`), screenshots `yeti-editor-multiplayer.png`, and stops everything.
 

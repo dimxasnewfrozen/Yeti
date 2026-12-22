@@ -42,8 +42,9 @@
     "content": [
       { "files": [ "api/**.yml", "api/index.md" ] },
       { "files": [ "index.md", "toc.yml", "guides/**.md", "guides/toc.yml", "project/toc.yml" ] },
-      { "files": [ "DESIGN.md", "DECISIONS.md", "ROADMAP.md", "PUBLISHING.md", "RELEASE-NOTES.md" ] }
+      { "files": [ "DESIGN.md", "DECISIONS.md", "ROADMAP.md", "PUBLISHING.md", "RELEASE-NOTES.md", "CONTRIBUTING.md" ] }
     ],
+    "resource": [ { "files": [ "images/**" ] } ],
     "output": "../artifacts/docs",
     "sitemap": {
       "baseUrl": "https://dimxasnewfrozen.github.io/Yeti/",

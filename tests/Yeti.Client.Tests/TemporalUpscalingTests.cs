@@ -75,7 +75,7 @@ public class TemporalUpscalingTests
     [Fact]
     public void The_guide_example_works()
     {
-        // docs/guides/rendering-and-shadows.md, "Temporal upscaling".
+        // docs/guides/post-processing.md, "Temporal upscaling".
         var app = new App(new AppConfig { Name = "Upscaled", SaveStorage = new MemorySaveStorage() });
         var tiers = new QualityTiers();
         app.AddPlugin(new GraphicsSettingsPlugin { Tiers = tiers })
