@@ -2,6 +2,14 @@
 
 // Yeti billboard impostor (fragment): blends two baked views (premultiplied colour and normal atlases), alpha-tests,
 // then lights and fogs like lit.frag, with the baked model-space normal turned by the instance's rotation.
+#ifdef YETI_V2
+// M23b B5b: the v2 program discards by demoting (core in Vulkan 1.3). Its SPIR-V 1.6 discard terminates the invocation,
+// which changed the implicit mip level of the atlas samples after the fade and cutout discards in the rest of the 2x2
+// quad; the v1 program's discard (SPIR-V 1.0 OpKill) keeps them as the driver's helpers, which demote does too, so the
+// twin samples the same mip levels as its v1 twin.
+#extension GL_EXT_demote_to_helper_invocation : require
+#define discard demote
+#endif
 #include "yeti_lighting.glsl"
 
 in vec2 fragUv;

@@ -421,6 +421,133 @@ public class VulkanFeatureV2DeviceTests
         NoValidationErrors(device);
     }
 
+    /// <summary>
+    /// M23b B5b: the impostor's v2 twin samples a mipmapped atlas as its v1 program does, pixel for pixel, through the fade
+    /// and cutout discards (instanced, crossfade codes, 8 views, partial coverage). Before the twin discarded by demoting,
+    /// its SPIR-V 1.6 discard terminated invocations and the implicit mip level of the later samples in the 2x2 quad
+    /// changed (the Forest goldens' impostor trees: 3.8 % of pixels).
+    /// </summary>
+    [Fact]
+    public void The_impostors_v2_twin_samples_a_mipmapped_atlas_as_the_v1_program_through_its_discards()
+    {
+        using var device = Make();
+        var defines = EnginePrograms.LightDefines();
+        var program = GpuProgram.Compile(device, EnginePrograms.Read(ImpostorRenderer.VertexFile), EnginePrograms.Read("impostor.frag"), defines, "impostor", out var log)
+            ?? throw new InvalidOperationException(log);
+        var (_, vertex2, fragment2, defines2, include2) = LitInterface2.AllPrograms(defines).Single(p => p.Name == "impostor (v2)");
+        var compiled = device.CreateShader2(new ShaderDesc2(vertex2, fragment2, "impostor (v2)", defines2, include2));
+        Assert.True(compiled.Ok, compiled.Log);
+        var twin = new V2Twin(compiled.Shader, V2ProgramKind.Lit, false, program, defines, LitInterface2.Impostor);
+        var w = program.Begin();
+        w.Set(program.Find("viewPos"), new Vector3(0f, 6f, 14f));
+        w.Set(program.Find("viewDir"), Vector3.Normalize(new Vector3(0f, -6f, -14f)));
+        w.Set(program.Find("ambient"), new Vector3(0.25f, 0.27f, 0.3f));
+        w.Set(program.Find("ambientGround"), new Vector3(0.1f, 0.08f, 0.05f));
+        w.Set(program.Find("dirCount"), 1);
+        w.SetArray(program.Find("dirDirection"), [Vector3.Normalize(new Vector3(-0.3f, -0.6f, -1f))]);
+        w.SetArray(program.Find("dirColor"), [new Vector3(1f, 0.9f, 0.8f)]);
+        w.Set(program.Find("shadowLight"), -1);
+        w.Set(program.Find("flipFacing"), 1);
+        w.Set(program.Find("impostorCenter"), new Vector3(0.1f, 0.9f, -0.05f));
+        w.Set(program.Find("impostorRadius"), 1.3f);
+        w.Set(program.Find("impostorViews"), 8);
+        w.Set(program.Find("impostorGrid"), new Vector4(3f, 3f, 1f / 64f, 0f));
+        w.Set(program.Find("alphaCutoff"), 0.5f);
+        w.Set(program.Find("lodFade"), 1);
+        program.Push(w);
+        program.ViewVersion++;
+
+        const int size = 256, atlas = 96, mips = 7;
+        var mesh = PlaneXz(device);
+        var rng = new Random(5);
+        var pixels = new byte[atlas * atlas * 4];
+        rng.NextBytes(pixels); // random colours, normals and coverage
+        GpuTexture Atlas(string name)
+        {
+            var t = device.CreateTexture(new TextureDesc(atlas, atlas, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, MipLevels: mips, Name: name));
+            device.UploadTexture(t, new TextureRegion(0, 0, atlas, atlas), pixels);
+            device.UploadMipmaps(t);
+            device.SetTextureSampler(t, new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.Linear)); // as the bake leaves it
+            return t;
+        }
+        var (albedo, normals) = (Atlas("impostor albedo"), Atlas("impostor normals"));
+        var lights = device.CreateBuffer(new BufferDesc(64, BufferUsage.Storage), new byte[64]);
+        var cells = device.CreateBuffer(new BufferDesc(256, BufferUsage.Storage), new byte[256]);
+        var indices = device.CreateBuffer(new BufferDesc(16, BufferUsage.Storage), new byte[16]);
+        var fogHeader = device.CreateBuffer(new BufferDesc(128, BufferUsage.Storage), new byte[128]);
+        var fogVolume = device.CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba16F, TextureUsage.Storage, Depth: 2));
+        var rect = new RectI(0, 0, size, size);
+        GpuTexture Target(TextureFormat format) => device.CreateTexture(new TextureDesc(size, size, format, TextureUsage.Sampled | TextureUsage.RenderTarget));
+        var (colorV1, depthV1, colorV2, depthV2) = (Target(TextureFormat.Rgba8), Target(TextureFormat.Depth24), Target(TextureFormat.Rgba8), Target(TextureFormat.Depth24));
+        var view = Matrix4x4.CreateLookAt(new Vector3(0f, 6f, 14f), Vector3.Zero, Vector3.UnitY);
+        var state = ViewState.Create(view, Matrix4x4.CreatePerspectiveFieldOfView(0.9f, 1f, 0.1f, 80f), offscreen: true, device.Conventions, rect, null);
+        var items = new InstanceData[60];
+        for (var i = 0; i < items.Length; i++)
+        {
+            var scale = 0.6f + (float)rng.NextDouble();
+            items[i] = new InstanceData
+            {
+                World = Matrix4x4.CreateScale(scale) * Matrix4x4.CreateRotationY((float)rng.NextDouble() * 6.28f)
+                    * Matrix4x4.CreateTranslation(i % 10 * 1.7f - 8f, 0f, i / 10 * 2.1f - 6f),
+                Color = InstanceData.Pack(new Color((byte)rng.Next(150, 256), (byte)rng.Next(150, 256), (byte)rng.Next(150, 256), (byte)rng.Next(256))), // alpha: the crossfade code
+            };
+        }
+        ReadOnlySpan<TextureBinding> textures = [new TextureBinding(TextureUnits.Albedo, albedo), new TextureBinding(1, normals)];
+
+        var draws = new MeshDraw();
+        var recorder = new FrameRecorder(device);
+        ImageData? v1 = null, v2 = null;
+        GpuInterop.Recorder = recorder;
+        try
+        {
+            var cmd = device.BeginFrame(size, size)!;
+            recorder.Begin(cmd);
+            void Camera(GpuTexture color, GpuTexture depth)
+            {
+                Assert.True(draws.BeginCamera(device, color, depth, rect, state, fullTarget: true, clearColor: new Color(0, 0, 0, 255),
+                    targetClear: new Color(0, 0, 0, 255)));
+                draws.SetClusters(lights, cells, indices);
+                draws.SetFog(fogHeader, fogVolume);
+                var all = program.Begin();
+                all.Include(ulong.MaxValue, true);
+                GpuInterop.Commands(device)!.PushUniforms(all.Done());
+            }
+            Camera(colorV1, depthV1);
+            draws.DrawInstanced(mesh, program, Color.White, textures, true, items, 1000);
+            draws.EndCamera();
+            Camera(colorV2, depthV2);
+            program.V2 = twin;
+            draws.DrawInstanced(mesh, program, Color.White, textures, true, items, 1000);
+            program.V2 = null;
+            draws.EndCamera();
+            recorder.Execute();
+            Assert.True(recorder.LastFrameUsedGraph, string.Join("; ", recorder.Graph.Errors));
+            cmd.Readback(colorV1, i => v1 = i);
+            cmd.Readback(colorV2, i => v2 = i);
+            device.EndFrame(cmd);
+            device.Native.WaitIdle();
+            device.EndFrame(device.BeginFrame(size, size)!); // the readbacks arrive
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+        }
+
+        Assert.NotNull(v1);
+        Assert.NotNull(v2);
+        int drawn = 0, differ = 0;
+        for (var y = 0; y < size; y++)
+            for (var x = 0; x < size; x++)
+            {
+                var a = v1.GetRgba8(x, y);
+                drawn += a != new Color(0, 0, 0, 255) ? 1 : 0;
+                differ += a != v2.GetRgba8(x, y) ? 1 : 0;
+            }
+        Assert.True(drawn > size * size / 8, $"The impostors cover only {drawn} pixels.");
+        Assert.True(differ == 0, $"{differ} of {drawn} pixels differ between the v1 program and its twin");
+        NoValidationErrors(device);
+    }
+
     /// <summary>A 2×2 quad in the XZ plane (raylib's generated plane, as impostors draw it): positions, texture coordinates, normals, 16-bit indices.</summary>
     private static MeshGpu PlaneXz(VulkanGpuDevice device)
     {
