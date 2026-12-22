@@ -23,7 +23,7 @@ That's the ECS model, like Unity DOTS or Unreal's Mass. It's fast and keeps game
 | MonoBehaviour | Script on a node | Actor/Component logic, Blueprint | `Script` for per-entity logic, or a system for logic over many entities |
 | System (DOTS) | (none) | Mass processor | `QuerySystem<...>` / `GameSystem` |
 | Prefab | PackedScene (`.tscn`) | Blueprint class, Level Instance | A scene file (`*.prefab.json`) placed as a linked instance |
-| Prefab variants, overrides | Editable children | Child Blueprints | Not supported. **Make Local** unlinks an instance instead. |
+| Prefab variants, overrides | Editable children | Child Blueprints | [Overrides on a linked instance](scenes-and-prefabs.md#change-one-instance-of-a-prefab): values, components and scripts, with revert and apply. No variants as files of their own. |
 | Scene | Scene (`.tscn`) | Level / Map | Scene (`*.scene.json`) |
 | ScriptableObject | Resource (`.tres`) | DataAsset | `[DataAsset]` type in a `.data.json`, referenced as `DataAsset<T>` |
 | Singleton manager | Autoload | Subsystem, GameInstance | A resource: `app.Resources.Insert(new Score())` |
@@ -82,7 +82,7 @@ That's the ECS model, like Unity DOTS or Unreal's Mass. It's fast and keeps game
 - **Data and logic are separate.** Don't put methods that change other entities on components. Put them in systems, or in scripts.
 - **Components are value types.** `entity.Get<T>()` returns a `ref`; a copy you change and don't write back is lost.
 - **Fixed-step gameplay.** Movement and physics go in `FixedUpdate`. Read input edges with `WasPressedFixed` there.
-- **No per-instance prefab overrides.** A linked instance is the prefab, exactly. Need a variation? Make another prefab, use a script field on the root, or **Make Local**.
+- **Prefab overrides don't cover objects.** An instance can change values, components and scripts, but not add, delete or move the prefab's objects. Make another prefab, or use **Make Local**.
 - **Authored vs runtime.** The editor saves only what you placed, never what your code spawned during Play.
 - **2D units are pixels with y down**, matching screen coordinates. 3D is meters with y up.
 - **Shared code is headless.** Gameplay in `<Game>.Shared` can't touch sprites, sounds or the window, because a server runs it. Raise an event and let the client react.

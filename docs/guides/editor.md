@@ -23,7 +23,7 @@ Both edit the same runtime: the editor runs your real game code, not a separate 
 
 Hover a button to see what it does and its shortcut. When the window is too narrow for the whole toolbar, at a high zoom say, the menus and YetiEditor's buttons fold into one menu (the three lines).
 
-**The Hierarchy** shows an icon for what each entity is: a light, a camera, a prefab. Hover a row to see its components; the search box looks through names and components. A chain at the right marks a linked prefab or scene, and `</>` with a grey name an entity that your code made, which isn't saved.
+**The Hierarchy** shows an icon for what each entity is: a light, a camera, a prefab. Hover a row to see its components; the search box looks through names and components. A chain at the right marks a linked prefab or scene, a pencil a part of one that differs from its prefab, and `</>` with a grey name an entity that your code made, which isn't saved.
 
 **The Inspector** starts with the entity's icon, its name (click to edit it) and what it is to the scene file, such as **prefab**. Each component is a section you can collapse. Drag a number to change it, or double-click to type one. A field that has a range is filled up to its value. Click a colour to open the picker.
 
@@ -65,11 +65,11 @@ The Physics entries are there when the game uses `Yeti.Physics2D` or `Yeti.Physi
 
 **The hierarchy:** drag to reparent (keeps the world position; hold Alt to keep the local transform instead). Right-click for Duplicate, Delete, **Save as Prefab...**, Make Local and Open Source Scene.
 
-**Placing things:** drag a `.scene.json` or `.prefab.json` from Assets into the view. In 3D it lands on the surface under the cursor. In 2D you can also drop a texture to make a sprite. Hold Alt to place an unlinked copy.
+**Placing things:** drag a `.scene.json` or `.prefab.json` from Assets into the view. In 3D it lands on the surface under the cursor. In 2D you can also drop a texture to make a sprite. Hold Alt to place an unlinked copy. In 3D, drop a [material file](rendering-and-shadows.md#material-files) on an object to give it that material.
 
 ## The Inspector
 
-The Inspector shows the selected object's components and scripts. Hover a field's name for its help: what it does, and its limits.
+The Inspector shows the selected object's components and scripts. Field names are written as words: `AmbientIntensity` reads **Ambient intensity**. Hover one for its help: what it does, its limits, and its name in code. Searches find both spellings.
 
 **Right-click a field's name** to set it back to its default. **Right-click a component's or script's header** for:
 
@@ -82,6 +82,8 @@ The Inspector shows the selected object's components and scripts. Hover a field'
 
 Each is one undo step.
 
+In a linked prefab, a bar marks what differs from the prefab, and the same menus have **Revert to Prefab** and **Apply to Prefab**: see [Change one instance of a prefab](scenes-and-prefabs.md#change-one-instance-of-a-prefab).
+
 ### Several objects at once
 
 Select several objects (Ctrl+click, or drag a box) and the Inspector edits all of them. It shows the components, tags and scripts they all have, with the values of the last one you selected. A field reads **—** where they differ.
@@ -91,7 +93,7 @@ Select several objects (Ctrl+click, or drag a box) and the Inspector edits all o
 - **Set All to This Value**, in a field's right-click menu, gives the others the value of the object the Inspector shows.
 - Adding, removing, pasting and resetting work on all of them, and each is one undo step.
 
-Read-only objects in the selection, such as the inside of a linked prefab, are left out. A game's own inspector drawer (`AddInspector`) shows the last object's values without the **—** marks; its edits reach every object all the same.
+Read-only objects in the selection (replicated ones, in a networked game) are left out. A game's own inspector drawer (`AddInspector`) shows the last object's values without the **—** marks; its edits reach every object all the same.
 
 ### Fields of your own
 
@@ -237,7 +239,7 @@ It takes about four seconds on the 2D template; the Output panel prints the timi
 
 **Kept:** the world, including unsaved edits and which entities are authored; the open scene and whether it had unsaved changes; the editor camera; the window size; the **selection**; and the **undo history**, as far as it can be carried over.
 
-**Undo across a reload:** the history is saved to `.yeti/session.history.json` and matched to entities by their authored id. Component edits, tag changes and reparenting carry over. Creating, deleting, pasting, Make Local and script edits don't, so undo after a reload goes back as far as the most recent step of that kind; it and everything older are dropped (redo works the same way). If the history file doesn't match the restored world, it's dropped with a warning and the world is still restored.
+**Undo across a reload:** the history is saved to `.yeti/session.history.json` and matched to entities by their authored id. Component edits, tag changes and reparenting carry over. Creating, deleting, pasting, Make Local, script edits and edits inside a linked prefab don't (the changes themselves are kept), so undo after a reload goes back as far as the most recent step of that kind; it and everything older are dropped (redo works the same way). If the history file doesn't match the restored world, it's dropped with a warning and the world is still restored.
 
 **Lost:** Play state (Stop first), the window position, the undo steps that can't be carried, and anything a scene file can't store (for example, handles to assets made in code).
 

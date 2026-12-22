@@ -100,7 +100,7 @@ Without it, the weights come from the vertex's object-space height `h` over `Hei
 
 ## See also
 
-- [Rendering and shadows](rendering-and-shadows.md#materials-and-the-lighting-model): the rest of `Material`.
+- [Rendering and shadows](rendering-and-shadows.md#materials-and-the-lighting-model): the rest of `Material`, and [material files](rendering-and-shadows.md#material-files) to share one between plants.
 - [Large scenes](large-scenes.md), [GPU particles and foliage](gpu-effects.md) and [Terrain](terrain.md).
 - The Wildwood sample's `ForestDressing` and `Plants.cs` use everything on this page.
 - API: [Material](xref:Yeti.Graphics.Material), [Wind](xref:Yeti.Graphics.Wind), [WindResponse](xref:Yeti.Graphics.WindResponse), [FoliagePrototype](xref:Yeti.Graphics.FoliagePrototype).

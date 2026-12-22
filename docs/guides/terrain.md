@@ -94,6 +94,7 @@ A terrain has up to 8 `TerrainLayer`s. Each one has:
 | `NormalMap` | none | A tangent-space normal map (OpenGL convention). Used only while the terrain has at most 4 layers. |
 | `Tiling` | 4 | How many meters one repeat of the texture covers. |
 | `Tint` | white | Multiplies the texture. |
+| `Material` | none | A [material file](rendering-and-shadows.md#material-files), relative to the asset root, to take the texture and normal map from where the layer has none, and a colour that multiplies `Tint`. |
 | `Triplanar` | off | Maps the texture from three axes, so it doesn't stretch on cliffs. It costs three texture reads for that layer. |
 | `AntiTiling` | 1 | Breaks up the texture's visible repeat, 0 (off) to 1 ([below](#anti-tiling)). |
 

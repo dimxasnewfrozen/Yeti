@@ -13,6 +13,11 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - **Several selected objects are edited together** in the inspector; it used to edit only the active one.
 - **TGA, HDR, PSD, PIC and PNM files** fail to load with a message that says so, and the editor no longer offers `.tga`
   as a texture. None of them ever decoded.
+- **The parts of a linked prefab can be edited** in the editor: the instance keeps the difference. They used to be
+  read-only, so `EditorContext.IsReadOnly` is now false for them (it still says so for replicated entities). Clicking a
+  prefab in the view selects the instance first, then the part.
+- **Field names read as words** in the inspector and the Lighting panel ("Ambient intensity"), with the code name in the
+  tooltip. A field drawer (`EditorExtensions.AddFieldDrawer`) gets that label.
 - A shadow distance or strength changed in place on an active `SceneSettings` now applies at once. It used to wait for
   another field to change.
 
@@ -22,6 +27,16 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   settings, contact shadows, volumetric fog, cut-out anti-aliasing, wind, ray tracing and variable-rate shading, saved
   with the scene, applied while it is active and given back after. A `PostProcess` on the same entity is the default of
   cameras without their own. Quality tiers and the player's settings still win.
+- **Material files:** one `.material.json` shared by many objects, with `Materials`, `SharedMaterial`, `Material.Shared` and
+  `Material.Overrides`. Every user follows a change at once. Also per material of a model (`ModelRenderer.Materials`), on
+  scatter, foliage and mesh particles, and by path on terrain layers (`TerrainLayer.Material`; such terrains are saved as
+  format 4). The editor creates, previews, duplicates and drops them, and finds their uses. See
+  [Material files](guides/rendering-and-shadows.md#material-files).
+- **Prefab overrides:** an instance of a linked prefab can have its own values, components, tags and scripts and stay
+  linked, with revert and apply to the prefab. In code: `SceneOverrides`, `Scenes.CaptureOverrides`, `CheckOverrides`,
+  `RevertOverrides` and `ApplyOverridesToSource`. Scenes saved before load unchanged. See
+  [Change one instance of a prefab](guides/scenes-and-prefabs.md#change-one-instance-of-a-prefab).
+- **`AssetReferences.Find`** lists the files that refer to an asset.
 - **`GraphicsSettings.RayTracing`**, **`QualityTier.RayTracing`** and **`RenderQuality.RayTracing`**: a limit on ray
   tracing that wins over the game and its scenes.
 - **Inspector attributes** for components, scripts and data assets: `[Range]`, `[Unit]`, `[Step]`, `[Header]`,

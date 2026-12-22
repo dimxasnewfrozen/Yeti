@@ -156,6 +156,7 @@ To start in this level, set `GameInfo.StartupScene` in `MyGamePlugin.cs`, and `s
 | Where they grow | `SlopeMax`, `HeightMin` and `HeightMax`, or `TerrainLayer` to follow a painted layer |
 | A clearing | An entity with a `FoliageExclusion(radius)` |
 | Better trees | `ScatterPrototype.ForModel` with a glTF tree, with [an impostor](../large-scenes.md#impostors) for the far ones |
+| The bark, needles and grass, without a rebuild | [Material files](../rendering-and-shadows.md#material-files): `new Material(materials.Load("bark.material.json"))`, edited in the Inspector |
 | Grass that bends around the player | `FoliageInteractor` on the player |
 | The storm | `WindStrength` and `FoliageBend` in the Lighting panel, or `Wind.Strength` from code while playing |
 

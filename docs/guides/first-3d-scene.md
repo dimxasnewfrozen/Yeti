@@ -82,6 +82,8 @@ Type one into the `Mesh` field. Missing parameters take their defaults.
 - `Unlit`: skip lighting entirely.
 - `Shader` and `Uniforms`: a custom surface shader (below).
 
+To use one material on many objects, press **Save as File...** and drop the file on the others: see [Material files](rendering-and-shadows.md#material-files).
+
 ### Models
 
 Copy a glTF (`.gltf`/`.glb`) or OBJ file into `assets/`. Sandbox3D has one you can borrow: `samples/Sandbox3D.Client/assets/robot.glb` (CC0, see the `LICENSE.txt` next to it). Then:

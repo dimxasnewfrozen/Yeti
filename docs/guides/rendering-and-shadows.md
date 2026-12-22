@@ -136,7 +136,40 @@ var lantern = new Material(new Color(40, 30, 20)) { EmissiveColor = new Color(25
 
 Use the constructors (`new Material(...)`): they set the roughness, normal scale, occlusion strength and emissive intensity defaults. `default(Material)` has roughness 0, a mirror.
 
-**Models.** glTF materials bring all of it: the metallic and roughness factors, the normal, occlusion and emissive maps (with `KHR_materials_emissive_strength`), on every backend.
+### Material files
+
+Save a material as a file and any number of objects can share it. Change the file, and all of them change at once: in the editor, and in a running game with hot reload.
+
+**In the editor:**
+
+1. On an object that looks right, press **Save as File...** under **Material** in the Inspector. Or right-click in Assets and choose **Create Material**.
+2. Drag the `.material.json` from Assets onto objects in the view, or onto a **Material file** field. On a model, the part you drop it on gets it.
+3. Click the file in Assets to edit it. The Inspector shows it on a ball, a box or a sheet, and the scene follows as you change values. **Save** writes the file.
+
+Under a material file, each value has a checkbox. Tick one to give this object its own value; the rest still follows the file. **Make Unique** copies all of them into the object. **Find Uses**, on the file, lists what uses it. **Duplicate**, in the file's right-click menu, starts a variation.
+
+**In code:**
+
+```csharp
+var materials = app.Resources.Get<Materials>();
+var bark = materials.Load("materials/bark.material.json");
+trunk.Add(new MeshRenderer(mesh, new Material(bark)));
+stump.Add(new MeshRenderer(mesh, new Material(bark) { Albedo = Color.Gray, Overrides = MaterialFields.Albedo })); // its own colour
+```
+
+`Materials.Set` changes a loaded material for everything that uses it, `Save` writes it, `Create` makes a new file, and `Resolve` tells what an object draws with. Objects that share a material draw together ([instancing](#instancing)) like those with equal materials of their own.
+
+| Where | How |
+|---|---|
+| `MeshRenderer`, scatter and foliage prototypes, mesh particles, `MeshInstances` | `Material.Shared` |
+| `ModelRenderer` | `Materials`: a `MaterialSlot` for each of the file's materials to replace, by index. `Tint` still multiplies them. |
+| Terrain layers | `TerrainLayer.Material`, a path: its texture, normal map and colour |
+
+A material file is a [data asset](scripts-and-data-assets.md#data-assets) with every field of `Material`, including the surface shader and its uniforms, translucency and wind. Files don't build on each other: a material file can't name another as its base.
+
+### Materials of models
+
+glTF materials bring all of it: the metallic and roughness factors, the normal, occlusion and emissive maps (with `KHR_materials_emissive_strength`), on every backend.
 
 - **glTF colours are linear.** glTF stores `baseColorFactor` and vertex colours as linear light, and Yeti converts them to display colours once, when the model loads. They then match other tools under both PBR and `Classic`.
 - **A glTF material without `pbrMetallicRoughness`** gets glTF's own defaults, metallic 1 and roughness 1: a rough metal, as the specification says (and, as raylib does, its texture maps aren't read). If a model comes out dark and metallic, its exporter left the block out; fix the file or override the material.

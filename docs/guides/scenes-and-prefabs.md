@@ -130,9 +130,8 @@ A linked instance follows its source:
 
 - **Saving the parent scene** writes only the root (its transform, name, link and any other components on it) and a reference to the source file. The prefab's content isn't copied into your level.
 - **When the source changes**, every instance refreshes in place: from an editor save, a hot reload, or a file you changed outside the editor. The root keeps its position, parent and name, and references to the root stay valid. The content is spawned fresh, so runtime state inside it starts over.
-- **Content is read-only** in the editor. Clicking it in the view selects the root. To change the prefab, right-click the instance and choose **Open Source Scene**, edit it, and save.
+- **An instance can differ** from its prefab: see [Change one instance of a prefab](#change-one-instance-of-a-prefab). To change the prefab itself, right-click the instance and choose **Open Source Scene**, edit it, and save.
 
-This is Godot's nested scenes. Unlike Unity prefab variants, there are **no per-instance overrides**: an instance is either fully linked or not linked at all.
 
 - **Alt-drag** places a plain, unlinked copy instead. `EditorConfig.PlaceLinkedByDefault` flips the default.
 - A scene can't contain itself, directly or through other scenes. The editor refuses the drop and shows the chain.
@@ -154,9 +153,44 @@ else pendingSave = save;   // check LinksReady again in a later step, then apply
 
 A link whose source failed to load, or is empty, counts as ready.
 
+### Change one instance of a prefab
+
+Click a placed prefab to select the instance; click again to select the part under the cursor (or pick it in the Hierarchy). Then edit it like anything else: change values, add or remove components, tags and scripts. The instance keeps what you changed and stays linked, so changes to the prefab still arrive for everything else.
+
+- **What differs is marked:** a bar beside the field, a note on the component, a pencil in the Hierarchy.
+- **Undo one change:** right-click the field or the component's header and choose **Revert to Prefab**. **Revert Object**, at the top, does it for the whole object.
+- **Keep it for every instance:** **Apply to Prefab**, in the same places, writes the change into the prefab's file. Undo gives the file back.
+- **See them all:** select the instance itself. **Overrides** lists each difference, with revert and apply.
+
+This works in prefabs inside prefabs too. The changes belong to the scene you are editing; applying one to the prefab writes it to the outer prefab's file.
+
+You can't add, delete or move a prefab's objects in one instance. Open the prefab, or use **Make Local**. You can put more objects *under* the instance: they belong to your scene.
+
+**In the file**, an instance has a line for each difference, naming the entity by its id in the prefab. Renaming or reordering things in the prefab doesn't lose them:
+
+```json
+"yeti.scene-link": { "Scene": "lamp.prefab.json" },
+"yeti.scene-overrides": { "Items": [
+  { "Target": "2", "Component": "Yeti.Graphics.PointLight", "Field": "Intensity", "Value": 4 },
+  { "Target": "2", "Component": "MyGame.Flicker", "Kind": "Add", "Value": { "Speed": 3 } }
+] }
+```
+
+If the prefab loses the entity, component or field, the change is kept, does nothing, and shows as a warning in the list and the log. It works again when the thing comes back.
+
+**In code**, change the instance's entities, then record the difference so that a reload of the prefab, or a save, keeps it:
+
+```csharp
+bulb.Get<PointLight>().Intensity = 4;
+scenes.CaptureOverrides(instance);          // compares it with the prefab; not for every frame
+foreach (var (change, state) in scenes.CheckOverrides(instance))
+    if (state != SceneOverrideState.Applied) Console.WriteLine($"{change}: {state}");
+scenes.RevertOverrides(instance, o => o.Field == "Intensity");
+```
+
 ### Make Local
 
-**Make Local** (right-click a linked instance, or in the Inspector) turns it into plain entities: the link is removed and the content becomes ordinary authored entities that you can edit and that are saved in full. It's undoable. Use it when one instance needs to differ from the prefab.
+**Make Local** (right-click a linked instance, or in the Inspector) turns it into plain entities: the link is removed and the content becomes ordinary authored entities that you can edit and that are saved in full. It's undoable. Use it when one instance needs other objects than the prefab, or shouldn't follow it any more.
 
 In code: `scenes.MakeLocal(instance)`.
 
@@ -186,7 +220,7 @@ Character controllers (`CharacterController2D`/`3D`) and navigation agents (`Nav
 
 ### Per-instance values
 
-Linked instances have no per-instance overrides. When each instance needs its own value, such as which patrol route an enemy walks, which door a key opens, or a spawner's wave, don't change the prefab's content. Put a small component on the **link root** instead, and have the prefab's code read it from there. The root is saved per instance in the parent scene, with its name and transform, and a refresh of the source keeps it.
+When every instance needs its own value, such as which patrol route an enemy walks, which door a key opens, or a spawner's wave, you can override it in each one. Or put a small component on the **link root**, and have the prefab's code read it from there: then the value is in plain sight on the object you place. The root is saved per instance in the parent scene, with its name and transform, and a refresh of the source keeps it.
 
 ```csharp
 // The per-instance value: a plain component, set on each placed instance's root (Inspector or code).
@@ -211,7 +245,7 @@ InstanceRoot(enemy).TryGet<PatrolRoute>(out var route);   // default (route 0) w
 "yeti.scene-link": { "Scene": "enemy.prefab.json" }
 ```
 
-Keep these components small and give them a sensible default, because an instance placed without one gets `default`. The Forest sample does this for its enemies' routes (`PatrolRoute` and `Placement.InstanceOf` in `Forest.Shared`). When an instance needs to differ in its *content*, not a value its code reads, use **Make Local**.
+Keep these components small and give them a sensible default, because an instance placed without one gets `default`. The Forest sample does this for its enemies' routes (`PatrolRoute` and `Placement.InstanceOf` in `Forest.Shared`). To change what is inside one instance, [override it](#change-one-instance-of-a-prefab).
 
 ## Safe renames
 
@@ -223,9 +257,9 @@ Renaming or moving an asset in the editor's Assets panel (right-click > **Rename
 
 A warning lists anything it couldn't update. The rewriter skips hand-written files with JSON comments rather than lose them, and lists them for you to fix by hand.
 
-What's covered: asset handle fields (`Texture`, `SceneHandle`, `DataAsset<T>`, ...) and `string` fields marked `[AssetPath]`, in scenes, prefabs and data assets. What isn't: paths written in your C# code, such as `scenes.Load("level2.scene.json")`. Keep those in one place (a constants class) so they're easy to find.
+What's covered: asset handle fields (`Texture`, `SceneHandle`, `SharedMaterial`, `DataAsset<T>`, ...) and `string` fields marked `[AssetPath]`, in scenes (prefab overrides too), prefabs, materials and data assets. What isn't: paths written in your C# code, such as `scenes.Load("level2.scene.json")`. Keep those in one place (a constants class) so they're easy to find.
 
-In code, the same machinery is `AssetReferences.Rewrite` and `AssetServer.Rename`.
+In code, the same machinery is `AssetReferences.Rewrite` and `AssetServer.Rename`. `AssetReferences.Find` only looks: it lists the files that refer to an asset.
 
 ## Scene settings
 

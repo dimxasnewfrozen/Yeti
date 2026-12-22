@@ -230,6 +230,7 @@ Each section says which milestone built it. Plans are in [ROADMAP.md](ROADMAP.md
 - **Native Vulkan only (M23b, M24; D-077, D-078):** ray-traced shadows, occlusion, reflections and probe-based global illumination (`RayTracing`, off by default), variable-rate shading (`VariableRateShading`, off), meshlets with two-pass Hi-Z occlusion (`MeshletRendering`, off), screen-space contact shadows (`Lighting.ContactShadows`, off), hierarchical wind on meshes, models and foliage (`Wind`, `WindResponse`), anti-aliased cut-out edges and blade widening, and PNG, terrain and model texture streaming (`TextureStreaming`, off; KTX2 streams on every backend). Translucent foliage and temporal upscaling (`TemporalAntiAliasing.RenderScale`) also run on SDL3.
 - **Shadows (M9, D-030):**
   - Set `DirectionalLight.CastShadows` on one light to make it cast.
+  - **Material files (M25):** `Material.Shared` points at a `.material.json` data asset, and `Material.Overrides` names the fields an object keeps for itself. Renderers resolve it as they gather, so files change live, batching compares the resolved values, and nothing is copied or allocated per object.
   - `Lighting.Shadows` holds distance, resolution, strength, biases and PCF softness. Scenes can override distance and strength through `SceneSettings`, and the rest through `SceneLook`.
   - `MeshRenderer`/`ModelRenderer` have `CastShadows`/`ReceiveShadows`.
   - Each window 3D camera renders its own shadow maps, fitted to its view frustum. `Camera3D.Shadows` is `Auto`, which skips them for render-target cameras; set it to `On` to include them.
@@ -370,6 +371,7 @@ Each section says which milestone built it. Plans are in [ROADMAP.md](ROADMAP.md
   - Saving writes a reference to the source scene.
   - When the source changes, the content refreshes in place.
   - `MakeLocal` unlinks an instance, and cycles are errors.
+  - **Overrides (M25, `docs/design/prefab-overrides.md`):** an instance can differ from its source in values, components, tags and scripts. `SceneOverrides` on its root lists only the differences, keyed by file id, and is applied whenever the content spawns. The editor records them by comparing with a clean spawn after each edit.
 - **File layout (M12):** one component per line, sorted. Re-saving an unchanged scene gives identical bytes.
 - **Renames (M12):** `AssetReferences.Rewrite` updates the references in files, and `AssetServer.Rename` re-keys loaded assets.
 
@@ -442,7 +444,7 @@ Each section says which milestone built it. Plans are in [ROADMAP.md](ROADMAP.md
 - **What it is:** an in-game editor for Debug builds. Add `EditorPlugin` in Debug; **F2** toggles edit mode, and `--editor` starts in it.
 - **Panels:** Dear ImGui docking, with one toolbar row (the File, Edit, View and Window menus, gizmo mode, World/Local, pivot, snapping, 3D/2D, Play/Stop/Pause/Step, the open scene and Save), Hierarchy, Inspector and Assets, plus Profiler, Lighting, Animation Graph, Tile Map, Terrain, Scatter and Navigation panels. One theme covers every panel, extensions included (D-079).
 - **Hierarchy:** create, child, duplicate, delete, drag to reparent (keeps the world transform; Alt keeps the local one) and search. It's virtualised for large worlds.
-- **Inspector:** reflection-driven through the scene schema. It edits every scene-supported field type (including Euler-degree rotations, colours, asset paths and entity references), adds and removes components and tags, and shows transient components read-only.
+- **Inspector:** reflection-driven through the scene schema. It edits every scene-supported field type (including Euler-degree rotations, colours, asset paths and entity references), adds and removes components and tags, and shows transient components read-only. Field names read as words, with the code name in the tooltip.
 - **Editing the scene:** an editor camera (2D pan and zoom; 3D orbit, pan and zoom; F frames the selection), click-picking, and move/rotate/scale gizmos with Ctrl snapping. Undo/redo covers every edit.
 - **Level editing (M8, D-029):**
   - **Grid:** a visible grid with absolute snapping (Ctrl while dragging toggles snapping).
