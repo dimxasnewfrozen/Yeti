@@ -1521,3 +1521,4 @@ The human's choices when M24 started:
   - Vertex colours: R is the flutter mask, G the branch phase, B the branch stiffness and A the trunk weight. Without them, height weighting.
   - Ray tracing keeps the rest pose. Windy draws skip meshlets.
   - Open: merge `FoliageSettings`' wind into `Wind`. Skinned and LOD-group models ignore wind, and culling bounds aren't widened.
+- **Wildwood may use CC-BY assets (the human, 2026-12-22)**, besides CC0. Each is credited in `samples/Wildwood/CREDITS.md` with author, source URL and licence version. NC, ND and SA licences, and anything that recreates an existing game's characters or creatures, stay out. The 150 MB / 2k budget is unchanged.
