@@ -101,6 +101,7 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
         if (m8test) RunM8Test();
         if (reftest) RunRefTest();
         if (M17) RunM17Test();
+        if (M25) RunM25Test();
     }
 
 

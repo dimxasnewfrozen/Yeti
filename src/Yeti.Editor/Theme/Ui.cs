@@ -249,11 +249,11 @@ internal static class Ui
     /// Begins a field row: the label on the left, cut to a column all rows of the window share (its tooltip shows a cut
     /// one), and the next widget filling the rest. Draw that widget with the id <c>##v</c>, then call <see cref="EndField"/>.
     /// </summary>
-    public static void BeginField(string label)
+    public static void BeginField(string label, FieldHints? hints = null)
     {
         ImGui.PushID(label);
         if (_labelled) _labelled = false;
-        else Label(label);
+        else Label(label, hints);
         ImGui.SetNextItemWidth(Fill);
     }
 
@@ -263,8 +263,53 @@ internal static class Ui
     /// <summary>Makes the next <see cref="BeginField"/> draw no label: the line already has one (or a checkbox, or buttons).</summary>
     public static void Labelled() => _labelled = true;
 
-    /// <summary>The left part of a field row: the label, and the cursor moved to the shared column.</summary>
-    public static void Label(string label)
+    /// <summary>A field whose help shows without the mouse (test support: screenshots).</summary>
+    internal static string? HelpShownFor { get; set; }
+
+    private static bool _labelMenu; // a label was right-clicked this frame
+
+    /// <summary>Whether the last label (or tree node, <see cref="LabelItem"/>) was right-clicked; asking clears it.</summary>
+    public static bool TakeLabelMenu()
+    {
+        var clicked = _labelMenu;
+        _labelMenu = false;
+        return clicked;
+    }
+
+    /// <summary>Puts back what <see cref="TakeLabelMenu"/> took, for the caller that owns the label.</summary>
+    public static void KeepLabelMenu() => _labelMenu = true;
+
+    /// <summary>Makes the previous widget act as a field's label: its help on hover, its menu on a right click.</summary>
+    public static void LabelItem(FieldHints hints)
+    {
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.ForTooltip | ImGuiHoveredFlags.AllowWhenDisabled)) Help(null, hints.Tooltip);
+        _labelMenu |= ImGui.IsItemHovered() && ImGui.IsMouseReleased(ImGuiMouseButton.Right);
+    }
+
+    /// <summary>A help tooltip, wrapped to a comfortable width: an optional SemiBold title, then the text.</summary>
+    public static void Help(string? title, string text)
+    {
+        if (string.IsNullOrEmpty(title) && text.Length == 0) return;
+        ImGui.BeginTooltip();
+        ImGui.PushTextWrapPos(UiScaling.Px(340f));
+        if (!string.IsNullOrEmpty(title)) Bold(title);
+        if (text.Length > 0) ImGui.TextUnformatted(text);
+        ImGui.PopTextWrapPos();
+        ImGui.EndTooltip();
+    }
+
+    /// <summary>The title of a group of fields (<see cref="HeaderAttribute"/>).</summary>
+    public static void GroupTitle(string title)
+    {
+        ImGui.Dummy(new Vector2(0, UiScaling.Px(2f)));
+        Bold(title);
+    }
+
+    /// <summary>
+    /// The left part of a field row: the label, and the cursor moved to the shared column. Hovering it shows the field's
+    /// help, and its whole name when that is cut.
+    /// </summary>
+    public static void Label(string label, FieldHints? hints = null)
     {
         var hidden = label.IndexOf("##", StringComparison.Ordinal);
         var text = hidden < 0 ? label.AsSpan() : label.AsSpan(0, hidden);
@@ -281,74 +326,181 @@ internal static class Ui
         dl.PushClipRect(at, at + new Vector2(width, height), true);
         dl.AddText(at + new Vector2(0, ImGui.GetStyle().FramePadding.Y), ImGui.GetColorU32(Theme.Muted), text);
         dl.PopClipRect();
-        if (ImGui.CalcTextSize(text).X > width) Tooltip(label);
+        var cut = ImGui.CalcTextSize(text).X > width;
+        if (HelpShownFor != null && text.SequenceEqual(HelpShownFor))
+        {
+            ImGui.SetNextWindowPos(at + new Vector2(0, height + UiScaling.Px(4f)));
+            Help(null, hints?.Tooltip ?? "");
+        }
+        else if ((cut || hints != null) && ImGui.IsItemHovered(ImGuiHoveredFlags.ForTooltip | ImGuiHoveredFlags.AllowWhenDisabled))
+            Help(cut ? text.ToString() : null, hints?.Tooltip ?? "");
+        _labelMenu |= ImGui.IsItemHovered() && ImGui.IsMouseReleased(ImGuiMouseButton.Right);
         ImGui.SameLine(column);
     }
 
     // ---------------------------------------------------------------- number fields
 
-    private static readonly string[] Formats = ["%.0f", "%.1f", "%.2f", "%.3f"];
-    private static uint _editing; // the number field being dragged or typed in
-    private static string _openedAs = Formats[3]; // the format it had when it was opened
+    /// <summary>What a field shows when the selected objects hold different values.</summary>
+    public const string MixedText = "—";
 
-    /// <summary>The shortest format that shows <paramref name="value"/> to three decimals: 35, 4.2, 0.125.</summary>
-    internal static string NumberFormat(float value)
+    private static readonly Dictionary<string, string[]> Formats = new(StringComparer.Ordinal); // by unit: 0..3 decimals, then the integer's
+    private static uint _editing; // the number field being dragged or typed in
+    private static string _openedAs = "%.3f"; // the format it had when it was opened
+    private static double _dragged; // a stepped field's value while dragged, before it is rounded to the step
+
+    /// <summary>The number formats with <paramref name="unit"/> after the value: 0 to 3 decimals, then the integer format.</summary>
+    private static string[] FormatsOf(string unit)
     {
-        if (!float.IsFinite(value) || MathF.Abs(value) >= 1e6f) return Formats[0];
-        var thousandths = (long)Math.Round(Math.Abs((double)value) * 1000);
-        return thousandths % 1000 == 0 ? Formats[0] : thousandths % 100 == 0 ? Formats[1] : thousandths % 10 == 0 ? Formats[2] : Formats[3];
+        if (Formats.TryGetValue(unit, out var formats)) return formats;
+        var suffix = unit.Length == 0 ? "" : (unit[0] is '°' or '%' ? "" : " ") + unit.Replace("%", "%%", StringComparison.Ordinal);
+        return Formats[unit] = ["%.0f" + suffix, "%.1f" + suffix, "%.2f" + suffix, "%.3f" + suffix, "%d" + suffix];
     }
 
+    /// <summary>The shortest format that shows <paramref name="value"/> to three decimals: 35, 4.2, 0.125.</summary>
+    internal static string NumberFormat(float value, string unit = "")
+    {
+        var formats = FormatsOf(unit);
+        if (!float.IsFinite(value) || MathF.Abs(value) >= 1e6f) return formats[0];
+        var thousandths = (long)Math.Round(Math.Abs((double)value) * 1000);
+        return thousandths % 1000 == 0 ? formats[0] : thousandths % 100 == 0 ? formats[1] : thousandths % 10 == 0 ? formats[2] : formats[3];
+    }
+
+    /// <summary>The nearest multiple of <paramref name="step"/> (the value itself without one).</summary>
+    internal static double Snap(double value, double step) => step > 0 ? Math.Round(value / step) * step : value;
+
     /// <summary>
-    /// A dragged or typed float without trailing zeros. With a range it is filled to its value.
+    /// A dragged or typed float without trailing zeros, followed by <paramref name="unit"/>. With a range it is filled to
+    /// its value. With a <paramref name="step"/> dragging moves between its multiples. <paramref name="mixed"/> shows
+    /// <see cref="MixedText"/> until it is edited.
     /// </summary>
     /// <remarks>
     /// A drag keeps three decimals, because ImGui rounds it to the format. Typing keeps the format the field was opened
     /// with: ImGui compares the text with the formatted value each frame, so another format would look like an edit and
     /// write the shortened text back into the value.
     /// </remarks>
-    public static bool Number(string id, ref float value, float speed, float min = 0f, float max = 0f)
+    public static bool Number(string id, ref float value, float speed, float min = 0f, float max = 0f, string unit = "", bool mixed = false, double step = 0) =>
+        Float(id, ref value, speed, min, max, unit, mixed, step, slider: false);
+
+    /// <summary>A slider filled to its value; the rest as <see cref="Number"/>. Ctrl+click types a value, also past the slider's ends.</summary>
+    public static bool Slider(string id, ref float value, float min, float max, string unit = "", bool mixed = false, double step = 0) =>
+        Float(id, ref value, 0f, min, max, unit, mixed, step, slider: true);
+
+    /// <summary>Whether a digit was typed this frame. Ask before drawing the text box, which takes the characters.</summary>
+    private static bool DigitTyped()
+    {
+        var typed = ImGui.GetIO().InputQueueCharacters;
+        for (var i = 0; i < typed.Size; i++)
+            if (typed[i] is >= '0' and <= '9') return true;
+        return false;
+    }
+
+    private static bool Float(string id, ref float value, float speed, float min, float max, string unit, bool mixed, double step, bool slider)
+    {
+        var key = ImGui.GetID(id);
+        var active = key == _editing;
+        var typing = active && ImGui.GetIO().WantTextInput;
+        var dragging = active && !typing;
+        var shown = value;
+        if (!dragging && MathF.Abs(shown) < 0.0005f) shown = 0f; // no "-0"
+        var format = typing ? _openedAs : mixed && !active ? MixedText : dragging ? FormatsOf(unit)[3] : NumberFormat(shown, unit);
+        var typed = mixed && typing && DigitTyped();
+        if (dragging && step > 0)
+        {
+            if (!slider) shown = (float)_dragged;
+            var rounded = (float)Snap(shown, step);
+            format = rounded.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + FormatsOf(unit)[0]["%.0f".Length..]; // as it will be stored
+        }
+        var filled = min < max;
+        if (filled) BeginFill(mixed && !active ? min : value, min, max);
+        bool changed;
+        if (slider)
+        {
+            ImGui.PushStyleColor(ImGuiCol.SliderGrab, Vector4.Zero);
+            ImGui.PushStyleColor(ImGuiCol.SliderGrabActive, Vector4.Zero);
+            changed = ImGui.SliderFloat(id, ref shown, min, max, format);
+            ImGui.PopStyleColor(2);
+        }
+        else changed = ImGui.DragFloat(id, ref shown, speed, min, max, format);
+        if (filled) EndFill();
+        if (ImGui.IsItemActive())
+        {
+            if (!active) (_openedAs, _dragged) = (format, value);
+            _editing = key;
+        }
+        else if (active) _editing = 0;
+        if (!changed) return typed; // ImGui sees no change when the value typed over a mixed one is the shown object's
+        if (typing || step <= 0) value = shown;
+        else
+        {
+            _dragged = shown;
+            var rounded = (float)Snap(shown, step);
+            if (rounded == value && !mixed) return false; // still within the same step
+            value = filled ? Math.Clamp(rounded, min, max) : rounded;
+        }
+        return true;
+    }
+
+    /// <summary>A dragged or typed integer; the options as <see cref="Number"/>, <paramref name="slider"/> draws a slider.</summary>
+    public static bool Integer(string id, ref int value, float speed, int min = 0, int max = 0, string unit = "", bool mixed = false, int step = 0, bool slider = false)
     {
         var key = ImGui.GetID(id);
         var active = key == _editing;
         var typing = active && ImGui.GetIO().WantTextInput;
         var shown = value;
-        if ((!active || typing) && MathF.Abs(shown) < 0.0005f) shown = 0f; // no "-0"
-        var format = typing ? _openedAs : active ? Formats[3] : NumberFormat(shown);
+        var format = typing ? _openedAs : mixed && !active ? MixedText : FormatsOf(unit)[4];
+        var typed = mixed && typing && DigitTyped();
+        if (active && !typing && step > 1)
+        {
+            if (!slider) shown = (int)_dragged;
+            format = ((int)Snap(shown, step)).ToString(System.Globalization.CultureInfo.InvariantCulture) + FormatsOf(unit)[4]["%d".Length..];
+        }
         var filled = min < max;
-        if (filled) BeginFill(value, min, max);
-        var changed = ImGui.DragFloat(id, ref shown, speed, min, max, format);
+        if (filled) BeginFill(mixed && !active ? min : value, min, max);
+        bool changed;
+        if (slider)
+        {
+            ImGui.PushStyleColor(ImGuiCol.SliderGrab, Vector4.Zero);
+            ImGui.PushStyleColor(ImGuiCol.SliderGrabActive, Vector4.Zero);
+            changed = ImGui.SliderInt(id, ref shown, min, max, format);
+            ImGui.PopStyleColor(2);
+        }
+        else changed = ImGui.DragInt(id, ref shown, speed, min, max, format);
         if (filled) EndFill();
         if (ImGui.IsItemActive())
         {
-            if (!active) _openedAs = format;
+            if (!active) (_openedAs, _dragged) = (format, value);
             _editing = key;
         }
         else if (active) _editing = 0;
-        if (changed) value = shown;
-        return changed;
+        if (!changed) return typed;
+        if (typing || step <= 1) value = shown;
+        else
+        {
+            _dragged = shown;
+            var rounded = (int)Snap(shown, step);
+            if (rounded == value && !mixed) return false;
+            value = filled ? Math.Clamp(rounded, min, max) : rounded;
+        }
+        return true;
     }
 
-    /// <summary>A dragged or typed integer; with a range it is filled to its value.</summary>
-    public static bool Integer(string id, ref int value, float speed, int min = 0, int max = 0)
+    /// <summary>
+    /// Covers the previous widget's value with <see cref="MixedText"/> (a checkbox, a drop-down, a text box, a colour), for
+    /// widgets that can't show it themselves. Not while it is being edited.
+    /// </summary>
+    public static void CoverMixed()
     {
-        var filled = min < max;
-        if (filled) BeginFill(value, min, max);
-        var changed = ImGui.DragInt(id, ref value, speed, min, max);
-        if (filled) EndFill();
-        return changed;
-    }
-
-    /// <summary>A slider filled to its value.</summary>
-    public static bool Slider(string id, ref float value, float min, float max, string format = "%.3f")
-    {
-        BeginFill(value, min, max);
-        ImGui.PushStyleColor(ImGuiCol.SliderGrab, Vector4.Zero);
-        ImGui.PushStyleColor(ImGuiCol.SliderGrabActive, Vector4.Zero);
-        var changed = ImGui.SliderFloat(id, ref value, min, max, format);
-        ImGui.PopStyleColor(2);
-        EndFill();
-        return changed;
+        if (ImGui.IsItemActive()) return;
+        var theme = Theme;
+        var line = MathF.Max(1f, MathF.Floor(UiScaling.Current));
+        var min = ImGui.GetItemRectMin() + new Vector2(line);
+        var max = ImGui.GetItemRectMax() - new Vector2(line);
+        var dl = ImGui.GetWindowDrawList();
+        dl.AddRectFilled(min, max, ImGui.GetColorU32(theme.Field), ImGui.GetStyle().FrameRounding);
+        var size = ImGui.CalcTextSize(MixedText);
+        var square = max.X - min.X < size.X * 3f; // a checkbox: centred
+        dl.AddText(new Vector2(MathF.Floor(square ? (min.X + max.X - size.X) * 0.5f : min.X + ImGui.GetStyle().FramePadding.X),
+            MathF.Floor((min.Y + max.Y - size.Y) * 0.5f)), ImGui.GetColorU32(theme.Text), MixedText);
     }
 
     /// <summary>Draws the next field's background, filled up to where <paramref name="value"/> lies in the range.</summary>
@@ -370,23 +522,32 @@ internal static class Ui
 
     private static void EndFill() => ImGui.PopStyleColor(3);
 
+    /// <summary>The component the last <see cref="Vector"/> edit changed, or -1.</summary>
+    public static int EditedPart { get; private set; } = -1;
+
     /// <summary>
     /// The components of a vector side by side in the next item's width, each with its axis's coloured left edge
-    /// (<paramref name="axes"/> false: plain fields, for components that aren't axes).
+    /// (<paramref name="axes"/> false: plain fields, for components that aren't axes). The bits of <paramref name="mixed"/>
+    /// say which components differ between the selected objects.
     /// </summary>
-    public static bool Vector(Span<float> values, float speed, bool axes = true)
+    public static bool Vector(Span<float> values, float speed, bool axes = true, int mixed = 0, double step = 0)
     {
         var gap = UiScaling.Px(3f);
         var width = ImGui.CalcItemWidth();
         var each = MathF.Floor((width - gap * (values.Length - 1)) / values.Length);
         var changed = false;
+        EditedPart = -1;
         ImGui.BeginGroup();
         for (var i = 0; i < values.Length; i++)
         {
             ImGui.PushID(i);
             if (i > 0) ImGui.SameLine(0, gap);
             ImGui.SetNextItemWidth(i == values.Length - 1 ? width - (each + gap) * i : each);
-            changed |= Number("##c", ref values[i], speed);
+            if (Number("##c", ref values[i], speed, mixed: (mixed >> i & 1) != 0, step: step))
+            {
+                EditedPart = i;
+                changed = true;
+            }
             if (axes)
             {
                 var min = ImGui.GetItemRectMin();

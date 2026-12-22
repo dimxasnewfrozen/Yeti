@@ -67,7 +67,7 @@ internal sealed class SceneSettingsPanel : IEditorPanel
         gui.SameLine();
         if (gui.SmallButton(context.Label(source) + "##source")) context.State.Selected = source;
         gui.Tooltip("Click to select this entity.");
-        gui.LabelDim("Tick a field to set it; unticked fields leave the engine's value alone.");
+        gui.LabelDim("Tick a field to set it; the others keep the engine's value. Lighting has the rest of the look.");
         gui.Separator();
         if (gui.FieldError is { } error) gui.LabelWrapped(error);
 
@@ -82,10 +82,13 @@ internal sealed class SceneSettingsPanel : IEditorPanel
         gui.EndDisabled();
     }
 
-    /// <summary>Adds a root entity "Scene Settings" with an empty <see cref="SceneSettings"/>: one undo step. Returns it.</summary>
+    /// <summary>
+    /// Adds a root entity "Scene Settings" with an empty <see cref="SceneSettings"/> and <see cref="Graphics.SceneLook"/>:
+    /// one undo step. Returns it.
+    /// </summary>
     public Entity Create(EditorContext context)
     {
-        var entity = _app.World.CreateEntity(new Name("Scene Settings"), new SceneSettings());
+        var entity = _app.World.CreateEntity(new Name("Scene Settings"), new SceneSettings(), new Graphics.SceneLook());
         // Under an active managed scene, only that scene's settings count: make the new entity part of it.
         if (_app.Resources.TryGet<SceneManager>(out var manager) && manager.Active.IsValid)
             entity.Add(new SceneMember { Instance = manager.Active.Id });

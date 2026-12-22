@@ -40,6 +40,7 @@ internal static class GameLoader
         dllPath = Path.GetFullPath(dllPath);
         if (!File.Exists(dllPath)) throw new FileNotFoundException($"The gameplay assembly {dllPath} doesn't exist. Build the project first.");
         var dir = Path.GetDirectoryName(dllPath)!;
+        Editor.XmlDocs.AddFolder(dir); // the inspector's help for the game's own fields
         var context = AssemblyLoadContext.Default;
         context.Resolving += (ctx, name) =>
         {

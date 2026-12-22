@@ -717,7 +717,7 @@ internal sealed class AssetBrowser
         if (name.EndsWith(".data.json", StringComparison.Ordinal)) return "Data";
         return Path.GetExtension(name) switch
         {
-            ".png" or ".jpg" or ".jpeg" or ".bmp" or ".tga" or ".gif" or ".qoi" => "Texture",
+            ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".qoi" => "Texture",
             ".tmj" or ".tmx" => "Map",
             ".tsj" or ".tsx" => "Tileset",
             ".glb" or ".gltf" or ".obj" or ".iqm" or ".m3d" or ".vox" => "Model",

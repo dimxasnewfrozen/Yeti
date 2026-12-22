@@ -332,7 +332,10 @@ public sealed class EditorGui
     /// <see cref="EditorContext.SetComponent{T}"/> for undo. <paramref name="id"/> keeps per-value widget state apart,
     /// e.g. the entity id. A type with a field scenes can't store shows why instead.
     /// </summary>
-    public bool Fields<T>(ref T value, int id = 0) where T : struct
+    public bool Fields<T>(ref T value, int id = 0) where T : struct => FieldsWhere(ref value, id, null);
+
+    /// <summary><see cref="Fields{T}"/> without the fields <paramref name="only"/> refuses.</summary>
+    internal bool FieldsWhere<T>(ref T value, int id, Func<FieldMeta, bool>? only) where T : struct
     {
         var meta = StructCache<T>.Meta;
         if (meta == null)
@@ -354,7 +357,7 @@ public sealed class EditorGui
             }
             var box = boxes[level];
             Unsafe.Unbox<T>(box) = value;
-            if (!_fields.DrawStruct(meta, box, id)) return false;
+            if (!_fields.DrawStruct(meta, box, id, only: only)) return false;
             value = Unsafe.Unbox<T>(box);
             return true;
         }

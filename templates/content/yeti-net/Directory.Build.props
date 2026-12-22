@@ -4,6 +4,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
+    <!-- The <summary> comments of your components and scripts become their help in the editor's inspector. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
     <!-- A game stands alone: don't pick up central package versions (Directory.Packages.props) from a repo it is created inside. -->
     <ImportDirectoryPackagesProps>false</ImportDirectoryPackagesProps>
     <!-- The Yeti engine: NuGet packages of this version... -->

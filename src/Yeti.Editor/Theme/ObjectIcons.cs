@@ -26,6 +26,7 @@ internal sealed class ObjectIcons
         ("Yeti.Graphics.Sky", Icons.Cloud),
         ("Yeti.Graphics.FogVolume", Icons.Cloud),
         ("Yeti.Scenes.SceneSettings", Icons.Settings),
+        ("Yeti.Graphics.SceneLook", Icons.Settings),
         ("Yeti.Terrains.Terrain", Icons.Mountain),
         ("Yeti.Graphics.ScatterRenderer", Icons.Tree),
         ("Yeti.Physics3D.ScatterColliders", Icons.Tree),

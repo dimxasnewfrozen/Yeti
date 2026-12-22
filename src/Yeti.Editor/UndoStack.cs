@@ -521,9 +521,22 @@ internal static class TransformMath
     }
 }
 
-/// <summary>Several commands as one undo step (multi-entity delete, duplicate, reparent, paste, placement).</summary>
-internal sealed class CompositeCommand(List<EditorCommand> commands) : EditorCommand
+/// <summary>
+/// Several commands as one undo step (multi-entity delete, duplicate, reparent, paste, placement, an edit of a
+/// selection). With a merge key, a later one with the same key folds into it child by child, if every child can.
+/// </summary>
+internal sealed class CompositeCommand(List<EditorCommand> commands, object? mergeKey = null) : EditorCommand
 {
+    public override object? MergeKey => mergeKey != null && commands.TrueForAll(static c => c.MergeKey != null) ? mergeKey : null;
+
+    public override bool TryMerge(EditorCommand next, UndoStack stack)
+    {
+        if (next is not CompositeCommand other || !Equals(other.MergeKey, MergeKey) || other.Count != commands.Count) return false;
+        for (var i = 0; i < commands.Count; i++) // the key names the objects and the field, so the children match up
+            if (!commands[i].TryMerge(other.Commands[i], stack)) return false;
+        return true;
+    }
+
     public int Count => commands.Count;
 
     internal IReadOnlyList<EditorCommand> Commands => commands;

@@ -7,16 +7,11 @@ using Yeti.Transforms;
 
 namespace MyGame;
 
-/// <summary>Grows trees and grass on every terrain, and sets the light and the wind. Add it in Program.cs.</summary>
+/// <summary>Grows trees and grass on every terrain. Add it in Program.cs.</summary>
 public sealed class ForestPlugin : IPlugin
 {
     public void Build(App app)
     {
-        app.Resources.Get<Wind>().Strength = 1.2f;                               // the trees'
-        app.Resources.Get<FoliageSettings>().WindStrength = 0.1f;                // the grass's
-        var lighting = app.Resources.Get<Lighting>();
-        lighting.Shadows = lighting.Shadows with { Distance = 90f, Cascades = 4 };
-        lighting.VolumetricFog = new VolumetricFog { Mode = VolumetricFogMode.Auto, Density = 0.006f, HeightFalloff = 0.1f };
         app.Resources.Get<TerrainRendering>().BaseColor = new Color(78, 88, 46); // the bare ground, until you paint layers
         app.AddSystem(Phase.Update, new PlantForestSystem(app.Resources.Get<Meshes>()));
     }

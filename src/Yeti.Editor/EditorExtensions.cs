@@ -96,6 +96,12 @@ public sealed class EditorExtensions
     internal readonly Dictionary<Type, IFieldDrawer> FieldDrawers = new();
     internal readonly ObjectIcons EntityIcons = new();
 
+    /// <summary>What applies while a nullable field isn't set (the engine's or game's own value), shown greyed out in its place and used when it is switched on.</summary>
+    internal readonly Dictionary<System.Reflection.FieldInfo, Func<object?>> InEffect = new();
+
+    /// <summary>Turns such a value into a useful start when the field is switched on: fog that is off starts on. It gets null when nothing is in effect.</summary>
+    internal readonly Dictionary<System.Reflection.FieldInfo, Func<object?, object?>> StartValues = new();
+
     internal EditorExtensions() { }
 
     /// <summary>

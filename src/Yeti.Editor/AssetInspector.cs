@@ -193,6 +193,7 @@ internal sealed class AssetInspector
                     SummarizeScene(path);
                     break;
             }
+            _error = ImageFiles.WhyUnsupported(path);
             if (_kind is "JSON" or "Data" or "Scene" or "Prefab" or "Shader" or "Map" or "Tileset" or "txt" or "md" or "csv" or "xml" or "ini" or "cfg")
                 _text = Head(Path.Combine(_assets.Root, path), _textLines);
         }

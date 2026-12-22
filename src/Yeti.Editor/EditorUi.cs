@@ -103,7 +103,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         // Scene Settings is built on the public extension API, like a game's panel; built-in panels come first.
         _sceneSettings = new SceneSettingsPanel(app);
         extensions.Panels.Insert(0, new EditorExtensions.PanelEntry(_sceneSettings, EditorDock.Right) { Open = true });
-        RenderingInspectors.Register(extensions); // MaterialUniforms drawer, surface shader fields, Lighting panel
+        RenderingInspectors.Register(extensions, app, _sceneSettings); // MaterialUniforms drawer, surface shader fields, Lighting panel
         AnimationParametersUi.Register(extensions); // AnimationParameters as a compact list
         extensions.AddPanel(new ProfilerPanel(app), EditorDock.Bottom, open: false); // Window > Profiler
         state.AnimationGraph = new AnimationGraphPanel(app);

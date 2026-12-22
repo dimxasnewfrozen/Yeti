@@ -48,8 +48,7 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
         path.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".prefab.json", StringComparison.OrdinalIgnoreCase)
         || path.EndsWith(".scene", StringComparison.OrdinalIgnoreCase);
 
-    public static bool IsTexture(string path) =>
-        Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".tga" or ".gif" or ".qoi";
+    public static bool IsTexture(string path) => Backend.ImageFiles.IsLoadable(path);
 
     public static bool CanPlace(string path, bool is3D) => IsPrefab(path) || (!is3D && IsTexture(path));
 
@@ -58,6 +57,7 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
     {
         var path = AssetBrowser.DraggedPath;
         if (path == null) _failedPath = null;
+        else if (path != _failedPath && Backend.ImageFiles.WhyUnsupported(path) is { } why) (LastError, _failedPath, _failedLinked) = (why, path, LinkedNow);
         var linked = LinkedNow;
         var dragging = ImGui.IsMouseDown(ImGuiMouseButton.Left) || ImGui.IsMouseReleased(ImGuiMouseButton.Left);
         if (path != null && path == _failedPath && linked == _failedLinked && LastError != null && dragging)
@@ -203,23 +203,31 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
         e.TryGet<Transform3D>(out var t3) ? t3.Position.ToString() : e.TryGet<Transform2D>(out var t2) ? t2.Position.ToString() : "-";
 }
 
-/// <summary>Removes <see cref="SceneSettings"/> from placed and pasted entities (one set of settings per scene).</summary>
+/// <summary>
+/// Removes the scene-wide components, <see cref="SceneSettings"/> and <see cref="SceneLook"/> (with the default
+/// <see cref="PostProcess"/> beside it), from placed and pasted entities: one set per scene.
+/// </summary>
 internal static class SettingsStrip
 {
-    /// <summary>Removes it from <paramref name="entities"/>; logs one line if any had it.</summary>
+    /// <summary>Removes them from <paramref name="entities"/>; logs one line if any had one.</summary>
     public static void Strip(ReadOnlySpan<Entity> entities, string what, ILogger log)
     {
         var any = false;
         foreach (var e in entities)
         {
-            if (!e.IsAlive || !e.Has<SceneSettings>()) continue;
-            e.Remove<SceneSettings>();
+            if (!e.IsAlive || !Has(e)) continue;
+            if (e.Has<SceneLook>())
+            {
+                e.Remove<SceneLook>();
+                if (e.Has<PostProcess>() && !e.Has<Camera3D>() && !e.Has<Camera2D>()) e.Remove<PostProcess>(); // a camera's is its own
+            }
+            if (e.Has<SceneSettings>()) e.Remove<SceneSettings>();
             any = true;
         }
         if (any) Log(log, what);
     }
 
-    /// <summary>Removes it from <paramref name="root"/> and its descendants; logs one line if any had it.</summary>
+    /// <summary>Removes them from <paramref name="root"/> and its descendants; logs one line if any had one.</summary>
     public static void StripTree(Entity root, string what, ILogger log)
     {
         var found = new List<Entity>();
@@ -229,13 +237,15 @@ internal static class SettingsStrip
         {
             var e = stack.Pop();
             if (!e.IsAlive) continue;
-            if (e.Has<SceneSettings>()) found.Add(e);
+            if (Has(e)) found.Add(e);
             var children = e.Children;
             for (var i = 0; i < children.Count; i++) stack.Push(children[i]);
         }
         Strip(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(found), what, log);
     }
 
+    private static bool Has(Entity e) => e.Has<SceneSettings>() || e.Has<SceneLook>();
+
     private static void Log(ILogger log, string what) =>
-        log.LogInformation("Editor: removed SceneSettings from the {What}; the scene's own settings stay in effect (edit them in the Scene Settings panel)", what);
+        log.LogInformation("Editor: removed the scene settings and look from the {What}; the scene's own stay in effect (edit them in the Scene Settings and Lighting panels)", what);
 }

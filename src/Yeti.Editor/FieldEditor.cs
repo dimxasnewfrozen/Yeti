@@ -41,18 +41,6 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     /// </summary>
     public static readonly Dictionary<FieldInfo, (string Suffix, string Hint)> FieldAssetKeyOptions = new();
 
-    /// <summary>
-    /// Float fields stored in degrees, by <c>Namespace.Type.Field</c>, shown as a degree slider over their documented
-    /// range. Named rather than typed because the editor doesn't reference the packages that declare them (physics).
-    /// </summary>
-    public static readonly Dictionary<string, (float Min, float Max)> DegreeFields = new(StringComparer.Ordinal)
-    {
-        ["Yeti.Physics3D.CharacterController3D.SlopeLimit"] = (0f, 90f),
-        ["Yeti.Physics2D.CharacterController2D.SlopeLimit"] = (0f, 90f),
-        ["Yeti.Graphics.LookAtIK.MaxAngle"] = (0f, 180f),
-    };
-
-    private static readonly Dictionary<FieldInfo, (float Min, float Max)?> DegreeCache = new();
     private static readonly Dictionary<FieldInfo, bool> NullableStrings = new();
     private static readonly NullabilityInfoContext Nullability = new();
 
@@ -69,16 +57,6 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         }
     }
 
-    /// <summary>The degree range of <paramref name="field"/> if it is listed in <see cref="DegreeFields"/> (cached per field).</summary>
-    internal static (float Min, float Max)? DegreeRange(FieldInfo? field)
-    {
-        if (field == null) return null;
-        if (DegreeCache.TryGetValue(field, out var range)) return range;
-        range = DegreeFields.TryGetValue(field.DeclaringType?.FullName + "." + field.Name, out var r) ? r : null;
-        DegreeCache[field] = range;
-        return range;
-    }
-
     /// <summary>
     /// The asset handles the last <see cref="DrawStruct"/> changed (old id, new id), or null. Each new id carries the
     /// reference its load took; the caller hands them to the undo command (<see cref="AssetRefs"/>).
@@ -91,18 +69,39 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         return changes;
     }
 
-    /// <summary>Draws every field of <paramref name="box"/>; returns true if one changed (the box is updated).</summary>
-    public bool DrawStruct(StructMeta meta, object box, int entityId)
+    /// <summary>
+    /// An edit the user asked to give every selected object even though the edited one already has the value ("Set All to
+    /// This Value", or that value typed over a mixed one). Taken by the caller after a draw that returned true.
+    /// </summary>
+    public FieldSpread? TakeSpread()
     {
-        _entityId = entityId;
-        _assetChanges.Clear();
+        var spread = _spread;
+        _spread = null;
+        return spread;
+    }
+
+    private FieldSpread? _spread;
+    private Type? _root;       // what _path starts from: the struct or class drawn, or a collection's element
+    private bool _inElement;   // inside a collection, where a field has no fixed path
+    private readonly List<FieldInfo> _path = [];
+    private MixedNode? _mixed; // what differs between the selected objects at the value being drawn
+
+    /// <summary>
+    /// Draws every field of <paramref name="box"/>; returns true if one changed (the box is updated). With
+    /// <paramref name="mixed"/> the values that differ between the selected objects show as such; <paramref name="only"/>
+    /// leaves out fields.
+    /// </summary>
+    public bool DrawStruct(StructMeta meta, object box, int entityId, MixedNode? mixed = null, Func<FieldMeta, bool>? only = null)
+    {
+        Begin(meta.Type, entityId);
         var changed = false;
         var labels = gui.LeftLabels;
         gui.LeftLabels = true; // field drawers line up with the built-in fields
-        foreach (var field in meta.Fields)
+        for (var i = 0; i < meta.Fields.Length; i++)
         {
-            var value = field.Field.GetValue(box);
-            if (!DrawValue(field.Name, field.Value, field.Field, ref value)) continue;
+            var field = meta.Fields[i];
+            if (only != null && !only(field)) continue;
+            if (!DrawMember(field, box, mixed?[i], out _, out var value)) continue;
             field.Field.SetValue(box, value);
             changed = true;
         }
@@ -114,20 +113,18 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     /// Draws every field of <paramref name="instance"/> (a class instance such as a script, or a box) without writing
     /// anything: when one changes, reports it and its old and new values for the caller's undoable edit.
     /// </summary>
-    public bool DrawFields(StructMeta meta, object instance, int entityId, out FieldMeta? changedField, out object? before, out object? after)
+    public bool DrawFields(StructMeta meta, object instance, int entityId, out FieldMeta? changedField, out object? before, out object? after, MixedNode? mixed = null)
     {
-        _entityId = entityId;
-        _assetChanges.Clear();
+        Begin(meta.Type, entityId);
         changedField = null;
         before = after = null;
         var labels = gui.LeftLabels;
         gui.LeftLabels = true;
-        foreach (var field in meta.Fields)
+        for (var i = 0; i < meta.Fields.Length; i++)
         {
-            var value = field.Field.GetValue(instance);
-            var old = value;
+            var field = meta.Fields[i];
             ImGui.PushID(field.Name);
-            var changed = DrawValue(field.Name, field.Value, field.Field, ref value);
+            var changed = DrawMember(field, instance, mixed?[i], out var old, out var value);
             ImGui.PopID();
             if (!changed || changedField != null) continue;
             changedField = field;
@@ -137,6 +134,98 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         gui.LeftLabels = labels;
         return changedField != null;
     }
+
+    private void Begin(Type root, int entityId)
+    {
+        _entityId = entityId;
+        _assetChanges.Clear();
+        _spread = null;
+        _root = root;
+        _inElement = false;
+        _path.Clear();
+        Ui.TakeLabelMenu(); // a label drawn elsewhere
+    }
+
+    /// <summary>One field of a struct or object: its group's title, the value, and its right-click menu. Nothing while its condition hides it.</summary>
+    private bool DrawMember(FieldMeta field, object container, MixedNode? mixed, out object? old, out object? value)
+    {
+        old = value = null;
+        var hints = FieldHints.For(field.Field);
+        if (!hints.IsShown(container)) return false;
+        if (hints.Header is { } title) Ui.GroupTitle(title);
+        old = value = field.Field.GetValue(container);
+        var outer = _mixed;
+        _mixed = mixed;
+        _path.Add(field.Field);
+        var changed = DrawValue(field.Name, field.Value, field.Field, ref value);
+        changed |= FieldMenu(field, ref value);
+        _path.RemoveAt(_path.Count - 1);
+        _mixed = outer;
+        return changed;
+    }
+
+    /// <summary>The right-click menu of a field, on its label or its widget: back to the default, or the same value for the whole selection.</summary>
+    private bool FieldMenu(FieldMeta field, ref object? value)
+    {
+        var changed = false;
+        ImGui.PushID(field.Name);
+        if (Ui.TakeLabelMenu()) ImGui.OpenPopup("##field-menu");
+        if (ImGui.BeginPopup("##field-menu"))
+        {
+            Ui.Dim(field.Name);
+            var hasDefault = TryGetDefault(field.Value, out var initial);
+            var different = hasDefault && (_mixed is { Any: true } || !MultiEdit.Same(field.Value, value, initial));
+            if (ImGui.MenuItem("Reset to Default", "", false, different))
+            {
+                var ids = new List<int>();
+                MultiEdit.CollectAssets(field.Value, value, ids);
+                foreach (var id in ids) _assetChanges.Add((id, 0));
+                value = SceneSchema.CopyValue(field.Value, initial);
+                Spread();
+                changed = true;
+            }
+            if (_mixed != null && ImGui.MenuItem("Set All to This Value", "", false, _mixed.Any))
+            {
+                Spread();
+                changed = true;
+            }
+            ImGui.EndPopup();
+        }
+        ImGui.PopID();
+        return changed;
+    }
+
+    /// <summary>Gives the field at the current path to the whole selection, whatever each object has now.</summary>
+    private void Spread(int parts = 0)
+    {
+        if (!_inElement) _spread = new FieldSpread(_path.ConvertAll(static f => (PathStep)f).ToArray(), parts);
+    }
+
+    /// <summary>What the field at the current path holds in a new component, script or element.</summary>
+    private bool TryGetDefault(ValueMeta meta, out object? value)
+    {
+        value = _root != null ? NewOf(_root) : null;
+        if (value == null) return false;
+        foreach (var field in _path)
+        {
+            // Inside a nullable that is off by default: what it starts with when switched on.
+            value ??= DefaultOf(field.DeclaringType!);
+            value = field.GetValue(value!);
+        }
+        return value != null || meta.Kind is ValueKind.Nullable or ValueKind.String or ValueKind.Array or ValueKind.List or ValueKind.Custom;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, object?> News = new(), Zeros = new();
+
+    /// <summary>A new component, script or struct as the engine makes one (its constructor's defaults), shared: copy what is taken from it. Null if it can't be made.</summary>
+    internal static object? NewOf(Type type) => News.GetOrAdd(type, static t =>
+    {
+        try { return Activator.CreateInstance(t); }
+        catch (Exception e) when (e is MissingMethodException or TargetInvocationException or MemberAccessException) { return null; }
+    });
+
+    /// <summary>A struct type's all-zero value, whatever its constructor does; made once per type.</summary>
+    internal static object ZeroOf(Type type) => Zeros.GetOrAdd(type, static t => System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(t))!;
 
     /// <summary>One asset handle field (<see cref="EditorGui.AssetField{T}"/>): a path box with drop target, as in the inspector.</summary>
     public bool DrawAssetHandle(string label, ValueMeta meta, ref object? value) => DrawAsset(label, meta, ref value);
@@ -154,55 +243,102 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     private bool DrawValue(string label, ValueMeta meta, FieldInfo field, ref object? value)
     {
         if (meta.Kind == ValueKind.Nullable) return DrawNullable(label, meta, field, ref value);
-        if (extensions.FieldDrawers.TryGetValue(meta.Type, out var custom)) return custom.Draw(gui, label, ref value);
+        if (extensions.FieldDrawers.TryGetValue(meta.Type, out var custom))
+        {
+            if (_mixed is { Any: true }) Ui.Dim(Ui.MixedText + " differs between the selected objects");
+            return custom.Draw(gui, label, ref value);
+        }
         if (meta.Kind is ValueKind.Array or ValueKind.List) return DrawCollection(label, meta, field, ref value);
         if (meta.Kind == ValueKind.Struct && meta.Type != typeof(Rect)) return DrawNested(label, meta, ref value);
-        Ui.BeginField(label);
+        Ui.BeginField(label, FieldHints.For(field));
         var changed = DrawWidget(meta, field, ref value);
         Ui.EndField();
         return changed;
     }
 
-    /// <summary>A checkbox that sets or clears the value, then the value's editor (greyed out while there is none).</summary>
+    /// <summary>
+    /// A checkbox that sets or clears the value, then the value's editor (greyed out while there is none, showing what is
+    /// in effect instead where that is known). A <c>bool?</c> is one drop-down: not set, on or off.
+    /// </summary>
     private bool DrawNullable(string label, ValueMeta meta, FieldInfo field, ref object? value)
     {
         var inner = meta.Inner!;
         var row = IsRow(inner);
         var has = value != null;
+        var hints = FieldHints.For(field);
+        var inEffect = !has && !_inElement && extensions.InEffect.TryGetValue(field, out var current) ? current() : null;
+        if (inner.Kind == ValueKind.Bool && row) return DrawOptionalBool(label, hints, inEffect, ref value);
         ImGui.PushID(label);
-        if (row) Ui.Label(label);
+        if (row) Ui.Label(label, hints);
         var toggled = Ui.Checkbox("##has", ref has);
+        if (_mixed is { Presence: true }) Ui.CoverMixed();
         ImGui.PopID();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Has a value");
         if (toggled)
         {
-            value = has ? DefaultOf(inner.Type) : null;
+            value = has ? SceneSchema.CopyValue(inner, StartOf(field, inEffect) ?? DefaultOf(inner.Type)) : null;
             return true;
         }
         ImGui.SameLine();
         if (row) Ui.Labelled();
         if (value != null) return DrawValue(label, inner, field, ref value);
-        // Off: the value's editor greyed out (its default), so the row reads "enable checkbox + editor".
-        var placeholder = Placeholder(inner.Type); // cached: no boxing per frame
+        if (!row)
+        {
+            // Off, and more than one row: its name only, so what isn't set stays out of the way.
+            ImGui.AlignTextToFramePadding();
+            Ui.Dim(label);
+            if (!_inElement) Ui.LabelItem(hints);
+            return false;
+        }
+        // Off: the value's editor greyed out, so the row reads "enable checkbox + editor".
+        var placeholder = inEffect ?? Placeholder(inner.Type); // cached: no boxing per frame
         ImGui.BeginDisabled();
         DrawValue(label, inner, field, ref placeholder);
         ImGui.EndDisabled();
         return false;
     }
 
+    private static readonly string[] OnOff = ["Off", "On"];
+
+    private bool DrawOptionalBool(string label, FieldHints hints, object? inEffect, ref object? value)
+    {
+        Ui.BeginField(label, hints);
+        var changed = false;
+        var preview = value is bool set ? OnOff[set ? 1 : 0] : inEffect is bool now ? now ? "Not set (on)" : "Not set (off)" : "Not set";
+        if (ImGui.BeginCombo("##v", preview))
+        {
+            if (ImGui.Selectable("Not set", value == null)) (value, changed) = (null, true);
+            for (var i = 1; i >= 0; i--)
+                if (ImGui.Selectable(OnOff[i], value is bool v && v == (i == 1))) (value, changed) = (i == 1, true);
+            ImGui.EndCombo();
+        }
+        if (_mixed is { Any: true }) Ui.CoverMixed();
+        Ui.EndField();
+        return changed;
+    }
+
+    /// <summary>What a nullable starts with when switched on: what is in effect now, switched on if that is off.</summary>
+    private object? StartOf(FieldInfo field, object? inEffect) =>
+        !_inElement && extensions.StartValues.TryGetValue(field, out var start) ? start(inEffect) : inEffect;
+
     /// <summary>A nested struct: a tree node with a row per field.</summary>
     private bool DrawNested(string label, ValueMeta meta, ref object? value)
     {
-        if (!ImGui.TreeNodeEx(label, ImGuiTreeNodeFlags.DefaultOpen)) return false;
+        var open = ImGui.TreeNodeEx(label, ImGuiTreeNodeFlags.DefaultOpen);
+        if (!_inElement && _path.Count > 0) Ui.LabelItem(FieldHints.For(_path[^1]));
+        if (!open) return false;
         var nested = value!; // a boxed copy of the nested struct
         var changed = false;
-        foreach (var f in meta.Struct!.Fields)
+        var mixed = _mixed;
+        var menu = Ui.TakeLabelMenu(); // this node's: its fields have their own
+        for (var i = 0; i < meta.Struct!.Fields.Length; i++)
         {
-            var inner = f.Field.GetValue(nested);
-            if (!DrawValue(f.Name, f.Value, f.Field, ref inner)) continue;
-            f.Field.SetValue(nested, inner);
+            var field = meta.Struct.Fields[i];
+            if (!DrawMember(field, nested, mixed?[i], out _, out var inner)) continue;
+            field.Field.SetValue(nested, inner);
             changed = true;
         }
+        if (menu) Ui.KeepLabelMenu();
         ImGui.TreePop();
         if (changed) value = nested;
         return changed;
@@ -210,6 +346,16 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
 
     /// <summary>The widget of a row (the label is drawn, the width set and the id scoped).</summary>
     private unsafe bool DrawWidget(ValueMeta meta, FieldInfo field, ref object? value)
+    {
+        var hints = FieldHints.For(field);
+        var mixed = _mixed is { Any: true };
+        var changed = DrawWidget(meta, field, hints, mixed, ref value);
+        if (mixed && meta.Kind is not (ValueKind.Int32 or ValueKind.Single or ValueKind.Vector2 or ValueKind.Vector3 or ValueKind.Vector4 or ValueKind.Quaternion))
+            Ui.CoverMixed();
+        return changed;
+    }
+
+    private unsafe bool DrawWidget(ValueMeta meta, FieldInfo field, FieldHints hints, bool mixed, ref object? value)
     {
         const string id = "##v";
         switch (meta.Kind)
@@ -224,15 +370,15 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             case ValueKind.Int32:
             {
                 var v = (int)value!;
-                if (!Ui.Integer(id, ref v, 0.2f)) return false;
+                if (!DrawInteger(id, hints, mixed, ref v)) return false;
                 value = v;
                 return true;
             }
             case ValueKind.Byte or ValueKind.SByte or ValueKind.Int16 or ValueKind.UInt16 or ValueKind.UInt32 or ValueKind.Int64:
             {
                 var v = Convert.ToInt64(value, CultureInfo.InvariantCulture);
-                if (!ImGui.DragScalar(id, ImGuiDataType.S64, (IntPtr)(&v), 0.2f)) return false;
-                return TryConvert(v, meta.Type, ref value);
+                if (!ImGui.DragScalar(id, ImGuiDataType.S64, (IntPtr)(&v), hints.Step > 1 ? (float)hints.Step * 0.5f : 0.2f)) return false;
+                return TryConvert((long)Math.Clamp(v, hints.Min, hints.Max), meta.Type, ref value);
             }
             case ValueKind.UInt64:
             {
@@ -244,21 +390,15 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             case ValueKind.Single:
             {
                 var v = (float)value!;
-                if (DegreeRange(field) is { } degrees)
-                {
-                    if (!Ui.Slider(id, ref v, degrees.Min, degrees.Max, "%.1f deg")) return false;
-                    value = Math.Clamp(v, degrees.Min, degrees.Max);
-                    return true;
-                }
-                if (!Ui.Number(id, ref v, 0.1f)) return false;
+                if (!DrawFloat(id, hints, mixed, ref v)) return false;
                 value = v;
                 return true;
             }
             case ValueKind.Double or ValueKind.Decimal:
             {
                 var v = Convert.ToDouble(value, CultureInfo.InvariantCulture);
-                if (!ImGui.DragScalar(id, ImGuiDataType.Double, (IntPtr)(&v), 0.1f)) return false;
-                return TryConvert(v, meta.Type, ref value);
+                if (!ImGui.DragScalar(id, ImGuiDataType.Double, (IntPtr)(&v), hints.Step > 0 ? (float)hints.Step : 0.1f)) return false;
+                return TryConvert(Math.Clamp(v, hints.Min, hints.Max), meta.Type, ref value);
             }
             case ValueKind.Char:
             {
@@ -279,21 +419,21 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             case ValueKind.Vector2:
             {
                 var v = (Vector2)value!;
-                if (!Ui.Vector(new Span<float>(&v, 2), 0.1f)) return false;
+                if (!DrawVector(new Span<float>(&v, 2), hints)) return false;
                 value = v;
                 return true;
             }
             case ValueKind.Vector3:
             {
                 var v = (Vector3)value!;
-                if (!Ui.Vector(new Span<float>(&v, 3), 0.1f)) return false;
+                if (!DrawVector(new Span<float>(&v, 3), hints)) return false;
                 value = v;
                 return true;
             }
             case ValueKind.Vector4:
             {
                 var v = (Vector4)value!;
-                if (!Ui.Vector(new Span<float>(&v, 4), 0.1f)) return false;
+                if (!DrawVector(new Span<float>(&v, 4), hints)) return false;
                 value = v;
                 return true;
             }
@@ -331,6 +471,48 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         return false;
     }
 
+    /// <summary>A float with its field's unit, limits and step: a slider when it has a range, else a dragged number.</summary>
+    private bool DrawFloat(string id, FieldHints hints, bool mixed, ref float value)
+    {
+        var shown = hints.ToShown(value);
+        var changed = hints.HasSlider
+            ? Ui.Slider(id, ref shown, (float)hints.SliderMin, (float)hints.SliderMax, hints.Unit, mixed, hints.Step)
+            : Ui.Number(id, ref shown, SpeedOf(hints), unit: hints.Unit, mixed: mixed, step: hints.Step);
+        if (!changed) return false;
+        var old = value;
+        value = hints.ToStored(shown);
+        if (mixed && value == old) Spread(); // typed what this one already has: still an edit of the others
+        return true;
+    }
+
+    private static float SpeedOf(FieldHints hints) => hints.Step > 0 ? (float)hints.Step * 0.5f : hints.Unit is "°" ? 0.5f : 0.1f;
+
+    private bool DrawInteger(string id, FieldHints hints, bool mixed, ref int value)
+    {
+        var step = (int)Math.Clamp(hints.Step, 0, int.MaxValue);
+        var old = value;
+        var changed = hints.HasSlider
+            ? Ui.Integer(id, ref value, 0f, (int)hints.SliderMin, (int)hints.SliderMax, hints.Unit, mixed, step, slider: true)
+            : Ui.Integer(id, ref value, step > 1 ? step * 0.5f : 0.2f, unit: hints.Unit, mixed: mixed, step: step);
+        if (!changed) return false;
+        value = (int)Math.Clamp(value, Math.Max(hints.Min, int.MinValue), Math.Min(hints.Max, int.MaxValue));
+        if (mixed && value == old) Spread();
+        return true;
+    }
+
+    /// <summary>A vector's components, each converted and limited like a single number (the unit is in the help: there is no room for it here).</summary>
+    private bool DrawVector(Span<float> values, FieldHints hints)
+    {
+        Span<float> shown = stackalloc float[values.Length];
+        for (var i = 0; i < values.Length; i++) shown[i] = hints.ToShown(values[i]);
+        if (!Ui.Vector(shown, SpeedOf(hints), mixed: _mixed?.Parts ?? 0, step: hints.Step)) return false;
+        var moved = false;
+        for (var i = 0; i < values.Length; i++)
+            if (shown[i] != hints.ToShown(values[i])) (values[i], moved) = (hints.ToStored(shown[i]), true); // the others keep their exact value
+        if (!moved) Spread(1 << Ui.EditedPart);
+        return true;
+    }
+
     /// <summary>
     /// An array or <c>List&lt;T&gt;</c>: a tree node with each element's editor and buttons to remove it or move it up
     /// or down, and "+ Add" for a default element. Edits never change the collection in place: a new one replaces it, so
@@ -341,14 +523,21 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         var items = value as System.Collections.IList; // arrays and lists
         var count = items?.Count ?? 0;
         var open = ImGui.TreeNodeEx(label, ImGuiTreeNodeFlags.None);
+        if (!_inElement) Ui.LabelItem(FieldHints.For(field));
         ImGui.SameLine();
-        Ui.Dim(IndexLabel(count, round: true));
+        Ui.Dim(_mixed is { Any: true } ? Ui.MixedText : IndexLabel(count, round: true));
         if (!open) return false;
+        if (_mixed is { Any: true }) Ui.Dim("Differs between the selected objects: an edit gives this list to all of them.");
+        var menu = Ui.TakeLabelMenu();
 
         int remove = -1, from = -1, to = -1, edited = -1;
         object? editedValue = null;
         var add = false;
         var outer = _element;
+        // Elements have no fixed path from the component: their fields' defaults come from a new element.
+        var (root, path, inElement, mixed) = (_root, _path.ToArray(), _inElement, _mixed);
+        (_root, _inElement, _mixed) = (meta.Element!.Type, true, null);
+        _path.Clear();
         for (var i = 0; i < count; i++)
         {
             ImGui.PushID(i);
@@ -374,7 +563,10 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             _element = outer;
             ImGui.PopID();
         }
+        (_root, _inElement, _mixed) = (root, inElement, mixed);
+        _path.AddRange(path);
         if (ImGui.Button(Icons.Add + " Add")) add = true;
+        if (menu) Ui.KeepLabelMenu();
         ImGui.TreePop();
         if (remove < 0 && from < 0 && edited < 0 && !add) return false;
 
@@ -456,7 +648,9 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         var changed = false;
         for (var i = 0; i < e.Names.Length; i++)
         {
-            if (!ImGui.Selectable(e.Names[i], i == current)) continue;
+            var picked = ImGui.Selectable(e.Names[i], i == current);
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.ForTooltip) && type.GetField(e.Names[i]) is { } member) Ui.Help(null, XmlDocs.Summary(member) ?? "");
+            if (!picked) continue;
             value = e.Values.GetValue(i);
             changed = true;
         }
@@ -471,21 +665,27 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         var key = (_entityId, field, _element);
         // Keep the angles the user typed while the quaternion is the one they produced, so they don't jump around.
         var euler = _euler.TryGetValue(key, out var cached) && cached.Q == q ? cached.Euler : ToEulerDegrees(q);
-        var edited = Ui.Vector(new Span<float>(&euler, 3), 0.5f);
+        var edited = Ui.Vector(new Span<float>(&euler, 3), 0.5f, mixed: _mixed?.Parts ?? 0);
         Ui.Tooltip("Degrees: pitch (X), yaw (Y), roll (Z)");
         if (!edited)
         {
             _euler[key] = (q, euler);
             return false;
         }
-        const float rad = MathF.PI / 180f;
-        var result = Quaternion.CreateFromYawPitchRoll(euler.Y * rad, euler.X * rad, euler.Z * rad);
+        var result = FromEulerDegrees(euler);
+        if (result == q) Spread(1 << Ui.EditedPart); // typed what this one already has over a mixed one
         _euler[key] = (result, euler);
         value = result;
         return true;
     }
 
-    private static Vector3 ToEulerDegrees(Quaternion q)
+    internal static Quaternion FromEulerDegrees(Vector3 euler)
+    {
+        const float rad = MathF.PI / 180f;
+        return Quaternion.CreateFromYawPitchRoll(euler.Y * rad, euler.X * rad, euler.Z * rad);
+    }
+
+    internal static Vector3 ToEulerDegrees(Quaternion q)
     {
         q = q.LengthSquared() > 0 ? Quaternion.Normalize(q) : Quaternion.Identity;
         var sinPitch = 2f * (q.W * q.X - q.Y * q.Z);
