@@ -4,7 +4,7 @@ namespace Yeti.Scenes;
 /// Marks an entity as <b>authored</b>: part of the scene being edited, so an authored-only save
 /// (<see cref="SceneSaveOptions.AuthoredOnly"/>, which <see cref="SceneSaveOptions.Editor"/> turns on) writes it.
 /// Entities without it were made by code at run time (by game systems, scripts, or prefabs game code spawned) and are
-/// left out of such saves (D-044).
+/// left out of such saves.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -33,7 +33,7 @@ public struct Authored : IComponent
 }
 
 /// <summary>
-/// Makes an entity the root of a <b>linked</b> instance of another scene (D-043, Godot-style nesting): the scene's
+/// Makes an entity the root of a <b>linked</b> instance of another scene (Godot-style nesting): the scene's
 /// entities are spawned as its children, and they follow the source file: when it is reloaded (hot reload, an editor
 /// save, <see cref="Assets.AssetServer.Reload(int)"/>), they are deleted and spawned again. There are no per-instance overrides.
 /// </summary>

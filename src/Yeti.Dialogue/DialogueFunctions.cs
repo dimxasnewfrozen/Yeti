@@ -28,6 +28,7 @@ public delegate DialogueValue DialogueFunction(ReadOnlySpan<DialogueValue> args,
 /// </remarks>
 public sealed class DialogueFunctions
 {
+    /// <summary>A registered function and how many arguments it takes.</summary>
     internal readonly record struct Entry(DialogueFunction Function, int MinArgs, int MaxArgs);
 
     private readonly Dictionary<string, Entry> _functions = new(StringComparer.Ordinal);

@@ -86,6 +86,7 @@ public delegate bool LineOfSightTest(Vector3 from, Vector3 to, Entity target);
 /// </remarks>
 public sealed class InteractionFinder
 {
+    /// <summary>An interactable in reach and how well it matches.</summary>
     private struct Candidate
     {
         public Entity Entity;

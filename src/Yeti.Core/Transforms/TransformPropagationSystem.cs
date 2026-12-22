@@ -17,6 +17,7 @@ namespace Yeti.Transforms;
 /// </remarks>
 internal sealed class TransformPropagationSystem : GameSystem
 {
+    /// <summary>An entity on the traversal stack, with its parent's matrices.</summary>
     private struct Frame
     {
         public int Id;

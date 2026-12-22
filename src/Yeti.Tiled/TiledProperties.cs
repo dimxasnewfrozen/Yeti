@@ -10,8 +10,10 @@ namespace Yeti.Tiled;
 /// </remarks>
 public sealed class TiledProperties
 {
+    /// <summary>A property's Tiled type.</summary>
     internal enum Kind : byte { String, Int, Float, Bool, Color, File, Object, Class, Enum }
 
+    /// <summary>A property's value; which field holds it depends on the kind.</summary>
     internal readonly record struct Value(Kind Kind, double Number, string? Text, TiledProperties? Class);
 
     private readonly Dictionary<string, Value> _values;

@@ -161,7 +161,7 @@ public struct CharacterController3D : IComponent
 /// restore a saved state.
 /// </summary>
 /// <remarks>
-/// <b>Prediction (D-033):</b> a predicted controller replays from its <see cref="Transforms.Transform3D"/> position
+/// <b>Prediction:</b> a predicted controller replays from its <see cref="Transforms.Transform3D"/> position
 /// and this component, so replicate both. Nothing else carries over between moves. Platforms aren't rewound: a replay
 /// rides them where they are now, so the first replayed move carries the platform's whole motion since the
 /// acknowledged state (<see cref="PlatformPosition"/>), and the later replayed moves carry none. Over a long replay on a
@@ -285,7 +285,7 @@ public struct JumpAssist3D : IComponent
     /// within coyote time. A jump consumes both windows.
     /// </summary>
     /// <param name="grounded">Whether the character is on the ground this step.</param>
-    /// <param name="pressed">Whether jump was pressed this step (use the fixed-step edge, D-010).</param>
+    /// <param name="pressed">Whether jump was pressed this step (use the fixed-step edge).</param>
     /// <param name="delta">The step's length in seconds.</param>
     public bool Update(bool grounded, bool pressed, float delta)
     {

@@ -1,7 +1,7 @@
 namespace Yeti.Dialogue;
 
 /// <summary>
-/// Helpers for showing dialogue text that may contain rich text markup (D-067), for a typewriter effect: count the
+/// Helpers for showing dialogue text that may contain rich text markup, for a typewriter effect: count the
 /// characters a reader sees and cut the text after some of them, keeping the tags intact.
 /// </summary>
 /// <remarks>

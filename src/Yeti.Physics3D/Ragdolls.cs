@@ -23,7 +23,7 @@ public enum RagdollShape
 /// <summary>How a ragdoll bone hangs from its parent's body.</summary>
 public enum RagdollJoint
 {
-    /// <summary>A swing-twist joint (D-039): a cone of <see cref="RagdollBone.MaxSwing"/> and a twist range (hips, shoulders, neck).</summary>
+    /// <summary>A swing-twist joint: a cone of <see cref="RagdollBone.MaxSwing"/> and a twist range (hips, shoulders, neck).</summary>
     SwingTwist,
 
     /// <summary>A hinge about <see cref="RagdollBone.HingeAxis"/> with an angle range (knees, elbows).</summary>
@@ -179,6 +179,7 @@ public struct RagdollInfo
 /// </remarks>
 public sealed class Ragdolls
 {
+    /// <summary>A character's ragdoll: its bodies and the bones they pose.</summary>
     private sealed class Active
     {
         public readonly List<Entity> Bodies = [];
@@ -522,7 +523,7 @@ public sealed class Ragdolls
         return Joint3D.SwingTwist(parentBody, Vector3.Zero, anchorB, Vector3.UnitZ, twistAxisB, swing, Wrap(twist + min * toRadians), Wrap(twist + max * toRadians));
     }
 
-    /// <summary>The hinge or twist angle physics will measure between the two bodies now (the joints' frames, D-039).</summary>
+    /// <summary>The hinge or twist angle physics will measure between the two bodies now (the joints' frames).</summary>
     internal static float TwistAngle(Quaternion movingRotation, Vector3 movingAxis, Quaternion baseRotation, Vector3 baseAxis)
     {
         var baseFrame = baseRotation * PhysicsWorld3D.FromTo(Vector3.UnitZ, Vector3.Normalize(baseAxis));

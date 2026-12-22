@@ -26,7 +26,7 @@ public enum DialogueEventKind
 
 /// <summary>
 /// Something that happened in a conversation: in <see cref="DialogueRunner.Events"/> for systems, and raised to the
-/// scripts of the participants' entities (<c>IScriptHandler&lt;DialogueEvent&gt;</c>, D-044).
+/// scripts of the participants' entities (<c>IScriptHandler&lt;DialogueEvent&gt;</c>).
 /// </summary>
 public readonly struct DialogueEvent
 {

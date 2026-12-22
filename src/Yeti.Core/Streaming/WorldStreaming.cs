@@ -242,6 +242,7 @@ public readonly record struct StreamingEvent(StreamingEventKind Kind, StreamingC
 /// </remarks>
 public sealed class WorldStreamer
 {
+    /// <summary>A cell of the streamed world and its scene's state.</summary>
     private struct Cell
     {
         public StreamingChunk Chunk;
@@ -659,6 +660,7 @@ public sealed class WorldStreamingPlugin : IPlugin
         app.AddSystem(Phase.First, new WorldStreamerSystem(streamer), SystemOrderInFirst);
     }
 
+    /// <summary>Steps the streamer with this frame's streaming sources.</summary>
     private sealed class WorldStreamerSystem(WorldStreamer streamer) : GameSystem
     {
         private Query<WorldMatrix> _sources = null!;

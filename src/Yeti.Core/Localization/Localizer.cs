@@ -416,6 +416,7 @@ public sealed class LocalizationPlugin(LocalizationConfig? config = null) : IPlu
         app.AddSystem(Phase.First, new LocalizerSystem(localizer), SystemOrder.Engine + 50); // after the asset server's update
     }
 
+    /// <summary>Applies hot reloads of the string tables.</summary>
     private sealed class LocalizerSystem(Localizer localizer) : GameSystem
     {
         protected override void OnUpdate() => localizer.Update();

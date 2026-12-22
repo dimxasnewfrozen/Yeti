@@ -313,6 +313,7 @@ public sealed class LayeredFileProvider(params IFileProvider[] layers) : IFilePr
         throw new FileNotFoundException($"'{path}' was not found in any layer.", path);
     }
 
+    /// <summary>Several file watches disposed as one.</summary>
     private sealed class Watches(List<IDisposable> watches) : IDisposable
     {
         public void Dispose()

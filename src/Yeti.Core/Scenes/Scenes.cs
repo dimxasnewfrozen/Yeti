@@ -50,7 +50,7 @@ namespace Yeti.Scenes;
 /// <para>
 /// <b>Hot reload.</b> Saving the file reloads the <see cref="Scene"/> and raises <see cref="AssetEventKind.Reloaded"/>.
 /// Later spawns use the new version. Flat copies already spawned are not changed (despawn and spawn again to update
-/// them); <see cref="SceneLink">linked instances</see> follow the new version (<see cref="RefreshLinks"/>, D-043).
+/// them); <see cref="SceneLink">linked instances</see> follow the new version (<see cref="RefreshLinks"/>).
 /// </para>
 /// <para>
 /// <b>Authoring.</b> An editor opens a scene with <see cref="SpawnOptions.Authored"/>, places prefabs with
@@ -109,7 +109,7 @@ public sealed class Scenes
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>Layout (diff-friendly, D-043).</b> One entity object per block, one component per line, components sorted by
+    /// <b>Layout (diff-friendly).</b> One entity object per block, one component per line, components sorted by
     /// name, fields in declaration order. An entity with <see cref="Authored"/> keeps its <see cref="Authored.Id"/> as its
     /// file id; new and duplicated ones get fresh ids, written back. Saving an unchanged scene again writes the same bytes.
     /// </para>
@@ -269,7 +269,7 @@ public sealed class Scenes
     }
 
     /// <summary>Releases the asset references of a scene from <see cref="Load(Stream, string?)"/>. Safe to call twice.</summary>
-    /// <remarks>The same lifetime rule as <see cref="Release"/> applies (D-022): instances hold no references.</remarks>
+    /// <remarks>The same lifetime rule as <see cref="Release"/> applies: instances hold no references.</remarks>
     /// <exception cref="InvalidOperationException">The scene is an asset; release it with <see cref="Release"/>.</exception>
     public void Unload(Scene scene)
     {
@@ -284,7 +284,7 @@ public sealed class Scenes
 
     /// <summary>Drops a reference added by <see cref="Load(string)"/> or <see cref="LoadAsync"/>. At none, the scene and its asset references are released.</summary>
     /// <remarks>
-    /// Spawned instances hold no references, neither to the scene nor to its assets (D-022). Releasing the scene while
+    /// Spawned instances hold no references, neither to the scene nor to its assets. Releasing the scene while
     /// its instances live can therefore unload assets they still show; keep it loaded until they are gone, unless every
     /// asset it names is also held elsewhere.
     /// </remarks>
@@ -316,7 +316,7 @@ public sealed class Scenes
     /// <see cref="TransformExtensions.Teleport(Entity, Transform2D)"/>.</item>
     /// <item>If <paramref name="parent"/> is alive, the root becomes its child.</item>
     /// </list>
-    /// The instance holds no asset references: keep the scene loaded while it exists (see <see cref="Release"/>, D-022).
+    /// The instance holds no asset references: keep the scene loaded while it exists (see <see cref="Release"/>).
     /// Use <see cref="SpawnAll(SceneHandle, World, Span{Entity}, Entity)"/> to get several top-level entities without a wrapping root.
     /// This makes structural changes; don't call it while iterating a query.
     /// </remarks>
@@ -420,7 +420,7 @@ public sealed class Scenes
     /// restoring a saved world, whose roots should stay roots.
     /// </summary>
     /// <remarks>If <paramref name="parent"/> is alive, each top-level entity becomes its child. The same lifetime rule as
-    /// <see cref="Spawn(SceneHandle, World, Entity)"/> applies (D-022).</remarks>
+    /// <see cref="Spawn(SceneHandle, World, Entity)"/> applies.</remarks>
     /// <exception cref="ArgumentException">The scene isn't loaded, or <paramref name="roots"/> is shorter than <see cref="Scene.RootCount"/>.</exception>
     public int SpawnAll(SceneHandle scene, World world, Span<Entity> roots, Entity parent = default) =>
         SpawnAll(Get(scene), world, roots, parent);
@@ -700,7 +700,7 @@ public sealed class Scenes
     internal Scene Parse(byte[] utf8, string path) => new SceneReader(path, _log, _warnOnce).Read(utf8);
 
     /// <summary>
-    /// Engine-internal (the editor's clipboard, D-029): writes <paramref name="roots"/> with their subtrees as scene JSON
+    /// Engine-internal (the editor's clipboard): writes <paramref name="roots"/> with their subtrees as scene JSON
     /// in memory, with the same writer and rules as <see cref="Save(World, string, ReadOnlySpan{Entity})"/>.
     /// </summary>
     internal byte[] WriteToMemory(ReadOnlySpan<Entity> roots, string displayPath)
@@ -710,7 +710,7 @@ public sealed class Scenes
     }
 
     /// <summary>
-    /// Engine-internal (the editor's clipboard, D-029): parses scene JSON that isn't a file and loads the assets it
+    /// Engine-internal (the editor's clipboard): parses scene JSON that isn't a file and loads the assets it
     /// names now. The returned scene holds those asset references until <see cref="Scene.ReleaseAssets"/>; spawn it
     /// with <see cref="Instantiate(Scene, World)"/>.
     /// </summary>
@@ -723,6 +723,7 @@ public sealed class Scenes
         return scene;
     }
 
+    /// <summary>Loads scene and prefab files.</summary>
     private sealed class SceneLoader(Scenes scenes) : IAssetLoader<Scene>
     {
         private static readonly string[] SceneExtensions = [".json", ".scene"];
@@ -817,11 +818,13 @@ public sealed class ScenesPlugin : IPlugin
         }
     }
 
+    /// <summary>Finds the scene's <see cref="SceneSettings"/> each frame.</summary>
     private sealed class SceneSettingsSystem(ActiveSceneSettings settings) : GameSystem
     {
         protected override void OnUpdate() => settings.Update();
     }
 
+    /// <summary>Runs scene changes and transitions.</summary>
     private sealed class SceneManagerSystem(SceneManager manager) : GameSystem
     {
         protected override void OnUpdate() => manager.Update();

@@ -5,7 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
-    <!-- D-012/D-020: backend types must not leak to games. -->
+    <!-- Backend types must not leak to games. -->
     <PackageReference Include="BepuPhysics" PrivateAssets="compile" />
     <PackageReference Include="BepuUtilities" PrivateAssets="compile" />
   </ItemGroup>

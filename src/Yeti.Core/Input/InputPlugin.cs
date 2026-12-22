@@ -32,7 +32,7 @@ public sealed class InputPlugin : IPlugin
         var rebinder = app.Resources.GetOrInsert(() => new InputRebinder(devices, actions));
         app.Resources.GetOrInsert(() => new InputNames(devices, app.Resources));
         app.AddSystem(Phase.First, new BeginFrameSystem(devices), SystemOrder.Engine);
-        // M21 SR2: after the backend's poll (Engine order) and before the UI's capture (Late).
+        // After the backend's poll (Engine order) and before the UI's capture (Late).
         app.AddSystem(Phase.First, new RebindListenSystem(rebinder), SystemOrder.Engine + 100);
         app.AddSystem(Phase.PreUpdate, new EvaluateActionsSystem(actions, devices), SystemOrder.Engine);
         app.AddSystem(Phase.PreUpdate, new RebindReleaseSystem(rebinder), SystemOrder.Engine + 1);
@@ -40,21 +40,25 @@ public sealed class InputPlugin : IPlugin
         app.AddSystem(Phase.Update, new DropPausedEdgesSystem(actions, app.Time), SystemOrder.Engine);
     }
 
+    /// <summary>Reads the devices at the start of the frame.</summary>
     private sealed class BeginFrameSystem(InputDevices devices) : GameSystem
     {
         protected override void OnUpdate() => devices.BeginFrame();
     }
 
+    /// <summary>Listens for the key an open rebind waits for.</summary>
     private sealed class RebindListenSystem(InputRebinder rebinder) : GameSystem
     {
         protected override void OnUpdate() => rebinder.Listen();
     }
 
+    /// <summary>Gives the devices back the capture a finished rebind held, after the actions were evaluated.</summary>
     private sealed class RebindReleaseSystem(InputRebinder rebinder) : GameSystem
     {
         protected override void OnUpdate() => rebinder.Release();
     }
 
+    /// <summary>Evaluates the actions from this frame's devices.</summary>
     private sealed class EvaluateActionsSystem(InputActions actions, InputDevices devices) : GameSystem
     {
         protected override void OnUpdate()
@@ -64,6 +68,7 @@ public sealed class InputPlugin : IPlugin
         }
     }
 
+    /// <summary>Drops presses made while paused, so they don't act in the first fixed step after it.</summary>
     private sealed class DropPausedEdgesSystem(InputActions actions, Time time) : GameSystem
     {
         protected override void OnUpdate()
@@ -73,6 +78,7 @@ public sealed class InputPlugin : IPlugin
         }
     }
 
+    /// <summary>Hands the frame's presses and releases to exactly one fixed step.</summary>
     private sealed class LatchFixedSystem(InputActions actions) : GameSystem
     {
         protected override void OnUpdate() => actions.LatchFixed();

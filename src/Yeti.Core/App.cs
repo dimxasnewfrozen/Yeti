@@ -14,6 +14,7 @@ namespace Yeti;
 /// </remarks>
 public sealed class App
 {
+    /// <summary>Where the app is in its life.</summary>
     private enum State { Building, Running, Stopped }
 
     private static readonly int PhaseCount = Enum.GetValues<Phase>().Length;
@@ -409,7 +410,7 @@ public sealed class App
     }
 
     /// <summary>
-    /// The last exception that escaped a system, with its phase and system (D-075 crash reports). Written by an
+    /// The last exception that escaped a system, with its phase and system, for crash reports. Written by an
     /// exception filter in <see cref="RunPhase"/>, which runs before any <c>finally</c> unwinds the loop, so it names the
     /// system that threw; nothing is written while no system throws.
     /// </summary>
@@ -417,7 +418,7 @@ public sealed class App
 
     /// <summary>
     /// An exception escaping <see cref="Run"/>, recorded by an exception filter in the first pass, so it is already set
-    /// while the runner's <c>finally</c> shuts the app down (crash reports write their report then, D-075). On .NET 10
+    /// while the runner's <c>finally</c> shuts the app down (crash reports write their report then). On .NET 10
     /// those <c>finally</c> blocks run before <see cref="AppDomain.UnhandledException"/> is raised.
     /// </summary>
     internal Exception? RunException { get; private set; }

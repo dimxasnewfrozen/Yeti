@@ -8,7 +8,7 @@ namespace Yeti.Scenes;
 /// <summary>
 /// The one-line value layout of scene and data asset files: <c>{ "a": 1, "b": [1, 2] }</c>, with <c>{}</c> and
 /// <c>[]</c> for empty ones. Every writer formats values through it, so the same data always gives the same bytes,
-/// whoever wrote the file (diff-friendly, D-043).
+/// whoever wrote the file (diff-friendly).
 /// </summary>
 internal static class JsonLayout
 {

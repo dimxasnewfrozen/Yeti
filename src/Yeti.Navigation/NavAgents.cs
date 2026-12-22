@@ -26,6 +26,7 @@ namespace Yeti.Navigation;
 /// </remarks>
 public sealed class NavAgents
 {
+    /// <summary>An agent's state between steps; <c>Generation</c> tells a reused slot apart.</summary>
     internal struct Slot
     {
         public Entity Entity;
@@ -117,6 +118,8 @@ public sealed class NavAgents
 
     // ---------------------------------------------------------------- slots and requests
 
+    // The agent's slot, made on first sight. A reused slot keeps its corner arrays (no garbage) and gets a new generation,
+    // so whoever remembers the old one can tell. Stamping it keeps Sweep from releasing it this step.
     internal int Acquire(Entity e, bool is3D, int stamp)
     {
         if (_byEntity.TryGetValue(e.Id, out var i))
@@ -185,6 +188,7 @@ public sealed class NavAgents
         _queueCount++;
     }
 
+    // Skips entries whose agent was released (or already planned) after it was queued.
     internal bool TryDequeue(out int slot)
     {
         while (_queueCount > 0)
@@ -206,7 +210,7 @@ public sealed class NavAgents
         s.Planned = true;
         s.PlannedDestination = destination;
         s.RepathTimer = 0;
-        s.CornerIndex = 1;
+        s.CornerIndex = 1; // corner 0 is the start
         int n;
         if (s.Is3D)
         {

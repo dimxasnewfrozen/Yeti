@@ -173,6 +173,7 @@ public sealed class DialogueExpression
     /// <inheritdoc />
     public override string ToString() => Source;
 
+    /// <summary>Evaluates an expression outside a session: global and actor variables only.</summary>
     private sealed class StandaloneScope(DialogueVariables variables, DialogueFunctions? functions) : IDialogueScope
     {
         public DialogueFunctions? Functions => functions;
@@ -206,6 +207,7 @@ public sealed class DialogueExpression
 
     // ================================================================ program
 
+    /// <summary>The stack machine's instructions; the jumps skip the right side of <c>and</c> and <c>or</c>.</summary>
     internal enum Op : byte
     {
         Const, Load, Store, Neg, Not, ToBool,
@@ -218,6 +220,7 @@ public sealed class DialogueExpression
 
     // ================================================================ lexer and compiler
 
+    /// <summary>The lexer's token kinds.</summary>
     private enum Tok
     {
         End, Int, Float, String, Name, True, False, NoneLit, LParen, RParen, Comma, Semicolon, Dot,
@@ -225,6 +228,7 @@ public sealed class DialogueExpression
         PlusAssign, MinusAssign, StarAssign, SlashAssign,
     }
 
+    /// <summary>A token and where it is in the text.</summary>
     private struct Token
     {
         public Tok Kind;
@@ -233,6 +237,7 @@ public sealed class DialogueExpression
         public DialogueValue Value; // numbers and strings
     }
 
+    /// <summary>A recursive-descent parser that emits instructions as it goes.</summary>
     private sealed class Compiler(string text, Resolver resolver)
     {
         private readonly List<Instr> _code = [];

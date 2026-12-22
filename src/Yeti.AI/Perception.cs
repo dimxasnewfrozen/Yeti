@@ -181,6 +181,7 @@ public sealed class AIPerception
 {
     private const int BucketCount = 1024;
 
+    /// <summary>What one perceiver knows, kept between updates.</summary>
     private sealed class PerceiverState
     {
         public Entity Entity;
@@ -344,6 +345,8 @@ public sealed class AIPerception
         _noiseCount = keep;
     }
 
+    // A spatial hash of the stimulus sources: _buckets holds each bucket's first source and _srcNext the next one, as linked
+    // lists in arrays. Different cells can share a bucket, so a lookup still checks distances.
     private void BuildGrid()
     {
         Array.Fill(_buckets, -1);

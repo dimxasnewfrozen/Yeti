@@ -24,6 +24,7 @@ public sealed class TimingPlugin : IPlugin
         app.AddSystem(Phase.Update, new TimingSystem(app.Time, timers, tweens, coroutines), Order);
     }
 
+    /// <summary>Ticks timers, tweens and coroutines, in that order.</summary>
     private sealed class TimingSystem(Time time, Timers timers, Tweens tweens, Coroutines coroutines) : GameSystem
     {
         protected override void OnUpdate()

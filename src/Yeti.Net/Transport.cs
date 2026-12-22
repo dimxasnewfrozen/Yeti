@@ -8,7 +8,7 @@ namespace Yeti.Net;
 
 /// <summary>
 /// The default <see cref="INetTransport"/>: UDP with reliability, ordering, fragmentation and MTU discovery, backed by
-/// LiteNetLib in manual mode (all socket work on the game thread). Secures connect-token sessions itself (D-024):
+/// LiteNetLib in manual mode (all socket work on the game thread). Secures connect-token sessions itself:
 /// every packet of a session is sealed with ChaCha20-Poly1305 below LiteNetLib's own headers, so acknowledgements and
 /// disconnects are authenticated too; a server with tokens rate-limits connect requests per source IP and ignores
 /// plain connect requests from addresses that have a session.
@@ -348,14 +348,16 @@ public sealed class UdpTransport : INetTransport
         _delayed.Enqueue(new DelayedPacket(_settings.Clock() + _settings.SimulateLatencyMs / 1000.0, tag.Id, copy, data.Length, delivery));
     }
 
+    /// <summary>The connection id stored on a LiteNetLib peer.</summary>
     private sealed class PeerTag(int id)
     {
         public readonly int Id = id;
     }
 
+    /// <summary>A packet held back to simulate latency.</summary>
     private readonly record struct DelayedPacket(double DueAt, int Peer, byte[] Data, int Length, Delivery Delivery);
 
-    /// <summary>LiteNetLib's callbacks, kept off the public type so no LiteNetLib type shows in Yeti's API (D-012).</summary>
+    /// <summary>LiteNetLib's callbacks, kept off the public type so no LiteNetLib type shows in Yeti's API.</summary>
     private sealed class Bridge(UdpTransport transport) : ILiteNetEventListener
     {
         public void OnConnectionRequest(LiteConnectionRequest request) => transport.OnConnectionRequest(request);

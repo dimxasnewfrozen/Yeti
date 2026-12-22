@@ -45,6 +45,7 @@ internal static class MessageTypeIndex
     public static int Next() => Interlocked.Increment(ref _next) - 1;
 }
 
+/// <summary>A process-wide index per message type, for lookups without a dictionary.</summary>
 internal static class MessageTypeIndex<T>
 {
     public static readonly int Value = MessageTypeIndex.Next();
@@ -70,6 +71,7 @@ internal abstract class MessageType
     public abstract void AddTo(MessageRegistry registry);
 }
 
+/// <summary>A registered message type and the messages of it received this frame.</summary>
 internal abstract class MessageType<T> : MessageType where T : struct
 {
     private NetMessage<T>[] _items = new NetMessage<T>[8];
@@ -102,6 +104,7 @@ internal abstract class MessageType<T> : MessageType where T : struct
     }
 }
 
+/// <summary>A message sent as its bytes in memory.</summary>
 internal sealed class BlittableMessageType<T> : MessageType<T> where T : unmanaged
 {
     public override string Signature => $"{typeof(T).FullName}:{Unsafe.SizeOf<T>()}";
@@ -113,6 +116,7 @@ internal sealed class BlittableMessageType<T> : MessageType<T> where T : unmanag
     protected override void Read(ref NetReader reader, out T message) => message = reader.ReadUnmanaged<T>();
 }
 
+/// <summary>A message with its own writer and reader.</summary>
 internal sealed class CustomMessageType<T>(NetMessageWriter<T> writer, NetMessageReader<T> reader) : MessageType<T>
     where T : struct
 {

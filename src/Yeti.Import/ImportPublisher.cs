@@ -206,6 +206,7 @@ internal sealed class ImportPublisher(ImportPipeline pipeline)
 
     private static string Relative(string root, string file) => Path.GetRelativePath(root, file).Replace('\\', '/');
 
+    /// <summary>What importing one file came to: a result, a reason to skip it, or an error.</summary>
     private sealed record Outcome(ImportResult? Result, string? Skipped, string? Error, List<string> Warnings);
 }
 

@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- M21 FB1/FB2 (D-075 A3, docs/design/shipping-essentials.md 4): FBX to GLB at import time, with ufbx v0.23.2 behind
+  <!-- docs/design/shipping-essentials.md 4: FBX to GLB at import time, with ufbx v0.23.2 behind
        Yeti's flat C wrapper (native/ufbx/yeti_fbx.c). Build time only by default (PrivateAssets="all"); a game that
        opts into runtime FBX (FbxRuntimeFiles) references it normally and ships the native library. Headless. -->
   <PropertyGroup>

@@ -4,7 +4,7 @@ using Yeti.Timing;
 namespace Yeti.Scripting;
 
 /// <summary>
-/// A C# script attached to an entity (D-037, Stride-style): override the callbacks you need. Scripts suit gameplay glue
+/// A C# script attached to an entity (Stride-style): override the callbacks you need. Scripts suit gameplay glue
 /// (a door, a trigger, a level's intro); for anything numerous, ECS systems are faster.
 /// </summary>
 /// <remarks>

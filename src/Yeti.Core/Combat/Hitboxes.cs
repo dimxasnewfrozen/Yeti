@@ -183,6 +183,7 @@ public readonly struct HitEvent
 /// </remarks>
 public sealed class Hitboxes
 {
+    /// <summary>A hitbox's current activation and whom it has hit in it.</summary>
     private sealed class Window
     {
         public Entity Entity;
@@ -193,6 +194,7 @@ public sealed class Hitboxes
         public readonly List<Entity> Victims = [];
     }
 
+    /// <summary>A hurtbox in world space for this step.</summary>
     private struct HurtItem
     {
         public Entity Entity, Owner;
@@ -480,6 +482,7 @@ public sealed class HitStop
     }
 }
 
+/// <summary>Counts hit stop down in real time.</summary>
 internal sealed class HitStopSystem(HitStop stop) : GameSystem
 {
     protected override void OnUpdate() => stop.Update((float)App.Time.RealDelta);

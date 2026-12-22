@@ -5,7 +5,7 @@ namespace Yeti.Import.Meshlets;
 
 /// <summary>
 /// The P/Invoke surface of <c>yeti_meshopt</c> (native/meshoptimizer/yeti_meshopt.h): meshoptimizer v1.3 behind Yeti's
-/// flat C wrapper (D-077 A7). Every struct mirrors the C header field for field; all fields are 4-byte scalars, so the
+/// flat C wrapper. Every struct mirrors the C header field for field; all fields are 4-byte scalars, so the
 /// layout is the same everywhere. Import time only: the library ships in the Yeti.Import package and its tool, never in a
 /// game.
 /// </summary>
@@ -31,12 +31,14 @@ internal static unsafe partial class YetiMeshoptNative
     /// <summary>An output array smaller than the bound.</summary>
     public const long ErrorCapacity = -4;
 
+    /// <summary>A meshlet's ranges in the shared vertex and triangle lists.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Meshlet
     {
         public uint VertexOffset, TriangleOffset, VertexCount, TriangleCount;
     }
 
+    /// <summary>A meshlet's bounding sphere and normal cone.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Bounds
     {

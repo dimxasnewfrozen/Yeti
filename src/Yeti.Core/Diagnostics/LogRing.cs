@@ -40,7 +40,7 @@ internal sealed class LogRing
     private Action<long, LogLevel, string, string, Exception?>? _mirror;
 
     /// <summary>
-    /// Copies every entry to <paramref name="mirror"/> (the memory-mapped ring, CR3) from now on, under the ring's lock,
+    /// Copies every entry to <paramref name="mirror"/> (the memory-mapped ring) from now on, under the ring's lock,
     /// after replaying the entries already kept so the mirror starts with them.
     /// </summary>
     public void AttachMirror(Action<long, LogLevel, string, string, Exception?> mirror)
@@ -128,6 +128,7 @@ internal sealed class LogRingProvider(LogRing ring) : ILoggerProvider
 
     public void Dispose() { }
 
+    /// <summary>Writes one category's messages into the ring.</summary>
     private sealed class RingLogger(LogRing ring, string category) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;

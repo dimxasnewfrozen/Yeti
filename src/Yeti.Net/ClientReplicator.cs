@@ -740,6 +740,7 @@ internal sealed class ClientReplicator
             var count = m.Count;
             int a, b;
             double t;
+            // Two samples around the render tick: before the first, hold it; past the last, extrapolate from the last two.
             if (count == 1 || renderTick <= m.Ticks[0])
             {
                 a = b = renderTick <= m.Ticks[0] ? 0 : count - 1;

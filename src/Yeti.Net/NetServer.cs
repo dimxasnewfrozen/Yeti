@@ -18,7 +18,7 @@ namespace Yeti.Net;
 /// clients get a fresh <see cref="ConnectionId"/> and appear in <see cref="NetEvents.Connected"/>. See
 /// <see cref="NetEndpoint"/> for when messages are received and sent.
 /// <para>
-/// With <see cref="NetServerConfig.Security"/> = <see cref="NetSecurity.Tokens"/> (D-024), a client must also present
+/// With <see cref="NetServerConfig.Security"/> = <see cref="NetSecurity.Tokens"/>, a client must also present
 /// a connect token from the game's login service. Connect requests are rate-limited per source IP (about 5 a second,
 /// bursts of 10) and ignored from addresses that already have a session. The token is validated in the connection
 /// request, before any per-connection state exists: its seal (ChaCha20-Poly1305 under the server key), expiry and
@@ -644,7 +644,7 @@ public sealed class NetServer : NetEndpoint
             user = new NetUser(grant.UserId, grant.UserData);
             if (_users.TryGetValue(grant.UserId, out var old))
                 Kick(old, DisconnectCause.Local, "Signed in from another connection.");
-            // A fresh salt per session (D-024): a restarted server that lost its replay cache never reuses keys.
+            // A fresh salt per session: a restarted server that lost its replay cache never reuses keys.
             keys = new NetSessionKeys(grant.ClientToServerKey, grant.ServerToClientKey).WithServerSalt(SessionKeys.NewSalt());
         }
 

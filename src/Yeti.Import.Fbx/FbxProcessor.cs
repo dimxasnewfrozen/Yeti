@@ -8,7 +8,7 @@ namespace Yeti.Import.Fbx;
 /// so a published game loads glTF only and ships no FBX code. Register it with
 /// <c>pipeline.Add(new FbxProcessor())</c>. The sidecar's <c>frameRate</c> and <c>scale</c> apply. When meshoptimizer's
 /// native library is built (<see cref="MeshletProcessor.IsAvailable"/>), the GLB also gets the meshlet stream
-/// (<see cref="Meshlets"/>, D-077 A7), as <see cref="MeshletProcessor"/> gives a <c>.glb</c> source.
+/// (<see cref="Meshlets"/>), as <see cref="MeshletProcessor"/> gives a <c>.glb</c> source.
 /// </summary>
 public sealed class FbxProcessor : IAssetProcessor
 {

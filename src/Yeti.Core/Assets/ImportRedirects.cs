@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Yeti.Assets;
 
 /// <summary>
-/// The import redirect manifest (M21 CT2; docs/design/shipping-essentials.md 3.3): <c>&lt;root&gt;/.yeti/imports.json</c>,
+/// The import redirect manifest (docs/design/shipping-essentials.md 3.3): <c>&lt;root&gt;/.yeti/imports.json</c>,
 /// written by <c>yeti-import</c> when it publishes import products, maps a source asset to the product that replaces
 /// it, e.g. <c>textures/rock.png</c> → <c>textures/rock.png.ktx2</c>. The asset's key stays the source path (scenes,
 /// handles, hot reload and renames keep using it); only the file a load reads changes.

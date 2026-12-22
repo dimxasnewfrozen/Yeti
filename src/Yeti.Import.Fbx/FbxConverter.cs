@@ -93,6 +93,7 @@ public static class FbxConverter
         return new Conversion(scene, settings, options, warnings).Run();
     }
 
+    /// <summary>One conversion's state.</summary>
     private sealed class Conversion(FbxScene scene, ImportSettings settings, FbxImportOptions options, ICollection<string>? warnings)
     {
         private readonly GlbBuilder _glb = new();
@@ -461,6 +462,7 @@ public static class FbxConverter
         return string.Join('/', segments.Select(Uri.EscapeDataString));
     }
 
+    /// <summary>Compares vertices by their bytes, to weld identical ones.</summary>
     private sealed class VertexComparer : IEqualityComparer<YetiFbxNative.Vertex>
     {
         public static readonly VertexComparer Instance = new();

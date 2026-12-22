@@ -97,8 +97,10 @@ public sealed class LoopbackNetwork
 /// <summary>One endpoint's transport on a <see cref="LoopbackNetwork"/>.</summary>
 internal sealed class LoopbackTransport(LoopbackNetwork network, NetTransportSettings settings) : INetTransport
 {
+    /// <summary>What a queued item is.</summary>
     private enum Kind : byte { Request, Accepted, Data, Closed }
 
+    /// <summary>A packet or a connection event on its way to the other end.</summary>
     private struct Item
     {
         public Kind Kind;

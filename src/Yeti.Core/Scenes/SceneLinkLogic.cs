@@ -4,7 +4,7 @@ using FTags = Friflo.Engine.ECS.Tags;
 
 namespace Yeti.Scenes;
 
-/// <summary>Linked nested scenes (D-043): expanding instances, cycle checks, unlinking.</summary>
+/// <summary>Linked nested scenes: expanding instances, cycle checks, unlinking.</summary>
 internal static class SceneLinks
 {
     /// <summary>How deep linked scenes may nest; deeper means a cycle slipped past the checks (or absurd nesting).</summary>

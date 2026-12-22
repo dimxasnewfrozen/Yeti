@@ -95,6 +95,7 @@ internal sealed class TileBaker
         };
         Config = new RcConfig(true, s.TileSize, s.TileSize, RcConfig.CalcBorder(s.AgentRadius, s.CellSize), partition,
             s.CellSize, s.CellHeight, s.AgentMaxSlope, s.AgentHeight, s.AgentRadius, s.AgentMaxClimb,
+            // RcConfig wants areas in world units and divides them back into cells; the settings give a side in cells.
             s.RegionMinSize * s.RegionMinSize * s.CellSize * s.CellSize, s.RegionMergeSize * s.RegionMergeSize * s.CellSize * s.CellSize,
             s.EdgeMaxLength, s.EdgeMaxError, s.VertsPerPoly, s.DetailSampleDistance, s.DetailSampleMaxError,
             s.FilterLowHangingObstacles, s.FilterLedgeSpans, s.FilterWalkableLowHeightSpans,

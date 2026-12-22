@@ -91,6 +91,7 @@ public sealed class FrameProfiler
     private long _captureOrigin;
     private bool _captureOverflow;
 
+    /// <summary>One measured span of a capture, in stopwatch ticks.</summary>
     private struct CaptureEvent
     {
         public int Marker;

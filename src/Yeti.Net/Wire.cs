@@ -16,13 +16,13 @@ internal static class Wire
 
     /// <summary>Version of Yeti's own wire format (handshake, engine messages). Bump on incompatible changes.</summary>
     /// <remarks>
-    /// 4: quantized replication, per-field deltas, compact snapshot entries, the applied input tick (M10).
-    /// 5: a server salt in token sessions' keys, sent before the first sealed packet (<see cref="SaltMarker"/>, M15).
+    /// 4: quantized replication, per-field deltas, compact snapshot entries, the applied input tick.
+    /// 5: a server salt in token sessions' keys, sent before the first sealed packet (<see cref="SaltMarker"/>).
     /// </remarks>
     public const ushort Version = 5;
 
     /// <summary>
-    /// First byte of the plain packet that carries a token session's server salt (D-024): <c>[0xFE][salt: 16]</c> as
+    /// First byte of the plain packet that carries a token session's server salt: <c>[0xFE][salt: 16]</c> as
     /// the engine's first message when the engine seals messages, or prefixed to the UDP layer's sealed packets until
     /// the session is established. Never the first byte of a sealed message (a <see cref="Delivery"/> stream, 0–3) or
     /// a sealed UDP packet (0xFF).
@@ -79,7 +79,7 @@ internal static class Wire
 
 /// <summary>
 /// What a client sends in its connect request. Ends with the connect token's request form (public header and
-/// sealed part, D-024), or a zero length without a token.
+/// sealed part), or a zero length without a token.
 /// </summary>
 internal readonly record struct Handshake(string GameId, int ProtocolVersion, double FixedHz, uint MessageHash, int MessageCount)
 {

@@ -3,7 +3,7 @@ using Yeti.Scenes;
 namespace Yeti.Net;
 
 /// <summary>
-/// Marks a server entity for replication (D-023). On the next snapshot the server gives it a <see cref="NetId"/>
+/// Marks a server entity for replication. On the next snapshot the server gives it a <see cref="NetId"/>
 /// and clients create a mirror entity with its replicated components (those opted in with
 /// <see cref="NetEndpoint.Replicate{T}(NetPrecision)"/>, plus <see cref="NetOwner"/> and the parent link). Remove the tag or
 /// delete the entity to despawn it on clients. Only meaningful on the server.

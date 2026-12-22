@@ -14,12 +14,14 @@ internal static unsafe partial class YetiFbxNative
     /// <summary>The wrapper ABI this assembly was written against (YETI_FBX_ABI).</summary>
     public const int Abi = 1;
 
+    /// <summary>Limits on what a file may make the reader allocate.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Limits
     {
         public int MaxMemoryMb, MaxAllocations, NodeDepthLimit, Reserved;
     }
 
+    /// <summary>The scene's counts and frame rate.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct SceneInfo
     {
@@ -27,6 +29,7 @@ internal static unsafe partial class YetiFbxNative
         public float FramesPerSecond;
     }
 
+    /// <summary>A node: its parent and mesh indices (-1: none), and its local translation, rotation and scale.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Node
     {
@@ -36,18 +39,21 @@ internal static unsafe partial class YetiFbxNative
         public float Sx, Sy, Sz;
     }
 
+    /// <summary>A mesh's part count and which vertex attributes it has.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Mesh
     {
         public int PartCount, HasNormals, HasUv0, HasUv1, HasColors, HasTangents, JointCount, MaxFaceTriangles;
     }
 
+    /// <summary>The triangles of a mesh that share a material.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Part
     {
         public int TriangleCount, Material;
     }
 
+    /// <summary>A triangle corner with every attribute.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Vertex
     {
@@ -61,6 +67,7 @@ internal static unsafe partial class YetiFbxNative
         public ushort J0, J1, J2, J3;
     }
 
+    /// <summary>A material's factors and texture indices (-1: none).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Material
     {
@@ -70,6 +77,7 @@ internal static unsafe partial class YetiFbxNative
         public int BaseTexture, NormalTexture, EmissiveTexture, HasPbr;
     }
 
+    /// <summary>A node's baked animation: how many keys each channel has, and which are constant.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct BakedNode
     {

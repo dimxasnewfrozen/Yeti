@@ -5,7 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
-    <!-- D-012: backend types must not leak to games. -->
+    <!-- Backend types must not leak to games. -->
     <PackageReference Include="LiteNetLib" PrivateAssets="compile" />
     <InternalsVisibleTo Include="Yeti.Net.Tests" />
   </ItemGroup>
