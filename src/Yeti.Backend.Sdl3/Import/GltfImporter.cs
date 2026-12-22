@@ -21,7 +21,8 @@ namespace Yeti.Backend.Sdl3;
 /// transform baked into positions, normals (inverse transpose) and tangents (the full matrix, translation included);</item>
 /// <item>material 0 is a default material and glTF material i is i + 1; the maps (base colour, metallic and roughness split
 /// into grey textures, normal, occlusion, emissive) are only read for a material with <c>pbrMetallicRoughness</c>;</item>
-/// <item>only the first skin: bones in its joint order, parents found among its joints, the bind pose in model space;
+/// <item>only the first skin: bones in its joint order, parents found among its joints, the bind pose in model space
+/// (M24 A8: from the skin's inverse bind matrices where they differ from the rest pose, <see cref="GltfSkins"/>);
 /// a mesh without joints under a joint node is bound to it;</item>
 /// <item>animations sampled at 60 per second, one interpolation per bone (its last channel's), cubic-spline rotations with
 /// tangents scaled by the key interval, the root bone in the space of its parent node.</item>
@@ -141,6 +142,7 @@ internal static class GltfImporter
 
         model.Meshes = [.. meshes];
         model.MeshMaterial = [.. meshMaterial];
+        if (skin != null) GltfSkins.ApplyInverseBinds(model, file, side.Read, name); // M24 A8: the file's bind pose, not the rest pose
         (model.BoundsMin, model.BoundsMax) = RlMath.ModelBounds(model.Meshes);
         return cpu;
     }

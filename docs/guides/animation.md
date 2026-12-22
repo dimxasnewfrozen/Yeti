@@ -38,6 +38,12 @@ app.OnStartup(a =>
 
 In the editor, add `ModelRenderer` and `Animator` components and drop the `.glb` on their `Model` and `Animations` fields; the `Clip` field takes a clip name.
 
+### How a glTF skin is read
+
+The importer uses the first skin of the file, with its bones in the skin's joint order. On every backend:
+
+- **The bind pose is the skin's `inverseBindMatrices`**, as the glTF spec says, not the joints' rest pose (the node transforms). Exporters often leave the two apart (a character saved in an idle pose but bound in a T-pose), and skinning against the rest pose would leave such a model in a T-pose or twisted. Where the two agree, nothing changes. A skin without inverse bind matrices binds at the rest pose. A mesh with no joints of its own under a joint node (a helmet under the head bone) follows that joint as it does at rest.
+
 ### The Animator
 
 | Field | Default | What |

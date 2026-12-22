@@ -24,6 +24,9 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - **Terrain layers break up their repeat** (`TerrainLayer.AntiTiling`, on by default; GL excepted): two offset reads
   and a distant, larger scale, so far slopes lose their honeycomb. Set it to 0 on a layer to keep the old look. The
   `.terrain` format is version 3 (older files load). See [Anti-tiling](guides/terrain.md#anti-tiling).
+- **glTF skins bind with their inverse bind matrices** (M24 A8) on every backend, as the spec says, instead of at the
+  joints' rest pose. Characters whose rest pose differs from their bind pose no longer stay in a T-pose or twist; files
+  whose two poses agree import as before. See [How a glTF skin is read](guides/animation.md#how-a-gltf-skin-is-read).
 
 ### Added
 

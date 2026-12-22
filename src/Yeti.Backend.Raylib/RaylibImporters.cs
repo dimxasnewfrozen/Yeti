@@ -205,6 +205,45 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
         for (var i = 0; i < factors.Length && i + 1 < model.Materials.Length; i++) model.Materials[i + 1].Pbr = factors[i];
     }
 
+    /// <summary>
+    /// M24 A8: raylib takes the bind pose from the joints' rest pose; put back the file's inverse bind matrices
+    /// (<see cref="GltfSkins.ApplyInverseBinds"/>).
+    /// </summary>
+    private static void ApplyGltfSkin(ModelData model, AssetLoadContext context, string? stagedPath)
+    {
+        if (!GltfMaterials.IsGltf(context.Path) || ReadModelFile(context, stagedPath) is not { } file) return;
+        var folder = stagedPath != null ? Path.GetDirectoryName(Path.GetFullPath(stagedPath)) : null;
+        GltfSkins.ApplyInverseBinds(model, file, uri => ReadSide(context, folder, uri), context.Path);
+    }
+
+    private static byte[]? ReadModelFile(AssetLoadContext context, string? stagedPath)
+    {
+        try
+        {
+            return stagedPath != null ? File.ReadAllBytes(stagedPath) : context.ReadAllBytes();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A glTF buffer next to the model: through the asset context, or inside a staged model's folder.</summary>
+    private static byte[]? ReadSide(AssetLoadContext context, string? stagedFolder, string uri)
+    {
+        try
+        {
+            if (stagedFolder == null) return context.Exists(uri) ? context.ReadAllBytes(uri) : null;
+            var path = Path.GetFullPath(uri, stagedFolder);
+            var inside = path.StartsWith(stagedFolder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            return inside && File.Exists(path) ? File.ReadAllBytes(path) : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     /// <inheritdoc />
     public ModelData ImportModel(AssetLoadContext context, string? stagedPath, IGpuDevice device)
     {
@@ -267,6 +306,7 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
                     model.Bones[b] = new BoneData(skeleton.Bones[b].NameToString(), skeleton.Bones[b].Parent);
                     model.BindPose[b] = *(PoseData*)&skeleton.BindPose[b];
                 }
+                ApplyGltfSkin(model, context, stagedPath);
             }
             Free(native, adopted);
             return model;
