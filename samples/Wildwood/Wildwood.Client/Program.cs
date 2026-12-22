@@ -19,7 +19,7 @@ using Yeti.Transforms;
 //   --cpu-skinning           skin the characters on the CPU (an A/B check of the GPU path)
 //   --bench                  with --smoke N: log the mean frame time and draw counts
 //   --no-woods, --no-undergrowth, --no-mist   leave a part of the look out (A/B checks)
-//   --hour H                 the time of day (the level's clock says 8.5)
+//   --hour H                 the time of day (the level's clock says 8.25)
 //   --build-world <dir>      the code tool: regenerate the terrain, woods, tree models, sounds, prefabs, data assets and
 //                            level into <dir> (the editor owns them afterwards)
 //   --editor                 (Debug) open the level in the editor

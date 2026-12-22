@@ -52,18 +52,9 @@ internal static class WorldBuilder
         Wrote(TerrainPath);
         float Ground(Vector2 p) => Corner.Y + terrain.SampleHeight(p.X - Corner.X, p.Y - Corner.Z);
 
-        // 2. Textures and models the tool makes: leaves, hoofprints, three old trees.
-        Directory.CreateDirectory(Path.Combine(root, "models/trees"));
-        Png.Write(Path.Combine(root, "models/trees/leaves.png"), 512, 512, Leaves());
-        Wrote("models/trees/leaves.png");
+        // 2. The texture the tool makes: the hoofprint decal (the trees and plants are scans, CREDITS.md).
         Png.Write(Path.Combine(root, "textures/hoofprint.png"), 128, 128, Hoofprint());
         Wrote("textures/hoofprint.png");
-        foreach (var (name, seed) in new[] { ("old_tree_a", 11), ("old_tree_b", 23), ("old_tree_c", 37) })
-        {
-            TreeModel.Write(Path.Combine(root, "models/trees"), name, seed);
-            Wrote($"models/trees/{name}.gltf");
-            Wrote($"models/trees/{name}.bin");
-        }
 
         // 3. The woods: trees, mossy rocks, stumps and logs, off the trail and out of the clearing.
         var woods = Woods(terrain, trail);
@@ -118,13 +109,13 @@ internal static class WorldBuilder
         var roots = new List<Entity>();
         var sun = world.CreateEntity(new Transform3D(new Vector3(0, 40, 0)), new DirectionalLight(new Color(255, 240, 214), 1f, castShadows: true), new Name("Sun"));
         roots.Add(sun);
-        roots.Add(world.CreateEntity(new TimeOfDay(8.6f) { Sun = sun }, new Name("Clock")));
+        roots.Add(world.CreateEntity(new TimeOfDay(8.25f) { Sun = sun }, new Name("Clock")));
         roots.Add(world.CreateEntity(new ForestLook
         {
             Mist = new VolumetricFog
             {
-                Mode = VolumetricFogMode.On, Distance = 140f, BaseHeight = 4f, HeightFalloff = 0.09f, Density = 0.009f,
-                Albedo = new Color(236, 240, 232), Anisotropy = 0.72f, NoiseScale = 0.07f, NoiseStrength = 0.6f,
+                Mode = VolumetricFogMode.On, Distance = 140f, BaseHeight = 4f, HeightFalloff = 0.09f, Density = 0.01f,
+                Albedo = new Color(236, 240, 232), Anisotropy = 0.78f, DirectIntensity = 1.4f, NoiseScale = 0.07f, NoiseStrength = 0.6f,
                 Wind = new Vector3(0.5f, 0.04f, 0.3f), Shadows = true,
             },
             HazeColor = new Color(178, 196, 190), HazeStart = 55f, HazeEnd = 210f,
@@ -132,12 +123,16 @@ internal static class WorldBuilder
             TerrainLodDistance = 3f,
         }, new Name("Look")));
         var camera = world.CreateEntity(new Transform3D(new Vector3(-80, 8, -100)), new Camera3D { Far = 700f, FieldOfView = 55f },
-            new Sky { SunSize = 2.4f, SunGlow = 0.7f, FollowTimeOfDay = true },
+            new Sky
+            {
+                Mode = SkyMode.Panorama, Panorama = app.Resources.Get<Textures>().Load("textures/kloofendal_28d_misty_2k.png"),
+                Rotation = -35.6f, SunSize = 2.4f, SunGlow = 0.7f, FollowTimeOfDay = true, // the HDRI's sun (28.7°, u 0.6) on the clock's
+            },
             new PostProcess
             {
                 TemporalAntiAliasing = new TemporalAntiAliasing { Enabled = true },
                 AmbientOcclusion = new AmbientOcclusion { Enabled = true, Radius = 0.9f, Intensity = 1.2f },
-                AutoExposure = new AutoExposure { Enabled = true, MinEv = -1.5f, MaxEv = 3f, SpeedUp = 1.2f, SpeedDown = 0.8f, Metering = MeteringMode.CentreWeighted },
+                AutoExposure = new AutoExposure { Enabled = true, MinEv = -1.5f, MaxEv = 3f, SpeedUp = 1.2f, SpeedDown = 0.8f, Metering = MeteringMode.CentreWeighted, Compensation = 0.3f },
                 Bloom = new Bloom { Enabled = true, EnergyConserving = true, Threshold = 0f, Intensity = 0.05f, Radius = 1.1f },
                 ToneMapping = new ToneMapping { Mode = ToneMapper.AgX },
                 ColorGrading = new ColorGrading { Enabled = true, Saturation = 1.1f, Vignette = 0.28f },
@@ -320,9 +315,9 @@ internal static class WorldBuilder
     {
         Woods =
         [
-            new WoodsKind { Model = "models/trees/old_tree_a.gltf", DrawDistance = 260f, FadeDistance = 30f, CastShadows = true },
-            new WoodsKind { Model = "models/trees/old_tree_b.gltf", DrawDistance = 260f, FadeDistance = 30f, CastShadows = true },
-            new WoodsKind { Model = "models/trees/old_tree_c.gltf", DrawDistance = 260f, FadeDistance = 30f, CastShadows = true },
+            Tree("models/trees/fir/fir.gltf", 19f),
+            Tree("models/trees/pine/pine.gltf", 20f),
+            Tree("models/trees/broadleaf/broadleaf.gltf", 12f),
             new WoodsKind { Model = "models/rock_moss_set_01/rock_moss_set_01.gltf", DrawDistance = 140f, FadeDistance = 20f, CastShadows = true },
             new WoodsKind { Model = "models/tree_stump_01/tree_stump_01.gltf", DrawDistance = 90f, FadeDistance = 15f, CastShadows = true },
             new WoodsKind { Model = "models/dead_tree_trunk/dead_tree_trunk.gltf", DrawDistance = 90f, FadeDistance = 15f, CastShadows = true },
@@ -331,23 +326,40 @@ internal static class WorldBuilder
         [
             new UndergrowthKind
             {
-                Name = "Ferns", Model = "models/fern_02/fern_02.gltf", Seed = 3, DrawDistance = 40f, FadeDistance = 10f, TileSize = 8f, TerrainLayer = -1, ExclusionGroup = 1,
-                Rules = new ScatterBrushSettings { Density = 0.12f, SlopeMax = 35f, ScaleMin = 1.4f, ScaleMax = 2.6f, RandomYaw = 360f, AlignToNormal = 0.6f, Offset = -0.05f },
-                Stiffness = 3f, RootOcclusion = 0.4f, Translucency = 0.5f, Flutter = 0.3f,
+                Name = "Ferns", Model = "models/plants/fern.gltf", Seed = 3, DrawDistance = 32f, FadeDistance = 8f, TileSize = 8f, TerrainLayer = -1, ExclusionGroup = 1,
+                Rules = new ScatterBrushSettings { Density = 0.18f, SlopeMax = 35f, ScaleMin = 1.4f, ScaleMax = 2.6f, RandomYaw = 360f, AlignToNormal = 0.6f, Offset = -0.05f },
+                Stiffness = 3f, RootOcclusion = 0.4f, Translucency = 0.8f, Thickness = 0.2f, Wind = new WindResponse(0f, 0.03f, 0.012f),
             },
             new UndergrowthKind
             {
-                Name = "Shrubs", Model = "models/shrub_04/shrub_04.gltf", Seed = 5, DrawDistance = 55f, FadeDistance = 12f, TileSize = 12f, TerrainLayer = -1, ExclusionGroup = 1,
-                Rules = new ScatterBrushSettings { Density = 0.015f, SlopeMax = 30f, ScaleMin = 3.5f, ScaleMax = 6f, RandomYaw = 360f, AlignToNormal = 0.3f },
-                CastShadows = true, Stiffness = 6f, RootOcclusion = 0.3f, Translucency = 0.4f, Flutter = 0.5f,
+                Name = "Shrubs", Model = "models/plants/shrub.gltf", Seed = 5, DrawDistance = 45f, FadeDistance = 12f, TileSize = 12f, TerrainLayer = -1, ExclusionGroup = 1,
+                Rules = new ScatterBrushSettings { Density = 0.02f, SlopeMax = 30f, ScaleMin = 3.5f, ScaleMax = 6f, RandomYaw = 360f, AlignToNormal = 0.3f },
+                CastShadows = true, Stiffness = 6f, RootOcclusion = 0.3f, Translucency = 0.7f, Thickness = 0.3f, Wind = new WindResponse(0f, 0.05f, 0.015f),
             },
             new UndergrowthKind
             {
                 Name = "Clearing grass", Model = null, Seed = 9, DrawDistance = 35f, FadeDistance = 10f, TileSize = 6f, TerrainLayer = 1, ExclusionGroup = 0,
                 Rules = new ScatterBrushSettings { Density = 20f, SlopeMax = 32f, ScaleMin = 0.8f, ScaleMax = 1.5f, RandomYaw = 360f, AlignToNormal = 0.5f },
-                Stiffness = 1f, BladeWidth = 0.02f, RootOcclusion = 0.6f, Tint = new Color(104, 128, 58), Translucency = 0.6f, Flutter = 0f,
+                Stiffness = 1f, BladeWidth = 0.02f, RootOcclusion = 0.6f, Tint = new Color(104, 128, 58), Translucency = 0.8f, Thickness = 0.1f,
             },
+            WoodsGrass(),
         ],
+    };
+
+    /// <summary>A layer of scanned grass clumps (a plant file) anywhere in the woods.</summary>
+    private static UndergrowthKind WoodsGrass() => new()
+    {
+        Name = "Woods grass", Model = "models/plants/grass.gltf", Seed = 11, DrawDistance = 35f, FadeDistance = 8f, TileSize = 8f, TerrainLayer = -1, ExclusionGroup = 1,
+        Rules = new ScatterBrushSettings { Density = 0.25f, SlopeMax = 32f, ScaleMin = 1f, ScaleMax = 2f, RandomYaw = 360f, AlignToNormal = 0.5f },
+        Stiffness = 1f, RootOcclusion = 0.6f, Translucency = 0.9f, Thickness = 0.1f, Wind = new WindResponse(0f, 0.02f, 0.01f),
+    };
+
+    /// <summary>A scanned tree (a plant file): full detail near, a lighter level, then an impostor; sunlit leaves, wind.</summary>
+    private static WoodsKind Tree(string model, float height) => new()
+    {
+        Model = model, Plant = true, DetailDistance = 14f, MidDistance = 32f, FarDistance = 65f, Impostor = true, DrawDistance = 260f, FadeDistance = 30f,
+        CastShadows = true, Translucency = 1.2f, Thickness = 0.25f, TranslucencyColor = new Color(255, 240, 170),
+        Wind = new WindResponse(0.18f, 0.1f, 0.025f) { Height = height },
     };
 
     // ---------------------------------------------------------------- terrain and woods
@@ -416,9 +428,10 @@ internal static class WorldBuilder
         {
             Layers =
             [
-                new TerrainLayer("textures/forest_leaves_02_diffuse_1k.png", 3.5f) { NormalMap = "textures/forest_leaves_02_nor_gl_1k.png", Tint = new Color(150, 146, 128) },
+                new TerrainLayer("textures/forest_leaves_02_diffuse_1k.png", 3.5f) { NormalMap = "textures/forest_leaves_02_nor_gl_1k.png", Tint = new Color(118, 114, 96) },
                 new TerrainLayer("textures/forest_ground_04_diff_1k.png", 4f) { NormalMap = "textures/forest_ground_04_nor_gl_1k.png" },
                 new TerrainLayer("textures/dirt_floor_diff_1k.png", 3f) { NormalMap = "textures/dirt_floor_nor_gl_1k.png" },
+                new TerrainLayer("textures/aerial_grass_rock_diff_1k.png", 9f) { NormalMap = "textures/aerial_grass_rock_nor_gl_1k.png" },
             ],
             BlendSharpness = 0.25f,
         };
@@ -439,9 +452,12 @@ internal static class WorldBuilder
                     0.5f * Smooth(0.55f, 0.95f, 0.5f + 0.5f * MathF.Sin(p.X * 0.07f + 2f) * MathF.Cos(p.Y * 0.06f)));
                 moss *= 1f - dirt;
                 var leaves = MathF.Max(0f, 1f - dirt - moss);
-                data.SetWeight(x, z, 0, (byte)(255 * leaves));
-                data.SetWeight(x, z, 1, (byte)(255 * moss));
-                data.SetWeight(x, z, 2, (byte)(255 * dirt));
+                // Beyond the woods: grass and rock on the rim hills, with a wavy edge.
+                var far = Smooth(84f, 104f, rim + 6f * MathF.Sin(p.X * 0.05f) * MathF.Cos(p.Y * 0.045f));
+                data.SetWeight(x, z, 0, (byte)(255 * leaves * (1f - far)));
+                data.SetWeight(x, z, 1, (byte)(255 * moss * (1f - far)));
+                data.SetWeight(x, z, 2, (byte)(255 * dirt * (1f - far)));
+                data.SetWeight(x, z, 3, (byte)(255 * far));
             }
         data.MarkHeightsChanged();
         data.MarkSplatChanged();
@@ -475,50 +491,6 @@ internal static class WorldBuilder
     }
 
     // ---------------------------------------------------------------- generated textures
-
-    /// <summary>A cluster of leaves on transparent ground (512²): the old trees' crown cards.</summary>
-    private static byte[] Leaves()
-    {
-        const int n = 512;
-        var rgba = new byte[n * n * 4];
-        var random = new Random(9);
-        // A few twigs first, then leaves over them.
-        for (var t = 0; t < 7; t++)
-        {
-            Vector2 a = new(n * 0.5f, n * 0.98f), b = new(n * (0.1f + 0.8f * random.NextSingle()), n * (0.05f + 0.5f * random.NextSingle()));
-            for (var s = 0f; s <= 1f; s += 0.002f)
-            {
-                var p = Vector2.Lerp(a, b, s);
-                var r = 2.5f * (1f - s) + 0.8f;
-                for (var y = (int)(p.Y - r); y <= p.Y + r; y++)
-                    for (var x = (int)(p.X - r); x <= p.X + r; x++)
-                        if (x >= 0 && y >= 0 && x < n && y < n && Vector2.Distance(new(x, y), p) <= r) Put(rgba, n, x, y, 74, 56, 40, 255);
-            }
-        }
-        for (var i = 0; i < 420; i++)
-        {
-            var c = new Vector2(n * 0.5f, n * 0.5f) + new Vector2(random.NextSingle() * 2f - 1f, random.NextSingle() * 2f - 1f) * n * 0.44f;
-            if (Vector2.Distance(c, new Vector2(n * 0.5f)) > n * 0.47f) continue;
-            var angle = random.NextSingle() * MathF.Tau;
-            var (len, width) = (14f + 10f * random.NextSingle(), 6f + 3f * random.NextSingle());
-            var tone = 0.75f + 0.45f * random.NextSingle();
-            var yellow = random.NextSingle() * 0.25f;
-            var dir = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
-            for (var y = (int)(c.Y - len); y <= c.Y + len; y++)
-                for (var x = (int)(c.X - len); x <= c.X + len; x++)
-                {
-                    if (x < 0 || y < 0 || x >= n || y >= n) continue;
-                    var d = new Vector2(x, y) - c;
-                    var u = Vector2.Dot(d, dir) / len;
-                    var v = (d.X * -dir.Y + d.Y * dir.X) / width;
-                    if (u * u + v * v > 1f) continue;
-                    var vein = MathF.Abs(v) < 0.12f ? 1.15f : 1f;
-                    var shade = tone * (0.85f + 0.15f * u) * vein;
-                    Put(rgba, n, x, y, (byte)Math.Clamp((52 + 60 * yellow) * shade, 0, 255), (byte)Math.Clamp(92 * shade, 0, 255), (byte)Math.Clamp(34 * shade, 0, 255), 255);
-                }
-        }
-        return rgba;
-    }
 
     /// <summary>A cloven hoofprint (128²): two dark crescents with soft edges, on transparent ground.</summary>
     private static byte[] Hoofprint()

@@ -1,9 +1,9 @@
 # Wildwood credits
 
-Asset policy (D-078): **CC0 only** (Poly Haven, ambientCG, Quaternius), each listed here with its source URL and licence,
-at most 150 MB in the repo, textures 2k at most, PNG (the engine's dev path reads no JPEG).
+Asset policy (D-078, last addendum): **CC0 or CC-BY** (any version; no NC, ND or SA), each listed here with its author,
+source URL and licence, at most 150 MB in the repo, textures 2k at most, PNG (the engine's dev path reads no JPEG).
 
-Licences checked on 2026-12-22: Poly Haven's licence page (https://polyhaven.com/license) states CC0 1.0 Universal for
+Licences checked on 2026-12-22 (the B1b assets again at download time): Poly Haven's licence page (https://polyhaven.com/license) states CC0 1.0 Universal for
 every asset; the Quaternius models' pages on Poly Pizza list "CC0 1.0" with Quaternius as the creator, and Quaternius'
 own pack pages (https://quaternius.com) state CC0. CC0 needs no attribution; it is given here anyway.
 
@@ -22,8 +22,6 @@ their image URIs pointed at those PNGs; geometry (`.bin`) is unchanged.
 | Stag (`models/quaternius/stag.glb`) | Quaternius | https://poly.pizza/m/tQdzbZ1Cmw (Ultimate Animated Animal Pack) | CC0 1.0 | the creature: walk, gallop, graze, alert, death | none | 1.04 MB |
 | Wooden Bow (`models/quaternius/bow.glb`) | Quaternius | https://poly.pizza/m/QnpqjLSKFU | CC0 1.0 | the hunter's bow | none | 0.04 MB |
 | Arrow (`models/quaternius/arrow.glb`) | Quaternius | https://poly.pizza/m/Rt48KEPDGt | CC0 1.0 | arrows | none | 0.02 MB |
-| Fern 02 (`models/fern_02/`) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fern_02 | CC0 1.0 | ferns (foliage layer) | 8-bit PNG; the alpha map merged into the colour map's alpha | 2.34 MB |
-| Shrub 04 (`models/shrub_04/`) | Rico Cilliers | https://polyhaven.com/a/shrub_04 | CC0 1.0 | shrubs (foliage layer) | 8-bit PNG; the alpha map merged into the colour map's alpha | 2.55 MB |
 | Dry Branches Medium 01 (`models/dry_branches_medium_01/`) | Rico Cilliers | https://polyhaven.com/a/dry_branches_medium_01 | CC0 1.0 | the broken-branch tracks | 8-bit PNG | 7.07 MB |
 | Tree Stump 01 (`models/tree_stump_01/`) | Rob Tuytel | https://polyhaven.com/a/tree_stump_01 | CC0 1.0 | stumps in the woods | 8-bit PNG | 7.88 MB |
 | Rock Moss Set 01 (`models/rock_moss_set_01/`) | Kless Gyzen | https://polyhaven.com/a/rock_moss_set_01 | CC0 1.0 | mossy rock clusters in the woods | 8-bit PNG | 5.50 MB |
@@ -31,8 +29,15 @@ their image URIs pointed at those PNGs; geometry (`.bin`) is unchanged.
 | Forest Leaves 02 (`textures/forest_leaves_02_*`) | Rob Tuytel | https://polyhaven.com/a/forest_leaves_02 | CC0 1.0 | terrain: the leaf-litter floor | colour and normal maps only | 6.03 MB |
 | Forest Ground 04 (`textures/forest_ground_04_*`) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/forest_ground_04 | CC0 1.0 | terrain: the clearing and mossy patches | colour and normal maps only | 5.53 MB |
 | Dirt Floor (`textures/dirt_floor_*`) | eye-candy.xyz | https://polyhaven.com/a/dirt_floor | CC0 1.0 | terrain: the trail | 8-bit PNG; colour and normal maps only | 4.90 MB |
-| Bark Brown 02 (`models/trees/bark_brown_02_*`) | Rob Tuytel | https://polyhaven.com/a/bark_brown_02 | CC0 1.0 | the old trees' bark | none | 8.53 MB |
-| **Total third-party** | | | | | | **61.4 MB** |
+| Fern 02 (`models/plants/fern.*`) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fern_02 | CC0 1.0 | ferns (foliage layer) | 8-bit PNG, the alpha map merged into the colour map's alpha; the four ferns' meshes merged into one plant file (`plant.py`, below) | 1.88 MB |
+| Shrub 04 (`models/plants/shrub.*`) | Rico Cilliers | https://polyhaven.com/a/shrub_04 | CC0 1.0 | shrubs (foliage layer) | as Fern 02 | 2.49 MB |
+| Grass Medium 01 (`models/plants/grass.*`) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/grass_medium_01 | CC0 1.0 | grass clumps in the woods | three of its clumps (tall a, tall b, mid b) as one plant file; PNG, normal and ARM maps at 512² | 1.62 MB |
+| Fir Tree 01 (`models/trees/fir/`) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fir_tree_01 | CC0 1.0 | fir trees in the woods | tree a only, as a plant file (`tree.py`, below): trunk, branches and twigs at three levels of detail (the 4.1M-triangle twigs thinned to 3.5%, 1.2% and 0.3% and grown 2.2×, 3.2×, 5.5× about their attachment points; the wood decimated); the dead branches left out; PNG, branch maps at 512² | 21.2 MB |
+| Pine Tree 01 (`models/trees/pine/`) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/pine_tree_01 | CC0 1.0 | pine trees in the woods | tree a only, as Fir Tree 01 (twigs 3%, 0.9%, 0.25%) | 22.6 MB |
+| Tree Small 02 (`models/trees/broadleaf/`) | Rico Cilliers | https://polyhaven.com/a/tree_small_02 | CC0 1.0 | broadleaf trees in the woods | scaled 2.6× (about 12 m); as Fir Tree 01 (leaves 11%, 3%, 0.8%) | 22.8 MB |
+| Aerial Grass Rock (`textures/aerial_grass_rock_*`) | Rob Tuytel | https://polyhaven.com/a/aerial_grass_rock | CC0 1.0 | terrain: grass and rock on the rim hills beyond the woods | 8-bit PNG, colour and normal maps only | 3.77 MB |
+| Kloofendal 28d Misty (`textures/kloofendal_28d_misty_2k.png`) | Greg Zaal, Jenelle van Heerden | https://polyhaven.com/a/kloofendal_28d_misty | CC0 1.0 | the sky (a panorama turned so its sun, 28.7° up, is the clock's sun at 8.25) | the 2k HDR tone-mapped to an 8-bit PNG (the dev path decodes no `.hdr`) | 1.77 MB |
+| **Total third-party** | | | | | | **about 129 MB** |
 
 **The bow animation.** No CC0 character pack we could find has a bow clip. The hunter raises the bow with Quaternius'
 `Idle_Gun_Pointing` (the arm held out) and looses with `Gun_Shoot`; the bow model is held in the right hand
@@ -42,13 +47,18 @@ their image URIs pointed at those PNGs; geometry (`.bin`) is unchanged.
 
 Made by `Wildwood.Client --build-world` (`WorldBuilder.cs`, `Generators.cs`) and committed:
 
-- **The old trees** (`models/trees/old_tree_{a,b,c}.gltf` + `.bin`, 0.17 MB): tapered, flared trunks with limbs and
-  crossed leaf cards, with wind weights in their vertex colours.
-- **The leaf cluster texture** (`models/trees/leaves.png`, 0.12 MB) and **the hoofprint decal** (`textures/hoofprint.png`).
+- **The hoofprint decal** (`textures/hoofprint.png`).
 - **The sounds** (`sounds/`, 0.62 MB): wind, three birds, the bow's release, an arrow landing, a hit, the stag's call
   and snort, all synthesized.
 - **The terrain, the woods' scatter set, the level, prefabs and data assets** (`*.terrain`, `*.scatter`, `*.json`).
 
-The sky is Yeti's procedural sky; the grass clump in the clearing is built in code (`Look.cs`).
+The grass clump in the clearing is built in code (`Look.cs`).
 
-**Total in the repo: 62.5 MB** (`samples/Wildwood/assets`).
+**Plant files.** The trees and plants are Poly Haven scans turned into plain glTF files by two offline scripts (Python
+with NumPy, Pillow and fast-simplification, kept out of the repo): `tree.py` splits a tree by material into trunk,
+branches and foliage, bakes texture transforms into the UVs, thins the leaves and twigs by whole connected pieces (a
+twig keeps all its needles) and grows the survivors about the point nearest the trunk, decimates the wood, and writes
+one mesh per part and level (`trunk.0` .. `foliage.2`); `plant.py` merges a plant's meshes into one. `Plants.cs` reads
+them into meshes with materials, so the leaves take translucency and the trees sway in the wind.
+
+**Total in the repo: 130.3 MB** (`samples/Wildwood/assets`).

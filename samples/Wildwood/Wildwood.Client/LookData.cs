@@ -27,6 +27,7 @@ public struct ForestLook : IComponent
     /// <summary>The sun's shadows: distance, cascades, resolution, softness.</summary>
     public ShadowSettings Shadows;
 
+
     /// <summary>How far (in terrain chunk sizes) the terrain keeps its full detail.</summary>
     public float TerrainLodDistance;
 }
@@ -86,7 +87,8 @@ public struct Dressing : IComponent
 /// How the forest is drawn (<c>dressing.data.json</c>): one model per scatter prototype for the woods (the scatter set's
 /// trees, rocks, stumps and logs, which have colliders), and the undergrowth's foliage layers placed by rules around the
 /// camera (ferns, shrubs, the clearing's grass). Artists tune it in the Inspector; the game rebuilds the forest when it
-/// changes. The foliage fields at the end are hooks for the later M24 foliage steps (translucency, wind).
+/// changes. Trees and undergrowth are plant files drawn as meshes with materials: leaves let the sun through and sway in
+/// the world's <see cref="Yeti.Graphics.Wind"/>.
 /// </summary>
 [DataAsset]
 [SceneName("wildwood.forest-dressing")]
@@ -111,6 +113,31 @@ public struct WoodsKind
 
     /// <summary>Whether it casts shadows.</summary>
     public bool CastShadows;
+
+    /// <summary>
+    /// Whether <see cref="Model"/> is a plant file (a tree split into trunk, branches and foliage meshes with two levels
+    /// of detail, <c>Plants.cs</c>) rather than a model: plants draw as meshes with materials, so their leaves take
+    /// <see cref="Translucency"/> and the trees sway in the <see cref="Wind"/>.
+    /// </summary>
+    public bool Plant;
+
+    /// <summary>
+    /// A plant's levels of detail: full detail up to <see cref="DetailDistance"/> (m), the lighter level up to
+    /// <see cref="MidDistance"/>, the lightest up to <see cref="FarDistance"/>. The lightest level also casts the shadows.
+    /// </summary>
+    public float DetailDistance, MidDistance, FarDistance;
+
+    /// <summary>Whether a plant becomes a billboard impostor past its last level (up to <see cref="DrawDistance"/>).</summary>
+    public bool Impostor;
+
+    /// <summary>How much sunlight shows through a plant's leaves (0..4), their tint and thickness (0 thin..1).</summary>
+    public float Translucency, Thickness;
+
+    /// <summary>The colour the light through the leaves takes (with their albedo).</summary>
+    public Color TranslucencyColor;
+
+    /// <summary>How a plant moves in the wind: trunk sway, branch bend and leaf flutter (m), and the trunk's height (m).</summary>
+    public WindResponse Wind;
 }
 
 /// <summary>One foliage layer of the undergrowth.</summary>
@@ -119,7 +146,7 @@ public struct UndergrowthKind
     /// <summary>A name for the layer's entity.</summary>
     public string? Name;
 
-    /// <summary>The model (relative to the asset root), or null for the built-in grass clump.</summary>
+    /// <summary>The plant file (relative to the asset root, <c>Plants.cs</c>), or null for the built-in grass clump.</summary>
     [AssetPath]
     public string? Model;
 
@@ -156,9 +183,9 @@ public struct UndergrowthKind
     /// <summary>The grass's colour (the built-in clump only).</summary>
     public Color Tint;
 
-    /// <summary>Hook for the M24 foliage-shading step: how much sunlight shows through the leaves, 0..1 (not used yet).</summary>
-    public float Translucency;
+    /// <summary>How much sunlight shows through the leaves (0..4) and how thick they are (0 thin..1).</summary>
+    public float Translucency, Thickness;
 
-    /// <summary>Hook for the M24 wind step: how much the leaves flutter on top of the bend, 0..1 (not used yet).</summary>
-    public float Flutter;
+    /// <summary>The branch bend and leaf flutter in the wind (m), on top of the bend from the root (<see cref="Stiffness"/>).</summary>
+    public WindResponse Wind;
 }

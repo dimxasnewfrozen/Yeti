@@ -54,6 +54,7 @@ internal sealed class LookSystem(ClientState state) : QuerySystem<ForestLook>
 internal sealed class DressingSystem(HuntState hunt, ClientState state) : GameSystem
 {
     private readonly List<Entity> _made = [];
+    private readonly Dictionary<string, PlantPart[]> _plants = [];
     private ForestDressing? _built;
     private int _generation = -1;
     private Mesh _grass;
@@ -76,20 +77,47 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state) : GameSy
         (_built, _generation) = (set, hunt.Generation);
         var models = Resources.Get<Models>();
 
-        var prototypes = new ScatterPrototype[state.NoWoods ? 0 : set.Woods.Length];
-        for (var i = 0; i < prototypes.Length; i++)
+        // The woods: rocks, stumps and logs as models in one scatter renderer; each tree is split into parts (trunk,
+        // branches, foliage) drawn as meshes with materials, one scatter renderer per part over the same instances.
+        var count = state.NoWoods ? 0 : set.Woods.Length;
+        var prototypes = new ScatterPrototype[count];
+        var parts = new Dictionary<string, ScatterPrototype[]>();
+        for (var i = 0; i < count; i++)
         {
             var kind = set.Woods[i];
             if (kind.Model == null) continue;
-            var p = ScatterPrototype.ForModel(models.Load(kind.Model), Path.GetFileNameWithoutExtension(kind.Model));
-            p.DrawDistance = kind.DrawDistance;
-            p.FadeDistance = kind.FadeDistance;
-            p.CastShadows = kind.CastShadows;
-            prototypes[i] = p;
+            var name = Path.GetFileNameWithoutExtension(kind.Model);
+            if (!kind.Plant)
+            {
+                prototypes[i] = Distances(ScatterPrototype.ForModel(models.Load(kind.Model), name), kind.DrawDistance, kind.FadeDistance, kind.CastShadows);
+                continue;
+            }
+            foreach (var part in LoadPlant(kind.Model))
+            {
+                if (!parts.TryGetValue(part.Group, out var list)) parts[part.Group] = list = new ScatterPrototype[count];
+                var material = Leaves(part, kind.Translucency, kind.TranslucencyColor, kind.Thickness, kind.Wind);
+                if (part.Group != "foliage") material.Wind.Flutter = 0f; // wood sways and bends; only leaves flutter
+                var p = Distances(new ScatterPrototype { Name = $"{name} {part.Group}", Material = material }, kind.DrawDistance, kind.FadeDistance, kind.CastShadows);
+                // Branches are hidden in the crown far away: they stop at the middle distance; trunk and crown go on
+                // to the lightest level, then billboards.
+                var branches = part.Group == "branches";
+                if (branches) (p.DrawDistance, p.FadeDistance) = (kind.MidDistance, 5f);
+                p.Lod = new LodGroup
+                {
+                    Metric = LodMetric.Distance,
+                    Level0 = new LodLevel(part.Levels[0], kind.DetailDistance),
+                    Level1 = part.Levels.Length > 1 ? new LodLevel(part.Levels[1], kind.MidDistance) : default,
+                    Level2 = part.Levels.Length > 2 && !branches ? new LodLevel(part.Levels[2], kind.FarDistance) : default,
+                    Impostor = kind.Impostor && !branches,
+                    ImpostorThreshold = kind.DrawDistance,
+                    FadeBand = 0.1f,
+                    Shadows = LodShadows.Coarsest, // the lightest level casts the shadows: most of a forest's shadow cost
+                };
+                list[i] = p;
+            }
         }
-        var renderer = World.CreateEntity(new Transform3D(), new ScatterRenderer(data, prototypes), new Name("Woods (drawn)"));
-        woods.AddChild(renderer);
-        _made.Add(renderer);
+        Add(woods, new ScatterRenderer(data, prototypes), "Woods (drawn)");
+        foreach (var (group, list) in parts) Add(woods, new ScatterRenderer(data, list), $"Woods ({group})");
 
         var terrain = default(Entity);
         foreach (var chunk in World.Query<Terrain>().Chunks)
@@ -98,11 +126,18 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state) : GameSy
         foreach (var kind in set.Undergrowth)
         {
             ScatterPrototype prototype;
-            if (kind.Model != null) prototype = ScatterPrototype.ForModel(models.Load(kind.Model), kind.Name);
+            if (kind.Model != null)
+            {
+                var part = LoadPlant(kind.Model)[0];
+                prototype = ScatterPrototype.ForMesh(part.Levels[0], Leaves(part, kind.Translucency, Color.White, kind.Thickness, default), kind.Name);
+            }
             else
             {
                 if (!_grass.IsValid) _grass = GrassClump(Resources.Get<Meshes>());
-                prototype = ScatterPrototype.ForMesh(_grass, new Material(kind.Tint) { TwoSided = true, Roughness = 0.85f }, kind.Name);
+                prototype = ScatterPrototype.ForMesh(_grass, new Material(kind.Tint)
+                {
+                    TwoSided = true, Roughness = 0.85f, Translucency = kind.Translucency, Thickness = kind.Thickness,
+                }, kind.Name);
             }
             prototype.DrawDistance = kind.DrawDistance;
             prototype.FadeDistance = kind.FadeDistance;
@@ -112,6 +147,7 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state) : GameSy
                 Stiffness = kind.Stiffness > 0f ? kind.Stiffness : 1f,
                 BladeWidth = kind.BladeWidth,
                 RootOcclusion = kind.RootOcclusion,
+                Wind = kind.Wind,
             };
             var layer = World.CreateEntity(new Transform3D(), new FoliageLayer(kind.Rules, foliage)
             {
@@ -126,7 +162,43 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state) : GameSy
             terrain.AddChild(layer); // a layer scatters on its parent's terrain
             _made.Add(layer);
         }
-        App.Log.LogInformation("Wildwood: dressed the forest ({Woods} woods prototypes, {Layers} undergrowth layers)", prototypes.Length, set.Undergrowth.Length);
+        App.Log.LogInformation("Wildwood: dressed the forest ({Woods} woods prototypes, {Parts} tree parts, {Layers} undergrowth layers)", count, parts.Count, set.Undergrowth.Length);
+    }
+
+    private void Add(Entity woods, ScatterRenderer renderer, string name)
+    {
+        var e = World.CreateEntity(new Transform3D(), renderer, new Name(name));
+        woods.AddChild(e);
+        _made.Add(e);
+    }
+
+    private PlantPart[] LoadPlant(string path)
+    {
+        if (!_plants.TryGetValue(path, out var parts))
+            _plants[path] = parts = Plants.Load(Resources.Get<AssetServer>(), Resources.Get<Meshes>(), Resources.Get<Textures>(), path);
+        return parts;
+    }
+
+    private static ScatterPrototype Distances(ScatterPrototype p, float draw, float fade, bool shadows)
+    {
+        p.DrawDistance = draw;
+        p.FadeDistance = fade;
+        p.CastShadows = shadows;
+        return p;
+    }
+
+    /// <summary>A plant part's material with the dressing's translucency (leaves only) and wind.</summary>
+    private static Material Leaves(PlantPart part, float translucency, Color tint, float thickness, WindResponse wind)
+    {
+        var m = part.Material;
+        if (part.Group == "foliage")
+        {
+            m.Translucency = translucency;
+            m.TranslucencyColor = tint.A == 0 ? Color.White : tint;
+            m.Thickness = thickness;
+        }
+        m.Wind = wind;
+        return m;
     }
 
     /// <summary>A clump of five tapered blades (about 0.45 m), leaning outwards, four segments each so they bend smoothly.</summary>
