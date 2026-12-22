@@ -160,15 +160,15 @@ In the editor, type the shader's path into a material's `Shader` field, and fill
 
 ## Physics
 
-3D physics is in the `Yeti.Physics3D` package (BepuPhysics underneath). Add the plugin in your shared plugin's `Build`, and add the package to the shared project if it isn't there:
+3D physics is a package (`Yeti.Physics3D`, BepuPhysics underneath). In YetiEditor, open the **Packages** tab beside the Inspector, find **3D physics** and click **Add**. The editor adds it to your project, rebuilds and reloads. Gravity is in its settings there: -9.81 m/s², with +Y up.
+
+To do the same in code, put `<YetiReference Include="Yeti.Physics3D" />` next to the other references in `<Game>.Shared.csproj`, add the plugin in your shared plugin's `Build`, and press **Ctrl+R**:
 
 ```csharp
-app.AddPlugin<Physics3DPlugin>();   // meters, +Y up, gravity -9.81
+app.AddPlugin<Physics3DPlugin>();
 ```
 
-In the project's `<Game>.Shared.csproj` that's one line next to the existing references: `<YetiReference Include="Yeti.Physics3D" />`.
-
-Press **Ctrl+R**, then give things bodies in the editor:
+Then give things bodies in the editor:
 
 1. **Ground:** add a `RigidBody3D` with Type `Static`, and a `Collider3D` with Shape `Box` and Size 20 × 0.1 × 20.
 2. **Cube:** add a `RigidBody3D` (Type `Dynamic`) and a `Collider3D` (Shape `Box`, Size 1.5 × 1.5 × 1.5). Move it up a few meters.

@@ -230,7 +230,7 @@ The map is created at the origin and selected. The status bar shows the warnings
 
 Custom properties other than `collision` and `solid`, and group and parallax settings beyond what Tiled flattens into layers, are dropped without a warning.
 
-**In code**, with `TiledPlugin` added for the `TileMaps` resource. This converts a level and saves it as a scene, as the Platformer sample's `--import-tiled` does:
+**In code**, with the Tiled package for the `TileMaps` resource: add **Tiled maps** in the [Packages panel](editor.md#packages), or add `TiledPlugin` yourself as here. This converts a level and saves it as a scene, as the Platformer sample's `--import-tiled` does:
 
 ```csharp
 using System.Numerics;

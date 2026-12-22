@@ -6,7 +6,9 @@ You need a 3D project called `MyGame` ([how to make one](index.md#how-they-fit-t
 
 ## 1. Add physics
 
-In `MyGame.Shared/MyGame.Shared.csproj`, next to the other reference:
+In YetiEditor, open **Packages** and add **3D physics** ([Packages](../editor.md#packages)).
+
+Without the editor, add this to `MyGame.Shared/MyGame.Shared.csproj`, next to the other reference:
 
 ```xml
 <YetiReference Include="Yeti.Physics3D" />

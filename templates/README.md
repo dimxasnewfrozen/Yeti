@@ -23,7 +23,7 @@ To pack them: `dotnet pack templates/Yeti.Templates.csproj -c Release` writes `Y
 | `<Name>.Client` | The windowed game; Debug builds add the in-game editor (F2). `--smoke <s>` writes a screenshot and exits. |
 | `<Name>.Server` | Headless. `--ticks N`; the networked one also takes `--port P`. Sets `YetiHeadless`: its publish fails if graphics libraries reach the output, and a Linux publish gets a `Dockerfile`. |
 | `assets/main.scene.json` | The starter scene. The client and server copy `assets/` to their output; the editor edits it in place. |
-| `yeti.project.json` | What the Yeti editor opens: gameplay project, plugin type, assets, startup scene, client and server projects. |
+| `yeti.project.json` | What the Yeti editor opens: gameplay project, plugin type, assets, startup scene, client and server projects; also the packages added in the editor. |
 | `Directory.Build.props/.targets` | `YetiVersion` / `YetiSource`, the `<YetiReference Include="Yeti.X" />` items that become package or project references, and `Yeti.Build` (the `Yeti.Build` package, or its `build/` files from `YetiSource`). |
 | `publish.cmd`, `publish.ps1`, `publish.sh` | One-command publish to `dist/`: a self-contained client per OS and the server. Wrappers over Yeti.Build's `YetiPublish` target (`publish.cmd` runs `publish.ps1` past the execution policy); see `docs/PUBLISHING.md`. |
 | `<Name>.slnx`, `.gitignore`, `README.md` | Solution, ignores (`bin/`, `obj/`, `.yeti/` editor state), and how to run. |
@@ -38,6 +38,10 @@ To pack them: `dotnet pack templates/Yeti.Templates.csproj -c Release` writes `Y
     `Transform2D` and `Ball`.
   - **Client:** sends its input and draws what it receives (`--connect host[:port]`).
   - **Editor:** Play runs the scene offline with `<Name>Plugin`.
+
+Any of them can take more engine packages (physics, navigation, AI, ...) from the editor's Packages panel, with no code.
+The 2D template's physics and the networked one's networking are added in code, because the example code needs them while
+it is being set up; the panel shows them as "added in code".
 
 ## Parameters
 - `--YetiVersion <v>`: the package version (`YetiVersion` in `Directory.Build.props`).

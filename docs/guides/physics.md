@@ -7,7 +7,13 @@ Yeti has two physics packages with the same shape:
 | `Yeti.Physics2D` | Box2D.NET | pixels, +Y down (`Physics2DConfig.PixelsPerMeter` converts) |
 | `Yeti.Physics3D` | BepuPhysics v2 | meters, +Y up |
 
-Both are pure C#, so they run on servers and in tests. Add the plugin in your shared gameplay plugin (`app.AddPlugin<Physics2DPlugin>()` or `Physics3DPlugin`) and the package to `<Game>.Shared.csproj` (`<YetiReference Include="Yeti.Physics3D" />`). [Your first 2D game](first-2d-game.md) and [Your first 3D scene](first-3d-scene.md) walk through the basics; this page is the reference.
+Both are pure C#, so they run on servers and in tests.
+
+**To add one,** open **Packages** in YetiEditor and add **2D physics** or **3D physics**. Gravity and the other settings are in the form there ([Packages](editor.md#packages)). Games from the 2D template have 2D physics already.
+
+**In code instead:** put `<YetiReference Include="Yeti.Physics3D" />` in `<Game>.Shared.csproj` and `app.AddPlugin<Physics3DPlugin>()` in your shared gameplay plugin (`Physics2DPlugin` for 2D). Pass a `Physics3DConfig` to set it up there.
+
+[Your first 2D game](first-2d-game.md) and [Your first 3D scene](first-3d-scene.md) walk through the basics; this page is the reference.
 
 ## Bodies and colliders
 

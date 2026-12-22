@@ -4,6 +4,10 @@ Yeti's networking (`Yeti.Net`) is **server-authoritative**: the server runs the 
 
 The quickest way in is the **Networked** template (`yeti-net`): a server and clients where each player steers a ball around a shared arena. The Bounce sample (`samples/Bounce.*`) is the full version, with prediction, host mode, connect tokens and relevance.
 
+To add networking to a game you already have, open **Packages** in YetiEditor and add **Networking** ([Packages](editor.md#packages)). The server then listens and the client connects to `localhost`; ports, addresses and rates are in the form there. What is sent between them, below, is always your code. There, call `app.AddPlugin<NetServerPlugin>()` (on the client, `NetClientPlugin`) before you ask for `NetServer` or `NetClient`.
+
+The panel's port and address are fixed in the build. When players or the command line choose them, add the plugins in code as shown here; code wins over the panel.
+
 ## The project layout
 
 | Project | References | Contains |

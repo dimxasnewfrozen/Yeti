@@ -2,7 +2,7 @@
 
 Yeti's dialogue support is a **runtime and a file format**: a graph of lines, choices, branches and events stored as a data asset, a small expression language for conditions, variables that save with the game, and a runner that plays conversations. What the characters say, what the UI looks like and what choices do in the world belong to your game.
 
-It comes as three opt-in packages:
+In YetiEditor, open **Packages** and add **Dialogue** ([Packages](editor.md#packages)). It brings three packages:
 
 | Package | What's in it | Where it runs |
 |---|---|---|
@@ -13,6 +13,8 @@ It comes as three opt-in packages:
 The Sandbox3D sample shows it: run it with `--dialogue-demo`, walk up to the robot and press E (gamepad Y). Add `--editor --dialogue-panel` to open its conversation in the Dialogue panel.
 
 ## Quick start
+
+If you added Dialogue in the Packages panel, leave out the `AddPlugin` lines here. The dialogue box's look and the text speed are in the form there.
 
 ```csharp
 using Yeti;
@@ -322,7 +324,7 @@ Sessions started from a `DialogueAsset` object rather than a handle don't follow
 
 ## The Dialogue panel
 
-Add `DialogueEditorPlugin` after `EditorPlugin` (in Debug builds), then open **Window > Dialogue**. `new DialogueEditorPlugin(open: true, asset: "talk/robot.dialogue.data.json")` opens it on an asset at startup.
+Open **Window > Dialogue**. It is there once you add Dialogue in the Packages panel; in code, add `DialogueEditorPlugin` after `EditorPlugin`, in Debug builds. `new DialogueEditorPlugin(open: true, asset: "talk/robot.dialogue.data.json")` opens it on an asset at startup.
 
 - **Files.** Pick an asset from the list, type a path and **Open** or **New**, or **Import text** from a `.dialogue.txt`. **Save** writes the asset (one node per line) and a layout sidecar, `<name>.dialogue.layout.json`, that holds the node positions. **Revert** reloads both.
 - **The canvas.** Right-click empty space to add a node. Drag a node to move it. Drag from one of its outputs (an option, a case, next) onto a node to connect them; drop on empty space to create a node already connected. Right-click a node to set it as the start, mark it an entry, play from it or delete it. Right-click an output to disconnect it. Middle-drag pans and the wheel zooms. Nodes with errors have a red outline; the node the preview is on has a green one.

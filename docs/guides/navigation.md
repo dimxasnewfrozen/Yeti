@@ -10,7 +10,9 @@ Navigation only answers "how do I get there". Deciding *where* to go (patrols, c
 
 ## Setting it up
 
-Add the package to your shared project and the plugin to your shared gameplay plugin:
+In YetiEditor, open **Packages** and add **Navigation**. The agent's size and the other settings are in the form there ([Packages](editor.md#packages)). If the project has 3D physics, navmeshes bake from your colliders too.
+
+**In code instead,** add the package to your shared project and the plugin to your shared gameplay plugin:
 
 ```xml
 <YetiReference Include="Yeti.Navigation" />
@@ -30,7 +32,7 @@ app.AddPlugin(new NavigationPlugin(new NavigationConfig
 app.AddPlugin(new NavigationPhysics3DPlugin()); // bake from the physics colliders (optional)
 ```
 
-The plugin adds three resources: `NavMesh3D`, `NavGrid2D` and `NavAgents`. It also registers the `.navmesh` asset loader and adds two systems. One applies finished bakes at the start of each frame. The other steers agents in `FixedUpdate`.
+Either way you get three resources: `NavMesh3D`, `NavGrid2D` and `NavAgents`. It also registers the `.navmesh` asset loader and adds two systems. One applies finished bakes at the start of each frame. The other steers agents in `FixedUpdate`.
 
 ## Baking a navmesh
 

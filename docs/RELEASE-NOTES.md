@@ -20,9 +20,25 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   tooltip. A field drawer (`EditorExtensions.AddFieldDrawer`) gets that label.
 - A shadow distance or strength changed in place on an active `SceneSettings` now applies at once. It used to wait for
   another field to change.
+- **Games built against the engine's source** (`YetiSource`) no longer copy the graphics backends' native libraries for
+  platforms they don't support into `bin/`. A project that imported the two pruning targets itself can drop those lines.
+- **YetiEditor loads its own `Yeti.AI*` and `Yeti.Dialogue*`**, as it does the other engine packages, so an
+  `editorPlugins` project that references them uses the editor's copies.
 
 ### Added
 
+- **The Packages panel** in YetiEditor adds, sets up and removes physics, navigation, AI, dialogue, networking and Tiled
+  maps with no code. It edits the project, builds and reloads, and can undo a change that doesn't build. Settings are a form
+  saved in `yeti.project.json`. Games that add packages in code work as before, and code wins. See
+  [Packages](guides/editor.md#packages).
+- **A component whose package is missing says so** in the inspector and in Add Component, with a button that adds it. It
+  used to look like any other component and do nothing.
+- **`ProjectPackages`** (Core), which the generated code calls, and `AppConfig.UseProjectPackages` to leave those packages
+  out of an app. A plugin created without settings (`AddPlugin<Physics3DPlugin>()`) now uses the project's. Your own plugins
+  can do the same with `ProjectPackages.Settings`.
+- **Parameterless constructors** for `NetServerPlugin`, `NetClientPlugin`, `AINavigationPlugin`, `DialogueUiPlugin` and
+  `DialogueEditorPlugin`.
+- **`[Range]`, `[Unit]` and the other inspector attributes** can also be put on properties, for settings classes.
 - **`SceneLook`**, a client component beside `SceneSettings`: ground ambient, lighting model, light from the sky, shadow
   settings, contact shadows, volumetric fog, cut-out anti-aliasing, wind, ray tracing and variable-rate shading, saved
   with the scene, applied while it is active and given back after. A `PostProcess` on the same entity is the default of

@@ -99,6 +99,49 @@ Read-only objects in the selection (replicated ones, in a networked game) are le
 
 Attributes on your fields set the slider, the unit and the help: see [How fields look in the Inspector](scripts-and-data-assets.md#how-fields-look-in-the-inspector).
 
+## Packages
+
+Physics, navigation, AI, dialogue, networking and Tiled maps are packages: a game only has the ones it uses. In YetiEditor, **Packages** (a tab beside the Inspector, also **Game > Packages...**) lists them with what each is for.
+
+- **Add** puts a package in your project, builds, and reloads with your scene as it was. It needs no code. What belongs together comes together: with both 3D physics and Navigation in the project, navmeshes bake from your colliders.
+- **Settings** are the form under an added package. Hover a name for its help. **Save and Reload** saves them with the project, and the game, the server and the editor all use them.
+- **Remove** first lists the scenes, prefabs, data assets and code that still use the package.
+- **If the game doesn't build after a change**, the panel says why. **Undo the Change** puts your files back; **Keep It** leaves them for you to fix.
+
+You can also start from an object. Search "rigid body" in **Add Component** and add it: if the project doesn't have 3D physics, the component says so and has a button that adds the package. A scene that uses a missing package says so when it opens, and the package is marked in the panel.
+
+### What it changes in your project
+
+| File | What |
+|---|---|
+| `yeti.project.json` | `"packages"`: what you added, and the settings that differ from the defaults |
+| the `.csproj` files | the references, written the way your project already writes them |
+| `YetiPackages.g.cs` | generated code that adds the plugins; the editor writes it, so don't edit it |
+
+Keep all three in source control. The published game needs neither the editor nor `yeti.project.json`. If you edit `"packages"` by hand or merge it, the editor updates the other files the next time it opens or reloads the project.
+
+### Doing it in code
+
+A package is a reference and a plugin, so you can add one yourself. In the shared project:
+
+```xml
+<YetiReference Include="Yeti.Physics3D" />
+```
+
+and in your plugin's `Build`:
+
+```csharp
+app.AddPlugin<Yeti.Physics3D.Physics3DPlugin>();
+```
+
+Code and the panel work together, and code wins:
+
+- The panel shows such a package as **added in code**. It doesn't add or remove it, but you can still use the settings form.
+- Settings you pass to the plugin (`new Physics3DPlugin(new Physics3DConfig { ... })`) are used instead of the form's.
+- A plugin is never added twice. The panel's are added when the app starts, after everything your code adds.
+- When your `Build` needs something from a package, such as `PhysicsWorld3D`, call `app.AddPlugin<Physics3DPlugin>()` first, also if you added the package in the panel. It uses the form's settings.
+- `AppConfig.UseProjectPackages = false` leaves the panel's packages out of one app, such as a test.
+
 ## The scene's look
 
 **Window > Lighting** edits how the open scene looks: ambient light, fog, shadows, contact shadows, wind, ray tracing and default post-processing. It is saved with the scene. See [A scene's look](rendering-and-shadows.md#a-scenes-look).

@@ -6,7 +6,9 @@ You need [the third-person character](third-person-character.md).
 
 ## 1. Add navigation and AI
 
-In `MyGame.Shared.csproj`:
+In YetiEditor, open **Packages** and add **Navigation**, then **AI** ([Packages](../editor.md#packages)). They connect to each other and to 3D physics by themselves.
+
+Without the editor, add these to `MyGame.Shared.csproj`:
 
 ```xml
 <YetiReference Include="Yeti.Navigation" />
@@ -148,6 +150,8 @@ public sealed class EnemyPlugin : IPlugin
     }
 }
 ```
+
+The plugin adds navigation and AI itself because it needs them right away, and it passes the enemy's size. Settings in code win over the Packages panel, and nothing is added twice.
 
 In `MyGamePlugin.Build`, after `PlayerPlugin`:
 
