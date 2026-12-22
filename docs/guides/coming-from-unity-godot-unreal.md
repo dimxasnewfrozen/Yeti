@@ -52,7 +52,7 @@ That's the ECS model, like Unity DOTS or Unreal's Mass. It's fast and keeps game
 | GPU instancing | MultiMesh | Instanced static mesh | Automatic for `MeshRenderer`s; `MeshInstances` for explicit sets |
 | MeshCollider (convex or not) | ConvexPolygonShape3D, ConcavePolygonShape3D | Simple/complex collision | `Collider3D` with `ConvexHull` or `Mesh` and a `CollisionMesh` |
 | `Application.wantsToQuit` | `NOTIFICATION_WM_CLOSE_REQUEST` | `UGameViewportClient::OnCloseRequested` | `Window.CloseRequested` (set `Cancel` to keep running) |
-| Shader Graph, HLSL | Visual shader, Godot shader | Material editor | GLSL 330 surface shaders (`Shaders.LoadSurface`) |
+| Shader Graph, HLSL | Visual shader, Godot shader | Material editor | GLSL surface shaders (`Shaders.LoadSurface`, [shader interface v2](shader-migration.md)) |
 | Packages (UPM) | Add-ons | Plugins | `IPlugin`s, shipped as NuGet packages |
 | Editor windows | `EditorPlugin`, `@tool` | Editor Utility Widgets | `EditorExtensions` |
 | NetworkObject, NetworkVariable | MultiplayerSynchronizer | Replicated properties | `Replicated` tag plus `Replicate<T>()` per component type |

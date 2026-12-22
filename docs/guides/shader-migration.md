@@ -49,10 +49,11 @@ and `RenderPass.SetUniform` work as before, with the same uniform names. The eng
   demotes the fragment instead, which keeps it in its 2×2 quad as the older SPIR-V did. Derivatives after a `discard`
   (`texture` with mipmaps, `dFdx`) are only defined for the fragments that didn't discard, so compute them before you
   discard if a neighbour needs them.
-- **Not supported:** sampler arrays, sampler types other than `sampler2D`, uniform blocks, initializers on uniforms
-  (`uniform float x = 1.0;` starts at 0), and uniform types other than `float`, `int`, `bool`, the `vec`, `ivec` types,
-  `mat3` and `mat4`. A shader that uses one of these compiles on SDL3 and raylib, but on native Vulkan it logs
-  "The native form of ... failed to compile" and isn't drawn.
+- **Not supported:** sampler arrays, sampler types other than `sampler2D`, uniform blocks, and uniform types other
+  than `float`, `int`, `bool`, the `vec` and `ivec` types, `mat3` and `mat4`. A shader that uses one of these still
+  compiles on SDL3 and raylib. On native Vulkan it logs "The native form of ... failed to compile" and draws through the
+  older path, until that path is removed with the rest of M23b. Initializers on uniforms (`uniform float x = 1.0;`)
+  aren't read either: set the value from C#.
 
 ## A surface shader
 
@@ -265,10 +266,10 @@ void main()
 | Interface v2 | Compiled as GLSL 460 against the engine's own interface. Parameters are members of the draw's record, textures are slots of the bindless heap, and depth is the backend's own. | The same file as GLSL 330: `YETI_UNIFORM` and `YETI_TEXTURE` become `uniform` declarations and `yetiClip` is the identity. |
 | GLSL 330 (deprecated) | Rewritten into the same form when it loads: the `uniform` declarations are removed and each name reads the draw's record, `discard` demotes, and an own vertex shader gets the depth conversion after its `main`. It draws the same pixels as before M23b. | Compiled exactly as before. |
 
-Since M23b B5c the native backend no longer has a separate path for GLSL 330 shaders, so they and v2 shaders both
-draw through contract v2 there. The device tests in `tests/Yeti.Backend.Sdl3.Tests` (`VulkanUserShaderDeviceTests`)
-draw GLSL 330 surface, shadow and screen shaders, and this page's examples, and compare the pixels and depth with the
-older path.
+Since M23b B5c, GLSL 330 shaders and v2 shaders both draw through contract v2 on the native backend, like the
+engine's own shaders. The device tests in `tests/Yeti.Backend.Sdl3.Tests` (`VulkanUserShaderDeviceTests`) draw GLSL 330
+surface, shadow and screen shaders, and this page's examples, and check that the pixels and depth match the older path
+exactly.
 
 ## See also
 

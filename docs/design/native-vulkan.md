@@ -28,7 +28,7 @@ This design was accepted as D-077. What M23a built, against the plan in section 
 
 ## B5 migration status (M23b B5a survey, 2026-12-21)
 
-**Status:** the B5a and B5b rows below are done (D-077's B5a and B5b addenda); B5c is open.
+**Status:** the B5a and B5b rows below are done (D-077's B5a and B5b addenda). B5c part 1 is done (user shaders on v2 twins, the deprecation and the migration guide); part 2 (deleting the shim, then the infinite far plane) is open.
 
 What still records through the v1 shim (`VulkanGpuDevice`'s v1 path: `ICommandList` with v1 programs, texture units as
 per-draw descriptor sets, the merged uniform block in the dynamic-offset ring, SDL3's SPIR-V) on the native full tier,
@@ -49,8 +49,8 @@ touches (C# + GLSL). Every row keeps its v1 path on SDL3 and raylib (the portabl
 | **Impostors** (scatter and foliage impostor levels, their bake) | `Impostors.cs`, `impostor*.vert/frag` | three v1 programs; `LodDrawIndirect` for GPU foliage's impostor slots | units; the atlas keeps v1's layout (A6b decision 2) | 570 C# + 200 GLSL | **B5b** (the atlas layout stays) |
 | **LOD crossfades, scatter** | `LodRendering.cs`, `Scatter.cs` | mesh levels already draw through the lit twins (`lodFade` is in the draw record); only impostor levels stay v1 | (with impostors) | 0 beyond impostors | **B5b** |
 | **Editor** | `ImGuiBackend/ImGuiRenderer.cs`, `AssetInspector.cs` (preview) | two v1 programs, `BindTextures`, `PushUniforms` | none beyond the shim | 800 C# | **B5b** |
-| **User GLSL 330 shaders** | `Shaders.cs`, `MeshDraw.cs` (custom `Material.Shader`/`Lighting.Shader`), `Batch2D.cs`, `RenderPass.cs`, `PostStack.cs` (`PostEffect`) | v1 programs: units 5–8, `texture0`, the merged block | all of the shim | compatibility prelude, ~600 | B5c |
-| **The shim itself** | `Yeti.Backend.Vulkan/V1Shim/*` (3,330 lines), the v1 half of `FrameRecorder`'s islands | per-draw descriptor sets, the dynamic-offset uniform ring, SDL's set/binding layout, `FragmentOutputs` (per-attachment-count modules), `SpirvLayout.Fix` on v1 modules, flipped v1 viewports and the inverted depth range (finite-far reverse-Z), `ShimBarriers` | all of them; lavapipe's push-constant offset quirk is the self-test's own | −3,300 | B5c |
+| **User GLSL 330 shaders** | `Shaders.cs`, `MeshDraw.cs` (custom `Material.Shader`/`Lighting.Shader`), `Batch2D.cs`, `RenderPass.cs`, `PostStack.cs` (`PostEffect`) | v1 programs: units 5–8, `texture0`, the merged block | all of the shim | `UserShaders2`, 510 C# | **B5c part 1** (twins; the v1 programs stay for reflection) |
+| **The shim itself** | `Yeti.Backend.Vulkan/V1Shim/*` (3,330 lines), the v1 half of `FrameRecorder`'s islands | per-draw descriptor sets, the dynamic-offset uniform ring, SDL's set/binding layout, `FragmentOutputs` (per-attachment-count modules), `SpirvLayout.Fix` on v1 modules, flipped v1 viewports and the inverted depth range (finite-far reverse-Z), `ShimBarriers` | all of them; lavapipe's push-constant offset quirk is the self-test's own | −3,300 | B5c part 2 |
 
 **Not shim users** (checked): the ray-tracing, GI, VRS and meshlet kernels, the post core, sky, IBL, terrain, lit, shadow
 and Batch2D default programs dispatch or draw v2 programs through `ICommandListV2`; their remaining `ICommandList` calls
@@ -79,6 +79,21 @@ per-slot vertex-buffer range), and the arguments are written by the same kernel 
   draw), the deprecation and migration guide, then the shim's deletion: the v1 path of `VulkanGpuDevice`, its descriptor
   sets and ring, `FragmentOutputs`, the v1 use of `SpirvLayout.Fix`, and the finite-far projection (A6b decision 1) gives
   way to the infinite far plane.
+- **B5c part 1 (done):** user shaders get twins like the engine's (`UserShaders2`): every uniform a user stage declares
+  is a member of its draw record, copied from the v1 block (v1's semantics exactly); names the mesh record or the
+  engine's samplers carry keep the engine's macros; user samplers read the combined slot of their v1 unit. GLSL 330 is
+  rewritten (declarations removed, `discard` demotes, an own vertex stage gets v1's 0..1 fix-up after its `main` and a
+  `yeti_vertex.glsl` without it), shader interface v2 (`#version 460`, `YETI_UNIFORM`, `YETI_TEXTURE`, `yetiClip`)
+  compiles directly. With it nothing a frame draws on the native full tier records through the shim.
+- **B5c part 2 (open), what the deletion takes:** the v1 recording path of `VulkanGpuDevice` (v1 modules and
+  pipelines, per-draw read sets and `ShimLayouts`, v1 uniform pushes, `BindTextures`/`BindStorage` for v1 programs,
+  flipped v1 viewports, v1 compute dispatch) while v1 `CreateShader` stays for reflection (the twins copy from the v1
+  block); the `YETI_DEBUG_NO_V2_*` switches (17 files), which fall back to that path; the v1 sections of the native
+  self-test; and the native device tests that draw a v1 program as the twin's reference (about 3,500 lines), which need
+  another reference (SDL3's device, or the twin against stored images). Resources, the ring, the heap, `FragmentOutputs`
+  (v2 uses it for G-buffer programs) and `ShimBarriers` (resting layouts) stay, renamed out of `V1Shim/`. Then the
+  infinite far plane: the twins' projection, every depth decode (`yetiDepth`, `yetiLinearDepth`, fog, SSR, AO, depth
+  of field, decals, clusters, the sky) and the cascade splits.
 
 **Direction (the human, through the orchestrator, 2026-12-20).** M23 is **renderer v2**, not a third backend bolted on
 beside the others:

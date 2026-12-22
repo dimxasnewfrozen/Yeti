@@ -9,7 +9,7 @@ setting, not a port. There are three:
 | Window and input | SDL3 | SDL3 | raylib (GLFW) |
 | Graphics | Yeti's own Vulkan 1.3 device: bindless resources, a render graph, GPU timestamps ([below](#the-native-vulkan-backend)) | SDL's GPU API on **Vulkan**; **Metal** on macOS ([experimental](#macos-experimental)) | OpenGL 3.3 |
 | Platforms | Windows and Linux (x64), on a GPU that meets the [baseline](#requirements-and-fallback); otherwise it runs SDL3's device | Windows and Linux, with a Vulkan driver; macOS 12+, experimental | Windows, Linux (also a browser and mobile path) |
-| Shaders | your GLSL 330 as on SDL3; the engine's own shaders are GLSL 460 | the same GLSL 330, compiled to SPIR-V by Yeti (and translated to MSL on macOS; cached) | GLSL 330, compiled by the driver |
+| Shaders | yours in [their native form](#shaders-on-native-vulkan) (GLSL 330 is deprecated, [shader interface v2](shader-migration.md) compiles directly); the engine's own shaders are GLSL 460 | your GLSL 330 or shader interface v2 file as GLSL 330, compiled to SPIR-V by Yeti (and translated to MSL on macOS; cached) | GLSL 330 (or shader interface v2 as GLSL 330), compiled by the driver |
 | Audio, image and font decoding | raylib, as on SDL3 | raylib (the same code, so it sounds and decodes the same) | raylib |
 | GPU timings in the profiler | yes, and per render-graph pass | "GPU n/a" (SDL3 has no timestamp queries; use the [frame-time probe](rendering-and-shadows.md#measuring-what-a-feature-costs)) | yes |
 | Model formats | glTF/GLB, OBJ | glTF/GLB, OBJ | glTF/GLB, OBJ, IQM, VOX, M3D |
@@ -142,7 +142,7 @@ GPU API in the log. They are used when installed: on Windows, install the LunarG
 
 ## Shaders on SDL3
 
-Your GLSL 330 shaders (surface shaders, post effects, custom passes) work unchanged: Yeti compiles them to SPIR-V
+Your shaders (surface shaders, post effects, custom passes; GLSL 330 or [shader interface v2](shader-migration.md)) work unchanged: Yeti compiles them to SPIR-V
 with glslang, using Vulkan's relaxed rules for GLSL, and keeps OpenGL's conventions, so `gl_FragCoord`,
 `gl_FrontFacing`, texture coordinates and depth values mean what they mean on raylib. A few rules are specific to
 SDL3:
@@ -198,9 +198,8 @@ modern GPUs:
 - **Mesh shaders**, where the GPU has them, for [GPU-driven meshlets](large-scenes.md#gpu-driven-meshlets-native-vulkan)
   (opt-in).
 
-The engine's lit, shadow, terrain, sky and IBL, post-processing and 2D shaders run as GLSL 460 programs on the heap
-there. Everything else (foliage, particles, fog, decals, impostors, your own GLSL 330 shaders) still runs through a
-compatibility layer that gives it the same conventions as SDL3; those move over in M23b. The picture is SDL3's: see
+Every engine shader runs as a GLSL 460 program on the heap there, and since M23b so do your own shaders: each gets a
+native form when it loads ([Shaders on native Vulkan](#shaders-on-native-vulkan)). The picture is SDL3's: see
 [Known differences](#known-differences).
 
 ### Choosing it
@@ -283,7 +282,7 @@ raylib run the portable tier through an adapter, so they keep their M22 behaviou
 | Resource binding | one bindless heap (see the settings below) | texture units per draw (the [unit table](rendering-and-shadows.md#texture-units)) |
 | GPU timestamps | every graph pass, plus the profiler's passes | raylib: the profiler's passes; SDL3: none |
 | Depth | reverse-Z (hidden from your shaders by `yetiDepth`) | standard |
-| Engine shaders | GLSL 460 / SPIR-V 1.6 for every engine shader (since M23b also GPU foliage, GPU particles, volumetric fog, light clusters, decals, impostors and the editor's); only your own GLSL 330 shaders still run through the older path | GLSL 330 (450 for compute) |
+| Shaders | GLSL 460 / SPIR-V 1.6 for every engine shader (since M23b also GPU foliage, GPU particles, volumetric fog, light clusters, decals, impostors and the editor's), and since M23b B5c for your own shaders too (their native form) | GLSL 330 (450 for compute) |
 | M22 advanced visuals | yes | SDL3 yes; raylib keeps the older paths |
 | Meshlets | with mesh shaders, opt-in | no |
 
@@ -323,15 +322,22 @@ is ignored.
 
 ### Shaders on native Vulkan
 
-Your GLSL 330 shaders (surface shaders, post effects, custom passes) keep working unchanged, compiled as on SDL3, so
-[SDL3's rules](#shaders-on-sdl3) apply. Two conventions differ underneath: the native backend draws the window like an
-off-screen target (top row first) and stores depth reversed (reverse-Z). Your shaders still see standard depth and GL's
-conventions as long as they use `yeti_platform.glsl`'s helpers: `yetiFragCoord()` rather than raw `gl_FragCoord`, and
-`yetiDepth(d)` for a value read from a depth texture ([Custom surface shaders](rendering-and-shadows.md#custom-surface-shaders)).
-On raylib and SDL3 the helpers are exactly the raw values, so using them costs nothing.
+Your shaders (surface shaders, their own vertex and shadow variants, post effects, custom passes) keep working, and
+since M23b B5c each one gets a native form when it loads: its uniforms become members of the draw's record, its
+textures slots of the bindless heap, and it draws through the same path as the engine's shaders, with the same pixels
+as before. A shader written for [shader interface v2](shader-migration.md) (`#version 460`, `YETI_UNIFORM`,
+`YETI_TEXTURE`) compiles that way directly. A GLSL 330 shader is rewritten into that form first. A shader the native
+form can't hold (a sampler array, a `samplerCube`, a uniform block) logs "The native form of ... failed to compile".
+For now it still draws through the older path, which is removed with the rest of M23b B5c.
 
-GLSL 330 custom shaders keep working through M23. They are planned to be deprecated in M23b, with a migration guide to
-the new shader interface, and removed no earlier than M24 (D-077).
+Two conventions differ underneath: the native backend draws the window like an off-screen target (top row first) and
+stores depth reversed (reverse-Z). Your shaders still see standard depth and GL's conventions as long as they use
+`yeti_platform.glsl`'s helpers: `yetiFragCoord()` rather than raw `gl_FragCoord`, and `yetiDepth(d)` for a value read
+from a depth texture ([Custom surface shaders](rendering-and-shadows.md#custom-surface-shaders)). On raylib and SDL3
+the helpers are exactly the raw values, so using them costs nothing.
+
+**GLSL 330 custom shaders are deprecated since M23b** and are removed no earlier than M24 (D-077). They still work on
+every backend. Loading one logs a warning once, and [Migrating your shaders](shader-migration.md) shows the changes.
 
 ### Debug switches
 
@@ -345,7 +351,7 @@ Environment variables for checking and comparing; none is a game setting.
 | `YETI_DEBUG_GPU_PASSES=N` | after 120 frames, collects N frames' GPU times and logs each render-graph pass's median (with p10 and p90), their total and the frame's span (M23b) |
 | `YETI_DEBUG_NO_FRAME_GRAPH=1` | records the frame straight to the device, without the render graph (A/B comparisons) |
 | `YETI_DEBUG_NO_V2=1` | keeps every engine shader on the older path; `YETI_DEBUG_NO_V2_MESH`, `_TERRAIN`, `_SKY`, `_POST`, `_2D`, `_FOG`, `_FOLIAGE`, `_PARTICLES`, `_CLUSTERS`, `_DECALS`, `_IMPOSTORS` and `_EDITOR` do it for one family |
-| `YETI_DEBUG_SHIM_USERS=1` | logs each shader the first time it draws or dispatches through the older path (since M23b only your own GLSL 330 shaders should) |
+| `YETI_DEBUG_SHIM_USERS=1` | logs each shader the first time it draws or dispatches through the older path (since M23b B5c none should; a user shader whose native form failed to compile would) |
 | `YETI_DEBUG_NO_MESHLETS=1` | draws every mesh through the classic path |
 | `YETI_DEBUG_MESHLET_STATS=1` | counts culled meshlets on the CPU into `RenderStats` (with `YETI_DEBUG_FRAME_GRAPH=N`, also logged) |
 

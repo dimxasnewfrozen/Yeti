@@ -145,7 +145,7 @@ app.OnStartup(a =>
 
 ### A custom shader
 
-A **surface shader** is a GLSL 330 fragment shader that replaces the lighting for one material. The engine compiles it with its own vertex shader (or yours, from a `.vert` file of the same name) and fills in the camera, light, shadow and fog uniforms. `#include "yeti_lighting.glsl"` gives your shader the engine's lighting as one function call. Sandbox3D's `assets/toon.frag` is a complete example, and [Rendering and shadows](rendering-and-shadows.md#custom-surface-shaders) explains the includes and the rules for your own vertex shader.
+A **surface shader** is a GLSL fragment shader that replaces the lighting for one material ([shader interface v2](shader-migration.md); GLSL 330 still works but is deprecated). The engine compiles it with its own vertex shader (or yours, from a `.vert` file of the same name) and fills in the camera, light, shadow and fog uniforms. `#include "yeti_lighting.glsl"` gives your shader the engine's lighting as one function call. Sandbox3D's `assets/toon.frag` is a complete example, and [Rendering and shadows](rendering-and-shadows.md#custom-surface-shaders) explains the includes and the rules for your own vertex shader.
 
 ```csharp
 var material = new Material(new Color(90, 170, 255));

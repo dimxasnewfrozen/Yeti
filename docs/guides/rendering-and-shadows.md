@@ -272,19 +272,23 @@ material.Shader = a.Resources.Get<Shaders>().LoadSurface("wavy.frag");  // uses 
 material.Uniforms.Set("height", 0.2f);                                  // your own uniforms: up to 4
 ```
 
-It's a GLSL 330 fragment shader, with an optional vertex shader of the same name ending in `.vert`. The engine fills in the camera, lights, shadows and fog. Rather than declaring all of those, **include the engine's helpers** right after the `#version` line:
+It's a GLSL fragment shader (shader interface v2, or the deprecated GLSL 330; see below), with an optional vertex shader of the same name ending in `.vert`. The engine fills in the camera, lights, shadows and fog. Rather than declaring all of those, **include the engine's helpers** right after the `#version` line:
 
 - **`yeti_lighting.glsl`** (for the `.frag`) declares every light, shadow and fog uniform, and gives you `yetiLight(albedo, position, normal)` (ambient plus every light, with shadows), `yetiLightPbr(albedo, metallic, roughness, occlusion, position, normal)` (the same with PBR inputs; `yetiLight` is it for a dielectric of roughness 0.8), `yetiFog(color, position)` and `yetiFacingNormal(normal)`. Both lighting functions follow `Lighting.Model`, image-based lighting, the probes, the light clusters and the volumetric fog, so a surface shader written before M22 gets all of it.
 - **`yeti_vertex.glsl`** (for the `.vert`) declares the matrices and the instancing attributes, and gives you `yetiDeform`, `yetiModelMatrix()`, `yetiNormalMatrix()`, `yetiInstanceColor()` and `yetiClipPosition(position, world)`.
 - **`yeti_platform.glsl`** (any shader; `yeti_lighting.glsl` already includes it) holds the coordinate conventions of the GPU backend: `yetiFragCoord()` (the fragment's window position with the origin at the lower left, like GL's `gl_FragCoord`), `yetiFrontFacing()` (`gl_FrontFacing`, corrected for off-screen passes, where Y is flipped), `yetiNdcToUv(ndc)`, `yetiDepth(d)` (a value read from `shadowMap` or another depth texture as standard depth, near 0 and far 1) and the `flipFacing` uniform. Use the helpers rather than raw `gl_FragCoord`, `gl_FrontFacing` or depth values: the native Vulkan backend draws the window flipped, like an off-screen target, and stores depth reversed (reverse-Z), and the helpers hide both. On raylib and SDL3 they are exactly the raw values. SDL3 has a few rules of its own (each stage reads at most 4 KB of uniforms, sampler arrays take constant indices): see [Choosing a backend](backends.md#shaders-on-sdl3).
 
-**On the native Vulkan backend** (M23; the default on Windows and Linux since M23b) your GLSL 330 shaders keep working unchanged: they run through a
-compatibility layer with SDL3's rules, the texture units below and the same uniforms, while the engine's own core
-shaders moved to a bindless GLSL 460 interface. That backend stores depth reversed and draws the window top row first,
-so `yetiDepth` and `yetiFragCoord()` matter there: a shader that reads raw `gl_FragCoord` or raw depth values gets them
-flipped or reversed on native Vulkan only. GLSL 330 custom shaders are supported through M23; they are planned to be
-deprecated in M23b, with a migration guide to the new interface, and removed no earlier than M24
-([Choosing a backend](backends.md#shaders-on-native-vulkan)).
+**GLSL 330 is deprecated since M23b** (removed no earlier than M24). Shaders written that way keep working on every
+backend and log a warning once. New shaders should use **shader interface v2**: `#version 460`, parameters declared with
+`YETI_UNIFORM(type, name)` and `YETI_TEXTURE(name)`, and an own vertex shader's clip position through
+`yetiClip(...)` (or `yetiClipPosition`). The includes, the uniform names, the texture units below and the C# side stay
+the same. [Migrating your shaders](shader-migration.md) shows the changes with before and after examples.
+
+**On the native Vulkan backend** (M23; the default on Windows and Linux since M23b) every shader of yours gets a
+native form when it loads and draws through the same bindless GLSL 460 interface as the engine's own shaders, with the
+same pixels as before. That backend stores depth reversed and draws the window top row first, so `yetiDepth` and
+`yetiFragCoord()` matter there: a shader that reads raw `gl_FragCoord` or raw depth values gets them flipped or
+reversed on native Vulkan only ([Choosing a backend](backends.md#shaders-on-native-vulkan)).
 
 ### Texture units
 
@@ -503,7 +507,7 @@ Any move longer than `MotionVectors.TeleportDistance` (4 m) in one frame counts 
 
 While a camera uses TAA or SSR, it renders two extra small targets (motion, and normal plus roughness). Cameras without them pay nothing.
 
-A **screen shader** is a GLSL 330 fragment shader that reads the image so far (`texture0`) and writes `finalColor`. It may declare `uniform vec2 resolution` and `uniform float time`, and `#include "yeti_platform.glsl"` for `yetiFragCoord()` (the pixel position, lower-left origin on the window, on every backend; raw `gl_FragCoord` counts from the top there on the native Vulkan backend). Load it with `Shaders.Load` (not `LoadSurface`), wrap it in a `PostEffect` and give it up to 4 uniforms:
+A **screen shader** is a GLSL fragment shader that reads the image so far (`texture0`) and writes `finalColor` ([shader interface v2](shader-migration.md#a-screen-shader), or the deprecated GLSL 330). It may declare `resolution` (a `vec2`) and `time` (a `float`), and `#include "yeti_platform.glsl"` for `yetiFragCoord()` (the pixel position, lower-left origin on the window, on every backend; raw `gl_FragCoord` counts from the top there on the native Vulkan backend). Load it with `Shaders.Load` (not `LoadSurface`), wrap it in a `PostEffect` and give it up to 4 uniforms:
 
 ```csharp
 app.OnStartup(a =>

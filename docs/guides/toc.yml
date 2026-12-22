@@ -74,6 +74,8 @@
     href: crash-reports.md
   - name: Choosing a backend (raylib or SDL3)
     href: backends.md
+  - name: Migrating your shaders (shader interface v2)
+    href: shader-migration.md
   - name: Textures and import
     href: textures-and-import.md
   - name: FBX

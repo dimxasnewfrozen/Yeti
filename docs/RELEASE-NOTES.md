@@ -37,6 +37,19 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   default backend's name on this machine: the backend the fallback chain picked).
 - **`YETI_DEBUG_GPU_PASSES=N`**: on the native backend, logs the median GPU time of each render-graph pass over N
   frames ([Debug switches](guides/backends.md#debug-switches)).
+- **Shader interface v2 for your own shaders** (M23b B5c): a shader file whose `#version` is 460 declares its
+  parameters with `YETI_UNIFORM(type, name)`, `YETI_UNIFORM_ARRAY(type, name, count)` and `YETI_TEXTURE(name)`, and
+  writes an own vertex shader's clip position through `yetiClip(...)`. Nothing changes on the C# side: the same
+  `Shaders.Load` and `LoadSurface`, uniform names and texture units. It compiles natively on the native Vulkan
+  backend, and as GLSL 330 on SDL3 and raylib. See [Migrating your shaders](guides/shader-migration.md).
+
+### Deprecated
+
+- **GLSL 330 custom shaders** (surface shaders, their own `.vert`, screen shaders and post effects; D-077 Q5). They
+  keep working on every backend, and are removed no earlier than M24. Loading one logs a warning once per file that
+  names [Migrating your shaders](guides/shader-migration.md), which has the before and after of each kind. On the
+  native backend they now draw through the same path as the engine's shaders (rewritten into that form when they
+  load), with the same pixels.
 
 ## Unreleased (M23a)
 
