@@ -44,6 +44,13 @@ The importer uses the first skin of the file, with its bones in the skin's joint
 
 - **The bind pose is the skin's `inverseBindMatrices`**, as the glTF spec says, not the joints' rest pose (the node transforms). Exporters often leave the two apart (a character saved in an idle pose but bound in a T-pose), and skinning against the rest pose would leave such a model in a T-pose or twisted. Where the two agree, nothing changes. A skin without inverse bind matrices binds at the rest pose. A mesh with no joints of its own under a joint node (a helmet under the head bone) follows that joint as it does at rest.
 
+On the native Vulkan and SDL3 backends, clips are sampled by Yeti's importer (60 poses per second):
+
+- **A clip ends on its last key.** At and past a channel's last key the bone holds that key, so a one-shot clip (a death, a fall) stays where it ends, and a loop's last frame matches its keys. (raylib's sampler showed the second key there, so such clips snapped back towards their start.)
+- **Every root bone is placed by its parent node.** Rigs often hang IK or helper bones off the armature beside the hip; each of them is posed in the armature's space, as the hip is. Root rotation and translation stay in the pose unless the entity extracts them with [root motion](#root-motion).
+
+The frozen raylib backend samples clips with raylib itself and keeps its behaviour on these two points.
+
 ### The Animator
 
 | Field | Default | What |

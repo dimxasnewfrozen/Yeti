@@ -61,6 +61,50 @@ public sealed class GltfSkinTests : IDisposable
         Assert.Equal(SkinnedAtBind, Positions(model.Meshes[1]), Near); // carried to the arm's bind pose
     }
 
+    [Fact]
+    public void A_clip_ends_on_its_last_key()
+    {
+        // raylib's key search fell back to key 1 at the last key's time, so a one-shot clip (a death) snapped back.
+        var frames = LoadAnimations(Gltf())[0].Frames;
+        Assert.Equal(61, frames.Length);
+        var end = frames[^1];
+        Assert.Equal(1f, MathF.Abs(Quaternion.Dot(end[0].Rotation, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2))), 4);
+        Assert.Equal(new Vector3(-1, 0, 0), end[1].Translation, Near); // the arm swung round with the root
+        Assert.Equal(1f, MathF.Abs(Quaternion.Dot(frames[30][0].Rotation, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4))), 4);
+    }
+
+    [Fact]
+    public void Past_a_channels_last_key_the_last_key_holds()
+    {
+        // The root's three rotation keys end at 0.5 s; a 1 s translation on the arm makes the clip longer. raylib showed
+        // key 1 (45 degrees) for the rest of the clip.
+        var doc = Gltf(d =>
+        {
+            d["bufferViews"]![5] = new JsonObject { ["buffer"] = 0, ["byteOffset"] = 384, ["byteLength"] = 12 }; // times 0, 0.25, 0.5
+            d["animations"]![0]!["samplers"]!.AsArray().Add(new JsonObject { ["input"] = 7, ["output"] = 8 });
+            d["animations"]![0]!["channels"]!.AsArray().Add(new JsonObject { ["sampler"] = 1, ["target"] = new JsonObject { ["node"] = 1, ["path"] = "translation" } });
+            d["accessors"]!.AsArray().Add(new JsonObject { ["bufferView"] = 7, ["componentType"] = 5126, ["count"] = 2, ["type"] = "SCALAR" });
+            d["accessors"]!.AsArray().Add(new JsonObject { ["bufferView"] = 8, ["componentType"] = 5126, ["count"] = 2, ["type"] = "VEC3" });
+            d["bufferViews"]!.AsArray().Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = 324, ["byteLength"] = 12, ["byteStride"] = 8 }); // times 0, 1
+            d["bufferViews"]!.AsArray().Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = 396, ["byteLength"] = 24 });
+        }, extra: [0, 0.25f, 0.5f, 0, 1, 0, 0, 1, 0]);
+        var frames = LoadAnimations(doc)[0].Frames;
+        Assert.Equal(61, frames.Length);
+        var quarter = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2);
+        Assert.Equal(1f, MathF.Abs(Quaternion.Dot(frames[45][0].Rotation, quarter)), 4);
+        Assert.Equal(1f, MathF.Abs(Quaternion.Dot(frames[^1][0].Rotation, quarter)), 4);
+    }
+
+    [Fact]
+    public void Every_root_joint_is_posed_in_its_parent_nodes_space()
+    {
+        // The Ik joint hangs off a non-joint Armature 3 m along X, beside the Root joint; raylib placed only joint 0 there.
+        var model = LoadModel(Gltf());
+        var rest = LoadAnimations(Gltf())[0].Frames[0];
+        Assert.Equal(new Vector3(3, 0, 0), rest[2].Translation, Near);
+        Assert.Equal(model.BindPose[2].Translation, rest[2].Translation, Near);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static readonly IEqualityComparer<Vector3> Near = EqualityComparer<Vector3>.Create((a, b) => Vector3.Distance(a, b) < 1e-4f, v => 0);
@@ -109,7 +153,7 @@ public sealed class GltfSkinTests : IDisposable
     /// non-joint Armature 3 m along X. A skinned triangle on the arm, and one clip turning the root 0, 45 then 90 degrees
     /// about Z at 0, 0.5 and 1 s.
     /// </summary>
-    internal static JsonObject Gltf(Action<JsonObject>? tweak = null)
+    internal static JsonObject Gltf(Action<JsonObject>? tweak = null, float[]? extra = null)
     {
         using var buffer = new MemoryStream();
         using var w = new BinaryWriter(buffer);
@@ -123,6 +167,7 @@ public sealed class GltfSkinTests : IDisposable
         var s45 = MathF.Sin(MathF.PI / 8);
         var c45 = MathF.Cos(MathF.PI / 8);
         foreach (var f in new[] { 0, 0, 0, 1, 0, 0, s45, c45, 0, 0, 0.70710677f, 0.70710677f }) w.Write(f); // 336: rotations, 48 bytes
+        foreach (var f in extra ?? []) w.Write(f);                                         // 384: anything a test adds
         w.Flush();
         var bytes = buffer.ToArray();
         JsonObject View(int offset, int length) => new() { ["buffer"] = 0, ["byteOffset"] = offset, ["byteLength"] = length };

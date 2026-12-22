@@ -25,7 +25,8 @@ namespace Yeti.Backend.Sdl3;
 /// (M24 A8: from the skin's inverse bind matrices where they differ from the rest pose, <see cref="GltfSkins"/>);
 /// a mesh without joints under a joint node is bound to it;</item>
 /// <item>animations sampled at 60 per second, one interpolation per bone (its last channel's), cubic-spline rotations with
-/// tangents scaled by the key interval, the root bone in the space of its parent node.</item>
+/// tangents scaled by the key interval, the root bones in the space of their parent nodes, the last key held at and
+/// past its time (M24 A8; raylib showed key 1 there).</item>
 /// </list>
 /// raylib's code is Copyright (c) 2013-2026 Ramon Santamaria (@raysan5), zlib/libpng licence.
 /// </remarks>
@@ -258,10 +259,16 @@ internal static class GltfImporter
         var animations = doc.Array("animations");
         var result = new AnimationData[animations.Count];
 
-        // The root bone is posed in the space of its parent node (identity when it has none).
-        var parent = doc.Nodes[skin[0]].Parent;
-        var world = RlMath.Decompose(parent >= 0 ? doc.WorldMatrix(parent) : Identity);
+        // Root bones are posed in the space of their parent node (identity when they have none). raylib places only bone 0
+        // there; M24 A8 places every root (rigs with IK or helper bones beside the hip hang them off the armature too).
         var bones = Bones(doc, skin);
+        var roots = new List<(int Bone, PoseData World)>();
+        for (var k = 0; k < bones.Length; k++)
+        {
+            if (bones[k].Parent >= 0) continue;
+            var parent = doc.Nodes[skin[k]].Parent;
+            roots.Add((k, RlMath.Decompose(parent >= 0 ? doc.WorldMatrix(parent) : Identity)));
+        }
         var last = new float[1];
 
         for (var a = 0; a < animations.Count; a++)
@@ -319,12 +326,15 @@ internal static class GltfImporter
                     if (ch.Scale is { } sc) scale = SampleVector(ch.Interpolation, sc.Input, sc.Output, time, scale);
                     pose[k] = new PoseData { Translation = translation, Rotation = rotation, Scale = scale };
                 }
-                ref var root = ref pose[0];
-                root.Rotation = RlMath.Multiply(world.Rotation, root.Rotation);
-                root.Scale = RlMath.Mul(root.Scale, world.Scale);
-                root.Translation = RlMath.Mul(root.Translation, world.Scale);
-                root.Translation = RlMath.Rotate(root.Translation, world.Rotation);
-                root.Translation = RlMath.Add(root.Translation, world.Translation);
+                foreach (var (bone, world) in roots)
+                {
+                    ref var root = ref pose[bone];
+                    root.Rotation = RlMath.Multiply(world.Rotation, root.Rotation);
+                    root.Scale = RlMath.Mul(root.Scale, world.Scale);
+                    root.Translation = RlMath.Mul(root.Translation, world.Scale);
+                    root.Translation = RlMath.Rotate(root.Translation, world.Rotation);
+                    root.Translation = RlMath.Add(root.Translation, world.Translation);
+                }
                 BuildPoseFromParents(bones, pose);
             }
             var animName = anim.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? Truncate(n.GetString()) : "";
@@ -353,8 +363,10 @@ internal static class GltfImporter
         };
 
     /// <summary>
-    /// <c>GetPoseAtTimeGLTF</c>'s key search: the first interval holding <paramref name="time"/>, else key 0 with the
-    /// last interval's times (so past the end, the clamped factor lands on key 1). False when the times can't be read.
+    /// <c>GetPoseAtTimeGLTF</c>'s key search: the first interval holding <paramref name="time"/>. Before the first key
+    /// the factor clamps to key 0; at or past the last key it holds the last key (M24 A8: raylib fell back to key 0 with
+    /// the last interval's times, so a clip's final frame, and every frame past a channel's end, showed key 1, and a
+    /// one-shot clip such as a death snapped back towards its start). False when the times can't be read.
     /// </summary>
     private static bool FindKey(Accessor input, float time, ref Interp interpolation, out int keyframe, out float t, out float duration)
     {
@@ -373,6 +385,7 @@ internal static class GltfImporter
                 keyframe = i;
                 break;
             }
+            if (i == input.Count - 2 && time >= tend) keyframe = i; // at or past the last key: hold it
         }
         if (RlMath.FloatEquals(tend, tstart)) interpolation = Interp.Step; // constant: no interpolation
         duration = MathF.Max(tend - tstart, RlMath.Eps);

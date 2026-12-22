@@ -27,6 +27,11 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - **glTF skins bind with their inverse bind matrices** (M24 A8) on every backend, as the spec says, instead of at the
   joints' rest pose. Characters whose rest pose differs from their bind pose no longer stay in a T-pose or twist; files
   whose two poses agree import as before. See [How a glTF skin is read](guides/animation.md#how-a-gltf-skin-is-read).
+- **Animation clips end on their last key, and every root bone is placed by its parent node** (M24 A8, native Vulkan
+  and SDL3). raylib's sampler, which the importer had ported, showed a channel's second key at and past its last one, so
+  a one-shot clip such as a death snapped back towards its start (Wildwood's stag stood back up), and it placed only
+  joint 0 in the armature's space, so IK and helper bones beside the hip collapsed. See
+  [How a glTF skin is read](guides/animation.md#how-a-gltf-skin-is-read).
 
 ### Added
 
