@@ -453,7 +453,6 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 Close the technical gap to an AAA forest shot (the human's reference: a sunlit forest with ferns, light shafts and a hunter with a bow), then prove it with a short playable demo. Most of the look is content and art direction; these are the engine pieces that are actually missing. Native Vulkan first; each falls back quietly elsewhere (D-077).
 - [x] **Foliage shading (c73188c):** leaf and grass translucency (sun through thin leaves, two-sided lighting with a thickness term); alpha-to-coverage and distance-aware blade width so cut-out foliage stops shimmering; specular occlusion on foliage.
 - [x] **Wind (0dc8a0d, native only):** hierarchical wind (trunk sway, branch bend, leaf flutter) from vertex colours or baked pivots, with gusts; the grass keeps its interaction.
-- [ ] **Character shading (stays in M24, the human, 2026-12-22; the demo keeps its low-poly characters for now):** hair (cards with anisotropic, two-lobe highlights and alpha-to-coverage) and skin (screen-space subsurface scattering with a diffusion profile); eye and cloth parameters on the PBR material.
 - [x] **Contact shadows (b3cbcda, native only, off by default):** short screen-space shadow rays for the sun where neither cascades nor ray tracing resolve small contacts.
 - [x] **Temporal upscaling (a169c05, native size by default):** Yeti's own TAAU (the human, 2026-12-22, D-078) as a render-resolution option on SDL3 and native, built on TAA's jitter, motion vectors and history; FSR and DLSS stay out (rule 8).
 - [x] **Texture streaming (cfa06c5, native only, off by default):** mip streaming within a GPU memory budget, so large sets of high-detail textures fit.
@@ -495,3 +494,4 @@ Rework the Forest sample so it models a real team's workflow on Yeti. Engineers 
 - [x] **Showcase `--record DIR`:** saves the tour as a frame sequence for the pitch video.
 
 ## Later
+- [ ] **Character shading (parked by the human, 2026-12-22):** hair, skin scattering, eyes and cloth, until there is a realistic character to use it on. The unfinished work is on the local branch `parked/character-shading`, based on f075f5f.
