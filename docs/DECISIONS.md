@@ -1556,3 +1556,5 @@ The human's choices when M24 started:
   - Off in every tier: it touches every texture, and Wildwood fits without it. PNG streaming saves GPU memory only, since the whole file is decoded each time.
   - Wildwood at 64 MiB instead of 308 MiB: one mip softer, no measurable frame cost.
   - Left out: KTX2 inside glTF, OBJ and data-URI textures.
+- **The Showcase is deleted (the human, 2026-12-22).** Wildwood's four golden shots, approved the same day, replace its goldens. No new test scenes were added for what only the Showcase covered (hundreds of clustered lights, baked reflection probes, SSR on large water): nothing uses them now. This replaces the plan above to move that coverage to Sandbox3D.
+- **Character shading is parked (the human, 2026-12-22)** until a realistic character needs it.

@@ -2,7 +2,7 @@
 
 This guide covers what surrounds a 3D scene and settles it into place: the sky behind it, fog and ambient light that match the sky, a time of day that moves the sun, volumetric fog with light shafts, ambient occlusion, and decals projected onto surfaces. With PBR lighting (the default since M22), the sky also lights the scene: see [image-based lighting](rendering-and-shadows.md#image-based-lighting). Everything here is client-side (`Yeti.Client`, namespace `Yeti.Graphics`), except `TimeOfDay` and its profile, which are headless (`Yeti.Core`, namespace `Yeti.Atmosphere`) so servers and gameplay code can use them.
 
-The Sandbox3D sample shows each feature behind a flag: `--sky` (a procedural sky and a day cycle; hold T to speed time up), `--ssao` and `--decals` (shots leave scorch marks). The Showcase sample (`samples/Showcase`, SDL3) adds volumetric valley mist, god rays at sunrise and lantern halos (its panel's Fog row, `--fog off` to compare).
+The Sandbox3D sample shows each feature behind a flag: `--sky` (a procedural sky and a day cycle; hold T to speed time up), `--ssao` and `--decals` (shots leave scorch marks). The Wildwood sample (`samples/Wildwood`) adds volumetric mist and light shafts (its developer panel's Mist switch, F1, to compare).
 
 ## The sky
 

@@ -200,23 +200,20 @@ Changes reach the placement in the next frame (the CPU path re-places its tiles,
 
 The default tiers turn the GPU features on from **High** up, which is also the default tier: Low and Medium run GPU emitters and foliage layers on the CPU, with fewer and nearer plants. The full table of every M22 tier flag is in [Settings and rebinding](settings-and-rebinding.md#quality-tiers). A game can ignore the tiers and set each feature itself.
 
-## The Showcase sample
+## The Wildwood sample
 
-`samples/Showcase` ("Valley") puts every M22 feature in one scene: a procedural valley at night that turns to dawn, with lantern-lit huts, a campfire (GPU flames, embers and smoke), a stream, dense GPU grass and trees, about 700 clustered point lights (lanterns, embers, fireflies), rain, valley mist and god rays, and a row of material spheres under a reflection probe. Every feature has a toggle in its panel, and the panel's Measure row runs the [frame-time probe](rendering-and-shadows.md#measuring-what-a-feature-costs) on it. It runs on SDL3 by default:
+`samples/Wildwood` puts these features in a playable scene: a short forest hunt with scanned trees and ferns, dense GPU grass, wind, mist and contact shadows. Its `night` and `rain` shots add a campfire of GPU particles, fireflies that are each a light, and rain that dies on the depth buffer.
 
 ```sh
-dotnet run --project samples/Showcase                          # SDL3 (Vulkan; Metal on macOS)
-dotnet run --project samples/Showcase -- --backend raylib      # OpenGL 3.3: the SDL3-only toggles log a warning
-dotnet run --project samples/Showcase -- --tour                # the 70-second guided camera path, 22:00 to 7:30
-dotnet run --project samples/Showcase -- --golden dawn         # saves showcase-dawn.png at frame 120 and exits
-dotnet run --project samples/Showcase -- --measure clustered   # logs the frame time delta of one feature and exits
+dotnet run --project samples/Wildwood/Wildwood.Client                         # the default backend
+dotnet run --project samples/Wildwood/Wildwood.Client -- --panel              # with the developer panel open (F1 in the game)
+dotnet run --project samples/Wildwood/Wildwood.Client -- --golden night       # saves wildwood-night.png and exits
+dotnet run --project samples/Wildwood/Wildwood.Client -- --measure gpu-foliage # logs one feature's cost and exits
 ```
 
-- **`--tour`** (or the panel's Play button) flies a fixed path for a demo video: over the stream, down to the village and the campfire, through the fireflies, a walk through the meadow, the spheres at first light, and up over the valley at dawn. It runs on the game clock, so `--tour --smoke-frames N` captures the same frame every time.
-- **`--golden night|dawn|rain`** sets the hour, the view, the rain and the fireflies, hides the panel, and saves `showcase-<name>.png` at frame 120 with a fixed frame time: the sample's golden shots.
-- **`--measure <feature>`** runs the probe on one feature, logs the result and exits. Features: `taa`, `ssr`, `ao`, `bloom`, `dof`, `exposure`, `ibl`, `probe`, `clustered`, `gpu-foliage`, `hiz`, `rain`, `pbr`, `fog`.
+The panel has a switch for each feature, with its GPU time beside its fallback's, and a Measure row that runs the [frame-time probe](rendering-and-shadows.md#measuring-what-a-feature-costs). Its [README](https://github.com/dimxasnewfrozen/Yeti/blob/main/samples/Wildwood/README.md) lists every flag and the controls.
 
-Other flags: `--hour H`, `--view huts|valley|meadow|spheres`, `--classic`, `--dof`, `--cpu-foliage`, `--no-hiz`, `--taa on|off`, `--ssr on|off`, `--fog on|off`, `--rain`, `--fireflies N`, `--no-clustered`, `--heatmap`, `--bench S`, `--smoke N`. Its [README](https://github.com/dimxasnewfrozen/Yeti/blob/main/samples/Showcase/README.md) lists them all with the controls (right mouse to look, WASD to move, Tab to walk). Its assets are CC0, from Poly Haven and ambientCG.
+Measurements on these pages that name the Showcase come from an earlier sample, which Wildwood replaced in M24.
 
 ## What's not there yet
 

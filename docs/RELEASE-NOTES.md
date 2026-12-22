@@ -4,6 +4,11 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 
 ## Unreleased (M24)
 
+### Samples
+
+- **`samples/Wildwood` replaces `samples/Showcase`:** a short playable forest hunt. The Showcase's feature switches,
+  measurements and reference shots are in its developer panel (F1) and flags. The guided tour is gone.
+
 ### Behaviour changes
 
 - **Anisotropic texture filtering is on by default** (8× on the High tier). Terrain layers and mipmapped, linearly

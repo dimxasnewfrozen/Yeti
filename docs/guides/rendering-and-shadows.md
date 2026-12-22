@@ -4,7 +4,7 @@ This guide covers Yeti's 3D renderer: lights, physically based materials, image-
 
 Everything here lives in `Yeti.Client`, so the code goes in your **client** project (a server never draws). The components still go in scene files: a server skips the ones it doesn't know.
 
-The Sandbox3D sample (`samples/Sandbox3D.*`) uses the classic features on this page. Its README lists the keys: F3 shows a field of 5,000 instanced blocks, F4 turns instancing off, F7 turns shadows off, F10 tints the shadow cascades, and G spawns a crowd of animated robots. The Showcase sample (`samples/Showcase`, M22) shows the advanced ones in a valley at night, each with a toggle in its panel ([GPU particles and foliage](gpu-effects.md#the-showcase-sample)).
+The Sandbox3D sample (`samples/Sandbox3D.*`) uses the classic features on this page. Its README lists the keys: F3 shows a field of 5,000 instanced blocks, F4 turns instancing off, F7 turns shadows off, F10 tints the shadow cascades, and G spawns a crowd of animated robots. The Wildwood sample (`samples/Wildwood`) shows most of the advanced ones in a forest, each with a switch in its developer panel (F1; [GPU particles and foliage](gpu-effects.md#the-wildwood-sample)).
 
 **Two backends, two feature sets.** PBR, image-based lighting, probes, ambient occlusion, auto-exposure, the tone mappers, bloom and depth of field run on both backends. Clustered lighting, temporal anti-aliasing, screen-space reflections, volumetric fog, GPU particles and GPU foliage need compute shaders and storage buffers, so they run on the **SDL3 backend** only; on raylib (OpenGL 3.3) they fall back quietly to the older path. [What runs where](gpu-effects.md#what-runs-where) has the full table.
 
@@ -869,7 +869,7 @@ and how much of the picture is flat or fogged; on a cheap scene the rate image c
 
 **Seeing it.** `YETI_DEBUG_VRS_VIEW=1` tints each tile of each camera by its rate: clear 1×1, blue 2×1 or 1×2, green
 2×2, yellow 4×2 or 2×4, red 4×4. `YETI_DEBUG_VRS=1` (or `0`) turns it on (or off) at startup, for A/B measurements of a
-game that leaves it alone. The Showcase has `--vrs on`, a panel toggle and `--measure vrs`.
+game that leaves it alone. Wildwood has `--vrs on`, a panel switch and `--measure vrs`.
 
 **Limits.** Native Vulkan only; SDL3, raylib and GPUs without the extension shade every pixel (with one log line when
 it was asked for). Only 3D cameras drawn off-screen (with a `PostProcess` or a render target) get a rate image; a camera
@@ -920,7 +920,7 @@ app.Resources.Get<FrameTimeProbes>().Start(probe);
 
 A run settles for 120 frames with the feature unchanged, then measures 6 pairs of 60-frame windows (off then on, then on then off, so a slow drift cancels out), dropping 8 frames after each switch. `FrameTimeProbeSettings` changes those numbers. While it runs, `FrameTimeProbes` turns v-sync and the frame cap off and restores them afterwards (`DisableVSync`), and at the end, or on `Cancel()`, the feature goes back to how it was. `Result.SpreadMilliseconds` says how far one pair typically strays: a delta smaller than about twice the spread is noise. The probe reads no clock itself (the plugin passes it `Time.RealDelta`, or in GPU-time mode the pass times `GpuPassTimings` recorded), so it also runs in tests with made-up times. In GPU-time mode it steps once per completed frame; the frames dropped after each switch also cover the frames still in flight.
 
-The Showcase sample's panel shows each feature's GPU time beside its toggle (both numbers where a feature replaces a fallback) and the GPU frame at the top, from `GpuPassTimings`. Its Measure row runs the probe, and `--measure <feature>` logs one result and exits. Pass times follow the GPU's clocks: with v-sync on, a laptop GPU with headroom may clock down and every pass reads slower than in a probe run, which turns v-sync off.
+The Wildwood sample's developer panel (F1) shows each feature's GPU time beside its switch (both numbers where a feature replaces a fallback) and the GPU frame at the top, from `GpuPassTimings`. Its Measure row runs the probe, and `--measure <feature>` logs one result and exits. Pass times follow the GPU's clocks: with v-sync on, a laptop GPU with headroom may clock down and every pass reads slower than in a probe run, which turns v-sync off.
 
 ## What's not there yet
 

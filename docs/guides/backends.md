@@ -67,8 +67,8 @@ cd samples/Sandbox3D.Client && dotnet run -- --backend sdl3
 cd samples/Sandbox3D.Client && dotnet run -- --backend raylib             # OpenGL 3.3
 cd samples/Forest/Forest.Client && dotnet run -- --backend sdl3 --editor   # the in-game editor on SDL3
 dotnet run --project src/Yeti.EditorApp -- --backend raylib               # YetiEditor's own window on raylib
-dotnet run --project samples/Showcase                                     # the M22 showcase on the default backend
-dotnet run --project samples/Showcase -- --backend sdl3                   # the showcase on SDL3
+dotnet run --project samples/Wildwood/Wildwood.Client                      # Wildwood on the default backend
+dotnet run --project samples/Wildwood/Wildwood.Client -- --backend sdl3    # Wildwood on SDL3
 ```
 
 ## Advanced visuals need SDL3
@@ -90,7 +90,7 @@ A game doesn't branch on the backend: each SDL3-only feature has an `Auto` mode 
 **quietly** keeps the older path elsewhere, and an `On`/`Gpu` mode that logs **one warning** where it can't. Nothing
 throws. On Metal, volumetric fog also needs 3D storage writes, which some older Mac GPUs lack; it falls back to distance
 fog there. The full table, with the caps each feature checks, is in
-[GPU particles and foliage](gpu-effects.md#what-runs-where). The Showcase sample shows all of it, and takes
+[GPU particles and foliage](gpu-effects.md#what-runs-where). The Wildwood sample shows most of it, and takes
 `--backend raylib` to compare.
 
 ## Picking SDL3 (or raylib) yourself

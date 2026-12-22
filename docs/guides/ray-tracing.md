@@ -200,7 +200,7 @@ Memory: about 66 MB per million triangles before compaction, roughly half after 
 | `YETI_DEBUG_RT_STATS=1` | Logs `RayTracing.Stats`. |
 | `YETI_DEBUG_GPU_PASSES=N` | Logs every render-graph pass's median GPU time over N frames, the ray-traced passes included. |
 
-The Showcase sample takes `--rt on|off|shadows,ao,reflections,gi`, and its panel toggles each effect live.
+The Wildwood sample takes `--rt on|off|shadows,ao,reflections,gi`, and its panel toggles each effect live.
 
 ## See also
 

@@ -83,9 +83,9 @@ To run the same gameplay as a dedicated server, leave out `ClientPlugin` (and an
 | `samples/LoginService` | sample login service that issues connect tokens for secured servers (`Bounce.Server --key`, `Bounce.Client --login`) |
 | `samples/Sandbox3D.*` | 3D rendering, lighting with cascaded, spot and point shadows (F7, F10 tints the cascades), bloom and tone mapping (F6), a render-target-asset minimap, lit particles, an animated glTF robot with footstep events (F8), a field of 5,000 instanced blocks (F3/F4), a GPU-skinned robot crowd (G, K switches CPU/GPU), BepuPhysics, orbit camera, shooting, scene save (F5) / load (F9); **a controllable hero** on a character controller (ramp, steps, a moving platform) with an animation graph, an upper-body wave layer, look-at and foot IK and a follow camera (V); **click-to-walk robots** (Ctrl+click) on a navmesh baked at startup |
 | `samples/Forest/` | **the M18 vertical slice**: a third-person/top-down action RPG in a 512 m forest. A sculpted, painted terrain with surface materials; a scattered fir forest with LOD, impostors and cutout leaves; a procedural sky with a day cycle, fog and SSAO; a hut whose roof cuts away and a campfire that lights the night; ambience zones, reverb and footsteps by surface; the robot player with an animation graph, foot IK, look-at, a camera rig, punches with hitboxes, trails, hit-stop and damage numbers; a quest-giving NPC (`Yeti.Dialogue`, English and German); enemies with behaviour trees, perception and ragdolls (`Yeti.AI`); HUD, inventory, pause menu and save/continue. `--smoke-flow` plays it end to end. See [its README](samples/Forest/README.md) |
-| `samples/Showcase` | **the M22 advanced visuals** ("Valley"), on SDL3 by default: a procedural valley from night to dawn with lantern-lit huts, a campfire of GPU particles, dense GPU grass and trees that bend as you walk, about 700 clustered point lights, rain, volumetric mist and god rays, TAA, screen-space reflections on the stream, PBR spheres under a reflection probe; a panel with a toggle and an A/B "frame time delta" for every feature. `--tour` flies the demo path, `--golden night\|dawn\|rain` saves a golden shot, `--measure <feature>` logs one feature's cost. CC0 assets. See [its README](samples/Showcase/README.md) |
+| `samples/Wildwood/` | **the advanced visuals, in a short playable forest hunt**: track a stag through scanned trees, ferns and a clearing, then bring it down with a bow. Wind, leaf translucency, contact shadows, volumetric mist, temporal anti-aliasing and GPU foliage on the native Vulkan backend; the level, tuning and look are scene, prefab and data files. **F1** opens a developer panel with a switch and GPU time for each feature. `--smoke-flow` plays it end to end, `--golden path\|clearing\|night\|rain` saves a reference shot, `--measure <feature>` logs one feature's cost. CC0 assets. See [its README](samples/Wildwood/README.md) |
 
-Each sample has a `.Shared` gameplay project, a `.Client` and a headless `.Server` (Forest keeps them, with its `assets/`, in a folder of its own, like a game made from a template; Showcase is a client-only single project).
+Each sample has a `.Shared` gameplay project, a `.Client` and a headless `.Server` (Forest and Wildwood keep theirs, with their `assets/`, in a folder of their own, like a game made from a template; Wildwood has no server).
 
 ## Make a game
 
@@ -107,8 +107,7 @@ dotnet run --project samples/Platformer.Client           # windowed; F1 stats ov
 dotnet run --project samples/Platformer.Server           # same game, headless; Ctrl+C to stop
 dotnet run --project samples/Sandbox3D.Client
 dotnet run --project samples/Forest/Forest.Client           # the vertical slice; --smoke-flow plays it through
-dotnet run --project samples/Showcase                    # the M22 advanced visuals (SDL3); --tour, --golden dawn, --measure taa
-dotnet run --project samples/Showcase -- --backend vulkan # the same on the native Vulkan backend (opt-in)
+dotnet run --project samples/Wildwood/Wildwood.Client       # the forest hunt; F1 developer panel, --smoke-flow plays it through
 dotnet run --project samples/Bounce.Server               # then, in two terminals:
 dotnet run --project samples/Bounce.Client -- --connect localhost
 dotnet pack -c Release                                   # -> artifacts/packages/*.nupkg
