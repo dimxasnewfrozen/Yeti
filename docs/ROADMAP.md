@@ -471,7 +471,7 @@ Close the technical gap to an AAA forest shot (the human's reference: a sunlit f
 A developer should be able to build most of a game by configuring it in the editor, with little code and no hard maths, and override any part in code. Starts after the docs and code passes. Evidence: Forest writes about 200 lines for player movement and 170 for its camera.
 - [ ] **1. Settings that stick:** lighting, wind, post effects and quality saved with the scene (today the Lighting panel's edits are lost on restart). Ranges, units and tooltips on component and script fields (today three fields have a range, hard-coded in `FieldEditor.DegreeFields`). Edit several selected objects at once.
 - [ ] **2. Reusable pieces:** material assets shared by many objects; per-instance overrides on linked prefabs, with revert and apply to the prefab.
-- [ ] **3a. Packages panel (the human, 2026-12-22):** add, set up and remove Yeti's optional packages from the editor (physics, navigation, AI, dialogue, networking, Tiled, Steam, `Yeti.Gameplay`). Adding one references it in the right projects, registers its plugin and reloads; its settings (the Steam app id, say) are a form saved with the project. Today that takes a `YetiReference` line and an `AddPlugin` call. A game that adds plugins in code keeps working, and code wins over the panel.
+- [ ] **3a. Packages panel (the human, 2026-12-22):** add, set up and remove Yeti's optional packages from the editor (physics, navigation, AI, dialogue, networking, Tiled, `Yeti.Gameplay`). Adding one references it in the right projects, registers its plugin and reloads; its settings are a form saved with the project. Today that takes a `YetiReference` line and an `AddPlugin` call. A game that adds plugins in code keeps working, and code wins over the panel.
 - [ ] **3b. Ready-made behaviours,** in a new optional package, `Yeti.Gameplay` (rule 10: Core stays neutral): player mover, follow camera, health and damage, pickups, doors, spawners, patrol and chase. An input panel for actions and bindings, saved as an asset.
 - [ ] **4. Event lists:** "when this happens, do that" on an object (triggers, UI, health, pickups), picked from menus; scripts can add their own events and actions. No node-graph visual scripting.
 - [ ] **5. Paths and curves** drawn in the viewport and the inspector: patrol routes, doors and platforms, fades.
@@ -481,11 +481,11 @@ A developer should be able to build most of a game by configuring it in the edit
 ## M26: Ready to ship (queued by the human, 2026-12-22)
 - [ ] **Game icon** for the executable and window, set in the project settings.
 - [ ] **Licence notices:** publishing collects the licence text of every library and asset pack the game uses. A `LICENSE` file for Yeti itself (the packages say MIT; the human confirms).
-- [ ] **Steam for real:** a trial build of the M25 sample against the real client (app 480). `Yeti.Steam` has only run against a fake. Needs the human's Steamworks SDK.
-- [ ] **Upload:** a SteamPipe script made from the publish output, with branches; credentials never stored by Yeti.
+- [ ] **Steam moves out of the engine (the human, 2026-12-22):** `Yeti.Steam` and its publish step (`YetiSteamSdk` in Yeti.Build) become a separate add-on that a developer installs. It is the first package built only on the public extension points, so it proves them. The engine keeps the store-neutral parts: `IAchievements`, `IRichPresence` and `ISaveStorage`. Testing against the real client and the SteamPipe upload script belong to the add-on. Until it moves, `Yeti.Steam` stays as it is, with no new work and no place in the editor.
+- [ ] **Publish hooks for add-ons:** a package can add files and steps to a publish, which the Steam add-on needs.
 - [ ] **Controller button pictures** that follow the player's device, and a pass at Steam Deck size (a human check on a real Deck).
 - [ ] **Third-party packages in the Packages panel:** search NuGet for packages that declare Yeti support, showing author, licence, version and compatibility. Installing one runs its code, so it needs explicit consent. Also: publish Yeti's own packages, which this depends on.
-- [ ] **Guide:** "Ship your game on Steam".
+- [ ] **Guide:** "Ship your game" (store-neutral). The Steam steps go in the add-on's own docs.
 - Not planned: lobbies and Workshop, until a game needs them.
 
 ## After M24: Forest, built the way a studio would (queued 2026-12-21, the human; moved after M24, whose demo is built the same way)
