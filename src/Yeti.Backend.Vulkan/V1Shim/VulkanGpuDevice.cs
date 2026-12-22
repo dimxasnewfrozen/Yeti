@@ -144,6 +144,25 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     /// <inheritdoc />
     public Action<string>? Warning { get; set; }
 
+    /// <summary><c>YETI_DEBUG_SHIM_USERS=1</c> reports each v1 program the first time it records a draw or dispatch through the shim (M23b B5b).</summary>
+    public const string ShimUsersVariable = "YETI_DEBUG_SHIM_USERS";
+
+    private static readonly bool ReportShimUsers = Environment.GetEnvironmentVariable(ShimUsersVariable) == "1";
+    private readonly List<string> _shimUsers = [];
+
+    /// <summary>
+    /// The v1 programs that have recorded a draw or dispatch through the shim, by name, in order of their first (M23b B5b):
+    /// after B5b, on the full tier, only user GLSL 330 shaders (and the device self-test's) should appear (D-077).
+    /// </summary>
+    internal IReadOnlyList<string> ShimUsers => _shimUsers;
+
+    private void NoteShimUser(ShimProgram program)
+    {
+        program.ShimUsed = true;
+        _shimUsers.Add(program.Name);
+        if (ReportShimUsers) Warning?.Invoke($"v1 shim user: '{program.Name}' ({(program.Compute != null ? "compute" : "graphics")}, frame {Frame}).");
+    }
+
     /// <inheritdoc />
     public GpuCaps Caps { get; }
 
@@ -641,6 +660,12 @@ internal sealed class ShimProgram
 
     /// <summary>The mesh module of a mesh-shader program.</summary>
     public VkShaderModule Mesh;
+
+    /// <summary>Its name (the description's; logs).</summary>
+    public string Name = "";
+
+    /// <summary>Whether a draw or dispatch has recorded it through the v1 shim (M23b B5b, <see cref="VulkanGpuDevice.ShimUsers"/>).</summary>
+    public bool ShimUsed;
 }
 
 /// <summary>A graphics pipeline: its description, program and the Vulkan pipeline per sample count (1, 2, 4, 8), created on demand.</summary>

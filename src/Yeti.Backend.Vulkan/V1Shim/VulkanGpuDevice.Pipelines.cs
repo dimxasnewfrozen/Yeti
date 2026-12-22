@@ -26,6 +26,7 @@ internal sealed unsafe partial class VulkanGpuDevice
             UniformBytes = Math.Max(compiled.Vertex.UniformBytes, compiled.Fragment.UniformBytes),
             Shadow = new byte[Math.Max(16, compiled.Reflection.BlockSize)],
             Shapes = ShimLayouts.Graphics(compiled),
+            Name = desc.Name ?? "",
         };
         var flip = compiled.Reflection.Find("yetiFragCoordFlip");
         if (flip >= 0) program.FragCoordFlipOffset = compiled.Reflection.Members[flip].Offset;
@@ -50,6 +51,7 @@ internal sealed unsafe partial class VulkanGpuDevice
             UniformBytes = compute.UniformBytes,
             Shadow = new byte[Math.Max(16, compute.Reflection.BlockSize)],
             Shapes = ShimLayouts.Compute(compute),
+            Name = desc.Name ?? "",
         };
         program.Vertex = CreateModule(compute.Code);
         CreateLayouts(program);

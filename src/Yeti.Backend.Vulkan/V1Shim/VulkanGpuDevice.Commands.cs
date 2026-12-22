@@ -551,6 +551,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
             return;
         }
         ForgetV2(VkPipelineBindPoint.Graphics); // this program's sets and layout replace v2's
+        if (!program.ShimUsed) NoteShimUser(program);
         var compiled = program.Program!;
         var version = (program, _unitVersion, _storageVersion);
         if (program.Shapes[0].Kind != SetKind.Empty && _vertexSetBound != version)
@@ -846,6 +847,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
             return;
         }
         ForgetV2(VkPipelineBindPoint.Compute);
+        if (!program.ShimUsed) NoteShimUser(program);
         var version = (program, _unitVersion, _storageVersion);
         if (program.Shapes[0].Kind != SetKind.Empty && _computeReadBound != version)
         {
