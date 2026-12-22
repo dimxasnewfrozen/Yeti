@@ -14,7 +14,7 @@ Select **Camera** in the Hierarchy. It has a `Transform3D` and a `Camera3D`:
 |---|---|
 | `FieldOfView` | Vertical field of view in degrees (60 by default). |
 | `Projection` | `Perspective` or `Orthographic`; `OrthoSize` is the orthographic view height. |
-| `Near`, `Far` | Clipping distances. |
+| `Near`, `Far` | The near clipping distance and the draw distance (on native Vulkan nothing is clipped beyond `Far`; it only culls). |
 | `ClearColor` | The background. Empty means the window's clear colour. |
 | `Viewport` | The part of the window it draws to, from 0 to 1, for split screen. |
 | `Order` | Several cameras draw in ascending order; the lowest is the main camera. |

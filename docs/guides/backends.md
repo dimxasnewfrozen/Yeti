@@ -281,7 +281,7 @@ raylib run the portable tier through an adapter, so they keep their M22 behaviou
 | Synchronization | barriers derived by the render graph | the device orders its own work |
 | Resource binding | one bindless heap (see the settings below) | texture units per draw (the [unit table](rendering-and-shadows.md#texture-units)) |
 | GPU timestamps | every graph pass, plus the profiler's passes | raylib: the profiler's passes; SDL3: none |
-| Depth | reverse-Z (hidden from your shaders by `yetiDepth`) | standard |
+| Depth | reverse-Z; perspective cameras with an infinite far plane (`yetiDepth` decodes it) | standard, clipped at `Camera3D.Far` |
 | Shaders | GLSL 460 / SPIR-V 1.6 for every engine shader (since M23b also GPU foliage, GPU particles, volumetric fog, light clusters, decals, impostors and the editor's), and since M23b B5c for your own shaders too (their native form) | GLSL 330 (450 for compute) |
 | M22 advanced visuals | yes | SDL3 yes; raylib keeps the older paths |
 | Meshlets | with mesh shaders, opt-in | no |
@@ -327,14 +327,31 @@ since M23b B5c each one gets a native form when it loads: its uniforms become me
 textures slots of the bindless heap, and it draws through the same path as the engine's shaders, with the same pixels
 as before. A shader written for [shader interface v2](shader-migration.md) (`#version 460`, `YETI_UNIFORM`,
 `YETI_TEXTURE`) compiles that way directly. A GLSL 330 shader is rewritten into that form first. A shader the native
-form can't hold (a sampler array, a `samplerCube`, a uniform block) logs "The native form of ... failed to compile".
-For now it still draws through the older path, which is removed with the rest of M23b B5c.
+form can't hold (a sampler array, a `samplerCube`, a uniform block) fails to load on native Vulkan, with an error naming
+it and the migration guide (since M23b B5c the native backend has no older path to draw it with).
 
 Two conventions differ underneath: the native backend draws the window like an off-screen target (top row first) and
 stores depth reversed (reverse-Z). Your shaders still see standard depth and GL's conventions as long as they use
 `yeti_platform.glsl`'s helpers: `yetiFragCoord()` rather than raw `gl_FragCoord`, and `yetiDepth(d)` for a value read
 from a depth texture ([Custom surface shaders](rendering-and-shadows.md#custom-surface-shaders)). On raylib and SDL3
 the helpers are exactly the raw values, so using them costs nothing.
+
+**Depth on the native backend (M23b B5c).** A perspective camera there draws with an **infinite far plane**: its depth
+stores `near / distance`, so geometry beyond `Camera3D.Far` is never clipped, and `Far` is the draw distance instead
+(culling, shadow cascades, light clusters, the fog volume). Shadow maps and orthographic cameras keep a finite far plane.
+`yetiDepth(d)` returns the standard depth of the projection the depth was drawn with: near 0, far 1, where for a
+perspective camera on native Vulkan "far" is infinity, so `yetiDepth(d)` is `1 - near / distance` and exactly 1 on
+the sky. To turn it into a view position or distance, use the projection the renderer gives your shader (for example
+`RenderPass.Projection`, which is always the one the GPU drew with) and unproject:
+
+```glsl
+vec4 p = invProjection * vec4(ndc, yetiDepth(d) * 2.0 - 1.0, 1.0);
+vec3 view = p.xyz / max(p.w, 1e-7); // w is 1 / distance: 0 on the sky with an infinite far plane
+```
+
+That works on every backend. Test `yetiDepth(d) >= 1.0` for the sky first. A linearization written with the camera's
+far distance (`near * far / (far - d * (far - near))`) is wrong on native Vulkan: there the distance is
+`near / (1.0 - yetiDepth(d))`.
 
 **GLSL 330 custom shaders are deprecated since M23b** and are removed no earlier than M24 (D-077). They still work on
 every backend. Loading one logs a warning once, and [Migrating your shaders](shader-migration.md) shows the changes.

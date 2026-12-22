@@ -45,6 +45,10 @@ and `RenderPass.SetUniform` work as before, with the same uniform names. The eng
 - **`yetiClip(clip)`** turns the clip position your vertex shader computes from the renderer's matrices into the
   backend's own conventions. On native Vulkan that is the 0..1 depth range of contract v2. On SDL3 and raylib it is the
   identity. `yetiClipPosition` from `yeti_vertex.glsl` already does it.
+- **Depth you read back** goes through `yetiDepth(d)`, as before. On native Vulkan a perspective camera's projection
+  (`matProjection`, `RenderPass.Projection`) has its far plane at infinity since M23b B5c, so unproject a depth with
+  that matrix, or use `near / (1.0 - yetiDepth(d))`, rather than a formula with the camera's far distance; `yetiDepth(d)`
+  is 1 on the sky ([Depth on the native backend](backends.md#shaders-on-native-vulkan)).
 - **`discard`** in a v2 shader on native Vulkan ends the fragment, as SPIR-V 1.6 defines it. A GLSL 330 shader there
   demotes the fragment instead, which keeps it in its 2×2 quad as the older SPIR-V did. Derivatives after a `discard`
   (`texture` with mipmaps, `dFdx`) are only defined for the fragments that didn't discard, so compute them before you

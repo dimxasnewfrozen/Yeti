@@ -28,7 +28,7 @@ This design was accepted as D-077. What M23a built, against the plan in section 
 
 ## B5 migration status (M23b B5a survey, 2026-12-21)
 
-**Status:** the B5a and B5b rows below are done (D-077's B5a and B5b addenda). B5c part 1 is done (user shaders on v2 twins, the deprecation and the migration guide), and so is part 2 (the shim's drawing path deleted, D-077's B5c part-2 addendum); part 3 (the infinite far plane) is open.
+**Status:** the B5a and B5b rows below are done (D-077's B5a and B5b addenda). B5c is done: part 1 (user shaders on v2 twins, the deprecation and the migration guide), part 2 (the shim's drawing path deleted, D-077's B5c part-2 addendum) and part 3 (the infinite far plane, D-077's B5c part-3 addendum).
 
 What still records through the v1 shim (`VulkanGpuDevice`'s v1 path: `ICommandList` with v1 programs, texture units as
 per-draw descriptor sets, the merged uniform block in the dynamic-offset ring, SDL3's SPIR-V) on the native full tier,
@@ -112,7 +112,20 @@ per-slot vertex-buffer range), and the arguments are written by the same kernel 
   that drew a v1 program as a twin's reference now draw it on SDL3's device on the same GPU
   (`tests/Yeti.Backend.Sdl3.Tests/Vulkan/NativeReference.cs`): every one matched bit for bit, depth within one 24-bit
   step. Untranslatable user shaders fail on native with an error naming them and the migration guide.
-- **B5c part 3 (open):** the infinite far plane (above).
+- **B5c part 3 (done):** the infinite far plane. A perspective camera on the full tier draws with GL's infinite-far
+  perspective (`CameraView.GlPerspectiveInfinite`: clip z = w − 2·near), which the passes' 0..1 fix-up and inverted
+  depth range store as `near / distance` (reverse-Z, 0 only at infinity): the mapping changed, the passes did not.
+  `CameraView.Projection` and `ViewProjection` are what the GPU draws with, so every depth consumer that is handed them
+  (`yetiDepth` with the inverse projection in AO, DOF, SSR, TAA, decals, particles; the Hi-Z pyramids of foliage,
+  meshlets and SSR; RT AO, reflections and their resolve; VRS's fog input; motion vectors and reprojection) decodes
+  the new depth unchanged. `yetiDepth` stays `1 − stored`, now the infinite projection's standard depth (1 on the sky).
+  `Camera3D.Far` keeps its meaning as the draw distance: `CullingProjection`/`CullingViewProjection` (the same x and y
+  rows, the far plane at `Far`) feed frustum culling (CPU and GPU foliage), cascade fitting, picking rays, and the light
+  clusters' and fog's slicing, which unproject the far plane. Shadow maps, probe captures and orthographic cameras keep
+  finite projections. Two shader fixes: the sky's direction is homogeneous (its far point is at infinity), and depth
+  unprojections clamp `w` (1 / distance, 0 on the sky) at 1e-7, which puts the sky at 10,000 km instead of a NaN. Depth
+  stays Depth24 (X8_D24): one step of `near / distance` is about 6e-8, so the decoded distance resolves to ~0.1 % at
+  2 km with `near` 0.1. A D32F depth would bring reverse-Z's floating-point precision gain; that is a separate choice.
 
 **Direction (the human, through the orchestrator, 2026-12-20).** M23 is **renderer v2**, not a third backend bolted on
 beside the others:
@@ -306,7 +319,8 @@ Everything stays `internal` and hidden from games (rule 2). v2 is a new set of i
 **Conventions: Vulkan-native, no GL-isms.**
 
 - Clip space is Y-down, depth 0..1, framebuffer row 0 at the top, and `gl_FragCoord` origin top-left.
-- **Reverse-Z with an infinite far plane** is the default on the full tier (Q6).
+- **Reverse-Z with an infinite far plane** is the default on the full tier (Q6). *Built in M23b B5c part 3 for perspective
+  cameras, through GL-style matrices and the passes' inverted depth range ("B5 migration status" above).*
 - C# builds projections in these conventions directly, with System.Numerics-style 0..1 depth and Y flipped in the
   projection. `RlMatrix` is no longer used by v2 code.
 - v2 has no vertex z fix-up, no negated clip Y and no flipped blit: the full tier renders straight to the swapchain

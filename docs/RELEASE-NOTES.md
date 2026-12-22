@@ -30,6 +30,13 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   every Vulkan 1.3 driver has.
 - **The Showcase sample** runs on the engine's default backend instead of forcing SDL3, and builds GPU meshlets only
   with `--meshlets on`.
+- **An infinite far plane on native Vulkan** (M23b B5c part 3). A perspective camera's depth there stores
+  `near / distance`, so an object reaching past `Camera3D.Far` is drawn whole instead of cut at the far plane. `Far`
+  stays the draw distance: objects beyond it are culled, and it still bounds the shadow cascades, light clusters and
+  fog volume. `RenderPass.Projection` is the projection the GPU draws with, so its far plane is at infinity there. A
+  custom shader that turns depth into distance with the camera's far distance needs the
+  [unprojection or `near / (1 - yetiDepth(d))`](guides/backends.md#shaders-on-native-vulkan). SDL3 and raylib are
+  unchanged.
 
 ### Added
 
