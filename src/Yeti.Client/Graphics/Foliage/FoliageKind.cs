@@ -48,13 +48,12 @@ internal sealed class FoliagePrograms
         // M23b B5a: on the native device's full tier the three programs draw through their v2 twins (LitInterface2.Foliage:
         // the mesh record plus the wind). Their lit twin has no ray-traced variant, so foliage keeps its shadow maps and
         // image-based ambient there, as on v1.
-        if (LitInterface2.AttachTwin(lit, V2ProgramKind.Lit, false, VertexFile, "lit.frag", defines, "foliage (v2)", null, LitInterface2.Foliage,
-                offVariable: GpuFoliage.NoV2Variable))
+        if (LitInterface2.AttachTwin(lit, V2ProgramKind.Lit, false, VertexFile, "lit.frag", defines, "foliage (v2)", null, LitInterface2.Foliage))
             lit.V2!.Source = null;
         LitInterface2.AttachTwin(depth, V2ProgramKind.Depth, false, VertexFile, "shadow.frag", defines, "foliage depth (v2)", null, LitInterface2.Foliage,
-            ShadowDefine, GpuFoliage.NoV2Variable);
+            ShadowDefine);
         LitInterface2.AttachTwin(cutout, V2ProgramKind.Depth, false, VertexFile, "shadow_cutout.frag", defines, "foliage depth cutout (v2)", null,
-            LitInterface2.Foliage, ShadowDefine, GpuFoliage.NoV2Variable);
+            LitInterface2.Foliage, ShadowDefine);
         Lit = lit;
         Depth = new DepthProgram(depth);
         Cutout = new DepthProgram(cutout);

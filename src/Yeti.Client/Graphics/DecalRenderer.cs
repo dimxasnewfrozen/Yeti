@@ -62,13 +62,9 @@ internal sealed class DecalRenderer(Decals decals, Lighting lighting, LitShader 
         _cube = Meshes.Generated(GpuInterop.Importers.GenerateMesh(MeshPrimitive.Cube, 1f, 1f, 1f, 0, 0));
         // M23b B5b: on the native device's full tier the decals draw through their v2 twin (LitInterface2.Decal: the mesh
         // record plus the box). It has no ray-traced variant: decals keep the shadow maps and image-based ambient, as on v1.
-        if (LitInterface2.AttachTwin(shader, V2ProgramKind.Lit, false, "decal.vert", "decal.frag", defines, "decal (v2)", log, LitInterface2.Decal,
-                offVariable: NoV2Variable))
+        if (LitInterface2.AttachTwin(shader, V2ProgramKind.Lit, false, "decal.vert", "decal.frag", defines, "decal (v2)", log, LitInterface2.Decal))
             shader.V2!.Source = null;
     }
-
-    /// <summary><c>YETI_DEBUG_NO_V2_DECALS=1</c> keeps the decals on the v1 path on the native device (M23b B5b, A/B runs).</summary>
-    public const string NoV2Variable = "YETI_DEBUG_NO_V2_DECALS";
 
     public void Unload()
     {

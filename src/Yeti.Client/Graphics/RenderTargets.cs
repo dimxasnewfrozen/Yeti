@@ -438,8 +438,11 @@ internal readonly struct RenderSurface
 
 
     /// <summary>The window, with its logical (screen) size and its render (framebuffer) size, as sampled this frame.</summary>
-    public static RenderSurface Window(Window window) =>
-        new(false, window.RenderWidth, window.RenderHeight, window.Width, window.Height, default, default, null);
+    public static RenderSurface Window(Window window) => Window(window.RenderWidth, window.RenderHeight, window.Width, window.Height);
+
+    /// <summary>The window, with its render (framebuffer) size and its logical (screen) size given (tests without a <see cref="Graphics.Window"/>).</summary>
+    internal static RenderSurface Window(int pixelWidth, int pixelHeight, int width, int height) =>
+        new(false, pixelWidth, pixelHeight, width, height, default, default, null);
 
     /// <summary>An off-screen target (<see cref="GpuInterop.CreateTarget"/>), addressed in the given logical size.</summary>
     public static RenderSurface Target(in DeviceTarget target, int width, int height) =>

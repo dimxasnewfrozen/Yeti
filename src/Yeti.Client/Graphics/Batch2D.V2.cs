@@ -29,12 +29,12 @@ internal sealed partial class Batch2D
 
     /// <summary>
     /// Compiles the default shader's v2 twin on <paramref name="device"/> at the full tier (sprites, text, UI and shapes then
-    /// draw through it); nothing on other tiers or with <see cref="BatchInterface2.NoV2Batch2DVariable"/>. A twin that fails
-    /// to compile leaves the default shader on v1.
+    /// draw through it); nothing on other tiers. A twin that fails to compile leaves the default shader without a native
+    /// form: the native device skips its draws, with a warning (M23b B5c part 2).
     /// </summary>
     private static void AttachDefaultTwin(IGpuDevice device, GpuProgram program)
     {
-        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2 || LitInterface2.V2Off(BatchInterface2.NoV2Batch2DVariable)) return;
+        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2) return;
         var family = DefaultFamily;
         var result = device2.CreateShader2(new ShaderDesc2(DefaultVertex2, DefaultFragment2, DefaultProgramName + " (v2)", LitInterface2.Defines("", false),
             family.Include));

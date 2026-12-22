@@ -148,9 +148,6 @@ internal sealed class GpuFoliage
         }
     }
 
-    /// <summary><c>YETI_DEBUG_NO_V2_FOLIAGE=1</c> keeps the foliage kernels and programs on the v1 path on the native device (M23b B5a, A/B runs).</summary>
-    public const string NoV2Variable = "YETI_DEBUG_NO_V2_FOLIAGE";
-
     // ---------------------------------------------------------------- per frame
 
     /// <summary>
@@ -692,7 +689,7 @@ internal sealed class GpuFoliage
         }
         // M23b B5a: on the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
         for (var i = 0; i < programs.Length; i++)
-            programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null, NoV2Variable);
+            programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null);
         (_hizDepth, _hizReduce, _reset, _place, _args) = (programs[0], programs[1], programs[2], programs[3], programs[4]);
         return true;
     }

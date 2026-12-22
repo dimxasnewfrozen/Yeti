@@ -182,8 +182,7 @@ internal sealed class IblRenderer
 
     /// <summary>Compiles the filter program's v2 twin (full tier only; see <see cref="LitInterface2.AttachTwin"/>).</summary>
     internal static void AttachTwin(GpuProgram filter, ILogger? log) =>
-        LitInterface2.AttachTwin(filter, V2ProgramKind.Plain, false, "sky.vert", "ibl_filter.frag", "", "ibl filter (v2)", log, LitInterface2.Ibl,
-            offVariable: LitInterface2.NoV2SkyVariable);
+        LitInterface2.AttachTwin(filter, V2ProgramKind.Plain, false, "sky.vert", "ibl_filter.frag", "", "ibl filter (v2)", log, LitInterface2.Ibl);
 
     private readonly FullscreenPassV2 _v2 = new(LitInterface2.Ibl);
 

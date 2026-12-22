@@ -98,9 +98,6 @@ internal sealed class ClusteredLights
     /// <summary>The dispatches the kernel's v2 twin made (M23b B5b; tests and stats).</summary>
     internal int V2Dispatches => _v2?.Dispatches ?? 0;
 
-    /// <summary><c>YETI_DEBUG_NO_V2_CLUSTERS=1</c> keeps the cluster build on the v1 path on the native device (M23b B5b, A/B runs).</summary>
-    public const string NoV2Variable = "YETI_DEBUG_NO_V2_CLUSTERS";
-
     /// <summary>The buffers (tests): the lights, the cells and the indices.</summary>
     internal (GpuBuffer Lights, GpuBuffer Cells, GpuBuffer Indices) Buffers => (_lights, _cells, _indices);
 
@@ -301,7 +298,7 @@ internal sealed class ClusteredLights
         _block = new byte[Math.Max(16, _reflection.BlockSize)];
         _pipeline = device.GetComputePipeline(new ComputePipelineDesc(result.Shader));
         // M23b B5b: on the native device's full tier the kernel dispatches through its v2 twin (KernelTwin).
-        _v2 = KernelTwin.Create(device, KernelFile, _reflection, null, NoV2Variable);
+        _v2 = KernelTwin.Create(device, KernelFile, _reflection, null);
         return true;
     }
 

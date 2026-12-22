@@ -58,9 +58,6 @@ internal sealed class GpuParticles
         "particles_keys.comp", "particles_sort.comp", "particles_sort_local.comp", "particles_unpack.comp",
     ];
 
-    /// <summary><c>YETI_DEBUG_NO_V2_PARTICLES=1</c> keeps the GPU particles' kernels and draw on the v1 path on the native device (M23b B5a, A/B runs).</summary>
-    public const string NoV2Variable = "YETI_DEBUG_NO_V2_PARTICLES";
-
     /// <summary>The dispatches the kernels' v2 twins made (M23b B5a; tests and stats).</summary>
     internal int V2Dispatches
     {
@@ -824,7 +821,7 @@ internal sealed class GpuParticles
             }
             programs[i] = new Program(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
             // M23b B5a: on the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
-            programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null, NoV2Variable, Include);
+            programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null, Include);
         }
         var (vertex, fragment) = PrepareDraw(conventions, device.Caps.StorageTextures3D);
         var draw = device.CreateShader(new ShaderDesc(vertex, fragment, DrawProgramName));
@@ -842,17 +839,17 @@ internal sealed class GpuParticles
 
     /// <summary>
     /// The draw program's v2 twin on the native full tier (M23b B5a; <see cref="BatchInterface2.ParticleFamily"/>): null on
-    /// other tiers, while <see cref="NoV2Variable"/> is set, or when it fails (logged: the draw stays on v1).
+    /// other tiers, or when it fails (logged: the native device then skips the v1 program's draws).
     /// </summary>
     private void CompileDrawV2(IGpuDevice device)
     {
-        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2 || LitInterface2.V2Off(NoV2Variable)) return;
+        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2) return;
         var family = BatchInterface2.ParticleFamily;
         var result = device2.CreateShader2(new ShaderDesc2(LitShader.ReadResourceRaw(VertexFile), LitShader.ReadResourceRaw(FragmentFile), DrawProgramName + " (v2)",
             LitInterface2.Defines("", false), family.Include));
         if (!result.Ok)
         {
-            Warning?.Invoke("The v2 variant of the GPU particle draw failed to compile; it draws on the v1 path. " + result.Log);
+            Warning?.Invoke("The v2 variant of the GPU particle draw failed to compile; the native device skips its draws. " + result.Log);
             return;
         }
         _drawV2 = result.Shader;

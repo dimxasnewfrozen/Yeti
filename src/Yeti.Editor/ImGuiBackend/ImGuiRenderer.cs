@@ -132,9 +132,6 @@ internal sealed class ImGuiRenderer : IDisposable
     private readonly HeapUse[] _use = new HeapUse[1];
     private Vector4 _flip;
 
-    /// <summary><c>YETI_DEBUG_NO_V2_EDITOR=1</c> keeps the editor's ImGui and asset-preview programs on the v1 path on the native device (M23b B5b, A/B runs).</summary>
-    public const string NoV2Variable = "YETI_DEBUG_NO_V2_EDITOR";
-
     /// <summary>Creates the renderer on <paramref name="device"/>, compiling its shader.</summary>
     public ImGuiRenderer(IGpuDevice device)
     {
@@ -153,11 +150,11 @@ internal sealed class ImGuiRenderer : IDisposable
     /// M23b B5b: on the native full tier the ImGui program draws through a v2 twin: its text is raylib's default shader,
     /// Batch2D's, so the twin is Batch2D's default program's (its record family, generated from the same v1 text), and
     /// each texture's draws take one record (the projection, the colour and the texture's combined heap slot). Nothing on
-    /// other tiers or with <see cref="NoV2Variable"/>; a twin that fails to compile leaves the program on v1.
+    /// other tiers; a twin that fails to compile leaves the program without a native form (the native device skips its draws).
     /// </summary>
     private static void AttachTwin(IGpuDevice device, GpuProgram program)
     {
-        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2 || LitInterface2.V2Off(NoV2Variable)) return;
+        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2) return;
         var family = Batch2D.DefaultFamily;
         var result = device2.CreateShader2(new ShaderDesc2(Batch2D.DefaultVertex2, Batch2D.DefaultFragment2, "imgui (v2)", LitInterface2.Defines("", false),
             family.Include));

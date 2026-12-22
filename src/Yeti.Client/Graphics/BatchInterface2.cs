@@ -21,9 +21,6 @@ namespace Yeti.Graphics;
 /// </remarks>
 internal static class BatchInterface2
 {
-    /// <summary><c>YETI_DEBUG_NO_V2_POST=1</c> keeps the post stack's screen passes on the v1 path (M23 A6d, A/B runs).</summary>
-    public const string NoV2PostVariable = "YETI_DEBUG_NO_V2_POST";
-
     /// <summary>The vertex stage of every screen pass.</summary>
     public const string PostVertex = "post.vert";
 
@@ -158,10 +155,10 @@ internal static class BatchInterface2
     /// <summary>
     /// Compiles the v2 twin of the batch program <paramref name="program"/> (<paramref name="vertexFile"/> +
     /// <paramref name="fragmentFile"/>, the files as written) on the attached device at the full tier, reading its generated
-    /// family's records (see <see cref="LitInterface2.AttachTwin"/>). False, and the program stays on v1, on other tiers,
-    /// while <paramref name="offVariable"/> is set, or when the family can't be generated.
+    /// family's records (see <see cref="LitInterface2.AttachTwin"/>). False on other tiers (the program
+    /// draws on v1 there), or when the family can't be generated (logged).
     /// </summary>
-    public static bool AttachTwin(GpuProgram program, string vertexFile, string fragmentFile, string name, ILogger? log, string offVariable = NoV2PostVariable)
+    public static bool AttachTwin(GpuProgram program, string vertexFile, string fragmentFile, string name, ILogger? log)
     {
         if (!program.Ok || !GpuInterop.HasDevice || GpuInterop.Device is not IGpuDevice2 { Caps2.IsFull: true }) return false;
         V2DrawInterface family;
@@ -171,10 +168,10 @@ internal static class BatchInterface2
         }
         catch (NotSupportedException e)
         {
-            if (log != null) log.LogWarning("The {Name} shader has no v2 form; it draws on the v1 path. {Message}", name, e.Message);
+            if (log != null) log.LogWarning("The {Name} shader has no v2 form; the native device skips its draws. {Message}", name, e.Message);
             return false;
         }
-        return LitInterface2.AttachTwin(program, V2ProgramKind.Plain, false, vertexFile, fragmentFile, "", name, log, family, offVariable: offVariable);
+        return LitInterface2.AttachTwin(program, V2ProgramKind.Plain, false, vertexFile, fragmentFile, "", name, log, family);
     }
 
     /// <summary>The batch programs' v2 twins (name, vertex, fragment, defines, include resolver: the post stack's and Batch2D's default shader), as the engine compiles them: what the native seed holds.</summary>
@@ -257,7 +254,4 @@ internal static class BatchInterface2
 
     /// <summary>The post stack's kernels that dispatch through v2 twins on the full tier (the exposure histogram meter, the reflection trace).</summary>
     public static readonly string[] PostKernels = ["exposure_histogram.comp", "exposure_adapt.comp", "ssr_trace.comp"];
-
-    /// <summary><c>YETI_DEBUG_NO_V2_2D=1</c> keeps Batch2D's default shader (sprites, text, UI, shapes, billboards) on the v1 path (M23 A6d, A/B runs).</summary>
-    public const string NoV2Batch2DVariable = "YETI_DEBUG_NO_V2_2D";
 }

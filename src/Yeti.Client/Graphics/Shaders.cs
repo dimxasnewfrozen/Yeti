@@ -108,11 +108,11 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<GpuP
     /// shader; with <see cref="ShaderVariant.Skinned"/> also <c>YETI_SKINNING</c> in the vertex stage. Null on failure,
     /// with the GLSL log in <paramref name="log"/>. M23b B5c: the sources go to the device as v1 text
     /// (<see cref="UserShaders2.ForV1"/>: GLSL 330 unchanged), and on the native full tier the program also gets its v2
-    /// twin (<see cref="UserShaders2"/>), which it draws with; a twin that can't be made is reported through
-    /// <paramref name="warn"/>.
+    /// twin (<see cref="UserShaders2"/>), which it draws with. M23b B5c part 2: the native device has no v1 drawing path,
+    /// so there a twin that can't be made (a sampler array, a non-2D sampler, a uniform block) fails the variant like any
+    /// compile error: null, with <see cref="UserShaders2.NoNativeForm"/> in <paramref name="log"/>.
     /// </summary>
-    internal static GpuProgram? CompileVariant(IGpuDevice device, ShaderAsset asset, ShaderVariant key, string lightDefines, string name, out string log,
-        Action<string>? warn = null)
+    internal static GpuProgram? CompileVariant(IGpuDevice device, ShaderAsset asset, ShaderVariant key, string lightDefines, string name, out string log)
     {
         var fragment = UserShaders2.ForV1(asset.Source);
         var vertexSource = asset.VertexSource;
@@ -124,7 +124,7 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<GpuP
         {
             var screen = GpuProgram.Compile(device, LitShader.ReadResource("post.vert"), fragment, v1Defines, name, out log);
             if (screen != null && !UserShaders2.AttachScreen(device, screen, asset.Source, name, out twinLog) && twinLog.Length > 0)
-                UserShaders2.LogFailed(warn, name, twinLog);
+                return UserShaders2.Untranslatable(screen, name, twinLog, out log);
             return screen;
         }
         var skinned = (key & ShaderVariant.Skinned) != 0;
@@ -137,14 +137,14 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<GpuP
                 LitShader.ReadResource("shadow.frag"), lightDefines + v1Defines, name, out log);
             if (program != null && !UserShaders2.AttachSurface(device, program, vertexSource, null, shadow: true, skinned, lightDefines, name, out twinLog)
                 && twinLog.Length > 0)
-                UserShaders2.LogFailed(warn, name, twinLog);
+                return UserShaders2.Untranslatable(program, name, twinLog, out log);
             return program;
         }
         var vertex = ownVertex ?? LitShader.ReadResource("lit.vert");
         program = GpuProgram.Compile(device, skinning.Length > 0 ? LitShader.InjectDefines(vertex, skinning) : vertex, fragment, lightDefines + v1Defines, name, out log);
         if (program != null && !UserShaders2.AttachSurface(device, program, vertexSource, asset.Source, shadow: false, skinned, lightDefines, name, out twinLog)
             && twinLog.Length > 0)
-            UserShaders2.LogFailed(warn, name, twinLog);
+            return UserShaders2.Untranslatable(program, name, twinLog, out log);
         return program;
     }
 
@@ -157,12 +157,12 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<GpuP
         if ((UserShaders2.FormOf(asset.Source) == UserShaderForm.Glsl330 || (asset.VertexSource != null && UserShaders2.FormOf(asset.VertexSource) == UserShaderForm.Glsl330))
             && UserShaders2.WarnOnce(context.Path))
             warn(UserShaders2.DeprecationMessage(context.Path)); // M23b B5c (D-077 Q5): once per file and process, on every backend
-        var program = CompileVariant(device, asset, ShaderVariant.None, defines, context.Path, out var log, warn)
+        var program = CompileVariant(device, asset, ShaderVariant.None, defines, context.Path, out var log)
             ?? throw new InvalidDataException($"The shader '{context.Path}' failed to compile: {log}");
         asset.Variants.Set(ShaderVariant.None, program);
         if (asset.Surface && asset.VertexSource != null)
         {
-            var shadow = CompileVariant(device, asset, ShaderVariant.Shadow, defines, context.Path + " (shadow)", out log, warn);
+            var shadow = CompileVariant(device, asset, ShaderVariant.Shadow, defines, context.Path + " (shadow)", out log);
             if (shadow == null)
                 warn($"The shadow variant of '{context.Path}' (its .vert with SHADOW_PASS) failed to compile; its casters use the built-in depth shader. {log}");
             asset.Variants.Set(ShaderVariant.Shadow, shadow);
@@ -192,12 +192,12 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<GpuP
         }
         var defines = lighting.FreezeDefines();
         var device = GpuInterop.Device;
-        var skinned = asset.Variants.GetOrCompile(ShaderVariant.Skinned, () => CompileVariant(device, asset, ShaderVariant.Skinned, defines, path + " (skinned)", out var log, warn) is { } p
+        var skinned = asset.Variants.GetOrCompile(ShaderVariant.Skinned, () => CompileVariant(device, asset, ShaderVariant.Skinned, defines, path + " (skinned)", out var log) is { } p
             ? p
             : Failed($"The skinned variant of '{path}' (YETI_SKINNING) failed to compile; models drawn with it skin on the CPU. {log}"));
         if (skinned == null || asset.VertexSource == null) return; // without an own .vert its casters use the built-in skinned depth shader
         asset.Variants.GetOrCompile(ShaderVariant.Shadow | ShaderVariant.Skinned,
-            () => CompileVariant(device, asset, ShaderVariant.Shadow | ShaderVariant.Skinned, defines, path + " (skinned shadow)", out var log, warn) is { } p
+            () => CompileVariant(device, asset, ShaderVariant.Shadow | ShaderVariant.Skinned, defines, path + " (skinned shadow)", out var log) is { } p
                 ? p
                 : Failed($"The skinned shadow variant of '{path}' failed to compile; its animated casters use the built-in skinned depth shader. {log}"));
     }

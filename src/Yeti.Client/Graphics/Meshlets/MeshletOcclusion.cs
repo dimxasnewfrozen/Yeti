@@ -295,7 +295,7 @@ internal sealed class MeshletOcclusion
             }
             programs[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
             // M23b B5a: on the native device's full tier the pyramid's kernels dispatch through their v2 twins.
-            programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null, GpuFoliage.NoV2Variable);
+            programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null);
         }
         (_depth, _reduce) = (programs[0], programs[1]);
         return true;

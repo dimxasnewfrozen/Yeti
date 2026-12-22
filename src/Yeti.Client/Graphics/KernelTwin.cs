@@ -55,14 +55,14 @@ internal sealed class KernelTwin
     /// <summary>
     /// Compiles the v2 twin of the engine kernel <paramref name="file"/> (as written: its v2 branch) on
     /// <paramref name="device"/> at the full tier, planned from <paramref name="v1"/> (the v1 kernel's reflection). Null on
-    /// other tiers, while <paramref name="offVariable"/> or <c>YETI_DEBUG_NO_V2</c> is set, or when it fails (logged): the
-    /// kernel then dispatches on the v1 path. <paramref name="include"/> resolves the kernel's own includes as its v1
+    /// other tiers (the kernel dispatches on v1 there) or when it fails (logged: the native device then skips the v1
+    /// kernel's dispatches, M23b B5c part 2). <paramref name="include"/> resolves the kernel's own includes as its v1
     /// compile does (M23b B5a; <see cref="BatchInterface2.KernelFamily"/>).
     /// </summary>
-    public static KernelTwin? Create(IGpuDevice device, string file, ShaderReflection v1, ILogger? log, string offVariable = BatchInterface2.NoV2PostVariable,
+    public static KernelTwin? Create(IGpuDevice device, string file, ShaderReflection v1, ILogger? log,
         Func<string, string?>? include = null)
     {
-        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2 || LitInterface2.V2Off(offVariable)) return null;
+        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2) return null;
         V2DrawInterface family;
         try
         {
@@ -70,13 +70,13 @@ internal sealed class KernelTwin
         }
         catch (NotSupportedException e)
         {
-            log?.LogWarning("The kernel {Kernel} has no v2 form; it dispatches on the v1 path. {Message}", file, e.Message);
+            log?.LogWarning("The kernel {Kernel} has no v2 form; the native device skips its dispatches. {Message}", file, e.Message);
             return null;
         }
         var result = device2.CreateComputeShader2(new ComputeShaderDesc2(LitShader.ReadResourceRaw(file), file + " (v2)", "", family.Include));
         if (!result.Ok)
         {
-            log?.LogWarning("The v2 variant of the kernel {Kernel} failed to compile; it dispatches on the v1 path. {Log}", file, result.Log);
+            log?.LogWarning("The v2 variant of the kernel {Kernel} failed to compile; the native device skips its dispatches. {Log}", file, result.Log);
             return null;
         }
         return new KernelTwin(result.Shader, device2.GetComputePipeline2(new ComputePipelineDesc(result.Shader)), family, v1);

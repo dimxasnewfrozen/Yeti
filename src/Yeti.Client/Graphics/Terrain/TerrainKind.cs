@@ -393,10 +393,10 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         // M23 A6d: on the native device's full tier the built-in terrain programs draw through their v2 twins: one draw
         // record per terrain instance and pass (LitInterface2.Terrain), each chunk's corner in push constants.
         LitInterface2.AttachTwin(_builtIn, V2ProgramKind.Lit, false, "terrain.vert", "terrain.frag", defines, "terrain (v2)", _app.Log,
-            LitInterface2.Terrain, offVariable: LitInterface2.NoV2TerrainVariable);
+            LitInterface2.Terrain);
         if (_builtInDepth != null)
             LitInterface2.AttachTwin(_builtInDepth, V2ProgramKind.Depth, false, "terrain.vert", "shadow.frag", defines, "terrain depth (v2)", _app.Log,
-                LitInterface2.Terrain, LitInterface2.TerrainShadowPass, LitInterface2.NoV2TerrainVariable);
+                LitInterface2.Terrain, LitInterface2.TerrainShadowPass);
         return true;
     }
 

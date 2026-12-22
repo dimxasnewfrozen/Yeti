@@ -390,8 +390,7 @@ internal sealed class AssetInspector
         _unlit = GpuProgram.Compile(UnlitVertex, UnlitFragment, "", "asset preview", out var log);
         if (_unlit == null) _log.LogWarning("Editor: the asset preview shader failed to compile; models don't preview. {Log}", log);
         // M23b B5b: on the native full tier the turntable draws through the program's v2 twin (MeshDraw's v2 path).
-        else LitInterface2.AttachTwinSource(_unlit, V2ProgramKind.Plain, false, UnlitVertex2, UnlitFragment2, "", "asset preview (v2)", _log,
-            offVariable: ImGuiRenderer.NoV2Variable);
+        else LitInterface2.AttachTwinSource(_unlit, V2ProgramKind.Plain, false, UnlitVertex2, UnlitFragment2, "", "asset preview (v2)", _log);
         return _unlit;
     }
 

@@ -571,13 +571,10 @@ internal sealed class FroxelFog
         }
         // M23b B5a: on the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
         foreach (var (k, file) in kernels.Zip(KernelFiles))
-            k.V2 = KernelTwin.Create(device, file, k.Reflection, null, NoV2Variable, KernelInclude);
+            k.V2 = KernelTwin.Create(device, file, k.Reflection, null, KernelInclude);
         (_inject, _scatter, _integrate) = (kernels[0], kernels[1], kernels[2]);
         return true;
     }
-
-    /// <summary><c>YETI_DEBUG_NO_V2_FOG=1</c> keeps the fog kernels on the v1 path on the native device (M23b B5a, A/B runs).</summary>
-    public const string NoV2Variable = "YETI_DEBUG_NO_V2_FOG";
 
     /// <summary>The includes the kernels use: the shared fog math, the BRDF helpers and the light clusters.</summary>
     internal static string? KernelInclude(string name) =>

@@ -207,9 +207,6 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
     /// <summary>The define of the depth program's vertex stage.</summary>
     public const string ShadowDefine = "#define SHADOW_PASS 1\n";
 
-    /// <summary><c>YETI_DEBUG_NO_V2_IMPOSTORS=1</c> keeps the impostor programs (and their bake) on the v1 path on the native device (M23b B5b, A/B runs).</summary>
-    public const string NoV2Variable = "YETI_DEBUG_NO_V2_IMPOSTORS";
-
     /// <summary>The lit, depth and bake programs (tests), or null before <see cref="Ready"/>.</summary>
     internal (GpuProgram? Lit, GpuProgram? Depth, GpuProgram? Bake) Programs => (_lit, _depth, _bake);
 
@@ -270,13 +267,12 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
         // the mesh record plus the atlas's values; the bake's plus its page). The lit twin has no ray-traced variant:
         // impostors keep the shadow maps and image-based ambient, as on v1. The atlas keeps v1's layout (D-077 A6b
         // decision 2): the bake draws with the same unflipped projection in the same v1-convention passes.
-        if (LitInterface2.AttachTwin(_lit, V2ProgramKind.Lit, false, VertexFile, "impostor.frag", defines, "impostor (v2)", log, LitInterface2.Impostor,
-                offVariable: NoV2Variable))
+        if (LitInterface2.AttachTwin(_lit, V2ProgramKind.Lit, false, VertexFile, "impostor.frag", defines, "impostor (v2)", log, LitInterface2.Impostor))
             _lit.V2!.Source = null;
         LitInterface2.AttachTwin(_depth, V2ProgramKind.Depth, false, VertexFile, "impostor_depth.frag", defines, "impostor depth (v2)", log,
-            LitInterface2.Impostor, ShadowDefine, NoV2Variable);
+            LitInterface2.Impostor, ShadowDefine);
         LitInterface2.AttachTwin(_bake, V2ProgramKind.Plain, false, "impostor_bake.vert", "impostor_bake.frag", "", "impostor bake (v2)", log,
-            LitInterface2.ImpostorBake, offVariable: NoV2Variable);
+            LitInterface2.ImpostorBake);
         // texture1 (the normal atlas) is map 1, on unit 1.
         _quad = Meshes.Generated(GpuInterop.Importers.GenerateMesh(MeshPrimitive.Plane, 2f, 2f, 0, 1, 1));
         _material = DrawMaterial.Default(GpuInterop.Device.White);

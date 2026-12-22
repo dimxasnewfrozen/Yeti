@@ -431,8 +431,8 @@ internal sealed class V2DrawInterface
 /// <remarks>
 /// <para><b>Conventions:</b> v2 programs keep the v1 renderer's matrices (raylib's order and arithmetic, the flipped
 /// camera projection of the native backend) and draw in the frame recorder's v1-convention passes through an upright
-/// viewport, so they land on the same pixels as their v1 twins. Their depth is the finite-far reverse-Z mapping of the
-/// shim's v1 draws (stored = 1 − standard, D-077 A6b decision 1), bit for bit: <c>yetiClipPosition</c> applies v1's 0..1
+/// viewport, so they land on the same pixels as their v1 twins. Their depth is the finite-far reverse-Z mapping v1 draws
+/// had (stored = 1 − standard, D-077 A6b decision 1), bit for bit: <c>yetiClipPosition</c> applies v1's 0..1
 /// fix-up and the pass's inverted depth range stores it reversed, because depth-derived effects (AO, fog) amplify any
 /// rounding difference at 24-bit depth.</para>
 /// <para><b>Atlases</b> keep v1's layout (D-077 A6b decision 2): the shadow writer draws with the light's projection as
@@ -880,25 +880,6 @@ internal static class LitInterface2
     public const int RecordSet = ShaderInterface2.RecordSet;
 
     /// <summary>
-    /// <c>YETI_DEBUG_NO_V2_MESH=1</c> keeps the engine's mesh programs on the v1 path on the native device too (no v2 twins):
-    /// for A/B comparisons of the move.
-    /// </summary>
-    public const string NoV2Variable = "YETI_DEBUG_NO_V2_MESH";
-
-    /// <summary><c>YETI_DEBUG_NO_V2_TERRAIN=1</c> keeps the terrain programs on the v1 path (M23 A6d, A/B runs).</summary>
-    public const string NoV2TerrainVariable = "YETI_DEBUG_NO_V2_TERRAIN";
-
-    /// <summary><c>YETI_DEBUG_NO_V2_SKY=1</c> keeps the sky, its IBL capture and the IBL filter on the v1 path (M23 A6d, A/B runs).</summary>
-    public const string NoV2SkyVariable = "YETI_DEBUG_NO_V2_SKY";
-
-    /// <summary><c>YETI_DEBUG_NO_V2=1</c> keeps every engine program that moved to v2 on the v1 path (M23 A6d, A/B runs).</summary>
-    public const string NoV2AllVariable = "YETI_DEBUG_NO_V2";
-
-    /// <summary>Whether the v2 move behind <paramref name="variable"/> (or all of them, <see cref="NoV2AllVariable"/>) is switched off for this process.</summary>
-    public static bool V2Off(string variable) =>
-        Environment.GetEnvironmentVariable(NoV2AllVariable) == "1" || Environment.GetEnvironmentVariable(variable) == "1";
-
-    /// <summary>
     /// The defines a v2 twin compiles with: the light limits, <c>YETI_GBUFFER</c> (its outputs and motion inputs, as the v1
     /// programs get on every non-GL device; passes without the G-buffer drop the extra outputs) and, for a skinned variant,
     /// <c>YETI_SKINNING</c>.
@@ -961,18 +942,17 @@ internal static class LitInterface2
     /// Compiles <paramref name="program"/>'s v2 twin on the attached device when it is at the full tier, and attaches it
     /// (<see cref="GpuProgram.V2"/>): <paramref name="vertexFile"/> and <paramref name="fragmentFile"/> are the v1
     /// program's embedded GLSL files, read as written (their v2 branches), compiled with <paramref name="extraDefines"/> too
-    /// and reading <paramref name="draw"/>'s records (default <see cref="Mesh"/>). Nothing on other tiers, while
-    /// <paramref name="offVariable"/> or <see cref="NoV2AllVariable"/> is set, or for a fallback program; a twin that fails
-    /// to compile is logged and the program stays on v1.
+    /// and reading <paramref name="draw"/>'s records (default <see cref="Mesh"/>). Nothing on other tiers (the program
+    /// draws on v1 there) or for a fallback program. A twin that fails to compile is logged, and the program has no native
+    /// form: the native device skips its draws, with a warning (M23b B5c part 2).
     /// </summary>
     public static bool AttachTwin(GpuProgram program, V2ProgramKind kind, bool skinned, string vertexFile, string fragmentFile, string lightDefines,
-        string name, Microsoft.Extensions.Logging.ILogger? log, V2DrawInterface? draw = null, string extraDefines = "", string offVariable = NoV2Variable)
+        string name, Microsoft.Extensions.Logging.ILogger? log, V2DrawInterface? draw = null, string extraDefines = "")
     {
         if (!program.Ok || !GpuInterop.HasDevice || GpuInterop.Device is not IGpuDevice2 { Caps2.IsFull: true }) return false;
-        if (V2Off(offVariable)) return false;
         draw ??= Mesh;
         if (!AttachTwinSource(program, kind, skinned, LitShader.ReadResourceRaw(vertexFile), LitShader.ReadResourceRaw(fragmentFile), lightDefines, name, log, draw,
-                extraDefines, offVariable))
+                extraDefines))
             return false;
         if (kind == V2ProgramKind.Lit) program.V2!.Source = (vertexFile, fragmentFile, Defines(lightDefines, skinned) + extraDefines, draw.Include, name);
         return true;
@@ -984,16 +964,15 @@ internal static class LitInterface2
     /// variant (<see cref="V2Twin.Source"/> stays null).
     /// </summary>
     public static bool AttachTwinSource(GpuProgram program, V2ProgramKind kind, bool skinned, string vertex, string fragment, string lightDefines, string name,
-        Microsoft.Extensions.Logging.ILogger? log, V2DrawInterface? draw = null, string extraDefines = "", string offVariable = NoV2Variable)
+        Microsoft.Extensions.Logging.ILogger? log, V2DrawInterface? draw = null, string extraDefines = "")
     {
         if (!program.Ok || !GpuInterop.HasDevice || GpuInterop.Device is not IGpuDevice2 { Caps2.IsFull: true } device) return false;
-        if (V2Off(offVariable)) return false;
         draw ??= Mesh;
         var result = device.CreateShader2(new ShaderDesc2(vertex, fragment, name, Defines(lightDefines, skinned) + extraDefines, draw.Include));
         if (!result.Ok)
         {
             if (log != null)
-                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(log, "The v2 variant of the {Name} shader failed to compile; it draws on the v1 path. {Log}", name, result.Log);
+                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(log, "The v2 variant of the {Name} shader failed to compile; the native device skips its draws. {Log}", name, result.Log);
             return false;
         }
         program.V2 = new V2Twin(result.Shader, kind, skinned, program, lightDefines, draw);

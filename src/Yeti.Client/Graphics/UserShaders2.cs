@@ -500,9 +500,25 @@ internal static partial class UserShaders2
         return true;
     }
 
-    /// <summary>Logs a twin that couldn't be made (<paramref name="log"/> from <see cref="AttachSurface"/> or <see cref="AttachScreen"/>).</summary>
-    public static void LogFailed(Action<string>? warn, string name, string log) =>
-        warn?.Invoke($"The native form of '{name}' failed to compile; it draws on the v1 path. {log}");
+    /// <summary>
+    /// The error of a user shader that has no native form (M23b B5c part 2): its twin couldn't be made (<paramref name="log"/>
+    /// from <see cref="AttachSurface"/> or <see cref="AttachScreen"/>), and the native device has no v1 drawing path. It
+    /// names the shader and the migration guide.
+    /// </summary>
+    public static string NoNativeForm(string name, string log) =>
+        $"'{name}' has no native form on the Vulkan backend, which has no GLSL 330 drawing path since M23b ({log}). Draws with it are skipped; "
+        + $"port it to shader interface v2 as the shader migration guide describes ({GuidePath}), or run on the sdl3 or raylib backend.";
+
+    /// <summary>
+    /// Fails a variant whose twin couldn't be made on the native full tier: releases <paramref name="program"/> (the v1
+    /// program, which can't draw there) and returns null with <see cref="NoNativeForm"/> in <paramref name="error"/>.
+    /// </summary>
+    public static GpuProgram? Untranslatable(GpuProgram program, string name, string log, out string error)
+    {
+        program.Release();
+        error = NoNativeForm(name, log);
+        return null;
+    }
 
     /// <summary>For an <see cref="ILogger"/>.</summary>
     public static Action<string>? Warn(ILogger? log) => log == null ? null : message => log.LogWarning("{Message}", message);
