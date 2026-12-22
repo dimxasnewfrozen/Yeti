@@ -478,6 +478,7 @@ internal sealed class InspectorPanel
         for (var i = 0; i < tags.Count; i++)
         {
             var tag = tags[i];
+            if (tag.Type == typeof(SceneLinkContent)) continue; // the header says so
             ImGui.SameLine();
             ImGui.PushID(tag.Name);
             if (tag.Addable)

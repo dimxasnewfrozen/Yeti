@@ -289,4 +289,22 @@ public class SceneOverrideTests
         Assert.Equal([lamp.Id, lamp.Id + 1, lamp.Id + 2], new[] { lamp, test.Find("Bulb"), test.Find("Post") }.Select(e => e.Id));
         Assert.Equal([SceneOverrideState.Applied, SceneOverrideState.UnknownType], test.Scenes.CheckOverrides(root).Select(c => c.State));
     }
+
+    /// <summary>The code of the guide's "Change one instance of a prefab" (docs/guides/scenes-and-prefabs.md), with this file's lamp.</summary>
+    [Fact]
+    public void Guide_example()
+    {
+        using var test = TestApp.Create();
+        test.LoadScene("lamp.prefab.json", Lamp(1));
+        var instance = Place(test, "lamp.prefab.json");
+        var (scenes, bulb, problems) = (test.Scenes, test.Find("Bulb"), new List<string>());
+
+        bulb.Get<OvLamp>().Power = 4;
+        scenes.CaptureOverrides(instance);
+        foreach (var (change, state) in scenes.CheckOverrides(instance))
+            if (state != SceneOverrideState.Applied) problems.Add($"{change}: {state}");
+        Assert.Empty(problems);
+        Assert.Equal(1, scenes.RevertOverrides(instance, o => o.Field == "Power"));
+        Assert.Equal(1, bulb.Get<OvLamp>().Power);
+    }
 }

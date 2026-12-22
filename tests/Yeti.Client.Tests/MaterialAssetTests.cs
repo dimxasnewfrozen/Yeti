@@ -189,4 +189,21 @@ public sealed class MaterialAssetTests : IDisposable
         old.Position = 0;
         Assert.Equal("grass.png", TerrainFile.Read(old).Layers[0].Texture);
     }
+
+    /// <summary>The code of the guide's "Material files" section (docs/guides/rendering-and-shadows.md).</summary>
+    [Fact]
+    public void Guide_example()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "materials"));
+        _materials.Create("materials/bark.material.json", new Material(Color.Brown));
+        var (app, mesh, trunk, stump) = (_app, default(Mesh), _app.World.CreateEntity(), _app.World.CreateEntity());
+
+        var materials = app.Resources.Get<Materials>();
+        var bark = materials.Load("materials/bark.material.json");
+        trunk.Add(new MeshRenderer(mesh, new Material(bark)));
+        stump.Add(new MeshRenderer(mesh, new Material(bark) { Albedo = Color.Gray, Overrides = MaterialFields.Albedo })); // its own colour
+
+        Assert.Equal(Color.Brown, materials.Resolve(trunk.Get<MeshRenderer>().Material).Albedo);
+        Assert.Equal(Color.Gray, materials.Resolve(stump.Get<MeshRenderer>().Material).Albedo);
+    }
 }

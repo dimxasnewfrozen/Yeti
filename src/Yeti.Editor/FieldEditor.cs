@@ -188,7 +188,7 @@ internal sealed partial class FieldEditor(AssetServer assets, World world, Entit
         var differs = Overridden.Length > 0 && DiffersHere();
         var (outerDiffers, y) = (Ui.LabelDiffers, ImGui.GetCursorScreenPos().Y);
         Ui.LabelDiffers = differs;
-        var changed = DrawValue(FieldNames.Readable(field.Name), field.Value, field.Field, ref value);
+        var changed = DrawValue(LabelOf(field.Field), field.Value, field.Field, ref value);
         Ui.LabelDiffers = outerDiffers;
         if (differs) Ui.MarkOverridden(y);
         changed |= FieldMenu(field, differs, ref value);
@@ -196,6 +196,9 @@ internal sealed partial class FieldEditor(AssetServer assets, World world, Entit
         _mixed = outer;
         return changed;
     }
+
+    /// <summary>A field's label: its name in words, except the material file's, which says what it is.</summary>
+    internal static string LabelOf(FieldInfo field) => field == SharedField ? "Material file" : FieldNames.Readable(field.Name);
 
     /// <summary>The right-click menu of a field, on its label or its widget: back to the default, or the same value for the whole selection.</summary>
     private bool FieldMenu(FieldMeta field, bool differs, ref object? value)
@@ -205,7 +208,7 @@ internal sealed partial class FieldEditor(AssetServer assets, World world, Entit
         if (Ui.TakeLabelMenu()) ImGui.OpenPopup("##field-menu");
         if (ImGui.BeginPopup("##field-menu"))
         {
-            Ui.Dim(FieldNames.Readable(field.Name));
+            Ui.Dim(LabelOf(field.Field));
             if (differs)
             {
                 var path = string.Join('.', _path.ConvertAll(static f => f.Name));

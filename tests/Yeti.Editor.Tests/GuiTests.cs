@@ -49,6 +49,7 @@ public sealed class EditorCheckTests
         { "Sandbox3D", "--editor-reftest", "Reftest", ["paste strips SceneSettings"] },
         { "Sandbox3D", "--editor-m17test", "M17test", ["the graph runs on the character (TryGetLayerState)", "undo removes it", "the mask bone tree covers the skeleton"] },
         { "Sandbox3D", "--editor-m25test", "M25test", ["the scene's look applies", "Stop gives the authored look back", "as one undo step"] },
+        { "Sandbox3D", "--editor-prefabtest", "Prefabtest", ["one override goes into the prefab", "and undo brings it back", "the selection followed the reload"] },
     };
 
     [Theory]

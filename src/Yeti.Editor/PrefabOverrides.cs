@@ -120,11 +120,19 @@ internal sealed class OverrideView
             {
                 SceneOverrideKind.Add => $"{what} added",
                 SceneOverrideKind.Remove => $"{what} removed",
-                _ => $"{what}: {string.Join(" / ", (item.Field ?? "").Split('.').Select(static f => FieldNames.Readable(f)))}",
+                _ => $"{what}: {FieldText(item)}",
             };
             _list.Add((item, state, $"{entity} — {change}"));
         }
         return _list;
+    }
+
+    /// <summary>A field as the inspector names it: "Material / Roughness".</summary>
+    private static string FieldText(in SceneOverride item)
+    {
+        if (item.Script == null && item.Component != null && SceneSchema.Find(item.Component) is { IsTag: false } meta && LinkOverrides.FindField(meta, item.Field) is { } fields)
+            return string.Join(" / ", Array.ConvertAll(fields, static f => FieldEditor.LabelOf(f.Field)));
+        return FieldNames.Readable(item.Field ?? "");
     }
 
     private readonly List<(SceneOverride, SceneOverrideState, string)> _list = [];
