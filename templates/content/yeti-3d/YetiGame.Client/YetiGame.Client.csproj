@@ -8,8 +8,9 @@
     <YetiReference Include="Yeti.Client" />
     <!-- The in-game editor (F2) and debug overlay (F1): Debug builds only. -->
     <YetiReference Include="Yeti.Editor" Condition="'$(Configuration)' == 'Debug'" />
-    <!-- The SDL3 backend (Vulkan), optional: uncomment, then set Backend in Program.cs (docs: Choosing a backend). -->
-    <!-- <YetiReference Include="Yeti.Backend.Sdl3" /> -->
+    <!-- Yeti.Client brings its default backend (native Vulkan; SDL3 on macOS). To pick a backend in code, reference its
+         package, then set Backend in Program.cs (docs: Choosing a backend): -->
+    <!-- <YetiReference Include="Yeti.Backend.Raylib" /> -->
   </ItemGroup>
   <ItemGroup>
     <None Include="../assets/**/*" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />

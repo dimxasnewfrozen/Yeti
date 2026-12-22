@@ -114,6 +114,12 @@ internal enum TextureFormat
     /// <c>ARB_texture_compression_bptc</c> (core from 4.2); check <see cref="IGpuDevice.SupportsFormat"/>.
     /// </summary>
     Bc7,
+
+    /// <summary>
+    /// 8-bit, one channel, unsigned integer (M23b B4): the variable-rate shading image (<see cref="TextureUsage.ShadingRate"/>),
+    /// written by compute as storage and read by the rasterizer. The native device only.
+    /// </summary>
+    R8Uint,
 }
 
 /// <summary>Helpers for <see cref="TextureFormat"/>.</summary>
@@ -128,6 +134,7 @@ internal static class TextureFormats
         TextureFormat.Rg16F => 4,
         TextureFormat.R32F => 4,
         TextureFormat.R8 => 1,
+        TextureFormat.R8Uint => 1,
         TextureFormat.Depth24 => 4,
         TextureFormat.Depth32F => 4,
         _ => 0,
@@ -212,6 +219,13 @@ internal enum TextureUsage
     /// everywhere).
     /// </summary>
     Storage = 4,
+
+    /// <summary>
+    /// A shading-rate attachment (M23b B4, <see cref="GpuFeatures2.VariableRateShading"/>): an <see cref="TextureFormat.R8Uint"/>
+    /// texture with one texel per <see cref="GpuCaps2.ShadingRateTexelSize"/>-pixel tile, each holding a <see cref="ShadingRate"/>;
+    /// attached to render passes with <see cref="RenderPassDesc.ShadingRate"/>. The native full tier only.
+    /// </summary>
+    ShadingRate = 8,
 }
 
 /// <summary>A 2D texture to create, or a 3D one with <paramref name="Depth"/> above 1.</summary>

@@ -27,6 +27,8 @@ internal static class GraphVk
         if ((stage & GraphStage.ColorAttachmentOutput) != 0) flags |= VkPipelineStageFlags2.ColorAttachmentOutput;
         if ((stage & GraphStage.ComputeShader) != 0) flags |= VkPipelineStageFlags2.ComputeShader;
         if ((stage & GraphStage.Transfer) != 0) flags |= VkPipelineStageFlags2.AllTransfer;
+        if ((stage & GraphStage.AccelerationStructureBuild) != 0) flags |= VkPipelineStageFlags2.AccelerationStructureBuildKHR;
+        if ((stage & GraphStage.FragmentShadingRateAttachment) != 0) flags |= VkPipelineStageFlags2.FragmentShadingRateAttachmentKHR;
         return flags;
     }
 
@@ -49,6 +51,10 @@ internal static class GraphVk
         if ((access & GraphAccess.TransferWrite) != 0) flags |= VkAccessFlags2.TransferWrite;
         if ((access & GraphAccess.MemoryRead) != 0) flags |= VkAccessFlags2.MemoryRead;
         if ((access & GraphAccess.MemoryWrite) != 0) flags |= VkAccessFlags2.MemoryWrite;
+        if ((access & GraphAccess.AccelerationStructureRead) != 0) flags |= VkAccessFlags2.AccelerationStructureReadKHR;
+        if ((access & GraphAccess.AccelerationStructureWrite) != 0) flags |= VkAccessFlags2.AccelerationStructureWriteKHR;
+        if ((access & GraphAccess.ShaderRead) != 0) flags |= VkAccessFlags2.ShaderRead;
+        if ((access & GraphAccess.FragmentShadingRateAttachmentRead) != 0) flags |= VkAccessFlags2.FragmentShadingRateAttachmentReadKHR;
         return flags;
     }
 
@@ -63,6 +69,7 @@ internal static class GraphVk
         GraphLayout.TransferSource => VkImageLayout.TransferSrcOptimal,
         GraphLayout.TransferDestination => VkImageLayout.TransferDstOptimal,
         GraphLayout.Present => VkImageLayout.PresentSrcKHR,
+        GraphLayout.ShadingRateAttachment => VkImageLayout.FragmentShadingRateAttachmentOptimalKHR,
         _ => VkImageLayout.Undefined,
     };
 
@@ -77,12 +84,14 @@ internal static class GraphVk
         if (caps.Has(NativeCaps.Bindless)) features |= GpuFeatures2.Bindless;
         if (caps.Has(NativeCaps.DeviceAddress)) features |= GpuFeatures2.DeviceAddress;
         if (caps.Has(NativeCaps.DrawIndirectCount)) features |= GpuFeatures2.DrawIndirectCount;
+        if (caps.Has(NativeCaps.IndirectFirstInstance)) features |= GpuFeatures2.IndirectFirstInstance;
         if (caps.Has(NativeCaps.Timestamps)) features |= GpuFeatures2.Timestamps;
         if (caps.Has(NativeCaps.MeshShaders)) features |= GpuFeatures2.MeshShaders;
         if (caps.Has(NativeCaps.RayQuery)) features |= GpuFeatures2.RayQuery;
         if (caps.Has(NativeCaps.RayTracingPipeline)) features |= GpuFeatures2.RayTracingPipeline;
         if (caps.Has(NativeCaps.VariableRateShading)) features |= GpuFeatures2.VariableRateShading;
+        var vrs = caps.Has(NativeCaps.VariableRateShading);
         return new GpuCaps2(GpuTier.Full, features, caps.MaxTextureSize, maxMsaa, caps.Has(NativeCaps.Timestamps) ? timestamps : 0, framesInFlight,
-            PushConstants.Bytes, heapTextures);
+            PushConstants.Bytes, heapTextures, vrs ? caps.ShadingRateTexelSize : 0, vrs ? caps.ShadingRates : ShadingRateSet.None, vrs && caps.ShadingRateMinMax);
     }
 }

@@ -54,7 +54,13 @@ vec3 worldDir()
 #endif
     vec4 nearPoint = invViewProj * vec4(fragNdc, -1.0, 1.0);
     vec4 farPoint = invViewProj * vec4(fragNdc, 1.0, 1.0);
+#ifdef YETI_V2
+    // M23b B5c part 3: the native full tier's far plane is at infinity, where farPoint.w is 0: the direction in
+    // homogeneous form (both points scaled by the other's w, which is positive in front of the camera).
+    return normalize(farPoint.xyz * nearPoint.w - nearPoint.xyz * farPoint.w);
+#else
     return normalize(farPoint.xyz / farPoint.w - nearPoint.xyz / nearPoint.w);
+#endif
 }
 
 vec3 procedural(vec3 d)

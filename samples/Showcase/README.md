@@ -2,7 +2,8 @@
 
 The M22 advanced-visuals showcase (working title "Valley", `docs/design/advanced-visuals.md` D5): a procedural valley
 with huts, lanterns, a campfire, a stream, trees and a row of material spheres, from night to morning. It grows with
-each M22 step; every feature it shows has a toggle in the panel. It runs on the SDL3 backend by default.
+each M22 step; every feature it shows has a toggle in the panel. It runs on the engine's default backend (native Vulkan
+on Windows and Linux, SDL3 on macOS).
 
 ```sh
 dotnet run --project samples/Showcase                         # SDL3 (Vulkan; Metal on macOS)
@@ -46,12 +47,27 @@ time over S seconds after 3 s, then exits), `--frame-times N`, `--rain`, `--tour
   with 600 fireflies, dawn the village, the spheres and the stream in the morning mist at 6:45, rain the spheres and the stream at 8:00 in the rain.
 - **Rain** (`--rain`, the panel's Rain row): GPU particle streaks in a box over the camera that die on the depth buffer,
   with thicker distance fog.
-- **Frame time delta** (`--measure F`, or the panel's Measure row: pick the feature, press Measure, hold still): the A/B
-  frame-time probe (`FrameTimeProbe` in Yeti.Client, D-076 D4). It turns v-sync off, lets 120 frames settle, then
-  switches the feature off and on over six pairs of 60-frame windows (alternating which comes first, dropping 8 frames
-  after each switch), and reports the median difference of the windows' median frame times with its spread. SDL_gpu has
-  no GPU timestamps, so this is the whole frame's cost, not a GPU time. Features: `taa`, `ssr`, `ao`, `bloom`, `dof`,
-  `exposure`, `ibl`, `probe`, `clustered`, `gpu-foliage`, `hiz`, `rain`, `pbr`, `fog`. `--measure` logs the result and exits.
+- **GPU time beside each toggle** (M23b B6, `Costs.cs`; native Vulkan's full tier): the panel's green cells show each
+  feature's GPU time in milliseconds, refreshed twice a second from a rolling median of the render graph's pass timings
+  (`GpuPassTimings`), and the line under the title the GPU frame (every timed pass) and the camera pass. Where a feature
+  replaces a fallback the cell shows both, `feature | fallback`: the active one measured, the other its last measurement
+  or `-` (RT occlusion against GTAO, RT reflections against SSR, RT shadows against shadow maps, meshlets against the
+  classic path, GPU against CPU particles and foliage). Costs inside the camera pass can't be timed by pass: `in camera
+  pass`, `cam` and `+cam` mark them (RT shadows, GI's lookups, VRS's savings, meshlet and grass draws), and the Measure
+  row gives them. SSR and GTAO say `RT instead` while their ray-traced twins replace them. The numbers follow the GPU's
+  clocks: with v-sync on, a laptop GPU may clock down and every pass reads slower than in a measurement (which turns
+  v-sync off). On SDL3 and raylib there are no GPU timestamps; the cells stay empty and the line says so.
+- **Measure** (`--measure F`, or the panel's Measure row: pick the feature, press Measure, hold still): the A/B probe
+  (`FrameTimeProbe` in Yeti.Client, D-076 D4, D-077 D9). It turns v-sync off, lets 120 frames settle, then switches the
+  feature off and on over six pairs of 60-frame windows (alternating which comes first, dropping 8 frames after each
+  switch), and reports the median difference with its spread. On native Vulkan it is the **GPU time** of the feature's
+  passes, its fallback's, and the camera pass where part of the feature's cost sits there; on SDL3 and raylib the
+  **frame time delta**, the whole frame's cost. Features: `taa`, `ssr`, `ao`, `bloom`, `dof`, `exposure`, `ibl`, `probe`,
+  `clustered`, `gpu-foliage`, `hiz`, `rain`, `pbr`, `fog`, `meshlets`, `rt-shadows`, `rt-ao`, `rt-reflections`, `rt-gi`,
+  `vrs`, `gpu-particles`. `--measure` logs the result and exits.
+- **Every toggle switches live**, the ray-traced effects, GI, VRS and meshlets included: meshlets are built at load
+  even while off (`MeshletRendering.BuildWhileOff`), and turning ray tracing on builds the acceleration structures over
+  the next frames.
 
 The night lights (M22 S5, `Lights.cs`): 60 lanterns on posts along both banks of the stream, 40 embers rising from the
 campfire and up to 1,000 fireflies over the valley floor, each a real point light, about 700 in all by default. On SDL3

@@ -5,9 +5,11 @@ using System.Text;
 namespace Yeti.Backend;
 
 /// <summary>
-/// Contract v2 and the render graph on a real device (D-077 A4), run after the v1 <see cref="DeviceSelfTest"/> by the
-/// same switch (<c>YETI_DEBUG_DEVICE_SELFTEST=1</c>, Sandbox3D's <c>--device-selftest</c>): natively at the full tier,
-/// and through the portable adapter on SDL3 and GL. It renders 64×64 targets and reads them back:
+/// Contract v2 and the render graph on a real device (D-077 A4), run after <see cref="DeviceSelfTest"/> by the same
+/// switch (<c>YETI_DEBUG_DEVICE_SELFTEST=1</c>, Sandbox3D's <c>--device-selftest</c>): natively at the full tier, and
+/// through the portable adapter on SDL3 and GL. Its programs are v2 programs (<see cref="ShaderInterface2"/>, values in
+/// push constants; since M23b B5c part 2, when the native device stopped drawing v1 programs). It renders 64×64 targets
+/// and reads them back:
 /// <list type="bullet">
 /// <item>a chain of transients: a clear folded into the next pass's load operation, a draw, a pass that samples it, two
 /// copies (the second transient reusing the first one's resource), and a pass nobody reads, culled; the barriers the
@@ -24,42 +26,38 @@ internal static class GraphSelfTest
 {
     private const int Size = 64;
 
-    private const string DepthVertexSource = """
-        #version 330
+    // Word 0..3: the colour; word 4: the clip depth. v2 clip space is Y-down, so the position's Y is negated: the
+    // triangles below keep their GL meaning (NDC -1 at the bottom) on every tier.
+    private const string FlatVertexSource = """
         in vec2 vertexPosition;
-        uniform float depth;
-        void main() { gl_Position = vec4(vertexPosition, depth, 1.0); }
+        void main() { gl_Position = vec4(vertexPosition.x, -vertexPosition.y, yetiPushF32(4), 1.0); }
         """;
 
     private const string ColorFragmentSource = """
-        #version 330
-        uniform vec4 color;
         out vec4 finalColor;
-        void main() { finalColor = color; }
+        void main() { finalColor = yetiPushVec4(0); }
         """;
 
-    // Copies the source texel under the fragment: rows as stored, so the copy keeps the source's row order.
+    // Word 0: the source texture's heap index. Copies the texel under the fragment: rows as stored, so the copy keeps the
+    // source's row order.
     private const string CopyFragmentSource = """
-        #version 330
-        uniform sampler2D texture0;
         out vec4 finalColor;
-        void main() { finalColor = texelFetch(texture0, ivec2(gl_FragCoord.xy), 0); }
+        void main() { finalColor = yetiTexelFetch(yetiPushU32(0), ivec2(gl_FragCoord.xy), 0); }
         """;
 
+    // Word 0: the values buffer's heap index.
     internal const string ComputeFirstSource = """
-        #version 450
         layout(local_size_x = 64) in;
-        layout(std430, binding = 0) buffer Values { uint values[]; };
-        void main() { values[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x; }
+        void main() { uint i = gl_GlobalInvocationID.x; yetiStore(yetiPushU32(0), i, i); }
         """;
 
     // Reads what the first dispatch wrote: wrong unless the two are ordered.
     internal const string ComputeSecondSource = """
-        #version 450
         layout(local_size_x = 64) in;
-        layout(std430, binding = 0) buffer Values { uint values[]; };
-        void main() { uint i = gl_GlobalInvocationID.x; values[i] = values[i] * 2u + 1u; }
+        void main() { uint i = gl_GlobalInvocationID.x; uint b = yetiPushU32(0); yetiStore(b, i, yetiLoad(b, i) * 2u + 1u); }
         """;
+
+    private const string HeapBuffers = "#define YETI_HEAP_BUFFERS 1\n";
 
     private static readonly Color Red = new(255, 0, 0, 255), Blue = new(0, 0, 255, 255), Green = new(0, 255, 0, 255);
 
@@ -131,23 +129,20 @@ internal static class GraphSelfTest
     private static bool Programs(Run run)
     {
         var v1 = run.V1;
-        var c = v1.Conventions;
+        var device = run.Device;
         var layout = new VertexLayout(new VertexStream(8, false, new VertexAttribute(AttributeLocations.Position, VertexFormat.Float2)));
-        var flat = v1.CreateShader(new ShaderDesc(ShaderPreprocessor.Prepare(DepthVertexSource, ShaderStage.Vertex, "", _ => null, c),
-            ShaderPreprocessor.Prepare(ColorFragmentSource, ShaderStage.Fragment, "", _ => null, c), "graph self-test flat"));
-        var copy = v1.CreateShader(new ShaderDesc(ShaderPreprocessor.Prepare(DepthVertexSource, ShaderStage.Vertex, "", _ => null, c),
-            ShaderPreprocessor.Prepare(CopyFragmentSource, ShaderStage.Fragment, "", _ => null, c), "graph self-test copy"));
-        run.Check(flat.Ok && copy.Ok, "the self-test's programs compile" + (flat.Ok ? "" : ": " + flat.Log) + (copy.Ok ? "" : ": " + copy.Log));
+        var flat = device.CreateShader2(new ShaderDesc2(FlatVertexSource, ColorFragmentSource, "graph self-test flat"));
+        var copy = device.CreateShader2(new ShaderDesc2(FlatVertexSource, CopyFragmentSource, "graph self-test copy"));
+        run.Check(flat.Ok && copy.Ok, "the self-test's v2 programs compile" + (flat.Ok ? "" : ": " + flat.Log) + (copy.Ok ? "" : ": " + copy.Log));
         if (!flat.Ok || !copy.Ok) return false;
         run.Flat = flat.Shader;
         run.Copy = copy.Shader;
         var rgba = new TargetFormats(TextureFormat.Rgba8);
-        run.FlatPipeline = v1.GetPipeline(new PipelineDesc(run.Flat, layout, Primitive.Triangles, BlendState.None, DepthState.None, CullMode.None, true, ColorMask.All, rgba));
-        run.CopyPipeline = v1.GetPipeline(new PipelineDesc(run.Copy, layout, Primitive.Triangles, BlendState.None, DepthState.None, CullMode.None, true, ColorMask.All, rgba));
-        // A v1 program writes standard depth tests; in a v2 pass on the full tier its upright variant flips the compare and
-        // inverts the depth range (reverse-Z, D-077 A5 answer 1), so it is written the same on both tiers.
-        var compare = CompareOp.LessEqual;
-        run.DepthPipeline = v1.GetPipeline(new PipelineDesc(run.Flat, layout, Primitive.Triangles, BlendState.None, new DepthState(true, true, compare), CullMode.None, true,
+        run.FlatPipeline = device.GetPipeline2(new PipelineDesc(run.Flat, layout, Primitive.Triangles, BlendState.None, DepthState.None, CullMode.None, true, ColorMask.All, rgba));
+        run.CopyPipeline = device.GetPipeline2(new PipelineDesc(run.Copy, layout, Primitive.Triangles, BlendState.None, DepthState.None, CullMode.None, true, ColorMask.All, rgba));
+        // v2 programs test depth in the tier's conventions: a standard LessEqual becomes GreaterEqual with reverse-Z.
+        var compare = device.Conventions2.DepthCompare(CompareOp.LessEqual);
+        run.DepthPipeline = device.GetPipeline2(new PipelineDesc(run.Flat, layout, Primitive.Triangles, BlendState.None, new DepthState(true, true, compare), CullMode.None, true,
             ColorMask.All, new TargetFormats(TextureFormat.Rgba8, Depth: TextureFormat.Depth24)));
         // The lower-left half (x + y <= 0 in NDC), and a triangle covering the whole target.
         ReadOnlySpan<Vector2> triangle = [new(-1, -1), new(1, -1), new(-1, 1)];
@@ -158,26 +153,23 @@ internal static class GraphSelfTest
     }
 
     /// <summary>Draws a flat triangle from <paramref name="vertices"/> at clip depth <paramref name="depth"/>.</summary>
-    private static void DrawFlat(Run run, ICommandEncoder encoder, GpuPipeline pipeline, GpuBuffer vertices, Color color, float depth = 0) =>
-        Draw(run, encoder, run.Flat, pipeline, vertices, color, depth);
-
-    /// <summary>Draws the whole target with the copy program, which copies texture unit 0 texel for texel.</summary>
-    private static void DrawCopy(Run run, ICommandEncoder encoder, GpuTexture source)
+    private static void DrawFlat(Run run, ICommandEncoder encoder, GpuPipeline pipeline, GpuBuffer vertices, Color color, float depth = 0)
     {
-        encoder.BindTextures([new TextureBinding(0, source)]);
-        Draw(run, encoder, run.Copy, run.CopyPipeline, run.FullScreen, default, 0);
-    }
-
-    private static void Draw(Run run, ICommandEncoder encoder, GpuShader shader, GpuPipeline pipeline, GpuBuffer vertices, Color color, float depth)
-    {
-        var reflection = run.V1.Reflect(shader);
-        Span<byte> block = stackalloc byte[Math.Max(16, reflection.BlockSize)];
-        var uniforms = new UniformWriter(shader, reflection, block);
-        uniforms.Set(reflection.Find("color"), color);
-        uniforms.Set(reflection.Find("depth"), depth);
+        Span<float> words = [color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f, depth];
+        encoder.PushConstants(MemoryMarshal.AsBytes(words));
         encoder.BindPipeline(pipeline);
         encoder.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 24)]);
-        encoder.PushUniforms(uniforms.Done());
+        encoder.Draw(3);
+    }
+
+    /// <summary>Draws the whole target with the copy program, which copies <paramref name="source"/> texel for texel through its heap index.</summary>
+    private static void DrawCopy(Run run, ICommandEncoder encoder, GpuTexture source)
+    {
+        encoder.UseHeap([HeapUse.Sampled(source)]);
+        Span<uint> words = [run.Device.HeapIndexOf(source).Value, 0, 0, 0, BitConverter.SingleToUInt32Bits(0f)];
+        encoder.PushConstants(MemoryMarshal.AsBytes(words));
+        encoder.BindPipeline(run.CopyPipeline);
+        encoder.BindVertexBuffers(0, [new BufferSlice(run.FullScreen, 0, 24)]);
         encoder.Draw(3);
     }
 
@@ -309,18 +301,20 @@ internal static class GraphSelfTest
             run.Skip("compute: dependent dispatches need compute and storage buffers");
             return;
         }
-        var c = v1.Conventions;
-        var first = v1.CreateComputeShader(new ComputeShaderDesc(ShaderPreprocessor.PrepareCompute(ComputeFirstSource, "", _ => null, c), "graph self-test first"));
-        var second = v1.CreateComputeShader(new ComputeShaderDesc(ShaderPreprocessor.PrepareCompute(ComputeSecondSource, "", _ => null, c), "graph self-test second"));
+        var first = run.Device.CreateComputeShader2(new ComputeShaderDesc2(ComputeFirstSource, "graph self-test first", HeapBuffers));
+        var second = run.Device.CreateComputeShader2(new ComputeShaderDesc2(ComputeSecondSource, "graph self-test second", HeapBuffers));
         run.Check(first.Ok && second.Ok, "compute: the shaders compile" + (first.Ok ? "" : ": " + first.Log) + (second.Ok ? "" : ": " + second.Log));
         if (!first.Ok || !second.Ok) return;
-        var pipelines = (v1.GetComputePipeline(new ComputePipelineDesc(first.Shader)), v1.GetComputePipeline(new ComputePipelineDesc(second.Shader)));
+        var pipelines = (run.Device.GetComputePipeline2(new ComputePipelineDesc(first.Shader)), run.Device.GetComputePipeline2(new ComputePipelineDesc(second.Shader)));
         var buffer = v1.CreateBuffer(new BufferDesc(64 * 4, BufferUsage.Storage, Name: "graph self-test values"));
         var graph = new RenderGraph();
         var values = graph.Import(buffer, new BufferDesc(64 * 4, BufferUsage.Storage), "values");
+        var index = run.Device.HeapIndexOf(buffer).Value;
         var pass = graph.AddComputePass("dependent dispatches", (ctx, s) =>
         {
             var (a, b) = ((GpuComputePipeline, GpuComputePipeline))s!;
+            ctx.Encoder.UseHeap([HeapUse.ReadWrite(ctx.Buffer(values))]);
+            ctx.Encoder.PushConstants(BitConverter.GetBytes(index));
             ctx.Encoder.BindComputePipeline(a);
             ctx.Encoder.Dispatch(1);
             ctx.Encoder.BindComputePipeline(b);

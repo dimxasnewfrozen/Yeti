@@ -1,4 +1,5 @@
 using System.Globalization;
+using Yeti.Backend.Raylib;
 using Yeti.Backend.Sdl3;
 using Yeti.Backend.Vulkan;
 using Yeti.Client;
@@ -10,9 +11,10 @@ namespace Yeti.Samples;
 /// <list type="bullet">
 ///   <item><c>--window WxH</c> (e.g. <c>--window 1920x1080</c>): opens the window at exactly that many pixels, so UI that
 ///   scales with the screen (and editing it in the editor) can be tried at a scale other than 1.</item>
-///   <item><c>--backend raylib|sdl3|vulkan</c> (M20, D-074; M23, D-077): the client backend. raylib (OpenGL 3.3) is the
-///   default; sdl3 is SDL3 with SDL_gpu on Vulkan (<see cref="Sdl3Backend.Create"/>); vulkan is the native Vulkan backend
-///   (<see cref="VulkanBackend.Create"/>).</item>
+///   <item><c>--backend raylib|sdl3|vulkan</c> (M20, D-074; M23, D-077): the client backend. Without the flag the engine's
+///   default (since M23b B0a: native Vulkan on Windows and Linux, else SDL3, else raylib, as the machine allows); vulkan
+///   is the native Vulkan backend (<see cref="VulkanBackend.Create"/>), sdl3 is SDL3 with SDL_gpu on Vulkan (<see cref="Sdl3Backend.Create"/>), raylib
+///   is OpenGL 3.3 (<see cref="RaylibBackend.Create"/>, frozen).</item>
 ///   <item><c>--msaa N</c>: the window's multisample count (<see cref="WindowConfig.MsaaSamples"/>; 0 turns MSAA off).</item>
 /// </list>
 /// </summary>
@@ -44,7 +46,7 @@ internal static class WindowArgs
                 {
                     "sdl3" => Sdl3Backend.Create(),
                     "vulkan" => VulkanBackend.Create(),
-                    _ => null, // raylib, the default
+                    _ => RaylibBackend.Create(),
                 },
             };
         var msaa = Array.IndexOf(args, MsaaFlag);

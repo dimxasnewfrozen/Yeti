@@ -31,6 +31,7 @@ public class VulkanCapsTests
         UpdateUnusedWhilePending = true,
         BufferDeviceAddress = true,
         DrawIndirectCount = true,
+        UniformBufferStandardLayout = true,
         TimelineSemaphore = true,
         DynamicRendering = true,
         Synchronization2 = true,
@@ -74,6 +75,7 @@ public class VulkanCapsTests
     [InlineData("maintenance4", "maintenance4")]
     [InlineData("bda", "bufferDeviceAddress")]
     [InlineData("indirectCount", "drawIndirectCount")]
+    [InlineData("uboStd430", "uniformBufferStandardLayout")] // M23b B0a: draw records as std430 uniforms
     [InlineData("partiallyBound", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")]
     [InlineData("nonUniform", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")]
     [InlineData("pending", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")] // M23 A5: the heap writes slots while earlier frames are in flight
@@ -93,6 +95,7 @@ public class VulkanCapsTests
             "maintenance4" => Full() with { Maintenance4 = false },
             "bda" => Full() with { BufferDeviceAddress = false },
             "indirectCount" => Full() with { DrawIndirectCount = false },
+            "uboStd430" => Full() with { UniformBufferStandardLayout = false },
             "partiallyBound" => Full() with { PartiallyBound = false },
             "nonUniform" => Full() with { SampledImageNonUniformIndexing = false },
             "pending" => Full() with { UpdateUnusedWhilePending = false },
@@ -230,18 +233,26 @@ public class VulkanCapsTests
         Assert.Equal(new HeapCapacity(HeapCapacity.DefaultTextures, HeapCapacity.DefaultSamplers, HeapCapacity.DefaultBuffers), HeapCapacity.For(Full()));
         Assert.Equal(new HeapCapacity(64, 8, 16), HeapCapacity.For(Full(), textures: 64, samplers: 8, buffers: 16));
         // Each array is clamped to its own update-after-bind limit; the texture slots to the smaller of sampled and storage images.
-        var tight = Full() with { MaxBindlessSampledImages = 500_000, MaxBindlessStorageImages = 1000, MaxBindlessSamplers = 100, MaxBindlessStorageBuffers = 2000 };
+        // M23b B0a: the fixed combined image-sampler slots count as sampled images and as samplers first.
+        var tight = Full() with
+        {
+            MaxBindlessSampledImages = 500_000,
+            MaxBindlessStorageImages = 1000,
+            MaxBindlessSamplers = HeapCapacity.Combined + 100,
+            MaxBindlessStorageBuffers = 2000,
+        };
         Assert.Equal(new HeapCapacity(1000, 100, 2000), HeapCapacity.For(tight));
+        Assert.Equal(500, HeapCapacity.For(Full() with { MaxBindlessSampledImages = HeapCapacity.Combined + 500 }).Textures);
     }
 
     [Fact]
     public void A_heap_past_the_per_stage_resource_limit_is_scaled_down_to_fit()
     {
-        var limited = Full() with { MaxBindlessResources = 10_000 };
+        var limited = Full() with { MaxBindlessResources = HeapCapacity.Combined + 10_000 };
 
         var capacity = HeapCapacity.For(limited);
 
-        Assert.True(capacity.Descriptors <= 10_000, capacity.ToString());
+        Assert.True(capacity.Descriptors <= HeapCapacity.Combined + 10_000, capacity.ToString()); // the combined slots stay whole
         Assert.True(capacity.Textures > capacity.Buffers && capacity.Buffers > capacity.Samplers); // the proportions are kept
     }
 }

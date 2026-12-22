@@ -21,7 +21,7 @@ struct YetiLight
     vec4 posRange;   // xyz world position, w range (m)
     vec4 colorType;  // rgb colour * intensity (display values, as pointColor), w: 0 point, 1 spot
     vec4 dirInner;   // xyz the direction a spot light shines (normalized), w cos(inner half-angle)
-    vec4 extra;      // x cos(outer half-angle), yzw unused
+    vec4 extra;      // x cos(outer half-angle), y 1 when it casts shadows (M23b B2: ray-traced shadows), zw unused
 };
 
 // The view the clusters were built for, written by the build pass at the start of the cells buffer (192 bytes), so the

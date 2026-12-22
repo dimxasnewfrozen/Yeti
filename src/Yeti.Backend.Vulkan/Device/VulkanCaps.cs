@@ -31,6 +31,7 @@ internal static class VulkanBaseline
             missing.Add("descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)");
         if (!device.BufferDeviceAddress) missing.Add("bufferDeviceAddress");
         if (!device.DrawIndirectCount) missing.Add("drawIndirectCount");
+        if (!device.UniformBufferStandardLayout) missing.Add("uniformBufferStandardLayout");
         return missing;
     }
 
@@ -74,6 +75,9 @@ internal enum NativeCaps
 
     /// <summary><c>VK_EXT_memory_budget</c>, through VMA's budget queries.</summary>
     MemoryBudget = 1 << 8,
+
+    /// <summary><c>drawIndirectFirstInstance</c> (M23b B5a).</summary>
+    IndirectFirstInstance = 1 << 9,
 }
 
 /// <summary>
@@ -90,12 +94,16 @@ internal enum NativeCaps
 /// <param name="MaxMeshOutputVertices">Per mesh workgroup (0 without mesh shaders).</param>
 /// <param name="MaxMeshOutputPrimitives">Per mesh workgroup (0 without mesh shaders).</param>
 /// <param name="RayTracingHandleSize">The shader group handle size (0 without RT pipelines).</param>
-/// <param name="ShadingRateTexelSize">The largest shading-rate attachment texel edge (0 without VRS).</param>
+/// <param name="ShadingRateTexelSize">
+/// The shading-rate attachment texel edge the device uses (M23b B4: 16 clamped to the device's range; 0 without VRS).
+/// </param>
 /// <param name="DeviceLocalBytes">The largest device-local heap.</param>
+/// <param name="ShadingRates">The fragment sizes supported at one sample (M23b B4).</param>
+/// <param name="ShadingRateMinMax">MIN and MAX shading-rate combiners (M23b B4).</param>
 internal readonly record struct VulkanCaps(
     NativeCaps Flags, int MaxTextureSize, int MaxMsaa, float TimestampPeriod, int TimestampValidBits, int MaxPushConstantBytes,
     int MaxBindlessTextures, int MaxMeshOutputVertices, int MaxMeshOutputPrimitives, int RayTracingHandleSize, int ShadingRateTexelSize,
-    ulong DeviceLocalBytes)
+    ulong DeviceLocalBytes, ShadingRateSet ShadingRates = ShadingRateSet.None, bool ShadingRateMinMax = false)
 {
     /// <summary>Whether every flag in <paramref name="caps"/> is set.</summary>
     public bool Has(NativeCaps caps) => (Flags & caps) == caps;
@@ -107,19 +115,37 @@ internal readonly record struct VulkanCaps(
         if (HasBindless(device)) flags |= NativeCaps.Bindless;
         if (device.BufferDeviceAddress) flags |= NativeCaps.DeviceAddress;
         if (device.DrawIndirectCount) flags |= NativeCaps.DrawIndirectCount;
+        if (device.DrawIndirectFirstInstance) flags |= NativeCaps.IndirectFirstInstance;
         if (device.MeshShader) flags |= NativeCaps.MeshShaders;
         // Both RT flags need acceleration structures, and AS building needs device addresses.
         var accel = device.AccelerationStructure && device.BufferDeviceAddress;
         if (accel && device.RayQuery) flags |= NativeCaps.RayQuery;
         if (accel && device.RayTracingPipeline) flags |= NativeCaps.RayTracingPipeline;
-        if (device.FragmentShadingRate) flags |= NativeCaps.VariableRateShading;
+        var texel = ShadingRateTexel(device.ShadingRateTexelMinimum, device.ShadingRateTexelSize);
+        if (device.FragmentShadingRate && texel > 0) flags |= NativeCaps.VariableRateShading;
+        var vrs = (flags & NativeCaps.VariableRateShading) != 0;
         var timestamps = device.TimestampComputeAndGraphics && device.TimestampValidBits > 0 && device.TimestampPeriod > 0;
         if (timestamps) flags |= NativeCaps.Timestamps;
         if (device.MemoryBudget) flags |= NativeCaps.MemoryBudget;
         return new VulkanCaps(flags, (int)device.MaxImageDimension2D, MaxSamples(device.ColorSampleCounts & device.DepthSampleCounts),
             timestamps ? device.TimestampPeriod : 0, timestamps ? (int)device.TimestampValidBits : 0, (int)device.MaxPushConstantsSize,
             (int)Math.Min(device.MaxBindlessSampledImages, int.MaxValue), (int)device.MaxMeshOutputVertices, (int)device.MaxMeshOutputPrimitives,
-            (int)device.RayTracingHandleSize, (int)device.ShadingRateTexelSize, device.DeviceLocalBytes);
+            (int)device.RayTracingHandleSize, vrs ? texel : 0, device.DeviceLocalBytes,
+            vrs ? (ShadingRateSet)(device.ShadingRates == 0 ? (uint)ShadingRateSet.All : device.ShadingRates & (uint)ShadingRateSet.All) | ShadingRateSet.Rate1x1 : ShadingRateSet.None,
+            vrs && device.ShadingRateCombinerMinMax);
+    }
+
+    /// <summary>
+    /// M23b B4: the shading-rate texel edge to use with a device's range [<paramref name="minimum"/>, <paramref name="maximum"/>]
+    /// (minimum 0: unknown, the maximum alone): 16, clamped to the range, as a power of two; 0 when the range is below 8 (the
+    /// rate kernel's workgroup covers 8×8 pixels at least).
+    /// </summary>
+    internal static int ShadingRateTexel(uint minimum, uint maximum)
+    {
+        if (maximum < 8) return 0;
+        var lo = minimum == 0 ? maximum : minimum;
+        var texel = (int)Math.Clamp(16u, Math.Max(lo, 8u), maximum);
+        return System.Numerics.BitOperations.IsPow2(texel) ? texel : (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)texel);
     }
 
     /// <summary>

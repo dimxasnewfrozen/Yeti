@@ -103,7 +103,10 @@ public enum AmbientOcclusionMethod
 /// <summary>
 /// Ambient occlusion for a 3D camera (see <see cref="PostProcess"/>): darkens creases, corners and contact points
 /// from the scene's depth. GTAO by default, or SSAO; both rebuild positions and normals from the depth, run at half
-/// resolution by default, and are smoothed by a depth-aware (bilateral) blur, with no history between frames.
+/// resolution by default, and are smoothed by a depth-aware (bilateral) blur. On cameras that draw motion vectors
+/// (<see cref="TemporalAntiAliasing"/> or <see cref="ScreenSpaceReflections"/> on, SDL3 and native Vulkan) the result is
+/// also averaged over the last <see cref="TemporalFrames"/> frames, so it holds still on moving thin geometry; elsewhere
+/// it has no history between frames.
 /// </summary>
 /// <remarks>
 /// <para>The renderer is forward with no depth pre-pass, so the occlusion
@@ -159,9 +162,20 @@ public struct AmbientOcclusion
     public float Bias;
 
     /// <summary>
+    /// The most frames the occlusion averages on a camera that draws motion vectors (TAA or SSR on; SDL3 and native
+    /// Vulkan): each frame's blurred occlusion is blended with the last frames', reprojected along the motion vectors and
+    /// dropped where the surface wasn't there (a depth mismatch), at the screen's edges and after a cut. Longer is steadier
+    /// on moving grass and leaves and slower to follow moving occluders. 1 turns the history off; values above 64 are
+    /// treated as 64, and values ≤ 0 use <see cref="DefaultTemporalFrames"/>, so a <c>default</c> struct still
+    /// accumulates. Ignored on cameras without motion vectors (GL, or TAA and SSR off) and under ray-traced occlusion,
+    /// which keeps its own history (<see cref="RayTracedAmbientOcclusion.TemporalFrames"/>). Defaults to 8.
+    /// </summary>
+    public int TemporalFrames;
+
+    /// <summary>
     /// Creates disabled ambient occlusion with the defaults: GTAO, radius 0.6 m, intensity 1, half resolution, blurred
     /// (sharpness 40), 2 slices of 4 steps, falloff from 0.4 of the radius, at most 0.1 of the screen; for SSAO 16
-    /// samples and bias 0.025.
+    /// samples and bias 0.025; averaged over up to 8 frames where the camera has motion vectors.
     /// </summary>
     public AmbientOcclusion()
     {
@@ -177,10 +191,17 @@ public struct AmbientOcclusion
         MaxScreenRadius = 0.1f;
         Samples = 16;
         Bias = 0.025f;
+        TemporalFrames = DefaultTemporalFrames;
     }
 
     /// <summary>The default <see cref="BlurSharpness"/>, 40.</summary>
     public const float DefaultBlurSharpness = 40f;
+
+    /// <summary>The default <see cref="TemporalFrames"/>, 8.</summary>
+    public const int DefaultTemporalFrames = 8;
+
+    /// <summary>The largest <see cref="TemporalFrames"/> that counts, 64 (as <see cref="RayTracedAmbientOcclusion.TemporalFrames"/>).</summary>
+    public const int MaxTemporalFrames = 64;
 }
 
 /// <summary>

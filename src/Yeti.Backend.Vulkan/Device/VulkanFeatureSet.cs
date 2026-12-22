@@ -97,11 +97,20 @@ internal sealed record VulkanFeatureSet
     /// <summary><c>drawIndirectCount</c>.</summary>
     public bool DrawIndirectCount { get; init; }
 
+    /// <summary><c>drawIndirectFirstInstance</c> (core, optional; M23b B5a: indirect arguments may start past instance 0).</summary>
+    public bool DrawIndirectFirstInstance { get; init; }
+
     /// <summary><c>timelineSemaphore</c>.</summary>
     public bool TimelineSemaphore { get; init; }
 
     /// <summary><c>scalarBlockLayout</c> (optional; enabled when present).</summary>
     public bool ScalarBlockLayout { get; init; }
+
+    /// <summary>
+    /// <c>uniformBufferStandardLayout</c> (baseline since M23b B0a; required by Vulkan 1.3): std430 uniform blocks, the
+    /// layout of the draw records the vertex and fragment stages read as uniforms.
+    /// </summary>
+    public bool UniformBufferStandardLayout { get; init; }
 
     // ---- Vulkan 1.3
 
@@ -128,7 +137,10 @@ internal sealed record VulkanFeatureSet
     /// <summary><c>VK_KHR_ray_tracing_pipeline</c>.</summary>
     public bool RayTracingPipeline { get; init; }
 
-    /// <summary><c>VK_KHR_fragment_shading_rate</c> with attachment rates.</summary>
+    /// <summary>
+    /// <c>VK_KHR_fragment_shading_rate</c> with pipeline and attachment rates, and R8_UINT images usable as shading-rate
+    /// attachments and storage (M23b B4).
+    /// </summary>
     public bool FragmentShadingRate { get; init; }
 
     /// <summary><c>VK_EXT_memory_budget</c>.</summary>
@@ -183,6 +195,15 @@ internal sealed record VulkanFeatureSet
 
     /// <summary>The largest shading-rate attachment texel edge (0 without VRS).</summary>
     public uint ShadingRateTexelSize { get; init; }
+
+    /// <summary>The smallest shading-rate attachment texel edge (0 without VRS, or unknown: then the largest is used).</summary>
+    public uint ShadingRateTexelMinimum { get; init; }
+
+    /// <summary><c>fragmentShadingRateNonTrivialCombinerOps</c>: MIN and MAX combiners (M23b B4).</summary>
+    public bool ShadingRateCombinerMinMax { get; init; }
+
+    /// <summary>The fragment sizes supported at one sample, as a mask (bit <c>log2(w) &lt;&lt; 2 | log2(h)</c>; M23b B4).</summary>
+    public uint ShadingRates { get; init; }
 
     /// <summary>The API version's major and minor numbers.</summary>
     public (int Major, int Minor) Version => ((int)((ApiVersion >> 22) & 0x7F), (int)((ApiVersion >> 12) & 0x3FF));

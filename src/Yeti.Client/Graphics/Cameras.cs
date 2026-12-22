@@ -317,8 +317,18 @@ internal struct CameraView
     /// <summary>Whether the camera draws directional shadows (<see cref="Camera3D.Shadows"/>, resolved against its target).</summary>
     public bool Shadows;
 
-    /// <summary>Near and far clip distances.</summary>
+    /// <summary>
+    /// Near and far distances. <see cref="Far"/> bounds culling (<see cref="CullingViewProjection"/>), shadow cascades, the
+    /// light clusters and the fog volume; it clips depth only where <see cref="InfiniteFar"/> is false.
+    /// </summary>
     public float Near, Far;
+
+    /// <summary>
+    /// Whether <see cref="Projection"/> is the infinite-far perspective (M23b B5c part 3): a perspective camera on the
+    /// native full tier, whose reverse-Z depth stores <c>near / view depth</c>, so nothing is clipped beyond
+    /// <see cref="Far"/>. False on SDL3 and raylib, for orthographic cameras and for views built by hand.
+    /// </summary>
+    public bool InfiniteFar;
 
     /// <summary><see cref="Camera3D.LayerCullDistances"/>: per-layer maximum draw distances, or null.</summary>
     public float[]? LayerCullDistances;
@@ -332,8 +342,32 @@ internal struct CameraView
     /// <summary>Camera position, forward (-Z) and up (+Y) axes, normalized.</summary>
     public Vector3 Position, Forward, Up;
 
-    /// <summary>View, OpenGL-style projection (clip z in -1..1) and their product, in System.Numerics row-vector order.</summary>
+    /// <summary>
+    /// View, OpenGL-style projection (clip z in -1..1) and their product, in System.Numerics row-vector order. The
+    /// projection is the one the GPU draws with and depth decodes against (infinite far with <see cref="InfiniteFar"/>);
+    /// CPU code that needs the far plane uses <see cref="CullingProjection"/>.
+    /// </summary>
     public Matrix4x4 View, Projection, ViewProjection;
+
+    /// <summary>
+    /// <see cref="Projection"/> with its far plane at <see cref="Far"/>: the same matrix unless <see cref="InfiniteFar"/>,
+    /// whose x and y rows it shares (only depth differs). For frustum culling, cascade fitting, picking rays and the
+    /// clusters' and fog's slices, which unproject the far plane.
+    /// </summary>
+    public readonly Matrix4x4 CullingProjection
+    {
+        get
+        {
+            if (!InfiniteFar) return Projection;
+            var m = Projection;
+            m.M33 = (Far + Near) / (Near - Far);
+            m.M43 = 2f * Far * Near / (Near - Far);
+            return m;
+        }
+    }
+
+    /// <summary><see cref="View"/> times <see cref="CullingProjection"/>: the camera's frustum, far plane at <see cref="Far"/>.</summary>
+    public readonly Matrix4x4 CullingViewProjection => InfiniteFar ? View * CullingProjection : ViewProjection;
 
     /// <summary>The default camera: screen space, identity mapping, all layers, full window.</summary>
     public static CameraView Screen(int width, int height) => new()
@@ -355,7 +389,17 @@ internal struct CameraView
         h = Math.Max(0, (int)MathF.Round((vp.Y + vp.Height) * height) - y);
     }
 
-    public static CameraView From3D(Entity entity, in Camera3D camera, in Matrix4x4 m, int width, int height)
+    /// <summary>
+    /// Whether perspective cameras draw with an infinite far plane on the current device: the native full tier, whose
+    /// depth targets hold reverse-Z (M23b B5c part 3). SDL3 and raylib keep standard depth and the finite far plane.
+    /// </summary>
+    internal static bool DeviceInfiniteFar => GpuInterop.HasDevice && GpuInterop.Device.Conventions.ReverseZ;
+
+    /// <summary>
+    /// The view of a 3D camera. <paramref name="infiniteFar"/> (null: <see cref="DeviceInfiniteFar"/>) makes a perspective
+    /// projection infinite-far (<see cref="InfiniteFar"/>).
+    /// </summary>
+    public static CameraView From3D(Entity entity, in Camera3D camera, in Matrix4x4 m, int width, int height, bool? infiniteFar = null)
     {
         PixelViewport(camera.Viewport, width, height, out var x, out var y, out var w, out var h);
         var position = m.Translation;
@@ -369,6 +413,7 @@ internal struct CameraView
         var aspect = w > 0 && h > 0 ? (float)w / h : 1f;
         var view = Matrix4x4.CreateLookAt(position, position + forward, up);
         Matrix4x4 projection;
+        var infinite = false;
         if (camera.Projection == ProjectionMode.Orthographic)
         {
             var halfHeight = (camera.OrthoSize > 0 ? camera.OrthoSize : 10f) * 0.5f;
@@ -377,7 +422,8 @@ internal struct CameraView
         else
         {
             var fov = Math.Clamp(float.IsFinite(camera.FieldOfView) ? camera.FieldOfView : 60f, 1f, 179f) * (MathF.PI / 180f);
-            projection = GlPerspective(fov, aspect, near, far);
+            infinite = infiniteFar ?? DeviceInfiniteFar;
+            projection = infinite ? GlPerspectiveInfinite(fov, aspect, near) : GlPerspective(fov, aspect, near, far);
         }
         return new CameraView
         {
@@ -396,6 +442,7 @@ internal struct CameraView
             Shadows = camera.Shadows == CameraShadows.On || (camera.Shadows == CameraShadows.Auto && !camera.Target.IsValid),
             Near = near,
             Far = far,
+            InfiniteFar = infinite,
             LayerCullDistances = camera.LayerCullDistances,
             IgnoreOccluderFades = camera.IgnoreOccluderFades,
             Position = position,
@@ -420,6 +467,24 @@ internal struct CameraView
         return m;
     }
 
+    /// <summary>
+    /// OpenGL perspective with the far plane at infinity (clip z = w − 2·near, so NDC z = 1 − 2·near / w), row-vector
+    /// order: <see cref="GlPerspective"/>'s limit as far grows. The native full tier's passes store GL depth reversed
+    /// (1 − (z + 1) / 2), which here is <c>near / view depth</c>: 1 at the near plane, towards 0 at infinity, never
+    /// clipped (M23b B5c part 3).
+    /// </summary>
+    internal static Matrix4x4 GlPerspectiveInfinite(float fovY, float aspect, float near)
+    {
+        var f = 1f / MathF.Tan(fovY * 0.5f);
+        var m = default(Matrix4x4);
+        m.M11 = f / aspect;
+        m.M22 = f;
+        m.M33 = -1f;
+        m.M34 = -1f;
+        m.M43 = -2f * near;
+        return m;
+    }
+
     /// <summary>Symmetric OpenGL orthographic projection (clip z -1..1), row-vector order.</summary>
     internal static Matrix4x4 GlOrthographic(float halfWidth, float halfHeight, float near, float far)
     {
@@ -437,7 +502,7 @@ internal struct CameraView
     {
         var ndcX = (screen.X - ViewportX) / Math.Max(1, ViewportWidth) * 2f - 1f;
         var ndcY = 1f - (screen.Y - ViewportY) / Math.Max(1, ViewportHeight) * 2f;
-        Matrix4x4.Invert(ViewProjection, out var inverse);
+        Matrix4x4.Invert(CullingViewProjection, out var inverse); // the far plane at Far: finite with an infinite projection too
         var n = Vector4.Transform(new Vector4(ndcX, ndcY, -1f, 1f), inverse);
         var f = Vector4.Transform(new Vector4(ndcX, ndcY, 1f, 1f), inverse);
         var a = new Vector3(n.X, n.Y, n.Z) / n.W;

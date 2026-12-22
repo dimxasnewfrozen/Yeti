@@ -200,8 +200,8 @@ internal sealed class Sdl3ShaderSeed
     /// <summary>
     /// Compiles the full tier's engine programs with <see cref="NativeShaderCompiler"/> into a native seed; failures go to
     /// <paramref name="errors"/>. M23 A6b: with <paramref name="v1Programs"/>, the seed also holds the engine's v1
-    /// programs as the native device's v1 shim compiles them (<see cref="GpuConventions.Native"/>, the SDL3 toolchain,
-    /// named with <see cref="NativeV1Prefix"/>), so the native device's first frames compile nothing.
+    /// programs as the native device compiles them for their reflection (<see cref="GpuConventions.Native"/>, the SDL3
+    /// toolchain, named with <see cref="NativeV1Prefix"/>), so the native device's first frames compile nothing.
     /// </summary>
     public static Sdl3ShaderSeed BuildNative(IEnumerable<NativeSeedProgram> programs, List<string> errors,
         IEnumerable<Sdl3SeedProgram>? v1Programs = null, Func<string, string?>? include = null)

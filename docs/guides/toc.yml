@@ -32,6 +32,8 @@
     href: large-scenes.md
   - name: GPU particles and foliage (what runs where)
     href: gpu-effects.md
+  - name: Ray tracing
+    href: ray-tracing.md
   - name: Animation
     href: animation.md
   - name: Cameras
@@ -72,6 +74,8 @@
     href: crash-reports.md
   - name: Choosing a backend (raylib or SDL3)
     href: backends.md
+  - name: Migrating your shaders (shader interface v2)
+    href: shader-migration.md
   - name: Textures and import
     href: textures-and-import.md
   - name: FBX

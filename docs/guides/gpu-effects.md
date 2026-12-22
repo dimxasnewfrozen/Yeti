@@ -6,7 +6,7 @@ Everything here is client-side (`Yeti.Client`, namespace `Yeti.Graphics`). The c
 
 ## What runs where
 
-M22 was built on two client backends. raylib draws with OpenGL 3.3, which has no compute shaders, storage buffers or indirect draws, so the features that need them run only on SDL3 (Vulkan on Windows and Linux; Metal on macOS, [experimental](backends.md#macos-experimental)). Everything else runs on both, and looks the same within the cross-backend tolerance. The native Vulkan backend (M23, opt-in; [Choosing a backend](backends.md#the-native-vulkan-backend)) runs every feature as the SDL3 on Vulkan column does.
+M22 was built on two client backends. raylib draws with OpenGL 3.3, which has no compute shaders, storage buffers or indirect draws, so the features that need them run only on SDL3 (Vulkan on Windows and Linux; Metal on macOS, [experimental](backends.md#macos-experimental)). Everything else runs on both, and looks the same within the cross-backend tolerance. The native Vulkan backend (M23; the default on Windows and Linux since M23b, [Choosing a backend](backends.md#the-native-vulkan-backend)) runs every feature as the SDL3 on Vulkan column does, with the same output; since M23b its GPU foliage, GPU particles, volumetric fog, light clusters, decals and impostors run as its own bindless programs, without SDL_gpu's workarounds (read-only images rewritten as sampled, per-slot instance ranges, the fog volume and the light clusters read through fixed storage slots, textures through numbered units).
 
 | Feature | raylib (OpenGL 3.3) | SDL3 on Vulkan | SDL3 on Metal (experimental) | Needs (`GpuCaps`) |
 |---|---|---|---|---|
@@ -222,7 +222,7 @@ Other flags: `--hour H`, `--view huts|valley|meadow|spheres`, `--classic`, `--do
 - No GPU simulation for 2D or mesh particles, and no readback of the GPU's live particle count.
 - GPU particles collide with the screen's depth only: what no camera sees isn't solid, and there are no collision planes or signed distance fields.
 - Foliage layers need a Yeti terrain to stand on, and their instances can't be picked, removed one by one or given colliders (use a scatter set for that).
-- No ray tracing yet. The native Vulkan backend (M23a, opt-in) has bindless resources and mesh-shader meshlets; ray tracing comes in M23b.
+- Particles and foliage aren't in the ray-tracing scene: they keep their raster shadows and don't block traced rays ([Ray tracing](ray-tracing.md)).
 
 ## See also
 

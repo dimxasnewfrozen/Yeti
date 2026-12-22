@@ -565,4 +565,132 @@ public class TemporalTests
             Assert.Empty(c.Device.Validate());
         }
     }
+
+    // ------------------------------------------------------------------ the occlusion's history (the GTAO flicker fix)
+
+    private static PostProcess Occluded(bool taa = true, bool ssr = false, int frames = 0, AmbientOcclusionMethod method = AmbientOcclusionMethod.Gtao)
+    {
+        var settings = Temporal(taa, ssr);
+        settings.AmbientOcclusion = new AmbientOcclusion { Enabled = true, Method = method };
+        if (frames != 0) settings.AmbientOcclusion.TemporalFrames = frames;
+        return settings;
+    }
+
+    /// <summary>The history the occlusion's accumulation pass reads ("none" for a reset) and the one it writes, or null when it didn't run.</summary>
+    private static (string Read, string Written)? AoHistory(Chain c, int start)
+    {
+        var commands = c.Device.Commands.Skip(start).ToList();
+        var pass = commands.FindIndex(x => x.Kind == RecordedKind.BeginPass && (c.Device.Describe(x.Pass.Color0.Texture).Name ?? "").StartsWith("ao history", StringComparison.Ordinal));
+        if (pass < 0) return null;
+        var names = commands.Skip(pass).First(x => x.Kind == RecordedKind.BindTextures).Textures
+            .Select(t => t.Texture == c.Device.White ? "none" : c.Device.Describe(t.Texture).Name ?? "?").ToList();
+        return (names.FirstOrDefault(n => n.StartsWith("ao history", StringComparison.Ordinal)) ?? "none", c.Device.Describe(commands[pass].Pass.Color0.Texture).Name!);
+    }
+
+    [Fact]
+    public void With_motion_vectors_the_occlusion_is_accumulated_after_its_blur_and_the_composite_reads_the_history()
+    {
+        foreach (var method in new[] { AmbientOcclusionMethod.Gtao, AmbientOcclusionMethod.Ssao })
+        {
+            using var c = Make(Sdl3Like);
+            var (start, _, _) = Frame(c, Occluded(method: method), new Vector3(0, 1, 5));
+            Assert.Empty(c.Device.Validate());
+            Assert.Equal(["post scene", "taa history B", "taa output", "ssao", "ssao blur", "ssao", "ao history B", "output"], Passes(c.Device, start));
+            Assert.Equal(2 + 1, c.Post.TemporalPasses);
+            Assert.Equal(("none", "ao history B"), AoHistory(c, start)); // the first frame: nothing to blend
+            // The history is the occlusion's size (half resolution by default), linear RGBA16F (visibility, view depth, frames).
+            var commands = c.Device.Commands.Skip(start).ToList();
+            var pass = commands.Single(x => x.Kind == RecordedKind.BeginPass && c.Device.Describe(x.Pass.Color0.Texture).Name == "ao history B");
+            var desc = c.Device.Describe(pass.Pass.Color0.Texture);
+            Assert.Equal((W / 2, H / 2, TextureFormat.Rgba16F), (desc.Width, desc.Height, desc.Format));
+            Assert.Equal(PostProcessor.AoHistoryPass, pass.Pass.Name);
+            // ...which the composite samples as the occlusion, with the motion vectors and the depth bound to the accumulation.
+            var composite = commands.FindLastIndex(x => x.Kind == RecordedKind.BeginPass);
+            Assert.Contains(commands.Skip(composite).Where(x => x.Kind == RecordedKind.BindTextures).SelectMany(x => x.Textures), t => t.Texture == pass.Pass.Color0.Texture);
+            var bound = commands.SkipWhile(x => x != pass).First(x => x.Kind == RecordedKind.BindTextures).Textures.Select(t => c.Device.Describe(t.Texture).Name).ToList();
+            Assert.Contains("motion vectors", bound);
+            Assert.Contains("post scene depth", bound);
+
+            // The next frame blends with it and writes the other one.
+            Assert.Equal(("ao history B", "ao history A"), AoHistory(c, Frame(c, Occluded(method: method), new Vector3(0, 1, 5)).Start));
+            Assert.True(c.Post.AoHistoryOf(-1)!.Value.Valid);
+            Assert.Empty(c.Device.Validate());
+        }
+    }
+
+    [Fact]
+    public void The_occlusion_history_starts_again_after_a_cut_a_reset_a_frame_without_it_and_a_resize()
+    {
+        using var c = Make(Sdl3Like);
+        var eye = new Vector3(0, 1, 5);
+        Frame(c, Occluded(), eye);
+        Assert.Equal(("ao history B", "ao history A"), AoHistory(c, Frame(c, Occluded(), eye + new Vector3(1, 0, 0)).Start)); // a small move keeps it
+        Assert.Equal("none", AoHistory(c, Frame(c, Occluded(), eye + new Vector3(40, 0, 0)).Start)!.Value.Read); // a cut (CutDistance 10 m)
+        Assert.NotEqual("none", AoHistory(c, Frame(c, Occluded(), eye + new Vector3(40, 0, 0)).Start)!.Value.Read);
+        c.Motion.ResetHistory(default);
+        Assert.Equal("none", AoHistory(c, Frame(c, Occluded(), eye + new Vector3(40, 0, 0)).Start)!.Value.Read); // MotionVectors.ResetHistory
+        var off = Occluded();
+        off.AmbientOcclusion.Enabled = false;
+        Frame(c, off, eye + new Vector3(40, 0, 0)); // a frame without occlusion: the history is stale
+        Assert.Equal("none", AoHistory(c, Frame(c, Occluded(), eye + new Vector3(40, 0, 0)).Start)!.Value.Read);
+        var full = Occluded();
+        full.AmbientOcclusion.HalfResolution = false; // another occlusion size: new histories
+        var start = Frame(c, full, eye + new Vector3(40, 0, 0)).Start;
+        Assert.Equal("none", AoHistory(c, start)!.Value.Read);
+        var written = c.Device.Commands.Skip(start).Single(x => x.Kind == RecordedKind.BeginPass
+            && (c.Device.Describe(x.Pass.Color0.Texture).Name ?? "").StartsWith("ao history", StringComparison.Ordinal));
+        Assert.Equal((W, H), (c.Device.Describe(written.Pass.Color0.Texture).Width, c.Device.Describe(written.Pass.Color0.Texture).Height));
+    }
+
+    [Fact]
+    public void Ssr_alone_also_accumulates_and_one_frame_or_no_motion_vectors_keep_todays_occlusion()
+    {
+        using (var c = Make(Sdl3Like))
+        {
+            Assert.NotNull(AoHistory(c, Frame(c, Occluded(taa: false, ssr: true), new Vector3(0, 1, 5)).Start)); // motion vectors without TAA
+            var (start, _, _) = Frame(c, Occluded(frames: 1), new Vector3(0, 1, 5)); // TemporalFrames 1: no history
+            Assert.Null(AoHistory(c, start));
+            Assert.Equal(["post scene", "taa history A", "taa output", "ssao", "ssao blur", "ssao", "output"], Passes(c.Device, start));
+            Assert.False(c.Post.AoHistoryOf(-1)!.Value.Valid);
+            // TAA and SSR off: no motion vectors, so no history.
+            Assert.Equal(["post scene", "ssao", "ssao blur", "ssao", "output"], Passes(c.Device, Frame(c, Occluded(taa: false), new Vector3(0, 1, 5)).Start));
+            Assert.Empty(c.Device.Validate());
+        }
+        // GL: no motion vectors, so the occlusion is as before (and the accumulation shader isn't even compiled).
+        using (var c = Make(GlLike))
+        {
+            Assert.Equal(["post scene", "ssao", "ssao blur", "ssao", "output"], Passes(c.Device, Frame(c, Occluded(), new Vector3(0, 1, 5)).Start));
+            Assert.Null(c.Post.AoHistoryOf(-1));
+            Assert.Empty(c.Device.Validate());
+        }
+    }
+
+    [Theory]
+    [InlineData(0, AmbientOcclusion.DefaultTemporalFrames)] // a default struct
+    [InlineData(-5, AmbientOcclusion.DefaultTemporalFrames)]
+    [InlineData(1, 1)]                                       // off
+    [InlineData(16, 16)]
+    [InlineData(1000, AmbientOcclusion.MaxTemporalFrames)]
+    public void The_occlusion_history_length_falls_back_to_the_default_and_is_capped(int frames, int expected) =>
+        Assert.Equal(expected, PostProcessor.AoTemporalFrames(frames));
+
+    [Fact]
+    public void The_accumulation_shader_compiles_with_its_inputs()
+    {
+        var device = new RecordingDevice { Caps = Sdl3Like };
+        GpuInterop.Attach(device);
+        try
+        {
+            var program = GpuProgram.Compile(device, LitShader.ReadResource("post.vert"), LitShader.ReadResource("ao_temporal.frag"), "", "ao_temporal", out var log);
+            Assert.True(program != null, log);
+            foreach (var name in new[] { "historyTex", "velocityTex", "depthTex" }) Assert.True(program!.FindTexture(name) >= 0, name);
+            Assert.True(program!.Find("frames", UniformType.Float) >= 0 && program.Find("historyValid", UniformType.Int) >= 0
+                && program.Find("toPreviousView", UniformType.Mat4) >= 0);
+        }
+        finally
+        {
+            GpuInterop.Detach(device);
+            device.Dispose();
+        }
+    }
 }

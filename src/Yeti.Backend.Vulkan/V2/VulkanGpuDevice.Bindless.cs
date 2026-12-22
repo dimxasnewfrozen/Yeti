@@ -11,7 +11,7 @@ namespace Yeti.Backend.Vulkan;
 /// reused once the timeline passes the frame that freed it); v2 programs compile through <see cref="NativeShaderCompiler"/>
 /// into the one pipeline layout (set 0 the heap, set 1 the frame constants in the frame ring with a dynamic offset, 128 B
 /// of push constants for every stage), and their draws and dispatches bind the heap, the frame constants and the push
-/// constants (<see cref="BindV2"/>) instead of the shim's per-draw sets.
+/// constants (<see cref="BindV2"/>).
 /// </summary>
 internal sealed unsafe partial class VulkanGpuDevice
 {
@@ -33,6 +33,10 @@ internal sealed unsafe partial class VulkanGpuDevice
     private int _frameLength = FrameConstants.Size;
     private bool _pushDirty = true, _frameDirty = true;
     private (int Chunk, uint Offset) _frameSlice = (-1, 0);
+    private VkDescriptorSet _recordSet; // M23b B0a: the draw record's chunk's uniform set (set 2), and its offset
+    private uint _recordOffset;
+    private bool _recordDirty;
+    private GpuBuffer _recordBuffer;
     private bool _graphicsSetsV2, _computeSetsV2, _pushValid;
     private bool _meshShaders; // M23 A7: VK_EXT_mesh_shader is on: task and mesh stages in the layout and barriers
 
@@ -48,9 +52,12 @@ internal sealed unsafe partial class VulkanGpuDevice
         var meshShaders = _meshShaders = _device.Caps.Has(NativeCaps.MeshShaders);
         if (meshShaders) _pushStages |= VkShaderStageFlags.TaskEXT | VkShaderStageFlags.MeshEXT;
         _heap = new BindlessHeap(_api, HeapCapacity.For(_device.Features, options.HeapTextures, options.HeapSamplers, options.HeapBuffers), meshShaders);
-        var sets = stackalloc VkDescriptorSetLayout[2] { _heap.Layout, SetLayout(SetShape.Uniform) };
+        // Set 1 the frame or view constants, set 2 the draw record (M23b B0a): both dynamic uniform buffers into the ring,
+        // so each ring chunk's one uniform set serves either.
+        var uniform = UniformSetLayout();
+        var sets = stackalloc VkDescriptorSetLayout[3] { _heap.Layout, uniform, uniform };
         var push = new VkPushConstantRange { stageFlags = _pushStages, offset = 0, size = PushConstants.Bytes };
-        var info = new VkPipelineLayoutCreateInfo { setLayoutCount = 2, pSetLayouts = sets, pushConstantRangeCount = 1, pPushConstantRanges = &push };
+        var info = new VkPipelineLayoutCreateInfo { setLayoutCount = 3, pSetLayouts = sets, pushConstantRangeCount = 1, pPushConstantRanges = &push };
         VkPipelineLayout layout;
         VulkanDevice.Check(_api.vkCreatePipelineLayout(&info, &layout), "vkCreatePipelineLayout (contract v2)");
         _layout2 = layout;
@@ -68,10 +75,11 @@ internal sealed unsafe partial class VulkanGpuDevice
         _heap.WriteStorage(zero, _textures.Get(_heapImage.Value).Attachment);
         _heap.WriteSampler(zero, _samplerNatives[(int)GetSampler(white.Sampler).Value]);
         _heap.WriteBuffer(zero, _buffers.Get(_heapBuffer.Value).Native.Handle);
+        _heap.WriteCombined(zero, white.View, white.Resting, _samplerNatives[(int)GetSampler(white.Sampler).Value]);
     }
 
     /// <summary>Gives a new texture its heap slot: its sampled view (1 sample, Sampled usage) and its storage view (Storage usage).</summary>
-    private void RegisterTexture(ShimTexture t)
+    private void RegisterTexture(NativeTexture t)
     {
         var sampled = (t.Desc.Usage & TextureUsage.Sampled) != 0 && Math.Max(1, t.Desc.SampleCount) == 1;
         var storage = (t.Desc.Usage & TextureUsage.Storage) != 0;
@@ -113,7 +121,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         Warning?.Invoke($"The bindless heap is full ({capacity} {what} slots, DeviceOptions.Heap*): new ones get no heap index (v2 shaders read slot 0's placeholder).");
     }
 
-    private void ReleaseBuffer(ShimBuffer b)
+    private void ReleaseBuffer(NativeBuffer b)
     {
         _heap.Buffers.Free(b.Heap, _device.ReleaseValue);
         _device.Destroy(b.Native);
@@ -150,7 +158,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var result = _native.Compile(prepared);
         if (!result.Ok) return new ShaderResult(default, null, result.Log);
         var compiled = result.Program!;
-        var program = new ShimProgram { Program = compiled, Reflection = compiled.Reflection, V2 = true, Layout = _layout2, Shadow = new byte[16] };
+        var program = new NativeProgram { Program = compiled, Reflection = compiled.Reflection, V2 = true, Name = desc.Name ?? "" };
         program.Vertex = CreateModule(compiled.Vertex.Code);
         SetFragment(program, compiled.Fragment.Code);
         return new ShaderResult(new GpuShader(_shaders.Add(program)), compiled.Reflection, "");
@@ -170,7 +178,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         if (!result.Ok) return new ShaderResult(default, null, result.Log);
         var compiled = result.Program!;
         var reflection = ShaderReflection.FromLayout([], 0, [], []);
-        var program = new ShimProgram { Reflection = reflection, V2 = true, MeshProgram = true, Layout = _layout2, Shadow = new byte[16] };
+        var program = new NativeProgram { Reflection = reflection, V2 = true, Name = desc.Name ?? "", MeshProgram = true };
         if (compiled.Task != null) program.Task = CreateModule(compiled.Task);
         program.Mesh = CreateModule(compiled.Mesh);
         SetFragment(program, compiled.Fragment);
@@ -184,7 +192,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var result = _native.CompileCompute(prepared);
         if (!result.Ok) return new ShaderResult(default, null, result.Log);
         var compute = result.Shader!;
-        var program = new ShimProgram { Compute = compute, ComputeDesc = prepared, Reflection = compute.Reflection, V2 = true, Layout = _layout2, Shadow = new byte[16] };
+        var program = new NativeProgram { Compute = compute, ComputeDesc = prepared, Reflection = compute.Reflection, V2 = true, Name = desc.Name ?? "" };
         program.Vertex = CreateModule(compute.Code);
         return new ShaderResult(new GpuShader(_shaders.Add(program)), compute.Reflection, "");
     }
@@ -212,6 +220,59 @@ internal sealed unsafe partial class VulkanGpuDevice
         if (!_textures.TryGet(texture.Value, out var t)) return new HeapIndex(0);
         if (!t.SamplerHeap.IsValid) t.SamplerHeap = HeapIndexOf(GetSampler(t.Sampler));
         return t.SamplerHeap;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Made on first use and cached on the texture: its own sampling in <see cref="NativeTexture.Combined"/>, other samplers in
+    /// a short list (a texture is drawn with few). Writes the descriptor with the texture's resting layout, as the sampled
+    /// array does.
+    /// </remarks>
+    public HeapIndex CombinedHeapIndexOf(GpuTexture texture, GpuSampler sampler = default)
+    {
+        if (!_textures.TryGet(texture.Value, out var t) || !t.Heap.IsValid || !Combinable(t)) return new HeapIndex(0);
+        if (sampler.IsNull)
+        {
+            if (t.Combined.IsValid) return t.Combined;
+            sampler = GetSampler(t.Sampler);
+            t.Combined = NewCombined(t, sampler);
+            t.CombinedSampler = sampler.Value;
+            return t.Combined;
+        }
+        if (t.Combined.IsValid && t.CombinedSampler == sampler.Value) return t.Combined;
+        if (t.CombinedOthers != null)
+            foreach (var (s, slot) in t.CombinedOthers)
+                if (s == sampler.Value) return slot;
+        var made = NewCombined(t, sampler);
+        if (!made.IsValid) return new HeapIndex(0);
+        t.CombinedOthers = t.CombinedOthers == null ? [(sampler.Value, made)] : [.. t.CombinedOthers, (sampler.Value, made)];
+        return made;
+    }
+
+    /// <summary>Whether a texture can have combined slots: sampled, single-sample, 2D.</summary>
+    private static bool Combinable(NativeTexture t) =>
+        (t.Desc.Usage & TextureUsage.Sampled) != 0 && Math.Max(1, t.Desc.SampleCount) == 1 && Math.Max(1, t.Desc.Depth) == 1;
+
+    private HeapIndex NewCombined(NativeTexture t, GpuSampler sampler)
+    {
+        var slot = _heap.Combined.Allocate();
+        if (!slot.IsValid)
+        {
+            ReportHeapFull("combined image-sampler", HeapCapacity.Combined);
+            return slot;
+        }
+        _heap.WriteCombined(slot, t.View, t.Resting, _samplerNatives[(int)sampler.Value]);
+        return slot;
+    }
+
+    /// <summary>Frees a texture's combined slots (reused once the GPU is past every frame that may read them).</summary>
+    private void ReleaseCombined(NativeTexture t)
+    {
+        _heap.Combined.Free(t.Combined, _device.ReleaseValue);
+        t.Combined = HeapIndex.None;
+        if (t.CombinedOthers == null) return;
+        foreach (var (_, slot) in t.CombinedOthers) _heap.Combined.Free(slot, _device.ReleaseValue);
+        t.CombinedOthers = null;
     }
 
     // ------------------------------------------------------------------ ICommandListV2, ITransientMemory (M23 A6c)
@@ -273,6 +334,46 @@ internal sealed unsafe partial class VulkanGpuDevice
         _pushDirty = _frameDirty = true;
         _frameSlice = (-1, 0);
         _graphicsSetsV2 = _computeSetsV2 = _pushValid = false;
+        _recordSet = default;
+        _recordBuffer = default;
+        _recordOffset = 0;
+        _recordDirty = false;
+    }
+
+    /// <summary>
+    /// The next v2 draws' uniform draw record (M23b B0a): the ring chunk's uniform set at the record's offset, bound as set 2
+    /// at the next draw.
+    /// </summary>
+    private void SetDrawRecord(BufferSlice record)
+    {
+        if (record.Buffer == _recordBuffer && (uint)record.Offset == _recordOffset) return; // a record kept over several draws
+        if (record.Buffer != _recordBuffer)
+        {
+            var found = false;
+            for (var i = 0; i < _slot.Chunks.Count; i++)
+            {
+                if (_slot.Chunks[i].Handle != record.Buffer) continue;
+                if ((ulong)record.Offset + UniformRange > _slot.Chunks[i].Buffer.Size)
+                    throw new ArgumentOutOfRangeException(nameof(record), "A draw record must leave the ring chunk's uniform range after it (a Uniform transient slice).");
+                _recordSet = _slot.Chunks[i].Uniforms;
+                found = true;
+                break;
+            }
+            if (!found) throw new ArgumentException("A draw record must be a slice of this frame's ring (RecordArena).", nameof(record));
+            _recordBuffer = record.Buffer;
+        }
+        if (record.Offset % _uniformAlignment != 0)
+            throw new ArgumentException($"A draw record must start on a multiple of {_uniformAlignment} bytes.", nameof(record));
+        if (record.Size > UniformRange) throw new ArgumentOutOfRangeException(nameof(record), $"A draw record of {record.Size} bytes: at most {UniformRange}.");
+        _recordOffset = (uint)record.Offset;
+        _recordDirty = true;
+    }
+
+    /// <inheritdoc />
+    void ICommandListV2.SetDrawRecord(BufferSlice record)
+    {
+        if (!_inPass) throw new InvalidOperationException("SetDrawRecord outside a render pass.");
+        SetDrawRecord(record);
     }
 
     private void SetPushConstants(ReadOnlySpan<byte> data, int offset)
@@ -350,11 +451,25 @@ internal sealed unsafe partial class VulkanGpuDevice
         }
         if (!bound)
         {
-            var sets = stackalloc VkDescriptorSet[2] { _heap.Set, _slot.Chunks[_frameSlice.Chunk].Uniforms };
-            var dynamic = _frameSlice.Offset;
-            _api.vkCmdBindDescriptorSets(_cmd, point, _layout2, 0, 2, sets, 1, &dynamic);
+            // Set 2 needs a set even before a draw record is set (programs without one don't read it): the frame's chunk at 0.
+            var frameSet = _slot.Chunks[_frameSlice.Chunk].Uniforms;
+            if (_recordSet.IsNull) (_recordSet, _recordOffset) = (frameSet, 0);
+            var sets = stackalloc VkDescriptorSet[3] { _heap.Set, frameSet, _recordSet };
+            var dynamic = stackalloc uint[2] { _frameSlice.Offset, _recordOffset };
+            _api.vkCmdBindDescriptorSets(_cmd, point, _layout2, 0, 3, sets, 2, dynamic);
             if (point == VkPipelineBindPoint.Compute) _computeSetsV2 = true;
-            else _graphicsSetsV2 = true;
+            else
+            {
+                _graphicsSetsV2 = true;
+                _recordDirty = false;
+            }
+        }
+        else if (_recordDirty && point == VkPipelineBindPoint.Graphics)
+        {
+            var set = _recordSet;
+            var dynamic = _recordOffset;
+            _api.vkCmdBindDescriptorSets(_cmd, point, _layout2, 2, 1, &set, 1, &dynamic);
+            _recordDirty = false;
         }
         if (_pushDirty || !_pushValid)
         {
@@ -362,14 +477,6 @@ internal sealed unsafe partial class VulkanGpuDevice
             _pushDirty = false;
             _pushValid = true;
         }
-    }
-
-    /// <summary>A v1 program's sets or pipeline replaced v2's on <paramref name="point"/>: v2 binds again at its next draw.</summary>
-    private void ForgetV2(VkPipelineBindPoint point)
-    {
-        if (point == VkPipelineBindPoint.Compute) _computeSetsV2 = false;
-        else _graphicsSetsV2 = false;
-        _pushValid = false;
     }
 
     private void DisposeBindless()

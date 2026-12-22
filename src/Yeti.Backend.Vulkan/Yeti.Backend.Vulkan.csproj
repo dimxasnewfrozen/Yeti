@@ -27,5 +27,7 @@
   <ItemGroup>
     <!-- The native device's tests share the SDL3 tests' serial device collection (no two Vulkan devices at once). -->
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
+    <!-- M23b: the default backend's probe (VulkanSupport) runs before the window exists. -->
+    <InternalsVisibleTo Include="Yeti.Client" />
   </ItemGroup>
 </Project>

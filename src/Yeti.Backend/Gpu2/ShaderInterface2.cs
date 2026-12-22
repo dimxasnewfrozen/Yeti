@@ -148,11 +148,28 @@ internal static partial class ShaderInterface2
     /// <summary>The sampler name of portable unit <paramref name="unit"/>.</summary>
     public static string PortableSampler(int unit) => "yetiHeapTexture" + unit.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>The full tier's heap: set 0, binding 0 sampled images, 1 samplers, 2 storage images, 3 storage buffers.</summary>
-    public const int HeapSet = 0, TexturesBinding = 0, SamplersBinding = 1, ImagesBinding = 2, BuffersBinding = 3;
+    /// <summary>
+    /// The full tier's heap: set 0, binding 0 sampled images, 1 samplers, 2 storage images, 3 storage buffers, 4 combined
+    /// image samplers (M23b B0a: <c>yetiHeapCombined</c>, a 2D texture with a sampler, <see cref="IGpuDevice2.CombinedHeapIndexOf"/>).
+    /// </summary>
+    public const int HeapSet = 0, TexturesBinding = 0, SamplersBinding = 1, ImagesBinding = 2, BuffersBinding = 3, CombinedBinding = 4;
+
+    /// <summary>
+    /// The combined image-sampler slots of the full tier's heap (M23b B0a): a fixed size, because the prelude declares the
+    /// array sized (glslang's I/O mapping rejects an unsized array of combined samplers) and a layout binding must have at
+    /// least the slots a shader declares. Every descriptor-indexing GPU allows 500,000; when they run out, new pairs read
+    /// slot 0 (white).
+    /// </summary>
+    public const int CombinedSlots = 16384;
 
     /// <summary>The full tier's frame constants: set 1, binding 0.</summary>
     public const int FrameSet = 1;
+
+    /// <summary>
+    /// The full tier's draw record (M23b B0a): set 2, binding 0, a std430 uniform block at a dynamic offset into the frame
+    /// ring (<see cref="ICommandEncoder.SetDrawRecord"/>), declared by the engine's generated record includes.
+    /// </summary>
+    public const int RecordSet = 2;
 
     [GeneratedRegex(@"^[ \t]*#[ \t]*version\b[^\n]*", RegexOptions.Multiline)]
     private static partial Regex VersionRegex();
@@ -175,7 +192,8 @@ internal static partial class ShaderInterface2
         if (target == ShaderTarget2.Full)
         {
             var stageDefine = stage == ShaderStage.Vertex ? "#define YETI_VERTEX 1\n" : "#define YETI_FRAGMENT 1\n";
-            var text = FullHeader + stageDefine + Defines(defines) + Prelude(ShaderTarget2.Full, compute: false) + "#line 1 0\n" + body;
+            var text = FullHeader + RayQueryHeader(defines, fragment: stage == ShaderStage.Fragment) + stageDefine + Defines(defines) + Prelude(ShaderTarget2.Full, compute: false) + RayQueryPrelude(defines)
+                + "#line 1 0\n" + body;
             text = ShaderPreprocessor.ExpandIncludes(text, resolve, lineDirectives: true);
             return stage == ShaderStage.Vertex ? ShaderPreprocessor.AssignLocations(text) : text;
         }
@@ -206,7 +224,8 @@ internal static partial class ShaderInterface2
         var body = StripVersion(source);
         if (target == ShaderTarget2.Full)
         {
-            var text = FullHeader + "#define YETI_COMPUTE 1\n" + Defines(defines) + Prelude(ShaderTarget2.Full, compute: true) + "#line 1 0\n" + body;
+            var text = FullHeader + RayQueryHeader(defines) + "#define YETI_COMPUTE 1\n" + Defines(defines) + Prelude(ShaderTarget2.Full, compute: true)
+                + RayQueryPrelude(defines) + "#line 1 0\n" + body;
             return ShaderPreprocessor.ExpandIncludes(text, resolve, lineDirectives: true);
         }
         var portable = "#version 450\n" + PortableDefines + Defines(defines) + Prelude(ShaderTarget2.Portable, compute: true, HeapBuffers(defines)) + "#line 1 0\n" + body;
@@ -220,6 +239,35 @@ internal static partial class ShaderInterface2
     private static string StripVersion(string source) => VersionRegex().Replace(source, "", 1);
 
     private static string Defines(string defines) => defines.Length == 0 || defines.EndsWith('\n') ? defines : defines + "\n";
+
+    /// <summary>
+    /// Whether a full-tier program traces rays (M23b B1): its defines hold <c>#define YETI_RAY_QUERY 1</c>, which enables
+    /// <c>GL_EXT_ray_query</c> and the <c>yetiPushTlas</c> helper. Needs <see cref="GpuFeatures2.RayQuery"/>; the
+    /// portable tier has no ray queries.
+    /// </summary>
+    public static bool TracesRays(string defines) => RayQueryRegex().IsMatch(defines);
+
+    /// <summary>
+    /// The extension lines a ray-query program needs, right after the version and the interface's own extensions; a
+    /// fragment stage also gets <c>GL_EXT_demote_to_helper_invocation</c> (M23b B2: <c>demote</c> and
+    /// <c>helperInvocationEXT</c>, core in Vulkan 1.3), so a cut-out pixel stays in its quad for the derivatives that
+    /// filter ray-traced shadows.
+    /// </summary>
+    private static string RayQueryHeader(string defines, bool fragment = false) => !TracesRays(defines) ? ""
+        : fragment ? "#extension GL_EXT_ray_query : require\n#extension GL_EXT_demote_to_helper_invocation : require\n"
+        : "#extension GL_EXT_ray_query : require\n";
+
+    /// <summary>
+    /// The ray-query helpers (M23b B1): <c>yetiPushTlas(word)</c> is the top level whose device address is in push words
+    /// <c>word</c> and <c>word + 1</c> (<see cref="IGpuDevice2.DeviceAddressOf(GpuAccelerationStructure)"/>; no descriptor:
+    /// the address converts to the structure, <c>OpConvertUToAccelerationStructureKHR</c>).
+    /// </summary>
+    private static string RayQueryPrelude(string defines) => TracesRays(defines)
+        ? "#define yetiPushTlas(word) accelerationStructureEXT(yetiPushAddress(word))\n#define yetiTlas(address) accelerationStructureEXT(address)\n"
+        : "";
+
+    [GeneratedRegex(@"^[ \t]*#[ \t]*define[ \t]+YETI_RAY_QUERY\b", RegexOptions.Multiline)]
+    private static partial Regex RayQueryRegex();
 
     [GeneratedRegex(@"^[ \t]*#[ \t]*define[ \t]+YETI_HEAP_BUFFERS[ \t]+(\d+)", RegexOptions.Multiline)]
     private static partial Regex HeapBuffersRegex();
@@ -238,6 +286,7 @@ internal static partial class ShaderInterface2
         #extension GL_EXT_samplerless_texture_functions : require
         #extension GL_EXT_buffer_reference : require
         #extension GL_EXT_buffer_reference_uvec2 : require
+        #extension GL_EXT_scalar_block_layout : require
         #define YETI_V2 1
         #define YETI_FULL 1
         #define YETI_REVERSE_Z 1
@@ -313,6 +362,7 @@ internal static partial class ShaderInterface2
             layout(set = 0, binding = 0) uniform texture2D yetiHeapTextures[];
             layout(set = 0, binding = 0) uniform texture3D yetiHeapTextures3D[];
             layout(set = 0, binding = 1) uniform sampler yetiHeapSamplers[];
+            layout(set = 0, binding = 4) uniform sampler2D yetiHeapCombined[16384]; // CombinedSlots (sized: glslang's I/O mapper rejects an unsized one)
 
             """);
         b.Append("layout(set = 0, binding = 2, rgba8) uniform ").Append(access).Append("image2D yetiHeapImages[];\n");

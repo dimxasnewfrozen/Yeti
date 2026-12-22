@@ -17,6 +17,15 @@ using Yeti.Graphics;
 //   --classic                start with Lighting.Model = Classic
 //   --dof                    start with depth of field on (auto focus)
 //   --cpu-foliage, --no-hiz  start with foliage on the CPU, or the GPU's Hi-Z occlusion culling off (A/B comparisons)
+//   --meshlets on|off        start with GPU meshlets on native Vulkan (default off, the engine's default; they're built at
+//                            load either way, so the panel's toggle switches them live)
+//   --rt on|off|LIST         ray tracing on native Vulkan with ray queries (M23b B2; default off, the engine's default):
+//                            on traces shadows, ambient occlusion, reflections and global illumination; LIST picks some
+//                            (shadows,ao,reflections,gi; gi: M23b B3a's probe volume);
+//                            each falls back to its raster feature elsewhere. The panel toggles them (where supported)
+//   --vrs on|off             variable-rate shading on native Vulkan (M23b B4; default off, the engine's default): the
+//                            rate image from contrast, motion and the mist, the sky and particles at 2x2. The panel
+//                            toggles it (where supported); YETI_DEBUG_VRS_VIEW=1 tints the tiles by their rate
 //   --fireflies N            light N fireflies (0..1000, default 600)
 //   --no-clustered           start with clustered lighting off (the uniform path: 8 point lights per camera)
 //   --heatmap                start with the light clusters' heat map on
@@ -29,15 +38,20 @@ using Yeti.Graphics;
 //   --frame-times N          v-sync off; logs the median frame time of N frames (after 120 to settle) and exits
 //   --rain                   start with rain (GPU particles)
 //   --tour                   play the guided tour (night to dawn, about 70 s; the panel's Play button does the same)
-//   --measure F              v-sync off; measure feature F's frame time delta (the A/B probe, D-076 D4), log it and exit:
-//                            taa, ssr, ao, bloom, dof, exposure, ibl, probe, clustered, gpu-foliage, hiz, rain, pbr
+//   --measure F              v-sync off; measure feature F with the A/B probe (D-076 D4), log it and exit: its GPU time
+//                            on native Vulkan (M23b B6: the feature's passes, its fallback's and the camera pass where
+//                            the cost sits there), its frame time delta elsewhere:
+//                            taa, ssr, ao, bloom, dof, exposure, ibl, probe, clustered, gpu-foliage, hiz, rain, pbr, fog,
+//                            meshlets, rt-shadows, rt-ao, rt-reflections, rt-gi (M23b B2, B3a: against their raster
+//                            fallbacks), vrs (M23b B4: against full-rate shading), gpu-particles (M23b B6: against the CPU)
 //   --golden night|dawn|rain a fixed golden shot: sets the hour, view, weather and fireflies, hides the panel, and saves
 //                            showcase-<name>.png at a fixed frame with a fixed frame time, then exits
 //   --record DIR             play the tour and save every frame as DIR/frame_00000.png.., then exit (for a video; set
 //                            YETI_DEBUG_FIXED_DELTA, e.g. 0.0333333 for 30 fps, so frames step evenly however slow the save is)
 //   --smoke N                save showcase-smoke.png after N seconds and exit
 //   --smoke-frames N         save showcase-smoke.png at frame N with a fixed frame time (golden screenshots) and exit
-//   --backend raylib|sdl3    the client backend; the showcase defaults to sdl3 (Vulkan, or Metal on macOS)
+//   --backend vulkan|sdl3|raylib  the client backend; default: the engine's (native Vulkan on Windows and Linux, SDL3 on
+//                            macOS; raylib lacks most of the showcase's features)
 //   --window WxH, --msaa N   the window's size and multisampling (samples/Shared/WindowArgs.cs)
 var options = ShowcaseOptions.Parse(args);
 var screenshot = "showcase-smoke.png";
@@ -53,13 +67,18 @@ var golden = args.Contains(Yeti.Samples.SmokeFrames.Flag);
 
 // The player's graphics settings (the panel's quality row); goldens ignore them.
 if (!golden)
-    app.AddPlugin(new GraphicsSettingsPlugin { Backends = { ["sdl3"] = Yeti.Backend.Sdl3.Sdl3Backend.Create } });
+    app.AddPlugin(new GraphicsSettingsPlugin());
 var config = new WindowConfig { Width = 1280, Height = 720, Title = "Yeti: Showcase" };
 if (options.FrameTimes > 0 || options.Measure != null) config = config with { VSync = false, TargetFps = 0 };
-if (Yeti.Samples.WindowArgs.ParseBackend(args) == null) config = config with { Backend = Yeti.Backend.Sdl3.Sdl3Backend.Create() }; // sdl3 by default
 if (options.Bench > 0) config = config with { VSync = false, TargetFps = 0 };
-// GPU meshlets (native Vulkan, opt-in in the engine): on here so the panel can compare them; read at mesh upload.
-app.Resources.Insert(new MeshletRendering { Mode = MeshletRenderingMode.Auto });
+// GPU meshlets (native Vulkan, opt-in in the engine; --meshlets on draws them): built at mesh upload either way
+// (BuildWhileOff, M23b B6), so the panel's toggle switches them live.
+app.Resources.Insert(new MeshletRendering { Mode = options.Meshlets ? MeshletRenderingMode.Auto : MeshletRenderingMode.Off, BuildWhileOff = true });
+// M23b B2: ray-traced shadows, occlusion and reflections (off unless --rt; the panel's toggles switch them live).
+var rayTracing = app.Resources.Insert(new RayTracing());
+Showcase.Panel.ApplyRayTracing(rayTracing, options.RtShadows, options.RtAo, options.RtReflections, options.RtGi);
+// M23b B4: variable-rate shading (off unless --vrs on; the panel's toggle switches it live).
+app.Resources.Insert(new VariableRateShading { Mode = options.Vrs ? VariableRateShadingMode.On : VariableRateShadingMode.Off });
 app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(config, args)))
     .AddPlugin(new Yeti.UI.Settings.SettingsMenuPlugin());
 
@@ -69,7 +88,8 @@ Lights.Add(app, options); // M22 S5: lanterns, embers and fireflies
 Mist.Add(app, options); // M22 S8: volumetric fog
 Effects.Add(app, options); // M22 S9: the campfire's GPU particles and rain
 Panel.Add(app, options, settingsMenu: !golden);
-Measure.Add(app, options); // M22 S9: the A/B frame-time probe (the panel's Measure row, --measure)
+Measure.Add(app, options); // M22 S9: the A/B probe (the panel's Measure row, --measure); GPU time on native (M23b B6)
+Costs.Add(app); // M23b B6: each feature's GPU time beside its toggle, and the GPU frame
 var tour = app.Resources.Insert(new TourState());
 if (options.Tour) tour.Start();
 app.AddSystem(Phase.Update, new TourSystem(tour, app.Resources.Get<CameraState>(), app.Resources.Get<PanelState>(),
@@ -140,6 +160,9 @@ namespace Showcase
         public bool Dof;
         public bool CpuFoliage;
         public bool NoHiZ;
+        public bool Meshlets;
+        public bool RtShadows, RtAo, RtReflections, RtGi;
+        public bool Vrs;
         public int Fireflies = 600;
         public bool NoClustered;
         public bool Heatmap;
@@ -166,6 +189,12 @@ namespace Showcase
                 Dof = args.Contains("--dof"),
                 CpuFoliage = args.Contains("--cpu-foliage"),
                 NoHiZ = args.Contains("--no-hiz"),
+                Meshlets = After("--meshlets") == "on",
+                RtShadows = Rt(After("--rt"), "shadow"),
+                RtAo = Rt(After("--rt"), "ao"),
+                RtReflections = Rt(After("--rt"), "reflection"),
+                RtGi = RtWord(After("--rt"), "gi"),
+                Vrs = After("--vrs") == "on",
                 Fireflies = After("--fireflies") is { } f ? int.Parse(f, CultureInfo.InvariantCulture) : 600,
                 NoClustered = args.Contains("--no-clustered"),
                 Heatmap = args.Contains("--heatmap"),
@@ -184,5 +213,13 @@ namespace Showcase
                 Golden = After("--golden") is { } g ? GoldenPreset.Parse(g) : null,
             };
         }
+
+        /// <summary>Whether --rt's value turns on the effect named <paramref name="name"/> (on: all; off or none: none).</summary>
+        private static bool Rt(string? value, string name) =>
+            value != null && value != "off" && (value == "on" || value.Contains(name, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>Whether --rt's value turns on the effect named exactly <paramref name="name"/> in its list (on: all).</summary>
+        private static bool RtWord(string? value, string name) =>
+            value != null && (value == "on" || value.Split(',').Any(part => part.Trim().Equals(name, StringComparison.OrdinalIgnoreCase)));
     }
 }

@@ -1,0 +1,107 @@
+// Ray-traced reflections, the denoiser (M23b B2; native full tier). Spatial: each texel averages the trace's texels
+// around it (up to 2 texels away, as far as its roughness allows: a mirror keeps its own) that lie on the same surface
+// (plane distance, normal and roughness alike). Temporal: last frame's reflections, where this surface was on screen
+// (reprojected with the camera's motion), clamped into the neighbourhood's range and blended in, more on rougher surfaces
+// (up to TemporalFrames frames); none after a cut. Writes the camera's next reflections (premultiplied linear radiance and
+// the confidence), which the lit shaders read next frame as they read screen-space reflections.
+//
+// Push words: 4..5 the parameters' address (YetiRtResolveParams).
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "yeti_brdf.glsl"
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer YetiRtResolveParams
+{
+    mat4 inverseViewProjection;  // this frame's clip (as drawn) to world
+    mat4 previousViewProjection; // world to last frame's clip (as drawn)
+    ivec4 source;                // the viewport in the scene buffer: first pixel, size
+    ivec4 target;                // the viewport in the reflections: first texel, size
+    uvec4 images;                // heap indices: x the scene depth, y the surface, z the trace, w last frame's reflections (combined)
+    uvec4 misc;                  // x the output, y 1 when the history is valid, z buffer pixels per texel, w the most frames
+    vec4 previousRect;           // last frame's viewport in its reflections (uv min, size)
+    vec4 params;                 // x the maximum roughness, yzw the camera
+};
+
+vec3 positionAt(YetiRtResolveParams p, ivec2 pixel, float stored)
+{
+    vec2 ndc = (vec2(pixel - p.source.xy) + 0.5) / vec2(p.source.zw) * 2.0 - 1.0;
+    vec4 w = p.inverseViewProjection * vec4(ndc, (1.0 - stored) * 2.0 - 1.0, 1.0);
+    // w is 1 / distance, 0 on the sky with the infinite far plane (M23b B5c part 3): clamped, the sky is 10,000 km away.
+    return w.xyz / max(w.w, 1e-7);
+}
+
+void main()
+{
+    YetiRtResolveParams p = YetiRtResolveParams(yetiPushAddress(4));
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (id.x >= p.target.z || id.y >= p.target.w) return;
+    ivec2 texel = p.target.xy + id;
+    int scale = int(p.misc.z);
+    ivec2 lo = p.source.xy, hi = p.source.xy + p.source.zw - 1;
+    ivec2 pixel = min(p.source.xy + id * scale, hi);
+    vec4 surface = yetiTexelFetch(p.images.y, pixel, 0);
+    float stored = yetiTexelFetch(p.images.x, pixel, 0).r;
+    float maxRoughness = max(p.params.x, 1e-3);
+    if (surface.w < 0.5 || stored <= 0.0 || surface.z >= maxRoughness)
+    {
+        yetiImageStoreRgba16f(p.misc.x, texel, vec4(0.0));
+        return;
+    }
+    vec3 position = positionAt(p, pixel, stored);
+    vec3 n = normalize(yetiOctDecode(surface.xy));
+    float roughness = surface.z;
+    float spread = clamp(roughness / maxRoughness, 0.0, 1.0);
+    int radius = int(floor(spread * 2.0 + 0.5));
+    float planeScale = 0.02 + 0.01 * distance(position, p.params.yzw); // grows with distance (depth precision)
+
+    vec4 centre = yetiTexelFetch(p.images.z, texel, 0);
+    vec4 sum = centre;
+    float weight = 1.0;
+    vec4 lowest = centre, highest = centre;
+    ivec2 tlo = p.target.xy, thi = p.target.xy + p.target.zw - 1;
+    for (int y = -2; y <= 2; y++)
+    {
+        for (int x = -2; x <= 2; x++)
+        {
+            if ((x == 0 && y == 0) || abs(x) > max(radius, 1) || abs(y) > max(radius, 1)) continue;
+            ivec2 t = clamp(texel + ivec2(x, y), tlo, thi);
+            ivec2 q = clamp(p.source.xy + (t - p.target.xy) * scale, lo, hi);
+            vec4 s = yetiTexelFetch(p.images.y, q, 0);
+            float d = yetiTexelFetch(p.images.x, q, 0).r;
+            if (s.w < 0.5 || d <= 0.0) continue;
+            vec3 other = positionAt(p, q, d);
+            vec3 on = normalize(yetiOctDecode(s.xy));
+            float w = exp(-abs(dot(n, other - position)) / planeScale) * pow(max(dot(n, on), 0.0), 16.0) * exp(-abs(s.z - roughness) * 8.0);
+            vec4 value = yetiTexelFetch(p.images.z, t, 0);
+            if (abs(x) <= 1 && abs(y) <= 1 && w > 0.5)
+            {
+                lowest = min(lowest, value);
+                highest = max(highest, value);
+            }
+            if (abs(x) > radius || abs(y) > radius) continue;
+            w *= exp(-float(x * x + y * y) / max(2.0 * spread * spread * 4.0, 0.5));
+            sum += value * w;
+            weight += w;
+        }
+    }
+    vec4 current = sum / weight;
+
+    vec4 result = current;
+    if (p.misc.y != 0u && p.misc.w > 1u)
+    {
+        vec4 clip = p.previousViewProjection * vec4(position, 1.0);
+        if (clip.w > 1e-5)
+        {
+            vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+            if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))))
+            {
+                vec4 history = textureLod(yetiHeapCombined[nonuniformEXT(p.images.w)], p.previousRect.xy + uv * p.previousRect.zw, 0.0);
+                // Clamp into this frame's neighbourhood (a little wider for rough, noisier surfaces), then blend.
+                vec4 margin = (highest - lowest) * (0.25 + spread);
+                history = clamp(history, lowest - margin, highest + margin);
+                float frames = mix(2.0, float(p.misc.w), spread);
+                result = mix(current, history, 1.0 - 1.0 / max(frames, 1.0));
+            }
+        }
+    }
+    yetiImageStoreRgba16f(p.misc.x, texel, max(result, vec4(0.0)));
+}

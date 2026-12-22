@@ -21,9 +21,6 @@ namespace Yeti.Graphics;
 /// </remarks>
 internal static class BatchInterface2
 {
-    /// <summary><c>YETI_DEBUG_NO_V2_POST=1</c> keeps the post stack's screen passes on the v1 path (M23 A6d, A/B runs).</summary>
-    public const string NoV2PostVariable = "YETI_DEBUG_NO_V2_POST";
-
     /// <summary>The vertex stage of every screen pass.</summary>
     public const string PostVertex = "post.vert";
 
@@ -31,7 +28,7 @@ internal static class BatchInterface2
     public static readonly string[] PostFragments =
     [
         "bloom_down.frag", "bloom_up.frag", "post_final.frag", "gtao.frag", "ssao.frag", "ssao_blur.frag", "exposure_lum.frag", "exposure_reduce.frag",
-        "exposure_adapt.frag", "dof_prepare.frag", "dof_bokeh.frag", "taa_resolve.frag", "taa_sharpen.frag",
+        "exposure_adapt.frag", "dof_prepare.frag", "dof_bokeh.frag", "taa_resolve.frag", "taa_sharpen.frag", "ao_temporal.frag",
     ];
 
     /// <summary>The records a batch family's arena takes per ring slice (screen passes draw a few records per frame).</summary>
@@ -89,20 +86,34 @@ internal static class BatchInterface2
     public static V2DrawInterface FamilyOfSource(string name, string vertex, string fragment) =>
         FamilyOf(name, "source|" + name, () => vertex, () => fragment, "");
 
-    private static V2DrawInterface FamilyOf(string name, string key, Func<string> vertex, Func<string> fragment, string defines)
+    private static V2DrawInterface FamilyOf(string name, string key, Func<string> vertex, Func<string> fragment, string defines,
+        Func<string, string?>? include = null, bool storage = false)
     {
         lock (Families)
         {
             if (Families.TryGetValue(key, out var family)) return family;
-            family = Generate(name, vertex(), fragment(), defines);
+            family = Generate(name, vertex(), fragment(), defines, include, storage);
             Families[key] = family;
             return family;
         }
     }
 
-    private static V2DrawInterface Generate(string fragmentFile, string vertexSource, string fragmentSource, string defines)
+    /// <summary>The heap buffers a storage family's record names (<see cref="ParticleFamily"/>): the clusters' 0–2, the fog header 3, the program's own 4–7.</summary>
+    public const int StorageBuffers = 8;
+
+    /// <summary>
+    /// The GPU particles' draw program's record family (M23b B5a; particles_gpu.vert/frag): generated from its v1
+    /// declarations as a batch family is, plus <c>yetiBuffers</c> (the light clusters at 0–2 and the fog header at 3, as
+    /// yeti_clusters.glsl's and yeti_fog.glsl's v2 branches read them; the particle buffers at 4–7) and
+    /// <c>yetiFogImage</c>, the fog volume's heap index.
+    /// </summary>
+    public static V2DrawInterface ParticleFamily => FamilyOf(GpuParticles.FragmentFile, "particles", () => LitShader.ReadResource(GpuParticles.VertexFile),
+        () => LitShader.ReadResource(GpuParticles.FragmentFile), "", GpuParticles.Include, storage: true);
+
+    private static V2DrawInterface Generate(string fragmentFile, string vertexSource, string fragmentSource, string defines, Func<string, string?>? own,
+        bool storage)
     {
-        static string? Include(string name) => GpuProgram.EngineInclude(name, storageBuffers: true, fogVolume: true);
+        string? Include(string name) => own?.Invoke(name) ?? GpuProgram.EngineInclude(name, storageBuffers: true, fogVolume: true);
         var conventions = GpuConventions.Native;
         var vertex = ShaderPreprocessor.Prepare(vertexSource, ShaderStage.Vertex, defines, Include, conventions);
         var fragment = ShaderPreprocessor.Prepare(fragmentSource, ShaderStage.Fragment, defines, Include, conventions);
@@ -118,12 +129,16 @@ internal static class BatchInterface2
         }
         members.Add(new RecordMember("yetiFragCoordFlip", UniformType.Vec4));
         members.Add(new RecordMember("yetiTextures", UniformType.Int, LitInterface2.Units));
-        members.Add(new RecordMember("yetiSamplers", UniformType.Int, LitInterface2.Units));
+        if (storage)
+        {
+            members.Add(new RecordMember("yetiBuffers", UniformType.Int, StorageBuffers));
+            members.Add(new RecordMember("yetiFogImage", UniformType.Int));
+        }
         // The samplers by slot, in declaration order: a draw puts the texture of the v1 unit each one reads (the device's
         // reflection says which, V2Twin.SamplerUnits) at its slot, so the text needs no unit numbers.
         var extra = new StringBuilder();
-        extra.Append("// The program's samplers by slot, each with the sampler its v1 unit gave it.\n");
-        extra.Append("#define yetiDrawTexture(slot) sampler2D(yetiHeapTextures[yetiDraw.yetiTextures[slot]], yetiHeapSamplers[yetiDraw.yetiSamplers[slot]])\n");
+        extra.Append("// The program's samplers by slot: combined heap slots, each with the sampler its v1 unit gave it (M23b B0a).\n");
+        extra.Append("#define yetiDrawTexture(slot) yetiHeapCombined[yetiDraw.yetiTextures[slot]]\n");
         var names = new List<string>();
         foreach (var t in reflection.Textures)
         {
@@ -133,16 +148,17 @@ internal static class BatchInterface2
             names.Add(t.Name);
         }
         var layout = new Std430Layout("YetiDrawRecord", members);
-        return new V2DrawInterface(fragmentFile, layout, fromBlock, extra.ToString(), ["yetiTextures", "yetiSamplers", "yetiFragCoordFlip"], Platform, [.. names]);
+        string[] skip = storage ? ["yetiTextures", "yetiFragCoordFlip", "yetiBuffers", "yetiFogImage"] : ["yetiTextures", "yetiFragCoordFlip"];
+        return new V2DrawInterface(fragmentFile, layout, fromBlock, extra.ToString(), skip, Platform, [.. names]);
     }
 
     /// <summary>
     /// Compiles the v2 twin of the batch program <paramref name="program"/> (<paramref name="vertexFile"/> +
     /// <paramref name="fragmentFile"/>, the files as written) on the attached device at the full tier, reading its generated
-    /// family's records (see <see cref="LitInterface2.AttachTwin"/>). False, and the program stays on v1, on other tiers,
-    /// while <paramref name="offVariable"/> is set, or when the family can't be generated.
+    /// family's records (see <see cref="LitInterface2.AttachTwin"/>). False on other tiers (the program
+    /// draws on v1 there), or when the family can't be generated (logged).
     /// </summary>
-    public static bool AttachTwin(GpuProgram program, string vertexFile, string fragmentFile, string name, ILogger? log, string offVariable = NoV2PostVariable)
+    public static bool AttachTwin(GpuProgram program, string vertexFile, string fragmentFile, string name, ILogger? log)
     {
         if (!program.Ok || !GpuInterop.HasDevice || GpuInterop.Device is not IGpuDevice2 { Caps2.IsFull: true }) return false;
         V2DrawInterface family;
@@ -152,10 +168,10 @@ internal static class BatchInterface2
         }
         catch (NotSupportedException e)
         {
-            if (log != null) log.LogWarning("The {Name} shader has no v2 form; it draws on the v1 path. {Message}", name, e.Message);
+            if (log != null) log.LogWarning("The {Name} shader has no v2 form; the native device skips its draws. {Message}", name, e.Message);
             return false;
         }
-        return LitInterface2.AttachTwin(program, V2ProgramKind.Plain, false, vertexFile, fragmentFile, "", name, log, family, offVariable: offVariable);
+        return LitInterface2.AttachTwin(program, V2ProgramKind.Plain, false, vertexFile, fragmentFile, "", name, log, family);
     }
 
     /// <summary>The batch programs' v2 twins (name, vertex, fragment, defines, include resolver: the post stack's and Batch2D's default shader), as the engine compiles them: what the native seed holds.</summary>
@@ -166,26 +182,34 @@ internal static class BatchInterface2
                 Family(PostVertex, fragment).Include);
         yield return (Batch2D.DefaultProgramName + " (v2)", Batch2D.DefaultVertex2, Batch2D.DefaultFragment2, LitInterface2.Defines("", false),
             Batch2D.DefaultFamily.Include);
+        // M23b B5a: the GPU particles' draw.
+        yield return (GpuParticles.DrawProgramName + " (v2)", LitShader.ReadResourceRaw(GpuParticles.VertexFile), LitShader.ReadResourceRaw(GpuParticles.FragmentFile),
+            LitInterface2.Defines("", false), ParticleFamily.Include);
     }
 
     // ---------------------------------------------------------------- compute kernels
 
-    /// <summary>The heap buffers and storage images a kernel record names, by the v1 storage slot each one was bound to.</summary>
-    public const int KernelSlots = 8;
+    /// <summary>
+    /// The heap buffers and storage images a kernel record names, by the v1 storage slot each one was bound to (M23b B5a:
+    /// 16, the GPU particles' slots reach 11).
+    /// </summary>
+    public const int KernelSlots = 16;
 
     /// <summary>
     /// The record family of the compute kernel <paramref name="file"/> (an embedded engine kernel), generated from its v1
     /// declarations as a batch family is: its uniforms and samplers (by slot), plus <c>yetiBuffers</c> and
     /// <c>yetiImages</c>, the heap indices of what the v1 kernel bound at each storage slot (its v2 branch declares the heap
-    /// aliases and reads them). Cached.
+    /// aliases and reads them). <paramref name="include"/> resolves the kernel's own includes as its v1 compile does (M23b
+    /// B5a: the fog's and the particles' shared files, the light clusters with their storage), before the engine's. Cached.
     /// </summary>
-    public static V2DrawInterface KernelFamily(string file)
+    public static V2DrawInterface KernelFamily(string file, Func<string, string?>? include = null)
     {
         lock (Families)
         {
             var key = "kernel|" + file;
             if (Families.TryGetValue(key, out var family)) return family;
-            var source = ShaderPreprocessor.PrepareCompute(LitShader.ReadResource(file), "", GpuProgram.EngineInclude, GpuConventions.Native);
+            Func<string, string?> resolve = include == null ? GpuProgram.EngineInclude : name => include(name) ?? GpuProgram.EngineInclude(name);
+            var source = ShaderPreprocessor.PrepareCompute(LitShader.ReadResource(file), "", resolve, GpuConventions.Native);
             var reflection = GlslDeclarations.ReflectCompute(source);
             var members = new List<RecordMember>();
             var fromBlock = new List<string>();
@@ -196,12 +220,11 @@ internal static class BatchInterface2
                 fromBlock.Add(u.Name);
             }
             members.Add(new RecordMember("yetiTextures", UniformType.Int, LitInterface2.Units));
-            members.Add(new RecordMember("yetiSamplers", UniformType.Int, LitInterface2.Units));
             members.Add(new RecordMember("yetiBuffers", UniformType.Int, KernelSlots));
             members.Add(new RecordMember("yetiImages", UniformType.Int, KernelSlots));
             var extra = new StringBuilder();
-            extra.Append("// The kernel's samplers by slot, each with the sampler its v1 unit gave it; its storage by v1 slot in yetiBuffers, yetiImages.\n");
-            extra.Append("#define yetiDrawTexture(slot) sampler2D(yetiHeapTextures[yetiDraw.yetiTextures[slot]], yetiHeapSamplers[yetiDraw.yetiSamplers[slot]])\n");
+            extra.Append("// The kernel's samplers by slot (combined heap slots, each with the sampler its v1 unit gave it); its storage by v1 slot in yetiBuffers, yetiImages.\n");
+            extra.Append("#define yetiDrawTexture(slot) yetiHeapCombined[yetiDraw.yetiTextures[slot]]\n");
             var names = new List<string>();
             foreach (var t in reflection.Textures)
             {
@@ -210,15 +233,25 @@ internal static class BatchInterface2
                 names.Add(t.Name);
             }
             family = new V2DrawInterface(file, new Std430Layout("YetiDrawRecord", members), fromBlock, extra.ToString(),
-                ["yetiTextures", "yetiSamplers", "yetiBuffers", "yetiImages"], Platform, [.. names]);
+                ["yetiTextures", "yetiBuffers", "yetiImages"], Platform, [.. names]);
             Families[key] = family;
             return family;
         }
     }
 
+    /// <summary>
+    /// The feature kernels that dispatch through v2 twins on the full tier since M23b B5a, each with the include resolver
+    /// its v1 compile uses (<see cref="KernelTwin.Create"/>): the volumetric fog's, GPU foliage's (with the Hi-Z kernels
+    /// the reflections and meshlet occlusion share) and the GPU particles'; since B5b the light clusters' build.
+    /// </summary>
+    public static IEnumerable<(string File, Func<string, string?>? Include)> FeatureKernels()
+    {
+        foreach (var file in FroxelFog.KernelFiles) yield return (file, FroxelFog.KernelInclude);
+        foreach (var file in GpuFoliage.KernelFiles) yield return (file, null);
+        foreach (var file in GpuParticles.KernelFiles) yield return (file, GpuParticles.Include);
+        yield return (ClusteredLights.KernelFile, null);
+    }
+
     /// <summary>The post stack's kernels that dispatch through v2 twins on the full tier (the exposure histogram meter, the reflection trace).</summary>
     public static readonly string[] PostKernels = ["exposure_histogram.comp", "exposure_adapt.comp", "ssr_trace.comp"];
-
-    /// <summary><c>YETI_DEBUG_NO_V2_2D=1</c> keeps Batch2D's default shader (sprites, text, UI, shapes, billboards) on the v1 path (M23 A6d, A/B runs).</summary>
-    public const string NoV2Batch2DVariable = "YETI_DEBUG_NO_V2_2D";
 }

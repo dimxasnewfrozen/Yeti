@@ -66,7 +66,7 @@ internal static class GpuInterop
 
     /// <summary>
     /// The CPU importers assets decode with: the backend's (set by <c>ClientPlugin</c>), else the default backend's
-    /// (raylib's), so loaders built without a plugin (tests) decode too.
+    /// (<see cref="Client.DefaultBackend"/>), so loaders built without a plugin (tests) decode too.
     /// </summary>
     public static IAssetImporters Importers
     {
@@ -74,8 +74,8 @@ internal static class GpuInterop
         set => _importers = value;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)] // an app on another backend never loads the raylib backend's assembly
-    private static IAssetImporters DefaultImporters() => Backend.Raylib.RaylibBackend.Create().CreateImporters()!;
+    [MethodImpl(MethodImplOptions.NoInlining)] // an app on another backend never loads the default backend's assemblies
+    private static IAssetImporters DefaultImporters() => Client.DefaultBackend.CreateImporters();
 
     /// <summary>Attaches the window's device (the runner, once the window is open) and puts the default font's atlas on it.</summary>
     internal static void Attach(IGpuDevice device)
@@ -321,7 +321,7 @@ internal static class GpuInterop
         if (mesh.Indices != null)
         {
             var count = mesh.TriangleCount * 3;
-            gpu.Indices = device.CreateBuffer(new BufferDesc(count * sizeof(ushort), BufferUsage.Index, dynamic, "mesh indices"),
+            gpu.Indices = device.CreateBuffer(new BufferDesc(IndexBufferBytes(count, sizeof(ushort)), BufferUsage.Index, dynamic, "mesh indices"),
                 MemoryMarshal.AsBytes(mesh.Indices.AsSpan(0, count)));
             gpu.IndexCount = count;
         }
@@ -329,6 +329,12 @@ internal static class GpuInterop
         mesh.Gpu = gpu;
         return gpu;
     }
+
+    /// <summary>
+    /// The bytes of an index buffer of <paramref name="count"/> indices of <paramref name="indexSize"/> bytes, rounded up to
+    /// a whole 4-byte word (M23b B2): ray queries fetch 16-bit indices two per word, so an odd count would read past the end.
+    /// </summary>
+    internal static int IndexBufferBytes(int count, int indexSize) => (count * indexSize + 3) & ~3;
 
     /// <summary>
     /// The meshlet rendering settings the uploads follow (M23 A7; the client plugin sets them): null, or a mode of Off, makes
@@ -343,23 +349,40 @@ internal static class GpuInterop
     /// </summary>
     private static MeshletGpu? UploadMeshlets(IGpuDevice device, MeshData mesh)
     {
-        if (Meshlets is not { Enabled: true } settings || !MeshletsSupported(device) || mesh.Vertices == null || mesh.TriangleCount < Math.Max(1, settings.MinTriangles))
+        if (Meshlets is not { Builds: true } settings || !MeshletsSupported(device) || mesh.Vertices == null || mesh.TriangleCount < Math.Max(1, settings.MinTriangles))
             return null;
         var data = mesh.Meshlets;
         if (data == null || data.MaxVertices > MeshletBuilder.MaxVertices || data.MaxTriangles > MeshletBuilder.MaxTriangles)
             data = mesh.Meshlets = MeshletBuilder.Build(mesh);
         if (data == null || data.Meshlets.Length == 0) return null;
-        var words = MeshletBuffer.Build(mesh, data, meshIndices: false);
-        var buffer = device.CreateBuffer(new BufferDesc(words.Length * sizeof(uint), BufferUsage.Storage, Name: "meshlets"), MemoryMarshal.AsBytes(words.AsSpan()));
+        // M23b B0: without mesh shaders, the compute fallback draws the meshlets' triangles from the buffer's index section.
+        var fallback = !MeshShadersUsable(device);
+        var words = MeshletBuffer.Build(mesh, data, meshIndices: fallback);
+        var buffer = device.CreateBuffer(new BufferDesc(words.Length * sizeof(uint), fallback ? BufferUsage.Storage | BufferUsage.Index : BufferUsage.Storage,
+            Name: "meshlets"), MemoryMarshal.AsBytes(words.AsSpan()));
         var opaque = true;
         if (mesh.Colors is { } colors)
             for (var i = 3; i < mesh.VertexCount * 4 && opaque; i += 4) opaque = colors[i] == 255;
-        return new MeshletGpu { Buffer = buffer, Count = data.Meshlets.Length, Imported = data.Imported, Cpu = data, OpaqueColors = opaque };
+        return new MeshletGpu
+        {
+            Buffer = buffer, Count = data.Meshlets.Length, Imported = data.Imported, Cpu = data, OpaqueColors = opaque,
+            IndexOffset = fallback ? (int)words[MeshletBuffer.MeshIndices] * sizeof(uint) : -1,
+        };
     }
 
-    /// <summary>Whether <paramref name="device"/> draws meshlets: contract v2's full tier with mesh shaders.</summary>
+    /// <summary>
+    /// Whether <paramref name="device"/> draws meshlets: contract v2's full tier with mesh shaders, or (M23b B0) with draw
+    /// counts from buffers, through the compute + <c>drawIndexedIndirectCount</c> fallback.
+    /// </summary>
     public static bool MeshletsSupported(IGpuDevice device) =>
-        device is IGpuDevice2 { Caps2.IsFull: true } v2 && v2.Caps2.Has(GpuFeatures2.MeshShaders);
+        device is IGpuDevice2 { Caps2.IsFull: true } v2 && (v2.Caps2.Has(GpuFeatures2.MeshShaders) || v2.Caps2.Has(GpuFeatures2.DrawIndirectCount));
+
+    /// <summary>
+    /// Whether <paramref name="device"/> draws meshlets with mesh shaders: the full tier has them and the fallback isn't
+    /// forced (<see cref="MeshletRendering.FallbackVariable"/>). Otherwise the compute fallback draws them.
+    /// </summary>
+    public static bool MeshShadersUsable(IGpuDevice device) =>
+        device is IGpuDevice2 { Caps2.IsFull: true } v2 && v2.Caps2.Has(GpuFeatures2.MeshShaders) && !MeshletRendering.FallbackForced;
 
     private static void Stream<T>(IGpuDevice device, MeshGpu gpu, int slot, T[]? data, int vertices, bool dynamic) where T : unmanaged
     {
@@ -401,6 +424,7 @@ internal static class GpuInterop
         foreach (var stream in gpu.Streams) Destroy(stream);
         Destroy(gpu.Indices);
         if (gpu.Meshlets is { } meshlets) Destroy(meshlets.Buffer);
+        if (gpu.RayTracing is { } rt) RayTracingScene.Release(rt); // M23b B1: its bottom level
         mesh.Gpu = null;
     }
 

@@ -45,6 +45,13 @@ mat4 yetiMotionMatrix(int i)
 #endif
 #endif
 
+// yeti_vertex.glsl's yetiCofactorNormalMatrix, operation for operation.
+mat3 yetiMeshletNormalMatrix(mat3 m)
+{
+    mat3 c = mat3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
+    return dot(m[0], c[0]) < 0.0 ? -c : c;
+}
+
 vec3 yetiFetch3(uint b, uint stream, uint v, vec3 none)
 {
     if (stream == YETI_MESHLET_NONE) return none;
@@ -79,7 +86,8 @@ void main()
         fade = tint.a;
         tint.a = 1.0;
     }
-    mat3 normalMatrix = instanced ? transpose(inverse(mat3(model))) : mat3(matNormal);
+    // As the vertex path's yetiNormalMatrix (M23b B0: cofactors, no inverse), once per workgroup.
+    mat3 normalMatrix = instanced ? yetiMeshletNormalMatrix(mat3(model)) : mat3(matNormal);
 #endif
 
     for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += uint(YETI_MESHLET_GROUP))

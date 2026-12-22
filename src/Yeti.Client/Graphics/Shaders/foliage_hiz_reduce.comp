@@ -4,12 +4,20 @@
 // within a pass, and a texture written by a pass can't be read in it).
 layout(local_size_x = 8, local_size_y = 8) in;
 
+#ifdef YETI_V2
+// M23b B5a: the v2 kernel (KernelTwin): its values from the record, both levels through the heap at their v1 slots.
+#include "yeti_v2_draw.glsl"
+layout(set = 0, binding = 2, r32f) uniform image2D yetiHiZLevels[];
+#define destination (yetiHiZLevels[yetiDraw.yetiImages[0]])
+#define source (yetiHiZLevels[yetiDraw.yetiImages[1]])
+#else
 layout(r32f, binding = 0) writeonly uniform image2D destination;
 layout(r32f, binding = 1) readonly uniform image2D source;
 
 uniform ivec2 sourceSize;
 uniform ivec2 size;
 uniform int nearest;
+#endif
 
 void main()
 {

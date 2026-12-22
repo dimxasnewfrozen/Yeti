@@ -38,7 +38,12 @@ vec3 viewPosAt(vec2 uv, float d)
 {
     vec2 ndc = (uv - viewRect.xy) / viewRect.zw * 2.0 - 1.0;
     vec4 p = invProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
+#ifdef YETI_V2
+    // w is 1 / distance, 0 on the sky with the infinite far plane (M23b B5c part 3): clamped, the sky is 10,000 km away.
+    return p.xyz / max(p.w, 1e-7);
+#else
     return p.xyz / p.w;
+#endif
 }
 
 ivec2 depthTexelAt(vec2 uv)

@@ -1,0 +1,51 @@
+// Yeti GPU-driven meshlets (M23b B0, D-077), the compute + drawIndexedIndirectCount fallback for full-tier GPUs without
+// mesh shaders: one invocation per meshlet (workgroup y is the instance of an instanced draw) makes meshlet.task's
+// decision (yeti_meshlet.glsl: frustum, cone, and the two-pass Hi-Z occlusion) and appends a draw of the meshlet's
+// triangles to the draw's indirect commands: its triangles as mesh vertex indices in the meshlet buffer's index section
+// (MeshletBuffer.MeshIndices), the instance as firstInstance. The classic vertex path then draws them with
+// drawIndexedIndirectCount, so the pixels are the classic path's.
+#include "yeti_v2_draw.glsl"
+#include "yeti_meshlet.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer YetiMeshletArgs { uint words[]; };
+
+shared mat4 yetiClip;
+shared mat4 yetiModel;
+shared vec3 yetiCamera;
+shared bool yetiCones;
+shared float yetiScale;
+
+void main()
+{
+    uint flags = yetiMeshletFlags();
+    uint instance = gl_WorkGroupID.y;
+    if (gl_LocalInvocationIndex == 0u)
+    {
+        mat4 model, clip;
+        vec3 camera;
+        bool cones;
+        float scale;
+        yetiMeshletObject(flags, instance, model, clip, camera, cones, scale);
+        yetiModel = model;
+        yetiClip = clip;
+        yetiCamera = camera;
+        yetiCones = cones;
+        yetiScale = scale;
+    }
+    barrier();
+
+    uint index = yetiPushU32(7) + gl_GlobalInvocationID.x;
+    if (index >= yetiMeshletCount()) return;
+    YetiMeshlet m = yetiLoadMeshlet(index);
+    if (!yetiMeshletDecide(m, index, instance, flags, yetiClip, yetiModel, yetiCamera, yetiCones, yetiScale)) return;
+    YetiMeshletArgs args = YetiMeshletArgs(yetiPushAddress(28));
+    uint slot = atomicAdd(args.words[yetiPushU32(30)], 1u);
+    uint at = yetiPushU32(31) + slot * 5u;
+    args.words[at] = m.ranges.w * 3u;      // indexCount
+    args.words[at + 1u] = 1u;              // instanceCount
+    args.words[at + 2u] = m.ranges.y * 3u; // firstIndex (in the index section)
+    args.words[at + 3u] = 0u;              // vertexOffset
+    args.words[at + 4u] = instance;        // firstInstance
+}

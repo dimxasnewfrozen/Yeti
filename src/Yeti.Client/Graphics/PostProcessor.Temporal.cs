@@ -109,6 +109,7 @@ internal sealed partial class PostProcessor
     private sealed class TemporalState
     {
         public GpuTexture HistoryA, HistoryB, SsrA, SsrB;
+        public GpuTexture RtRaw; // M23b B2: the ray-traced reflections' trace, before the denoiser
         public readonly GpuTexture[] HiZ = new GpuTexture[SsrHiZLevels];
         public int SsrWidth, SsrHeight, HiZWidth, HiZHeight, SsrScale;
         public bool Flip, HistoryValid, SsrValid, HasPrevious;
@@ -118,23 +119,32 @@ internal sealed partial class PostProcessor
         public Matrix4x4 PreviousViewProjection; // as drawn, unjittered
         public Vector3 PreviousPosition, PreviousForward;
         public Vector4 SsrRect;                  // the viewport's uv rect in the reflections written last
+        public Matrix4x4 PreviousView;           // last frame's view (the occlusion history's depth test)
+
+        // The screen-space occlusion's history (two, swapped every frame it runs; AccumulateAo).
+        public GpuTexture AoA, AoB;
+        public bool AoFlip, AoValid;
+        public int AoFrame = int.MinValue;       // the frame the history was last written: a gap starts it again
 
         // This frame (PrepareTemporal → BeginTemporal → RunTemporal).
         public bool Taa, Ssr, Reset, Reflections;
         public int Prepared = -1, MotionView = -1;
         public Matrix4x4 ViewProjection, JitteredViewProjection; // as drawn
         public Vector2 JitterUv;                                // the jitter as drawn, in viewport uv
+        public Matrix4x4 Reprojection, ToPreviousView;          // this frame's clip as drawn to last frame's clip, and to its view
 
         public GpuTexture HistoryPrevious => Flip ? HistoryB : HistoryA;
         public GpuTexture HistoryNext => Flip ? HistoryA : HistoryB;
         public GpuTexture SsrPrevious => Flip ? SsrB : SsrA;
         public GpuTexture SsrNext => Flip ? SsrA : SsrB;
+        public GpuTexture AoPrevious => AoFlip ? AoB : AoA;
+        public GpuTexture AoNext => AoFlip ? AoA : AoB;
     }
 
     private readonly Dictionary<int, TemporalState> _temporal = [];
     private TemporalState? _temporalNow;
-    private GpuProgram _taaResolve = null!, _taaSharpen = null!;
-    private bool _taaOk, _temporalLoaded, _warnedUnsupported;
+    private GpuProgram _taaResolve = null!, _taaSharpen = null!, _aoTemporal = null!;
+    private bool _taaOk, _aoTemporalOk, _temporalLoaded, _warnedUnsupported;
     private Kernel? _hizDepthKernel, _hizReduceKernel, _ssrKernel;
     private ILogger? _log;
     private readonly TextureBinding[] _ssrTextures = new TextureBinding[3];
@@ -155,6 +165,8 @@ internal sealed partial class PostProcessor
         _taaSharpen = Compile(vert, "taa_sharpen.frag", out var sharpenOk, log);
         _taaOk = resolveOk && sharpenOk;
         if (!_taaOk) log.LogWarning("The temporal anti-aliasing shaders failed to compile; TemporalAntiAliasing is ignored.");
+        _aoTemporal = Compile(vert, "ao_temporal.frag", out _aoTemporalOk, log);
+        if (!_aoTemporalOk) log.LogWarning("The ambient occlusion history shader failed to compile; ambient occlusion keeps no history.");
         var kernels = new Kernel[TemporalKernelFiles.Length];
         for (var i = 0; i < kernels.Length; i++)
         {
@@ -169,9 +181,9 @@ internal sealed partial class PostProcessor
             kernels[i] = new Kernel(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
         (_hizDepthKernel, _hizReduceKernel, _ssrKernel) = (kernels[0], kernels[1], kernels[2]);
-        // M23 A6d: on the native device's full tier the trace dispatches through its v2 twin (KernelTwin). The Hi-Z kernels
-        // are shared with the GPU foliage, which stays on v1 until B5; the trace reads their levels through the heap.
-        _ssrKernel.V2 = KernelTwin.Create(device, TemporalKernelFiles[2], _ssrKernel.Reflection, log);
+        // M23 A6d: on the native device's full tier the trace dispatches through its v2 twin (KernelTwin); since M23b B5a the
+        // Hi-Z kernels (shared with GPU foliage and meshlet occlusion) do too.
+        for (var i = 0; i < kernels.Length; i++) kernels[i].V2 = KernelTwin.Create(device, TemporalKernelFiles[i], kernels[i].Reflection, log);
     }
 
     private void UnloadTemporal()
@@ -184,7 +196,8 @@ internal sealed partial class PostProcessor
             _taaResolve.Release();
             _taaSharpen.Release();
         }
-        _taaOk = false;
+        if (_aoTemporalOk) _aoTemporal.Release();
+        _taaOk = _aoTemporalOk = false;
         if (GpuInterop.HasDevice)
             foreach (var k in (ReadOnlySpan<Kernel?>)[_hizDepthKernel, _hizReduceKernel, _ssrKernel])
             {
@@ -309,6 +322,9 @@ internal sealed partial class PostProcessor
         if (jitter != Vector2.Zero) view.Projection = TemporalMath.Jittered(view.Projection, jitter, width, height);
         state.JitteredViewProjection = view.View * _sceneSurface.Projection(view.Projection);
         state.JitterUv = new Vector2(jitter.X / width, (_sceneSurface.FlipY ? -jitter.Y : jitter.Y) / height);
+        // Before RunTemporal moves "last frame" on: where this frame's pixels were (the occlusion history reads them).
+        state.Reprojection = TemporalMath.Reprojection(state.JitteredViewProjection, state.Reset ? state.ViewProjection : state.PreviousViewProjection);
+        state.ToPreviousView = TemporalMath.Reprojection(state.JitteredViewProjection, state.Reset ? view.View : state.PreviousView);
         state.Frame++;
         _temporalNow = state;
         temporal = new TemporalFrame(new GBufferTargets(b.Velocity, b.Surface, state.MotionView, motion.Texture),
@@ -324,6 +340,7 @@ internal sealed partial class PostProcessor
         if (state.Taa) RunTaa(cmd, p.TemporalAntiAliasing, b, state, src, viewRect, linear);
         if (state.Ssr) RunSsr(cmd, p.ScreenSpaceReflections, b, state, view, src, projection, inverse, linear);
         state.PreviousViewProjection = state.ViewProjection;
+        state.PreviousView = view.View;
         state.PreviousPosition = view.Position;
         state.PreviousForward = view.Forward;
         state.HasPrevious = true;
@@ -350,7 +367,7 @@ internal sealed partial class PostProcessor
         r.Stage(w);
         var history = new Buffer { Texture = state.HistoryNext, Width = b.Width, Height = b.Height };
         var extras = TaaExtras(r, state.HistoryValid ? state.HistoryPrevious : GpuInterop.Device.White, b.Velocity, b.SceneDepth);
-        Draw(cmd, r, new TextureView(b.SceneColor, b.Width, b.Height), src, history.Surface, src, Batch2D.Blend.None, clear: false, default, extras);
+        Draw(cmd, r, new TextureView(b.SceneColor, b.Width, b.Height), src, history.Surface, src, Batch2D.Blend.None, clear: false, default, extras, TaaPass);
         TemporalPasses++;
 
         var sh = _taaSharpen;
@@ -360,7 +377,7 @@ internal sealed partial class PostProcessor
         sw.Set(sh.Find("sharpness"), Unit(t.Sharpness, 0.25f));
         sw.Set(sh.Find("encode"), linear ? 1 : 0);
         sh.Stage(sw);
-        Draw(cmd, sh, history.View, src, b.TaaOut.Surface, src, Batch2D.Blend.None, clear: false, default, []);
+        Draw(cmd, sh, history.View, src, b.TaaOut.Surface, src, Batch2D.Blend.None, clear: false, default, [], TaaPass);
         TemporalPasses++;
         state.HistoryValid = true;
         state.TaaFrame = _frame;
@@ -384,48 +401,132 @@ internal sealed partial class PostProcessor
     }
 
     /// <summary>
+    /// The frames the screen-space occlusion averages for <see cref="AmbientOcclusion.TemporalFrames"/>
+    /// <paramref name="frames"/>: ≤ 0 the default, at most <see cref="AmbientOcclusion.MaxTemporalFrames"/>; 1 keeps no history.
+    /// </summary>
+    internal static int AoTemporalFrames(int frames) =>
+        frames <= 0 ? AmbientOcclusion.DefaultTemporalFrames : Math.Min(frames, AmbientOcclusion.MaxTemporalFrames);
+
+    /// <summary>
+    /// The screen-space occlusion's temporal accumulation on a camera with motion vectors (the GTAO flicker fix):
+    /// <paramref name="occlusion"/> (this frame's, blurred) blended with the camera's history, reprojected along the motion
+    /// vectors and rejected on disocclusion (ao_temporal.frag), into the next history, which it returns for the composite.
+    /// Returns <paramref name="occlusion"/> as it is when the camera keeps no history (<see cref="AmbientOcclusion.TemporalFrames"/>
+    /// 1) or the history can't be made.
+    /// </summary>
+    private GpuTexture AccumulateAo(ICommandList cmd, in AoParams ao, Buffers b, TemporalState state, GpuTexture occlusion, in Matrix4x4 inverse,
+        Vector4 viewRect, Vector2 texel, int width, int height)
+    {
+        var frames = AoTemporalFrames(ao.Frames);
+        if (frames <= 1 || !_aoTemporalOk || occlusion.IsNull || !EnsureAoHistory(state, width, height))
+        {
+            state.AoValid = false;
+            return occlusion;
+        }
+        var valid = state.AoValid && state.AoFrame == _frame - 1 && !state.Reset;
+        var r = _aoTemporal;
+        var w = r.Begin();
+        w.Set(r.Find("reprojection"), Matrix4x4.Transpose(state.Reprojection));
+        w.Set(r.Find("toPreviousView"), Matrix4x4.Transpose(state.ToPreviousView));
+        w.Set(r.Find("invProjection"), Matrix4x4.Transpose(inverse));
+        w.Set(r.Find("viewRect"), viewRect);
+        w.Set(r.Find("depthTexel"), texel);
+        w.Set(r.Find("frames"), (float)frames);
+        w.Set(r.Find("historyValid"), valid ? 1 : 0);
+        r.Stage(w);
+        var next = new Buffer { Texture = state.AoNext, Width = width, Height = height };
+        var whole = new Rect(0, 0, width, height);
+        var extras = TaaExtras(r, valid ? state.AoPrevious : GpuInterop.Device.White, b.Velocity, b.SceneDepth);
+        Draw(cmd, r, new TextureView(occlusion, width, height), whole, next.Surface, whole, Batch2D.Blend.None, clear: false, default, extras, AoHistoryPass);
+        TemporalPasses++;
+        state.AoFlip = !state.AoFlip;
+        state.AoValid = true;
+        state.AoFrame = _frame;
+        return next.Texture;
+    }
+
+    /// <summary>The camera's two occlusion histories at the occlusion's size (a new size starts them again).</summary>
+    private static bool EnsureAoHistory(TemporalState state, int width, int height)
+    {
+        if (!state.AoA.IsNull && !state.AoB.IsNull)
+        {
+            var desc = GpuInterop.Device.Describe(state.AoA);
+            if (desc.Width == width && desc.Height == height) return true;
+        }
+        GpuInterop.Destroy(state.AoA);
+        GpuInterop.Destroy(state.AoB);
+        state.AoA = CreateBuffer(width, height, hdr: true, "ao history A").Texture;
+        state.AoB = CreateBuffer(width, height, hdr: true, "ao history B").Texture;
+        state.AoValid = false;
+        return !state.AoA.IsNull && !state.AoB.IsNull;
+    }
+
+    /// <summary>
     /// SSR: the nearest-depth pyramid of the camera's viewport (the shared Hi-Z kernels, one compute pass per level),
     /// then the trace into the camera's next reflection texture, which its lit pass reads next frame.
     /// </summary>
     private void RunSsr(ICommandList cmd, in ScreenSpaceReflections r, Buffers b, TemporalState state, in CameraView view, Rect src,
         in Matrix4x4 projection, in Matrix4x4 inverse, bool linear)
     {
-        var full = r.Resolution == SsrResolution.Full || (r.Resolution == SsrResolution.Auto && (Quality?.SsrFullResolution ?? false));
+        var traced = RayTraced is { Reflections: true }; // M23b B2: ray-traced reflections in place of the screen-space trace
+        var full = traced
+            ? RayTracedEffectPolicy.FullResolution(RayTraced!.Settings.Reflections.Resolution, Quality?.RayTracingFullResolution ?? false)
+            : r.Resolution == SsrResolution.Full || (r.Resolution == SsrResolution.Auto && (Quality?.SsrFullResolution ?? false));
         var scale = full ? 1 : 2;
         int x = (int)src.X, y = (int)src.Y, w = Math.Max(1, (int)src.Width), h = Math.Max(1, (int)src.Height);
+        if (traced && EnsureSsr(state, b, scale) && EnsureRtRaw(state) && TraceRayReflections(cmd, b, state, view, x, y, w, h, scale)) return;
         if (!EnsureSsr(state, b, scale) || !EnsureHiZ(state, w, h)) return;
 
         // The pyramid: level 0 the nearest linear depth of each pixel, then 2x2 reductions.
         var depthKernel = _hizDepthKernel!;
-        cmd.BeginComputePass([StorageBinding.Of(0, state.HiZ[0])], HiZNames[0]);
+        var reduce = _hizReduceKernel!;
+        var hiz2 = depthKernel.V2 != null && reduce.V2 != null && cmd is ICommandListV2 { DrawsV2: true } hizList ? hizList : null; // M23b B5a
+        ReadOnlySpan<StorageBinding> level0 = [StorageBinding.Of(0, state.HiZ[0])];
+        cmd.BeginComputePass(level0, HiZNames[0]);
         TemporalPasses++;
-        cmd.BindComputePipeline(depthKernel.Pipeline);
         var unit = depthKernel.Reflection.FindTexture("sceneDepth");
-        if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, b.SceneDepth, _pointClamp)]);
+        if (hiz2 == null)
+        {
+            cmd.BindComputePipeline(depthKernel.Pipeline);
+            if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, b.SceneDepth, _pointClamp)]);
+        }
         var u = depthKernel.Begin();
         u.Set(depthKernel.Find("source"), x, y, w, h);
         u.Set(depthKernel.Find("size"), w, h);
         u.Set(depthKernel.Find("inverseProjection"), Matrix4x4.Transpose(inverse));
         u.Set(depthKernel.Find("block"), 1);
         u.Set(depthKernel.Find("nearest"), 1);
-        cmd.PushUniforms(u.Done());
-        cmd.Dispatch((w + 7) / 8, (h + 7) / 8);
+        if (hiz2 != null)
+            depthKernel.V2!.Dispatch(cmd, hiz2, depthKernel.Block, [new TextureBinding(unit, b.SceneDepth, _pointClamp)], level0, level0, (w + 7) / 8, (h + 7) / 8, 1,
+                GpuInterop.Device.Frame);
+        else
+        {
+            cmd.PushUniforms(u.Done());
+            cmd.Dispatch((w + 7) / 8, (h + 7) / 8);
+        }
         cmd.EndComputePass();
-        var reduce = _hizReduceKernel!;
+        Span<StorageBinding> reduceStorage = stackalloc StorageBinding[2];
         for (var k = 1; k < SsrHiZLevels; k++)
         {
             var (sw, sh) = HiZSize(state, k - 1);
             var (lw, lh) = HiZSize(state, k);
-            cmd.BeginComputePass([StorageBinding.Of(0, state.HiZ[k])], HiZNames[k]);
+            reduceStorage[0] = StorageBinding.Of(0, state.HiZ[k]);
+            reduceStorage[1] = StorageBinding.Of(1, state.HiZ[k - 1]);
+            cmd.BeginComputePass(reduceStorage[..1], HiZNames[k]);
             TemporalPasses++;
-            cmd.BindComputePipeline(reduce.Pipeline);
-            cmd.BindStorage([StorageBinding.Of(1, state.HiZ[k - 1])]);
             var ru = reduce.Begin();
             ru.Set(reduce.Find("sourceSize"), sw, sh);
             ru.Set(reduce.Find("size"), lw, lh);
             ru.Set(reduce.Find("nearest"), 1);
-            cmd.PushUniforms(ru.Done());
-            cmd.Dispatch((lw + 7) / 8, (lh + 7) / 8);
+            if (hiz2 != null)
+                reduce.V2!.Dispatch(cmd, hiz2, reduce.Block, [], reduceStorage, reduceStorage[..1], (lw + 7) / 8, (lh + 7) / 8, 1, GpuInterop.Device.Frame);
+            else
+            {
+                cmd.BindComputePipeline(reduce.Pipeline);
+                cmd.BindStorage(reduceStorage[1..]);
+                cmd.PushUniforms(ru.Done());
+                cmd.Dispatch((lw + 7) / 8, (lh + 7) / 8);
+            }
             cmd.EndComputePass();
         }
 
@@ -476,6 +577,38 @@ internal sealed partial class PostProcessor
         state.SsrRect = new Vector4((float)tx / state.SsrWidth, (float)ty / state.SsrHeight, (float)w / scale / state.SsrWidth, (float)h / scale / state.SsrHeight);
 
         static float Positive(float v, float fallback) => float.IsFinite(v) && v > 0f ? v : fallback;
+    }
+
+    /// <summary>
+    /// M23b B2: the camera's ray-traced reflections into its next reflection texture (trace, then the denoiser with last
+    /// frame's as the history); false when they can't run, and the screen-space trace runs instead.
+    /// </summary>
+    private bool TraceRayReflections(ICommandList cmd, Buffers b, TemporalState state, in CameraView view, int x, int y, int w, int h, int scale)
+    {
+        int tx = x / scale, ty = y / scale, tw = Math.Min((w + scale - 1) / scale, state.SsrWidth - tx), th = Math.Min((h + scale - 1) / scale, state.SsrHeight - ty);
+        var previous = state.Reset ? state.ViewProjection : state.PreviousViewProjection;
+        var lighting = HitLighting?.Invoke() ?? new RayTracedFrame.HitLighting(Vector3.UnitY, Vector3.Zero, new Vector3(0.2f), new Vector3(0.1f));
+        if (!RayTraced!.TraceReflections(cmd, view, state.JitteredViewProjection, previous, b.SceneDepth, b.Surface, state.RtRaw, state.SsrPrevious, state.SsrNext,
+                state.Reset || !state.SsrValid, state.SsrRect, new RectI(x, y, w, h), new RectI(tx, ty, tw, th), scale, lighting))
+            return false;
+        TemporalPasses += 2;
+        state.SsrValid = true;
+        state.SsrRect = new Vector4((float)tx / state.SsrWidth, (float)ty / state.SsrHeight, (float)w / scale / state.SsrWidth, (float)h / scale / state.SsrHeight);
+        return true;
+    }
+
+    /// <summary>The ray-traced reflections' trace texture at the reflections' size (M23b B2).</summary>
+    private static bool EnsureRtRaw(TemporalState state)
+    {
+        if (!state.RtRaw.IsNull)
+        {
+            var desc = GpuInterop.Device.Describe(state.RtRaw);
+            if (desc.Width == state.SsrWidth && desc.Height == state.SsrHeight) return true;
+            GpuInterop.Destroy(state.RtRaw);
+        }
+        state.RtRaw = GpuInterop.Device.CreateTexture(new TextureDesc(state.SsrWidth, state.SsrHeight, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.Storage,
+            Name: "rt reflections trace"));
+        return !state.RtRaw.IsNull;
     }
 
     private int Bind(int n, int unit, GpuTexture texture, GpuSampler sampler)
@@ -582,11 +715,17 @@ internal sealed partial class PostProcessor
         GpuInterop.Destroy(state.HistoryB);
         GpuInterop.Destroy(state.SsrA);
         GpuInterop.Destroy(state.SsrB);
-        state.HistoryA = state.HistoryB = state.SsrA = state.SsrB = default;
+        GpuInterop.Destroy(state.RtRaw);
+        GpuInterop.Destroy(state.AoA);
+        GpuInterop.Destroy(state.AoB);
+        state.HistoryA = state.HistoryB = state.SsrA = state.SsrB = state.RtRaw = state.AoA = state.AoB = default;
         FreeHiZ(state);
     }
 
     /// <summary>A camera's temporal state for tests: whether its history and reflections are valid, and its frame count.</summary>
     internal (bool History, bool Reflections, long Frame)? TemporalStateOf(int camera) =>
         _temporal.TryGetValue(camera, out var s) ? (s.HistoryValid, s.SsrValid, s.Frame) : null;
+
+    /// <summary>A camera's occlusion history for tests: whether it is valid and the frame it was last written.</summary>
+    internal (bool Valid, int Frame)? AoHistoryOf(int camera) => _temporal.TryGetValue(camera, out var s) ? (s.AoValid, s.AoFrame) : null;
 }

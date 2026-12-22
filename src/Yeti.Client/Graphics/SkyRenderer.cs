@@ -73,11 +73,9 @@ internal sealed class SkyRenderer(Textures textures)
     /// <summary>Compiles the v2 twins of the sky program and its capture (full tier only; see <see cref="LitInterface2.AttachTwin"/>).</summary>
     internal static void AttachTwins(GpuProgram sky, GpuProgram? capture, ILogger? log)
     {
-        LitInterface2.AttachTwin(sky, V2ProgramKind.Plain, false, "sky.vert", "sky.frag", "", "sky (v2)", log, LitInterface2.Sky,
-            offVariable: LitInterface2.NoV2SkyVariable);
+        LitInterface2.AttachTwin(sky, V2ProgramKind.Plain, false, "sky.vert", "sky.frag", "", "sky (v2)", log, LitInterface2.Sky);
         if (capture != null)
-            LitInterface2.AttachTwin(capture, V2ProgramKind.Plain, false, "sky.vert", "sky.frag", "", "sky capture (v2)", log, LitInterface2.Sky, CaptureDefine,
-                LitInterface2.NoV2SkyVariable);
+            LitInterface2.AttachTwin(capture, V2ProgramKind.Plain, false, "sky.vert", "sky.frag", "", "sky capture (v2)", log, LitInterface2.Sky, CaptureDefine);
     }
 
     public void Unload()

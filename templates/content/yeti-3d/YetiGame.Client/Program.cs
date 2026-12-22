@@ -7,8 +7,9 @@ using YetiGame;
 // The windowed game. Debug builds: F2 opens the in-game editor (--editor starts in it), F1 the stats overlay.
 // --smoke <seconds>: save yetigame-smoke.png in the working folder and exit (quick checks).
 var app = new App(new AppConfig { Name = "YetiGame" })
-    // SDL3 + Vulkan instead of raylib + OpenGL: reference Yeti.Backend.Sdl3 (see the .csproj) and add
-    // Backend = Yeti.Backend.Sdl3.Sdl3Backend.Create() to the WindowConfig.
+    // The window renders with Yeti's default backend, the best this machine runs: native Vulkan on Windows and Linux, else
+    // SDL3 (below native's baseline, and on macOS), else raylib (OpenGL 3.3, no Vulkan driver). To pick one yourself, reference its package (see the .csproj) and set Backend in the WindowConfig, e.g.
+    // Backend = Yeti.Backend.Raylib.RaylibBackend.Create() for OpenGL 3.3 (docs: Choosing a backend).
     .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
     .AddPlugin<YetiGamePlugin>()
 #if DEBUG

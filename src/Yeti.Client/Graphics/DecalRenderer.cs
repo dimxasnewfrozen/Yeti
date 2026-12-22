@@ -60,6 +60,10 @@ internal sealed class DecalRenderer(Decals decals, Lighting lighting, LitShader 
         _locTexel = shader.Find("depthTexel");
         // normalMap and depthCopy read units 1 and 2 from the device's table (TextureUnits): raylib's maps 1 and 2.
         _cube = Meshes.Generated(GpuInterop.Importers.GenerateMesh(MeshPrimitive.Cube, 1f, 1f, 1f, 0, 0));
+        // M23b B5b: on the native device's full tier the decals draw through their v2 twin (LitInterface2.Decal: the mesh
+        // record plus the box). It has no ray-traced variant: decals keep the shadow maps and image-based ambient, as on v1.
+        if (LitInterface2.AttachTwin(shader, V2ProgramKind.Lit, false, "decal.vert", "decal.frag", defines, "decal (v2)", log, LitInterface2.Decal))
+            shader.V2!.Source = null;
     }
 
     public void Unload()
@@ -146,12 +150,16 @@ internal sealed class DecalRenderer(Decals decals, Lighting lighting, LitShader 
 
         var program = lit.Use(_shader); // the scene's lights, shadows and fog for this camera
         program.SetSurface(0f, false, true);
+        // M23b B5b: the v2 twin copies the values from the block into each draw's record (nothing is pushed), and reads the
+        // copy through the heap: declared, so the graph orders the decals after the copy.
+        var v2 = _shader.V2 != null && meshes.DrawsV2;
+        if (v2) meshes.UseHeapV2([HeapUse.Sampled(copy)]);
         Matrix4x4.Invert(viewProjection, out var inverse);
         var perView = _shader.Begin();
         perView.Set(_locInvViewProj, Matrix4x4.Transpose(inverse));
         perView.Set(_locViewport, surface.GlViewport(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight));
         perView.Set(_locTexel, new Vector2(1f / _copyWidth, 1f / _copyHeight)); // the copy may be larger than this surface
-        _shader.Push(perView);
+        Push(perView, v2);
 
         var cull = meshes.View.FlipY ? CullMode.Back : CullMode.Front; // the box's inner faces: each pixel once, camera inside or not
         Span<TextureBinding> bindings = stackalloc TextureBinding[3];
@@ -167,7 +175,7 @@ internal sealed class DecalRenderer(Decals decals, Lighting lighting, LitShader 
             each.Set(_locY, Normalized(new Vector3(d.World.M21, d.World.M22, d.World.M23)));
             each.Set(_locFade, d.AngleFade);
             each.Set(_locHasNormal, !normal.IsNull ? 1 : 0);
-            _shader.Push(each);
+            Push(each, v2);
             var n = 0;
             bindings[n++] = new TextureBinding(TextureUnits.Albedo, albedo.IsNull ? device.White : albedo);
             if (!normal.IsNull) bindings[n++] = new TextureBinding(1, normal);
@@ -175,6 +183,13 @@ internal sealed class DecalRenderer(Decals decals, Lighting lighting, LitShader 
             meshes.DrawWithState(cube, _shader, Matrix4x4.Transpose(d.World), d.Tint, bindings[..n], DepthState.None, cull);
             lit.Stats.MeshDraws++;
         }
+    }
+
+    /// <summary>Pushes the decal program's values, or with <paramref name="v2"/> keeps them in its block for the twin's records.</summary>
+    private void Push(scoped in UniformWriter writer, bool v2)
+    {
+        if (v2) _shader.Stage(writer);
+        else _shader.Push(writer);
     }
 
     /// <summary>Whether the open camera draws into a depth texture decals can read (not the window's).</summary>

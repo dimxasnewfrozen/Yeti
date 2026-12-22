@@ -131,9 +131,11 @@ internal sealed partial class RenderGraph
         GraphDepthTarget depth = default;
         int colors = 0, width = 1, height = 1, samples = 1;
         var sized = false;
+        GpuTexture rates = default;
         for (var u = p.UseStart; u < p.UseStart + p.UseCount; u++)
         {
             var use = _uses[u];
+            if (use.Usage == GraphUsage.ShadingRateAttachment) rates = TextureOf(use.Resource); // M23b B4
             if (use.Usage is not (GraphUsage.ColorAttachment or GraphUsage.DepthAttachment or GraphUsage.DepthRead)) continue;
             var desc = DescOf(use.Resource);
             if (!sized) (width, height, samples, sized) = (desc.Width, desc.Height, Math.Max(1, desc.SampleCount), true);
@@ -153,7 +155,7 @@ internal sealed partial class RenderGraph
             }
             else depth = new GraphDepthTarget(texture, use.Usage == GraphUsage.DepthRead ? LoadOp.Load : use.Load, use.Store, use.ClearDepth, use.Usage == GraphUsage.DepthRead);
         }
-        return new GraphRenderPass(p.Name, colors, c0, c1, c2, c3, depth, width, height, samples, p.V1Conventions);
+        return new GraphRenderPass(p.Name, colors, c0, c1, c2, c3, depth, width, height, samples, p.V1Conventions, rates);
     }
 
     private TextureDesc DescOf(int resource) => _phys[_resources[resource].Physical].Desc;
@@ -304,6 +306,16 @@ internal sealed partial class RenderGraph
         Error(GraphRule.UndeclaredResource, _passes[_currentPass].Name, $"{what} binds '{_resources[owner].Name}', which the pass didn't declare.");
     }
 
+    /// <summary>
+    /// <see cref="CheckDeclared(GpuBuffer, string)"/> for an acceleration structure: through its storage buffer, the
+    /// identity the graph knows it by (M23b B1).
+    /// </summary>
+    internal void CheckDeclaredStructure(GpuAccelerationStructure structure, string what)
+    {
+        if (structure.IsNull || _currentPass < 0 || _context.Device is not { } device) return;
+        CheckDeclared(device.StorageOf(structure), what);
+    }
+
     private bool DeclaresIn(int pass, int resource)
     {
         var p = _passes[pass];
@@ -383,6 +395,9 @@ internal sealed class GraphContext
     /// <summary>The device's v2 conventions.</summary>
     public GpuConventions2 Conventions { get; private set; }
 
+    /// <summary>The device the graph runs on (null between passes).</summary>
+    internal IGpuDevice2? Device { get; private set; }
+
     /// <summary>The render pass's target size (1×1 outside render passes).</summary>
     public int Width { get; private set; } = 1;
 
@@ -422,6 +437,7 @@ internal sealed class GraphContext
         Kind = kind;
         Tier = device.Caps2.Tier;
         Conventions = device.Conventions2;
+        Device = device;
         Width = Height = 1;
         FlippedCopy = false;
     }
@@ -436,5 +452,6 @@ internal sealed class GraphContext
     {
         _encoder = null;
         _island = null;
+        Device = null;
     }
 }

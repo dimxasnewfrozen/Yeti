@@ -200,7 +200,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     /// <inheritdoc />
     /// <remarks>Uncompressed formats always; block-compressed ones as <c>SDL_GPUTextureSupportsFormat</c> answered at creation.</remarks>
     public bool SupportsFormat(TextureFormat format) =>
-        format != TextureFormat.None && (!format.IsBlockCompressed() || (_compressedSupport & (1 << (int)format)) != 0);
+        format is not (TextureFormat.None or TextureFormat.R8Uint) && (!format.IsBlockCompressed() || (_compressedSupport & (1 << (int)format)) != 0);
 
     /// <inheritdoc />
     public GpuTexture White { get; }

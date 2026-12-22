@@ -272,19 +272,23 @@ material.Shader = a.Resources.Get<Shaders>().LoadSurface("wavy.frag");  // uses 
 material.Uniforms.Set("height", 0.2f);                                  // your own uniforms: up to 4
 ```
 
-It's a GLSL 330 fragment shader, with an optional vertex shader of the same name ending in `.vert`. The engine fills in the camera, lights, shadows and fog. Rather than declaring all of those, **include the engine's helpers** right after the `#version` line:
+It's a GLSL fragment shader (shader interface v2, or the deprecated GLSL 330; see below), with an optional vertex shader of the same name ending in `.vert`. The engine fills in the camera, lights, shadows and fog. Rather than declaring all of those, **include the engine's helpers** right after the `#version` line:
 
 - **`yeti_lighting.glsl`** (for the `.frag`) declares every light, shadow and fog uniform, and gives you `yetiLight(albedo, position, normal)` (ambient plus every light, with shadows), `yetiLightPbr(albedo, metallic, roughness, occlusion, position, normal)` (the same with PBR inputs; `yetiLight` is it for a dielectric of roughness 0.8), `yetiFog(color, position)` and `yetiFacingNormal(normal)`. Both lighting functions follow `Lighting.Model`, image-based lighting, the probes, the light clusters and the volumetric fog, so a surface shader written before M22 gets all of it.
 - **`yeti_vertex.glsl`** (for the `.vert`) declares the matrices and the instancing attributes, and gives you `yetiDeform`, `yetiModelMatrix()`, `yetiNormalMatrix()`, `yetiInstanceColor()` and `yetiClipPosition(position, world)`.
-- **`yeti_platform.glsl`** (any shader; `yeti_lighting.glsl` already includes it) holds the coordinate conventions of the GPU backend: `yetiFragCoord()` (the fragment's window position with the origin at the lower left, like GL's `gl_FragCoord`), `yetiFrontFacing()` (`gl_FrontFacing`, corrected for off-screen passes, where Y is flipped), `yetiNdcToUv(ndc)`, `yetiDepth(d)` (a value read from `shadowMap` or another depth texture as standard depth, near 0 and far 1) and the `flipFacing` uniform. Use the helpers rather than raw `gl_FragCoord`, `gl_FrontFacing` or depth values: the native Vulkan backend draws the window flipped, like an off-screen target, and stores depth reversed (reverse-Z), and the helpers hide both. On raylib and SDL3 they are exactly the raw values. SDL3 has a few rules of its own (each stage reads at most 4 KB of uniforms, sampler arrays take constant indices): see [Choosing a backend](backends.md#shaders-on-sdl3).
+- **`yeti_platform.glsl`** (any shader; `yeti_lighting.glsl` already includes it) holds the coordinate conventions of the GPU backend: `yetiFragCoord()` (the fragment's window position with the origin at the lower left, like GL's `gl_FragCoord`), `yetiFrontFacing()` (`gl_FrontFacing`, corrected for off-screen passes, where Y is flipped), `yetiNdcToUv(ndc)`, `yetiDepth(d)` (a value read from `shadowMap` or another depth texture as standard depth, near 0 and far 1; a perspective camera's far plane is at infinity on native Vulkan, see [Choosing a backend](backends.md#shaders-on-native-vulkan)) and the `flipFacing` uniform. Use the helpers rather than raw `gl_FragCoord`, `gl_FrontFacing` or depth values: the native Vulkan backend draws the window flipped, like an off-screen target, and stores depth reversed (reverse-Z), and the helpers hide both. On raylib and SDL3 they are exactly the raw values. SDL3 has a few rules of its own (each stage reads at most 4 KB of uniforms, sampler arrays take constant indices): see [Choosing a backend](backends.md#shaders-on-sdl3).
 
-**On the native Vulkan backend** (M23, opt-in) your GLSL 330 shaders keep working unchanged: they run through a
-compatibility layer with SDL3's rules, the texture units below and the same uniforms, while the engine's own core
-shaders moved to a bindless GLSL 460 interface. That backend stores depth reversed and draws the window top row first,
-so `yetiDepth` and `yetiFragCoord()` matter there: a shader that reads raw `gl_FragCoord` or raw depth values gets them
-flipped or reversed on native Vulkan only. GLSL 330 custom shaders are supported through M23; they are planned to be
-deprecated in M23b, with a migration guide to the new interface, and removed no earlier than M24
-([Choosing a backend](backends.md#shaders-on-native-vulkan)).
+**GLSL 330 is deprecated since M23b** (removed no earlier than M24). Shaders written that way keep working on every
+backend and log a warning once. New shaders should use **shader interface v2**: `#version 460`, parameters declared with
+`YETI_UNIFORM(type, name)` and `YETI_TEXTURE(name)`, and an own vertex shader's clip position through
+`yetiClip(...)` (or `yetiClipPosition`). The includes, the uniform names, the texture units below and the C# side stay
+the same. [Migrating your shaders](shader-migration.md) shows the changes with before and after examples.
+
+**On the native Vulkan backend** (M23; the default on Windows and Linux since M23b) every shader of yours gets a
+native form when it loads and draws through the same bindless GLSL 460 interface as the engine's own shaders, with the
+same pixels as before. That backend stores depth reversed and draws the window top row first, so `yetiDepth` and
+`yetiFragCoord()` matter there: a shader that reads raw `gl_FragCoord` or raw depth values gets them flipped or
+reversed on native Vulkan only ([Choosing a backend](backends.md#shaders-on-native-vulkan)).
 
 ### Texture units
 
@@ -503,7 +507,7 @@ Any move longer than `MotionVectors.TeleportDistance` (4 m) in one frame counts 
 
 While a camera uses TAA or SSR, it renders two extra small targets (motion, and normal plus roughness). Cameras without them pay nothing.
 
-A **screen shader** is a GLSL 330 fragment shader that reads the image so far (`texture0`) and writes `finalColor`. It may declare `uniform vec2 resolution` and `uniform float time`, and `#include "yeti_platform.glsl"` for `yetiFragCoord()` (the pixel position, lower-left origin on the window, on every backend; raw `gl_FragCoord` counts from the top there on the native Vulkan backend). Load it with `Shaders.Load` (not `LoadSurface`), wrap it in a `PostEffect` and give it up to 4 uniforms:
+A **screen shader** is a GLSL fragment shader that reads the image so far (`texture0`) and writes `finalColor` ([shader interface v2](shader-migration.md#a-screen-shader), or the deprecated GLSL 330). It may declare `resolution` (a `vec2`) and `time` (a `float`), and `#include "yeti_platform.glsl"` for `yetiFragCoord()` (the pixel position, lower-left origin on the window, on every backend; raw `gl_FragCoord` counts from the top there on the native Vulkan backend). Load it with `Shaders.Load` (not `LoadSurface`), wrap it in a `PostEffect` and give it up to 4 uniforms:
 
 ```csharp
 app.OnStartup(a =>
@@ -630,11 +634,107 @@ Objects with a `CameraOccluder` dither out when they come between a camera rig a
 - Model renderers (not skinned) set the uniform per mesh. Fades show only in the cameras whose focus caused them (see [Cameras](cameras.md#occluders-fade-and-cutaway)). Scatter instances fade with `ScatterPrototype.FadeAsOccluder`, through the crossfade code. Skinned models, terrains and custom surface shaders that don't declare `occluderFade` draw unfaded.
 - Shadow passes ignore the fade (unless `CastShadowsWhenHidden` is off and the object is fully hidden).
 
+## Variable-rate shading
+
+On the native Vulkan backend, with a GPU that has `VK_KHR_fragment_shading_rate` (NVIDIA RTX 20 and later, AMD RX 6000
+and later, Intel Arc), Yeti can shade parts of each 3D camera's picture at a coarser rate: one fragment shader call per
+2×2 (or 4×4) pixels where the detail wouldn't show. Depth, edges of triangles and everything after the scene (the post
+stack, 2D, text and UI) stay per pixel. It is **off by default**: it trades detail for time, which is the game's call.
+
+```csharp
+// Shade coarsely where the picture is flat, moving fast or deep in fog, at every quality tier.
+app.Resources.Insert(new VariableRateShading
+{
+    Mode = VariableRateShadingMode.On, // Auto: only at the Low and Medium tiers
+    Aggressiveness = 0.5f,             // 0..1: how readily tiles go coarse
+    MaxRate = ShadingRateLevel.Rate2x2, // 4×4 shows blocks on edges
+    ScreenEdges = true,                 // a vignette from EdgeStart outwards (off by default)
+});
+
+// Later: whether this machine can, and what ran.
+var vrs = app.Resources.Get<VariableRateShading>();
+Console.WriteLine(vrs.Supported ? $"VRS with {vrs.TileSize}-pixel tiles" : "every pixel shaded");
+```
+
+Before each camera's scene pass a compute pass builds a **rate image**, one texel per tile (16×16 pixels on an
+RTX 4060; the GPU decides), from what the camera's targets hold of the last frame. Each source has a switch:
+
+| Setting | Default | What goes coarse |
+|---|---|---|
+| `Contrast` | on | Tiles whose brightness barely changes from pixel to pixel along an axis (sky, smooth walls, soft distance), measured against the tile's brightness. A tile with one sharp edge stays at full rate. Each axis on its own, so stripes can go 2×1. |
+| `Motion` | on | Tiles moving fast on screen (from the motion vectors, on cameras with TAA or SSR). Motion also relaxes the contrast test. |
+| `Fog` | on | Tiles behind thick volumetric fog (on cameras with it), unless they have a sharp edge. |
+| `ScreenEdges`, `EdgeStart` | off, 0.7 | The screen's edges, from 70 % of the way to the corners. |
+| `Source` | none | Your own bias per tile (below). |
+| `SkyRate`, `ParticleRate` | 2×2 | The sky and particles shade at most this finely, whatever the image says. |
+
+The coarsest source wins, per axis, up to `MaxRate`. Debug shapes, billboards and text drawn through `Draw` in 3D always
+shade every pixel. `Aggressiveness` scales the contrast threshold (0.2 % to 2 % of a tile's brightness), the motion that
+counts as fast (24 down to 6 pixels a frame) and the fog threshold (15 % to 45 % transmittance).
+
+**Your own rates.** A `ShadingRateSource` gets each camera's tiles every frame, before the image is built, and can push
+any of them coarser or finer (a step is 1×1 → 2×2 → 4×4):
+
+```csharp
+sealed class ScopeVignette : ShadingRateSource
+{
+    public bool Aiming;
+
+    public override void Write(ShadingRateTiles tiles)
+    {
+        if (!Aiming) return;
+        tiles.Fill(1); // everything outside the scope one step coarser...
+        var r = tiles.ViewportHeight / 3;
+        tiles.SetPixels(tiles.ViewportX + tiles.ViewportWidth / 2 - r, tiles.ViewportY + tiles.ViewportHeight / 2 - r, 2 * r, 2 * r, -2); // ...the scope at full rate
+    }
+}
+
+vrs.Source = new ScopeVignette();
+```
+
+**Depth, TAA, SSR and occlusion.** Only the fragment shader runs coarse: depth is tested and written per pixel, so
+GTAO, SSAO, the fog, SSR's depth tests and TAA's rejection see full-rate depth. Motion vectors and the reflections' surface
+are fragment outputs and repeat over a coarse fragment; the tiles that go coarse are the flat, fast or fogged ones, where
+that doesn't show, and TAA smooths the rest.
+
+**Costs** (RTX 4060 Laptop, the Showcase at dawn in the mist, 1600×900, GPU pass times): the rate image costs 0.09 ms;
+the scene pass drops 12.18 → 11.46 ms (−0.73 ms), the GPU total 13.36 → 12.72 ms and the frame 13.63 → 13.15 ms. Panning
+(`--pan 0.5`): scene pass 8.78 → 8.51 ms, GPU total 9.94 → 9.76 ms. The gain grows with what the fragment shaders cost
+and how much of the picture is flat or fogged; on a cheap scene the rate image can cost more than it saves.
+
+**Seeing it.** `YETI_DEBUG_VRS_VIEW=1` tints each tile of each camera by its rate: clear 1×1, blue 2×1 or 1×2, green
+2×2, yellow 4×2 or 2×4, red 4×4. `YETI_DEBUG_VRS=1` (or `0`) turns it on (or off) at startup, for A/B measurements of a
+game that leaves it alone. The Showcase has `--vrs on`, a panel toggle and `--measure vrs`.
+
+**Limits.** Native Vulkan only; SDL3, raylib and GPUs without the extension shade every pixel (with one log line when
+it was asked for). Only 3D cameras drawn off-screen (with a `PostProcess` or a render target) get a rate image; a camera
+drawn straight on the window shades every pixel. The first frame after a camera starts or resizes
+has no history, so only the screen edges and your source apply. Alpha-tested surfaces cut out per coarse fragment, so
+grass edges in a 2×2 tile are 2×2 (the contrast test keeps most grass at full rate). On NVIDIA's 560 drivers a rate image
+works only on passes with a depth attachment, which every camera pass has.
+
 ## Measuring what a feature costs
 
 On OpenGL and on the native Vulkan backend the profiler times the shadow, scene and post-processing passes on the GPU (`GPU.Shadows`, `GPU.Scene`, `GPU.PostProcess`). The native backend also times every pass of its render graph: set `YETI_DEBUG_FRAME_GRAPH=N` to log frame N's passes with their GPU times and their sum. Each timed pass takes two timestamps, and `WindowConfig.GpuTimestampsPerFrame` (default 512) caps a frame's; past it, later passes go untimed and the log says so once ([Choosing a backend](backends.md#settings)).
 
-SDL's GPU API has **no timestamp queries**, so on SDL3 the profiler shows "GPU n/a", and a pass can't be timed by itself. What you can measure there is the whole frame: `FrameTimeProbe` switches one feature off and on over alternating windows of frames and reports the median difference, the **frame time delta**. It's the feature's cost to the frame, CPU and GPU together, not a GPU time, and it works on every backend. (A GPU-time mode that sums the native backend's pass timings is planned; today the probe measures the frame time delta on native Vulkan too.)
+To read those pass times in a game (a debug panel, a profiler overlay), add `GpuPassTimingsPlugin` after `ClientPlugin`. Its `GpuPassTimings` resource keeps the last 31 completed frames (`WindowFrames`) and answers by pass name. A name ending in `*` matches every pass starting with the text before it, and passes that run more than once in a frame (one per camera) are summed:
+
+```csharp
+app.AddPlugin(new GpuPassTimingsPlugin());   // after ClientPlugin
+
+var timings = app.Resources.Get<GpuPassTimings>();
+if (timings.Supported)                                    // the native full tier
+{
+    var fog = timings.Median(["fog *"]);                  // rolling median, ms; NaN when the passes didn't run
+    var frame = timings.FrameMilliseconds;                // every timed pass: the "GPU frame"
+}
+```
+
+The engine's pass names: `camera` (a camera's scene pass: the lit draws, grass, the particles' draw), `shadow atlas`, `light clusters`, `fog inject`/`fog scatter`/`fog integrate`, `ambient occlusion` (with `ambient occlusion blur` and `ambient occlusion history`), `ssr hi-z N`, `ssr trace`, `temporal anti-aliasing`, `bloom`, `depth of field`, `exposure histogram`/`exposure adapt`, `post composite`, `post effect`, `particles ...`, `foliage ...`, `meshlet ...`, `ray tracing: ...` and `variable rate shading: rate image`. `YETI_DEBUG_GPU_PASSES=N` logs every name a scene uses with its median over N frames. A cost that sits inside another pass (ray-traced shadows and GI's lookups inside `camera`, say) can't be timed by name; measure it with the probe below.
+
+SDL's GPU API has **no timestamp queries**, so on SDL3 the profiler shows "GPU n/a", a pass can't be timed by itself, and `GpuPassTimings.Supported` is false. What you can measure there is the whole frame: `FrameTimeProbe` switches one feature off and on over alternating windows of frames and reports the median difference, the **frame time delta**. It's the feature's cost to the frame, CPU and GPU together, not a GPU time, and it works on every backend.
+
+**GPU-time mode** (native Vulkan's full tier): give the probe the passes the feature owns (`Passes`), and `FrameTimeProbes` sums their GPU time in each completed frame instead of reading the frame clock. The result is labelled **"GPU time"** (`Result.Mode` is `FrameTimeProbeMode.GpuTime`) and is free of the CPU's noise and of every other pass. For a feature that replaces a fallback, name the fallback's passes too, so the result is the feature's cost against it; for one whose cost sits inside the camera pass, name `camera`. Without pass timings the same probe quietly measures the frame time delta, and `FrameTimeProbeSettings.PreferGpuTime = false` asks for that everywhere.
 
 ```csharp
 app.AddPlugin(new FrameTimeProbePlugin());   // after ClientPlugin: it steps the probe each frame
@@ -642,16 +742,20 @@ app.AddPlugin(new FrameTimeProbePlugin());   // after ClientPlugin: it steps the
 // Later, with the camera held still (from a debug key, say):
 var probe = new FrameTimeProbe("ssr",
     isOn: () => camera.Get<PostProcess>().ScreenSpaceReflections.Enabled,
-    setOn: on => camera.Get<PostProcess>().ScreenSpaceReflections.Enabled = on);
+    setOn: on => camera.Get<PostProcess>().ScreenSpaceReflections.Enabled = on)
+{
+    Passes = ["ssr *"],   // its graph passes: GPU time where they're timed
+};
 app.Resources.Get<FrameTimeProbes>().Start(probe);
 
 // When probe.Stage is FrameTimeProbeStage.Done:
-// probe.Result → "ssr: frame time delta +0.84 ms (+/-0.05; on 6.10 ms, off 5.26 ms; 6 pairs x 60 frames)"
+// probe.Result → "ssr: GPU time +0.12 ms (+/-0.00; on 0.12 ms, off 0.00 ms; 6 pairs x 60 frames)" (native Vulkan)
+//             or "ssr: frame time delta +0.84 ms (+/-0.05; on 6.10 ms, off 5.26 ms; 6 pairs x 60 frames)" (SDL3)
 ```
 
-A run settles for 120 frames with the feature unchanged, then measures 6 pairs of 60-frame windows (off then on, then on then off, so a slow drift cancels out), dropping 8 frames after each switch. `FrameTimeProbeSettings` changes those numbers. While it runs, `FrameTimeProbes` turns v-sync and the frame cap off and restores them afterwards (`DisableVSync`), and at the end, or on `Cancel()`, the feature goes back to how it was. `Result.SpreadMilliseconds` says how far one pair typically strays: a delta smaller than about twice the spread is noise. The probe reads no clock itself (the plugin passes it `Time.RealDelta`), so it also runs in tests with made-up frame times.
+A run settles for 120 frames with the feature unchanged, then measures 6 pairs of 60-frame windows (off then on, then on then off, so a slow drift cancels out), dropping 8 frames after each switch. `FrameTimeProbeSettings` changes those numbers. While it runs, `FrameTimeProbes` turns v-sync and the frame cap off and restores them afterwards (`DisableVSync`), and at the end, or on `Cancel()`, the feature goes back to how it was. `Result.SpreadMilliseconds` says how far one pair typically strays: a delta smaller than about twice the spread is noise. The probe reads no clock itself (the plugin passes it `Time.RealDelta`, or in GPU-time mode the pass times `GpuPassTimings` recorded), so it also runs in tests with made-up times. In GPU-time mode it steps once per completed frame; the frames dropped after each switch also cover the frames still in flight.
 
-The Showcase sample's panel has a Measure row built on it, and `--measure <feature>` logs one result and exits.
+The Showcase sample's panel shows each feature's GPU time beside its toggle (both numbers where a feature replaces a fallback) and the GPU frame at the top, from `GpuPassTimings`. Its Measure row runs the probe, and `--measure <feature>` logs one result and exits. Pass times follow the GPU's clocks: with v-sync on, a laptop GPU with headroom may clock down and every pass reads slower than in a probe run, which turns v-sync off.
 
 ## What's not there yet
 
@@ -662,7 +766,7 @@ The Showcase sample's panel has a Measure row built on it, and `--measure <featu
 - Only one directional light casts shadows. Shadows are filtered with PCF; there are no contact or soft area shadows.
 - CPU billboard particles and trails don't cast or receive shadows, and lit ones can't bloom. Mesh particles are lit and can cast shadows.
 - Clustered lighting, TAA, SSR, volumetric fog, GPU particles and GPU foliage need the SDL3 or native Vulkan backend; on raylib (OpenGL 3.3) they keep the older behaviour. There is no reactive mask for TAA, so fast transparent effects can ghost a little.
-- No ray tracing or variable-rate shading yet: the native Vulkan backend (M23a, opt-in) has bindless resources, a render graph and mesh-shader meshlets, and detects ray tracing and VRS, which M23b uses. No Direct3D backend. See [Choosing a backend](backends.md#the-native-vulkan-backend).
+- Ray-traced shadows, ambient occlusion and reflections are opt-in, on the native Vulkan backend only ([Ray tracing](ray-tracing.md)). Ray-traced global illumination is opt-in too; variable-rate shading is opt-in on native Vulkan ([Variable-rate shading](#variable-rate-shading)). No Direct3D backend. See [Choosing a backend](backends.md#the-native-vulkan-backend).
 
 ## See also
 

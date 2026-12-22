@@ -113,7 +113,11 @@ public sealed unsafe class RenderPass
     /// <summary>The view matrix (System.Numerics row-vector order). In the shadow pass, the light's.</summary>
     public Matrix4x4 View { get; private set; }
 
-    /// <summary>The projection matrix (OpenGL clip space, row-vector order, before any off-screen Y flip). In the shadow pass, the light's.</summary>
+    /// <summary>
+    /// The projection matrix (OpenGL clip space, row-vector order, before any off-screen Y flip). In the shadow pass, the
+    /// light's. It is the one the GPU draws with: for a perspective camera on the native Vulkan backend its far plane is at
+    /// infinity (M23b B5c), so unproject depth with it rather than with <see cref="Camera3D.Far"/>.
+    /// </summary>
     public Matrix4x4 Projection { get; private set; }
 
     /// <summary><see cref="View"/> times <see cref="Projection"/>.</summary>
@@ -140,7 +144,7 @@ public sealed unsafe class RenderPass
         ViewForward = view.Forward;
         View = view.View;
         Projection = view.Projection;
-        _frustum = Frustum.From(view.ViewProjection);
+        _frustum = Frustum.From(view.CullingViewProjection);
     }
 
     /// <summary>A screen-space stage for <paramref name="view"/> on <paramref name="surface"/>.</summary>

@@ -1,0 +1,97 @@
+// Ray-traced global illumination, the probes' states (M23b B3b; RayTracedGlobalIllumination; native full tier). One
+// invocation per probe that updates this frame, between rt_gi_trace.comp and rt_gi_blend.comp: from the probe's fixed
+// rays (DDGI, Majercik et al. 2021),
+//   - relocation (ProbeVolume.Relocate): mostly back faces, it moves past the nearest one; a front face closer than the
+//     clearance, it moves away (towards the farthest front face, if that is the other way); clear of everything, it
+//     eases back to its grid point; never further than the most a probe moves;
+//   - classification (ProbeVolume.Classify): off inside geometry or with no front face within its cell.
+// The probe data's state (w) also tells rt_gi_blend.comp what to do: 0 off (no blend), 0.25 waking up (it turned on, but
+// only its fixed rays were traced this frame: no blend yet), 0.5 on and starting again (blend without history), 1 on.
+//
+// Push words: 4..5 the parameters' address (YetiGiParams, yeti_gi.glsl).
+layout(local_size_x = 64) in;
+#define YETI_GI_KERNEL 1
+#include "yeti_brdf.glsl"
+#include "yeti_gi.glsl"
+
+void main()
+{
+    YetiGiParams p = YetiGiParams(yetiPushAddress(4));
+    ivec3 counts = p.counts.xyz;
+    int linear = yetiGiLinear(p, int(gl_GlobalInvocationID.x));
+    if (linear >= counts.x * counts.y * counts.z) return;
+    ivec3 slot = yetiGiSlot(linear, counts);
+    bool reset = yetiGiReset(p, slot);
+    if (!yetiGiUpdates(p, linear, reset)) return;
+    ivec2 texel = ivec2(linear % p.counts.w, linear / p.counts.w);
+    vec4 data = reset ? vec4(0.0, 0.0, 0.0, 1.0) : yetiImageLoadRgba16f(uint(p.storage.z), texel);
+    bool traced = reset || data.w > 0.1; // all of its rays this frame (an off probe traced only the fixed ones)
+    bool fresh = reset || (data.w > 0.1 && data.w < 0.4);
+    bool on = true;
+    int rays = int(p.images.z), fixedRays = p.probes.x;
+    if (fixedRays > 0)
+    {
+        int backfaces = 0, closestBack = -1, closestFront = -1, farthestFront = -1;
+        float backDistance = 0.0, frontDistance = 0.0, farDistance = 0.0;
+        bool near = false;
+        for (int k = 0; k < fixedRays; k++)
+        {
+            float d = yetiTexelFetch(p.images.x, yetiGiRayTexel(linear, k, rays), 0).w;
+            if (d < 0.0)
+            {
+                d *= -5.0; // a back face's distance is stored as -0.2 times the real one (DDGI's convention)
+                backfaces++;
+                if (closestBack < 0 || d < backDistance)
+                {
+                    closestBack = k;
+                    backDistance = d;
+                }
+            }
+            else
+            {
+                if (closestFront < 0 || d < frontDistance)
+                {
+                    closestFront = k;
+                    frontDistance = d;
+                }
+                if (farthestFront < 0 || d > farDistance)
+                {
+                    farthestFront = k;
+                    farDistance = d;
+                }
+                // Classification: a front face within the probe's cell (each axis).
+                near = near || all(lessThanEqual(abs(yetiGiRay(p, k) * d), vec3(p.volume.w)));
+            }
+        }
+        bool inside = closestBack >= 0 && float(backfaces) > p.relocation.z * float(fixedRays);
+        if ((p.probes.y & YETI_GI_RELOCATION) != 0)
+        {
+            float clearance = p.relocation.y;
+            vec3 offset = data.xyz, full = offset;
+            if (inside)
+                full = offset + yetiGiRay(p, closestBack) * (backDistance + clearance * 0.5);
+            else if (closestFront >= 0 && frontDistance < clearance)
+            {
+                if (farthestFront >= 0 && dot(yetiGiRay(p, closestFront), yetiGiRay(p, farthestFront)) <= 0.0)
+                    full = offset + yetiGiRay(p, farthestFront) * min(farDistance, clearance - frontDistance);
+            }
+            else
+            {
+                float len = length(offset);
+                if (len > 0.0)
+                {
+                    float room = closestFront >= 0 ? frontDistance - clearance : len;
+                    full = offset - offset / len * min(room, len);
+                }
+            }
+            if (dot(full, full) <= p.relocation.x * p.relocation.x) data.xyz = full;
+        }
+        else
+            data.xyz = vec3(0.0);
+        if ((p.probes.y & YETI_GI_CLASSIFICATION) != 0) on = !inside && near;
+    }
+    else
+        data.xyz = vec3(0.0);
+    data.w = !on ? 0.0 : !traced ? 0.25 : fresh ? 0.5 : 1.0;
+    yetiImageStoreRgba16f(uint(p.storage.z), texel, data);
+}

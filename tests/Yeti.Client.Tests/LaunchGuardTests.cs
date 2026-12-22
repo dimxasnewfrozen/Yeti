@@ -1,7 +1,6 @@
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Yeti.Backend;
-using Yeti.Backend.Raylib;
 using Yeti.Diagnostics;
 using Yeti.Graphics;
 using Yeti.Testing;
@@ -64,7 +63,7 @@ public sealed class LaunchGuardTests : IDisposable
         Directory.CreateDirectory(_folder);
         File.WriteAllText(Path.Combine(_folder, $"session-{DeadPid}-1.lock"), $"pid={DeadPid}\nstarted=2026-12-19T12:00:00.000Z\napp=GuardTest\nversion=1\n");
         var app = NewApp(Storage(LaunchGuard.Marker("null", DeadPid, Started, crashReportsArmed: true)));
-        Assert.IsType<RaylibPlatform>(app.Resources.Get<IPlatform>());
+        Assert.Equal(Yeti.Graphics.ClientBackends.Default, app.Resources.Get<IPlatform>().Name); // the game's default (M23b: native Vulkan)
         Assert.Equal("null", app.Resources.Get<GraphicsSettingsState>().BackendFallback);
     }
 
@@ -107,7 +106,7 @@ public sealed class LaunchGuardTests : IDisposable
         Assert.Contains("\"client.backendTrial\": \"null\"", File.ReadAllText(report));
 
         var next = NewApp(storage);
-        Assert.IsType<RaylibPlatform>(next.Resources.Get<IPlatform>());
+        Assert.Equal(Yeti.Graphics.ClientBackends.Default, next.Resources.Get<IPlatform>().Name); // the game's default (M23b: native Vulkan)
         Assert.Equal("null", next.Resources.Get<GraphicsSettingsState>().BackendFallback);
     }
 

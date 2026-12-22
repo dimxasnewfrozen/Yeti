@@ -57,8 +57,9 @@ public class ShaderToolchainTests
     public void Every_engine_program_compiles_and_each_stage_reads_at_most_4_kb_of_uniforms()
     {
         // M22: + sky capture and IBL filter (S2), + particles gpu (S6), + GTAO, 3 exposure meter and 2 depth-of-field passes (S3),
-        // + 3 foliage programs (S7), + the TAA resolve and sharpening (S4; the reflection trace is a kernel, not seeded)
-        Assert.Equal(32, Engine.Value.Count);
+        // + 3 foliage programs (S7), + the TAA resolve and sharpening (S4; the reflection trace is a kernel, not seeded),
+        // + the occlusion's temporal accumulation (the GTAO flicker fix)
+        Assert.Equal(33, Engine.Value.Count);
         foreach (var (name, p) in Engine.Value)
         {
             Assert.True(p.Vertex.Code.Length > 20 && p.Fragment.Code.Length > 20, name);

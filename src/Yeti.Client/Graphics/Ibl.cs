@@ -44,7 +44,7 @@ internal static class FullscreenPass
 /// <see cref="FullscreenPass"/> for an engine program with a v2 twin on the full tier (M23 A6d: the sky capture and the
 /// image-based lighting filter): the same triangle through the twin's pipeline, each draw's values in a draw record of the
 /// twin's family (the v1 block's values as the caller wrote them, <see cref="GpuProgram.Stage"/>; its textures by their v1
-/// units as heap indices) named by push words 0–1. The pass is one of the frame recorder's v1-convention passes, which the
+/// units as combined heap slots) bound as the draw's uniform record (M23b B0a). The pass is one of the frame recorder's v1-convention passes, which the
 /// twin's upright viewport fills on the rows the v1 program's flipped one does. Main thread only; a steady frame allocates
 /// nothing.
 /// </summary>
@@ -52,10 +52,9 @@ internal sealed class FullscreenPassV2
 {
     private readonly RecordArena _arena;
     private readonly byte[] _record;
-    private readonly byte[] _push = new byte[LitInterface2.PushBytes];
-    private readonly int[] _textures = new int[LitInterface2.Units], _samplers = new int[LitInterface2.Units];
+    private readonly int[] _textures = new int[LitInterface2.Units];
     private readonly HeapUse[] _uses = new HeapUse[LitInterface2.Units];
-    private static readonly int OffTextures = LitInterface2.DrawLayout.OffsetOf("yetiTextures"), OffSamplers = LitInterface2.DrawLayout.OffsetOf("yetiSamplers"),
+    private static readonly int OffTextures = LitInterface2.DrawLayout.OffsetOf("yetiTextures"),
         OffFlip = LitInterface2.DrawLayout.OffsetOf("yetiFragCoordFlip");
 
     /// <summary>A helper for the programs of <paramref name="family"/>.</summary>
@@ -93,13 +92,11 @@ internal sealed class FullscreenPassV2
         MemoryMarshal.AsBytes(triangle).CopyTo(data);
         cmd.BindVertexBuffers(0, [slice]);
         Array.Clear(_textures);
-        Array.Clear(_samplers);
         var n = 0;
         foreach (var t in textures)
         {
             if ((uint)t.Unit >= LitInterface2.Units || t.Texture.IsNull) continue;
-            _textures[t.Unit] = (int)device.HeapIndexOf(t.Texture).Value;
-            _samplers[t.Unit] = (int)(t.Sampler.IsNull ? device.SamplerHeapIndexOf(t.Texture) : device.HeapIndexOf(t.Sampler)).Value;
+            _textures[t.Unit] = (int)device.CombinedHeapIndexOf(t.Texture, t.Sampler).Value;
             _uses[n++] = HeapUse.Sampled(t.Texture);
         }
         if (n > 0) list.UseHeap(_uses.AsSpan(0, n));
@@ -116,12 +113,8 @@ internal sealed class FullscreenPassV2
         program.V2!.Draw.Copy(program.Block, record);
         MemoryMarshal.Write(record[OffFlip..], new Vector4(1f, 0f, 0f, 0f));
         _textures.CopyTo(MemoryMarshal.Cast<byte, int>(record.Slice(OffTextures, LitInterface2.Units * 4)));
-        _samplers.CopyTo(MemoryMarshal.Cast<byte, int>(record.Slice(OffSamplers, LitInterface2.Units * 4)));
         var r = _arena.Write(cmd, list.Device2, frame, record);
-        var push = MemoryMarshal.Cast<byte, uint>(_push.AsSpan());
-        push[LitInterface2.DrawBufferWord] = r.Buffer.Value;
-        push[LitInterface2.DrawIndexWord] = r.Index;
-        list.PushConstants(_push);
+        list.SetDrawRecord(r.Slice); // M23b B0a: read as a uniform
         cmd.Draw(3);
         Draws++;
     }
@@ -189,8 +182,7 @@ internal sealed class IblRenderer
 
     /// <summary>Compiles the filter program's v2 twin (full tier only; see <see cref="LitInterface2.AttachTwin"/>).</summary>
     internal static void AttachTwin(GpuProgram filter, ILogger? log) =>
-        LitInterface2.AttachTwin(filter, V2ProgramKind.Plain, false, "sky.vert", "ibl_filter.frag", "", "ibl filter (v2)", log, LitInterface2.Ibl,
-            offVariable: LitInterface2.NoV2SkyVariable);
+        LitInterface2.AttachTwin(filter, V2ProgramKind.Plain, false, "sky.vert", "ibl_filter.frag", "", "ibl filter (v2)", log, LitInterface2.Ibl);
 
     private readonly FullscreenPassV2 _v2 = new(LitInterface2.Ibl);
 

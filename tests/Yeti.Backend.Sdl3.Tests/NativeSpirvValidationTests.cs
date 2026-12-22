@@ -66,9 +66,18 @@ public class NativeSpirvValidationTests
             var source = ShaderInterface2.PrepareCompute(Yeti.Graphics.LitShader.ReadResourceRaw(file), "", family.Include, ShaderTarget2.Full);
             Compute(source, file);
         }
+        // M23b B5a: the fog's, foliage's and GPU particles' kernels.
+        foreach (var (file, include) in Yeti.Graphics.BatchInterface2.FeatureKernels())
+        {
+            var family = Yeti.Graphics.BatchInterface2.KernelFamily(file, include);
+            Compute(ShaderInterface2.PrepareCompute(Yeti.Graphics.LitShader.ReadResourceRaw(file), "", family.Include, ShaderTarget2.Full), file);
+        }
         Compute(ShaderInterface2.PrepareCompute(BindlessSelfTest.KernelSource, "#define YETI_HEAP_BUFFERS 1\n", null, ShaderTarget2.Full), "bindless kernel");
         Compute(ShaderInterface2.PrepareCompute(BindlessSelfTest.AddressSource, "", null, ShaderTarget2.Full), "bindless address");
         Compute(ShaderInterface2.PrepareCompute(MeshletSelfTest.CountKernel, "#define YETI_HEAP_BUFFERS 1\n", null, ShaderTarget2.Full), "meshlet count");
+        // M23b B0: the meshlet fallback's cull kernel, at the engine's light limits (compiled at run time, not seeded).
+        Compute(ShaderInterface2.PrepareCompute(Yeti.Graphics.LitShader.ReadResourceRaw(Yeti.Graphics.LitInterface2.MeshletCullFile),
+            Yeti.Graphics.LitInterface2.Defines(EnginePrograms.LightDefines(), false), Yeti.Graphics.LitInterface2.Include, ShaderTarget2.Full), "meshlet cull");
         var columns = NativeShaderCompiler.CompileUncached(new ShaderDesc(
             ShaderInterface2.Prepare(MeshletSelfTest.ColumnsVertex, ShaderStage.Vertex, "", null, ShaderTarget2.Full),
             ShaderInterface2.Prepare(MeshletSelfTest.Fragment, ShaderStage.Fragment, "", null, ShaderTarget2.Full), "meshlet columns"), validate: true);
@@ -87,13 +96,15 @@ public class NativeSpirvValidationTests
     }
 
     /// <summary>
-    /// The v1 programs and kernels the native device's v1 shim creates (the SDL3 toolchain's SPIR-V 1.0, in the native
-    /// conventions): after the device's repair (<see cref="SpirvLayout.Fix(uint[])"/> at module creation) none breaks the
-    /// rule; before it, shared arrays such as <c>particles_prefix.comp</c>'s <c>sums[256]</c> carried a storage block's
-    /// ArrayStride (the Showcase's rain, under the validation layers).
+    /// <see cref="SpirvLayout.Fix(uint[])"/> on real glslang output that needs it: the engine's programs and kernels through
+    /// the SDL3 toolchain (SPIR-V 1.0) in the native conventions. The native device's v1 shim that created these modules is
+    /// gone (M23b B5c part 2), but the native compiler still applies the repair to its own output
+    /// (<c>NativeShaderCompiler</c>), and this toolchain is the one that still produces the case: shared arrays such as
+    /// <c>particles_prefix.comp</c>'s <c>sums[256]</c> carry a storage block's ArrayStride until repaired. After the repair
+    /// none breaks the rule.
     /// </summary>
     [Fact]
-    public void The_v1_shims_programs_and_kernels_pass_the_layout_rule_after_the_devices_repair()
+    public void Sdl3_toolchain_programs_and_kernels_in_native_conventions_pass_the_layout_rule_after_the_repair()
     {
         var failures = new List<string>();
         var repaired = 0;
@@ -111,7 +122,7 @@ public class NativeSpirvValidationTests
             Check(result.Shader!.Code, name);
         }
         Assert.True(failures.Count == 0, string.Join("\n", failures));
-        Assert.True(repaired > 0, "no v1 kernel needed the repair: the case this covers is gone (update the comment)");
+        Assert.True(repaired > 0, "no program or kernel needed the repair: the case this covers is gone (update the comment)");
 
         void Check(byte[] code, string name)
         {

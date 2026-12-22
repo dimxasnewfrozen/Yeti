@@ -5,16 +5,16 @@ namespace Yeti.Backend.Vulkan;
 /// <summary>
 /// Contract v2 on the native device, the full tier (D-077 A4; docs/design/native-vulkan.md D4): render graphs run inside
 /// the open v1 frame and record straight into the frame's command buffer, with the graph's derived synchronization2
-/// barriers and none of the shim's resting-layout brackets.
+/// barriers and none of the v1 contract's resting-layout brackets.
 /// </summary>
 /// <remarks>
-/// <para><b>Shared resources:</b> a graph's textures and buffers are the shim's own objects (one handle space, design D6
-/// step 2). Each shim texture's <see cref="ShimTexture.Layout"/> follows the graph's barriers while a graph runs, and
+/// <para><b>Shared resources:</b> a graph's textures and buffers are the device's own objects (one handle space, design D6
+/// step 2). Each texture's <see cref="NativeTexture.Layout"/> follows the graph's barriers while a graph runs, and
 /// descriptors name it; the graph's final barriers return everything to its resting layout, so v1 code before and after
-/// a graph (and v1 islands inside one) see what the shim always promised.</para>
+/// a graph (and v1 islands inside one) see what the device always promised.</para>
 /// <para><b>Conventions:</b> v2 passes are Y-down (top row first, top-left rectangles, unflipped viewports), so the SDL3
 /// toolchain's SPIR-V drawn in them comes out upright, with the pipeline variant whose front face is inverted back
-/// (<see cref="ShimPipeline.Natives"/>). Reverse-Z is the convention (<see cref="GpuConventions2.Full"/>): v2 programs (A5,
+/// (<see cref="NativePipeline.Natives"/>). Reverse-Z is the convention (<see cref="GpuConventions2.Full"/>): v2 programs (A5,
 /// <c>VulkanGpuDevice.Bindless.cs</c>) draw with it, and so do v1 programs in v2 passes (A6, D-077 A5 answer 1: an
 /// inverted depth range and a flipped compare in their upright variants).</para>
 /// <para><b>The window (A4's frame wiring):</b> the frame's end runs a small graph: the MSAA resolve (when the last window
@@ -61,12 +61,26 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
         const int chunk = 32;
         var images = stackalloc VkImageMemoryBarrier2[chunk];
         var buffers = stackalloc VkBufferMemoryBarrier2[chunk];
+        var memory = stackalloc VkMemoryBarrier2[chunk];
+        const GraphAccess structureAccess = GraphAccess.AccelerationStructureRead | GraphAccess.AccelerationStructureWrite;
         for (var start = 0; start < barriers.Length; start += chunk)
         {
-            int imageCount = 0, bufferCount = 0;
+            int imageCount = 0, bufferCount = 0, memoryCount = 0;
             for (var i = start; i < Math.Min(barriers.Length, start + chunk); i++)
             {
                 var b = barriers[i];
+                if (b.IsBuffer && ((b.SrcAccess | b.DstAccess) & structureAccess) != 0)
+                {
+                    // M23b B1: an acceleration structure's barrier is a global one (the structures' recommended form).
+                    memory[memoryCount++] = new VkMemoryBarrier2
+                    {
+                        srcStageMask = GraphVk.Stage(b.SrcStage, _meshShaders),
+                        srcAccessMask = GraphVk.Access(b.SrcAccess),
+                        dstStageMask = GraphVk.Stage(b.DstStage, _meshShaders),
+                        dstAccessMask = GraphVk.Access(b.DstAccess),
+                    };
+                    continue;
+                }
                 if (b.IsBuffer)
                 {
                     buffers[bufferCount++] = new VkBufferMemoryBarrier2
@@ -91,6 +105,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
             }
             var dependency = new VkDependencyInfo
             {
+                memoryBarrierCount = (uint)memoryCount,
+                pMemoryBarriers = memory,
                 imageMemoryBarrierCount = (uint)imageCount,
                 pImageMemoryBarriers = images,
                 bufferMemoryBarrierCount = (uint)bufferCount,
@@ -124,9 +140,9 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
             var resolve = c.Resolve.IsNull ? null : _textures.Get(c.Resolve.Value);
             _passColor[i] = t;
             _passResolve[i] = resolve;
-            _passLoad[i] = ShimFormats.Load(c.Load);
+            _passLoad[i] = NativeFormats.Load(c.Load);
             _passStore[i] = c.Store == StoreOp.DontCare || c.Store == StoreOp.Resolve ? VkAttachmentStoreOp.DontCare : VkAttachmentStoreOp.Store;
-            _passClear[i] = ShimFormats.ClearColor(c.Clear);
+            _passClear[i] = NativeFormats.ClearColor(c.Clear);
             colors[i] = new VkRenderingAttachmentInfo
             {
                 imageView = t.Attachment, imageLayout = t.Layout, loadOp = _passLoad[i], storeOp = _passStore[i], clearValue = _passClear[i],
@@ -143,7 +159,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
         {
             var d = _textures.Get(pass.Depth.Texture.Value);
             _passDepth = d;
-            _depthLoad = pass.Depth.ReadOnly ? VkAttachmentLoadOp.Load : ShimFormats.Load(pass.Depth.Load);
+            _depthLoad = pass.Depth.ReadOnly ? VkAttachmentLoadOp.Load : NativeFormats.Load(pass.Depth.Load);
             // A read-only depth attachment stores nothing (STORE would be a write in a read-only layout).
             _depthStore = pass.Depth.ReadOnly ? VkAttachmentStoreOp.None : pass.Depth.Store == StoreOp.DontCare ? VkAttachmentStoreOp.DontCare : VkAttachmentStoreOp.Store;
             // A v1-conventions pass (the frame recorder's v1 work) clears to v1's standard depth: stored reversed (A6b).
@@ -164,11 +180,29 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
             pColorAttachments = colors,
             pDepthAttachment = _passDepth != null ? &depth : null,
         };
+        // M23b B4: the shading-rate image, in the layout the graph's barrier left it in. Only in a pass with a depth
+        // attachment: NVIDIA's driver (560.94, RTX 4060) reads a depth-less pass's image as zeros and zeroes it (found by the
+        // device self-test), so there the draws' own rates apply alone (the engine's camera passes always have depth).
+        var rates = new VkRenderingFragmentShadingRateAttachmentInfoKHR();
+        _passRates = null;
+        if (!pass.ShadingRate.IsNull && VrsOn && _passDepth != null)
+        {
+            var r = _textures.Get(pass.ShadingRate.Value);
+            _passRates = r;
+            rates = new VkRenderingFragmentShadingRateAttachmentInfoKHR
+            {
+                imageView = r.Attachment,
+                imageLayout = r.Layout,
+                shadingRateAttachmentTexelSize = new VkExtent2D((uint)Caps2.ShadingRateTexelSize, (uint)Caps2.ShadingRateTexelSize),
+            };
+            rendering.pNext = &rates;
+        }
         _api.vkCmdBeginRendering(_cmd, &rendering);
+        ResetShadingRate();
         _inPass = true;
         _begun = true;
         _graphRender = true;
-        _upright = !pass.V1Conventions; // v1's conventions: the shim's flipped viewport, front faces and standard depth
+        _upright = !pass.V1Conventions; // v1's conventions: standard depth, stored reversed (ApplyViewport)
         _viewport = new RectI(0, 0, _passWidth, _passHeight);
         (_minDepth, _maxDepth) = (0, 1);
         _scissor = null;
@@ -187,6 +221,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
         _api.vkCmdEndRendering(_cmd);
         _inPass = false;
         _begun = false;
+        _passRates = null;
         _upright = false;
         _graphRender = false;
         _pipeline = null;
@@ -223,7 +258,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
     public void EndCopy() => _graphCopy = false;
 
     /// <inheritdoc />
-    /// <remarks>The shim's back buffer (A6b): top row first like every camera image, presented without a flip.</remarks>
+    /// <remarks>The device's back buffer (A6b): top row first like every camera image, presented without a flip.</remarks>
     public bool TryGetWindowTargets(out GpuTexture color, out GpuTexture depth)
     {
         color = _backColor;
@@ -232,7 +267,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
     }
 
     /// <inheritdoc />
-    /// <remarks>The shim itself: the graph returned every resource to rest before it, and the island's v1 calls bracket themselves.</remarks>
+    /// <remarks>The device itself: the graph returned every resource to rest before it, and the island's v1 calls bracket themselves.</remarks>
     public ICommandList BeginIsland(string? name)
     {
         RequireOutsidePass("A v1 island");
@@ -320,7 +355,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
             new RectI(0, 0, (int)extent.width, (int)extent.height), same ? Filter.Nearest : Filter.Linear, flip);
     }
 
-    /// <summary>The frame's swapchain image as a shim texture the device doesn't own (made once per image and swapchain).</summary>
+    /// <summary>The frame's swapchain image as a texture the device doesn't own (made once per image and swapchain).</summary>
     private GpuTexture SwapchainTexture()
     {
         var swapchain = _device.Swapchain!;
@@ -335,7 +370,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
         if (_swapchainTextures[index].IsNull)
         {
             var extent = swapchain.Extent;
-            var record = new ShimTexture
+            var record = new NativeTexture
             {
                 Image = swapchain.Images[index],
                 View = swapchain.Views[index],
@@ -352,7 +387,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
         return _swapchainTextures[index];
     }
 
-    /// <summary>The v2 encoder: the shim's recording, in graph mode (no barriers of its own, Y-down passes).</summary>
+    /// <summary>The v2 encoder: the device's recording, in graph mode (no barriers of its own, Y-down passes).</summary>
     private sealed class NativeEncoder(VulkanGpuDevice device) : ICommandEncoder
     {
         public GpuTier Tier => GpuTier.Full;
@@ -383,6 +418,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
 
         public void SetViewConstants(ReadOnlySpan<byte> data) => device.SetFrameData(data);
 
+        public void SetDrawRecord(BufferSlice record) => device.SetDrawRecord(record);
+
         public void UseHeap(ReadOnlySpan<HeapUse> uses) => device.CheckHeapUses(uses);
 
         public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0) =>
@@ -397,9 +434,16 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
 
         public void DrawMeshTasks(int groupsX, int groupsY = 1, int groupsZ = 1) => device.DrawMeshTasks(groupsX, groupsY, groupsZ);
 
+        public void SetShadingRate(ShadingRate rate, ShadingRateCombiner combiner = ShadingRateCombiner.Max) => device.SetShadingRate(rate, combiner);
+
         public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws) => device.DrawIndexedIndirectCount(args, count, maxDraws);
 
         public void BindComputePipeline(GpuComputePipeline pipeline) => device.BindComputePipeline(pipeline);
+
+        public void BuildBottomLevel(GpuAccelerationStructure structure, bool update = false) => device.BuildBottomLevel(structure, update);
+
+        public void BuildTopLevel(GpuAccelerationStructure structure, BufferSlice instances, int count, bool update = false) =>
+            device.BuildTopLevel(structure, instances, count, update);
 
         public void Dispatch(int groupsX, int groupsY = 1, int groupsZ = 1) => device.Dispatch(groupsX, groupsY, groupsZ);
 

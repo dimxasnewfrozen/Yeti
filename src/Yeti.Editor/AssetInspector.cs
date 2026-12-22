@@ -77,6 +77,30 @@ internal sealed class AssetInspector
         out vec4 finalColor;
         void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse; }
         """;
+
+    // M23b B5b: the turntable program's v2 twin on the native full tier (the mesh record: mvp, the colour and texture0 by
+    // heap slot), with v1's 0..1 depth fix-up so it depth-tests as the v1 program does.
+    internal const string UnlitVertex2 = """
+        #version 330
+        #include "yeti_v2_draw.glsl"
+        in vec3 vertexPosition;
+        in vec2 vertexTexCoord;
+        out vec2 fragTexCoord;
+        void main()
+        {
+            fragTexCoord = vertexTexCoord;
+            gl_Position = mvp * vec4(vertexPosition, 1.0);
+            gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+        }
+        """;
+
+    internal const string UnlitFragment2 = """
+        #version 330
+        #include "yeti_v2_draw.glsl"
+        in vec2 fragTexCoord;
+        out vec4 finalColor;
+        void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse; }
+        """;
     private Sound _sound;
     private Voice _voice;
     private string? _text;
@@ -365,6 +389,8 @@ internal sealed class AssetInspector
         _unlitTried = true;
         _unlit = GpuProgram.Compile(UnlitVertex, UnlitFragment, "", "asset preview", out var log);
         if (_unlit == null) _log.LogWarning("Editor: the asset preview shader failed to compile; models don't preview. {Log}", log);
+        // M23b B5b: on the native full tier the turntable draws through the program's v2 twin (MeshDraw's v2 path).
+        else LitInterface2.AttachTwinSource(_unlit, V2ProgramKind.Plain, false, UnlitVertex2, UnlitFragment2, "", "asset preview (v2)", _log);
         return _unlit;
     }
 

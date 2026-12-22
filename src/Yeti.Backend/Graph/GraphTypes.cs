@@ -49,7 +49,10 @@ internal enum GraphUsage : byte
     /// <summary>Read as a read-only storage buffer or image.</summary>
     StorageRead,
 
-    /// <summary>Written (and possibly read) as storage by a compute pass.</summary>
+    /// <summary>
+    /// Written (and possibly read) as storage by a compute pass; or (M23b B0) a storage buffer written by a render pass's
+    /// shaders (the meshlet task stage's visibility), on the full tier.
+    /// </summary>
     StorageWrite,
 
     /// <summary>A colour attachment (written; read too when it loads).</summary>
@@ -87,6 +90,30 @@ internal enum GraphUsage : byte
 
     /// <summary>Written in any way by a v1 island.</summary>
     IslandWrite,
+
+    /// <summary>
+    /// A buffer an acceleration-structure build reads (M23b B1): a bottom level's vertex or index buffer, a top level's
+    /// instances. Compute passes.
+    /// </summary>
+    AccelerationStructureInput,
+
+    /// <summary>
+    /// An acceleration structure built, refitted or compacted into (M23b B1; its storage, <see cref="IGpuDevice2.StorageOf"/>).
+    /// Compute passes.
+    /// </summary>
+    AccelerationStructureWrite,
+
+    /// <summary>
+    /// An acceleration structure traced by ray queries (compute and render passes), or read by a build in a compute pass
+    /// (a top level's bottom levels).
+    /// </summary>
+    AccelerationStructureRead,
+
+    /// <summary>
+    /// The shading-rate attachment of a render pass (M23b B4, <see cref="GpuFeatures2.VariableRateShading"/>): read by the
+    /// rasterizer in the fragment-shading-rate stage, in its own layout. Full tier only.
+    /// </summary>
+    ShadingRateAttachment,
 }
 
 /// <summary>Pipeline stages, backend-agnostic: the synchronization2 stages the graph's barriers name (the native device maps them one to one).</summary>
@@ -125,6 +152,12 @@ internal enum GraphStage
 
     /// <summary>Every stage (what the v1 world around the graph may do).</summary>
     AllCommands = 1 << 9,
+
+    /// <summary>Acceleration-structure builds, updates and copies (M23b B1).</summary>
+    AccelerationStructureBuild = 1 << 10,
+
+    /// <summary>The rasterizer reading a render pass's shading-rate attachment (M23b B4).</summary>
+    FragmentShadingRateAttachment = 1 << 11,
 }
 
 /// <summary>Memory accesses, backend-agnostic (synchronization2 access flags).</summary>
@@ -179,8 +212,20 @@ internal enum GraphAccess
     /// <summary>Any write.</summary>
     MemoryWrite = 1 << 14,
 
+    /// <summary>Acceleration-structure reads: ray queries, and builds reading bottom levels or a source to update or copy (M23b B1).</summary>
+    AccelerationStructureRead = 1 << 15,
+
+    /// <summary>Acceleration-structure writes: builds, updates and copies (M23b B1).</summary>
+    AccelerationStructureWrite = 1 << 16,
+
+    /// <summary>Shader reads of any kind: what an acceleration-structure build's reads of its input buffers are (M23b B1).</summary>
+    ShaderRead = 1 << 17,
+
+    /// <summary>Shading-rate attachment reads (M23b B4).</summary>
+    FragmentShadingRateAttachmentRead = 1 << 18,
+
     /// <summary>Every write access above.</summary>
-    AnyWrite = ShaderStorageWrite | ColorAttachmentWrite | DepthStencilWrite | TransferWrite | MemoryWrite,
+    AnyWrite = ShaderStorageWrite | ColorAttachmentWrite | DepthStencilWrite | TransferWrite | MemoryWrite | AccelerationStructureWrite,
 }
 
 /// <summary>Image layouts, backend-agnostic (the native device maps them to <c>VkImageLayout</c>; the portable tier has none).</summary>
@@ -212,6 +257,9 @@ internal enum GraphLayout : byte
 
     /// <summary>Handed to the presentation engine.</summary>
     Present,
+
+    /// <summary>A render pass's shading-rate attachment (M23b B4: <c>FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL</c>).</summary>
+    ShadingRateAttachment,
 }
 
 /// <summary>
@@ -258,8 +306,8 @@ internal enum ImportFlags
 }
 
 /// <summary>
-/// The v1 devices' resting layouts, shared with the native device's v1 shim (A3), so the graph imports shim textures in
-/// the state they really rest in (D-077 A4: the graph imports v1 textures with the shim's resting layout).
+/// The v1 devices' resting layouts, shared with the native device's v1 contract (A3), so the graph imports its textures
+/// in the state they really rest in (D-077 A4: the graph imports v1 textures with their resting layout).
 /// </summary>
 internal static class GraphLayouts
 {
@@ -270,7 +318,7 @@ internal static class GraphLayouts
     /// </summary>
     public static GraphLayout Resting(in TextureDesc desc)
     {
-        if ((desc.Usage & TextureUsage.Storage) != 0) return GraphLayout.General;
+        if ((desc.Usage & (TextureUsage.Storage | TextureUsage.ShadingRate)) != 0) return GraphLayout.General; // M23b B4: shading-rate images too
         var sampled = (desc.Usage & TextureUsage.Sampled) != 0 && Math.Max(1, desc.SampleCount) == 1;
         if (!sampled && (desc.Usage & TextureUsage.RenderTarget) != 0)
             return desc.Format.IsDepth() ? GraphLayout.DepthAttachment : GraphLayout.ColorAttachment;
@@ -279,7 +327,7 @@ internal static class GraphLayouts
 
     /// <summary>Whether <paramref name="usage"/> writes the resource.</summary>
     public static bool Writes(GraphUsage usage) => usage is GraphUsage.StorageWrite or GraphUsage.ColorAttachment or GraphUsage.DepthAttachment
-        or GraphUsage.Resolve or GraphUsage.CopyDestination or GraphUsage.IslandWrite;
+        or GraphUsage.Resolve or GraphUsage.CopyDestination or GraphUsage.IslandWrite or GraphUsage.AccelerationStructureWrite;
 
     /// <summary>
     /// The stages, accesses and layout of <paramref name="usage"/> in a pass of <paramref name="kind"/>, for a texture
@@ -296,7 +344,7 @@ internal static class GraphLayouts
             GraphUsage.Sampled => (shaders, GraphAccess.ShaderSampledRead, L(GraphLayout.ShaderReadOnly)),
             GraphUsage.StorageRead => (shaders, GraphAccess.ShaderStorageRead | GraphAccess.ShaderSampledRead, L(GraphLayout.ShaderReadOnly)),
             // A storage write's pass may also sample the texture's other mips (a mip chain built in one pass: M23 A6's recorded compute).
-            GraphUsage.StorageWrite => (GraphStage.ComputeShader, GraphAccess.ShaderStorageRead | GraphAccess.ShaderStorageWrite | GraphAccess.ShaderSampledRead, GraphLayout.General),
+            GraphUsage.StorageWrite => (kind == GraphPassKind.Compute ? GraphStage.ComputeShader : shaders, GraphAccess.ShaderStorageRead | GraphAccess.ShaderStorageWrite | GraphAccess.ShaderSampledRead, GraphLayout.General),
             GraphUsage.ColorAttachment => (GraphStage.ColorAttachmentOutput,
                 GraphAccess.ColorAttachmentWrite | (loads ? GraphAccess.ColorAttachmentRead : GraphAccess.None), L(GraphLayout.ColorAttachment)),
             GraphUsage.Resolve => (GraphStage.ColorAttachmentOutput, GraphAccess.ColorAttachmentWrite, L(GraphLayout.ColorAttachment)),
@@ -310,6 +358,14 @@ internal static class GraphLayouts
             GraphUsage.Indirect => (GraphStage.DrawIndirect, GraphAccess.IndirectRead, resting),
             GraphUsage.Uniform => (shaders, GraphAccess.UniformRead, resting),
             GraphUsage.IslandRead => (GraphStage.AllCommands, GraphAccess.MemoryRead, resting),
+            // M23b B1: builds read their inputs as shader reads in the build stage; a structure written is also read (an
+            // update's source); ray queries read in the pass's shader stages, a build reads bottom levels in its own stage.
+            GraphUsage.AccelerationStructureInput => (GraphStage.AccelerationStructureBuild, GraphAccess.ShaderRead, resting),
+            GraphUsage.AccelerationStructureWrite => (GraphStage.AccelerationStructureBuild,
+                GraphAccess.AccelerationStructureWrite | GraphAccess.AccelerationStructureRead, resting),
+            GraphUsage.AccelerationStructureRead => (shaders | GraphStage.AccelerationStructureBuild, GraphAccess.AccelerationStructureRead, resting),
+            // M23b B4: always its own layout (General isn't one a shading-rate attachment may be in on every driver's fast path).
+            GraphUsage.ShadingRateAttachment => (GraphStage.FragmentShadingRateAttachment, GraphAccess.FragmentShadingRateAttachmentRead, GraphLayout.ShadingRateAttachment),
             _ => (GraphStage.AllCommands, GraphAccess.MemoryRead | GraphAccess.MemoryWrite, resting), // IslandWrite
         };
     }

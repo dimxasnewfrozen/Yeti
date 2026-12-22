@@ -201,6 +201,15 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
     private DrawMaterial _material;
     private int _nextId;
 
+    /// <summary>The impostors' vertex stage (the lit and the depth program's).</summary>
+    public const string VertexFile = "impostor.vert";
+
+    /// <summary>The define of the depth program's vertex stage.</summary>
+    public const string ShadowDefine = "#define SHADOW_PASS 1\n";
+
+    /// <summary>The lit, depth and bake programs (tests), or null before <see cref="Ready"/>.</summary>
+    internal (GpuProgram? Lit, GpuProgram? Depth, GpuProgram? Bake) Programs => (_lit, _depth, _bake);
+
     public int Count
     {
         get
@@ -229,9 +238,9 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
     {
         _state = -1;
         var defines = lighting.FreezeDefines();
-        var vert = LitShader.ReadResource("impostor.vert");
+        var vert = LitShader.ReadResource(VertexFile);
         _lit = GpuProgram.Compile(vert, LitShader.ReadResource("impostor.frag"), defines, "impostor", out var litLog);
-        _depth = GpuProgram.Compile(LitShader.InjectDefines(vert, "#define SHADOW_PASS 1\n"), LitShader.ReadResource("impostor_depth.frag"), defines,
+        _depth = GpuProgram.Compile(LitShader.InjectDefines(vert, ShadowDefine), LitShader.ReadResource("impostor_depth.frag"), defines,
             "impostor depth", out var depthLog);
         _bake = GpuProgram.Compile(LitShader.ReadResource("impostor_bake.vert"), LitShader.ReadResource("impostor_bake.frag"), "", "impostor bake", out var bakeLog);
         if (_lit == null || _depth == null || _bake == null)
@@ -254,6 +263,16 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
         _depthGrid = _depth.Find("impostorGrid");
         _bakeCutoff = _bake.Find("alphaCutoff");
         _bakeNormals = _bake.Find("bakeNormals");
+        // M23b B5b: on the native device's full tier the three programs draw through their v2 twins (the impostor records:
+        // the mesh record plus the atlas's values; the bake's plus its page). The lit twin has no ray-traced variant:
+        // impostors keep the shadow maps and image-based ambient, as on v1. The atlas keeps v1's layout (D-077 A6b
+        // decision 2): the bake draws with the same unflipped projection in the same v1-convention passes.
+        if (LitInterface2.AttachTwin(_lit, V2ProgramKind.Lit, false, VertexFile, "impostor.frag", defines, "impostor (v2)", log, LitInterface2.Impostor))
+            _lit.V2!.Source = null;
+        LitInterface2.AttachTwin(_depth, V2ProgramKind.Depth, false, VertexFile, "impostor_depth.frag", defines, "impostor depth (v2)", log,
+            LitInterface2.Impostor, ShadowDefine);
+        LitInterface2.AttachTwin(_bake, V2ProgramKind.Plain, false, "impostor_bake.vert", "impostor_bake.frag", "", "impostor bake (v2)", log,
+            LitInterface2.ImpostorBake);
         // texture1 (the normal atlas) is map 1, on unit 1.
         _quad = Meshes.Generated(GpuInterop.Importers.GenerateMesh(MeshPrimitive.Plane, 2f, 2f, 0, 1, 1));
         _material = DrawMaterial.Default(GpuInterop.Device.White);
@@ -504,7 +523,7 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
             w.Set(_depthViews, views);
             w.Set(_depthGrid, grid);
             w.Set(_depthCutoff, cutoff);
-            program.Push(w);
+            Push(lit, program, w);
         }
         else
         {
@@ -516,13 +535,23 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
             w.Set(_litRadius, radius);
             w.Set(_litViews, views);
             w.Set(_litGrid, grid);
-            program.Push(w);
+            Push(lit, program, w);
         }
         var material = _material;
         material.Maps[0].Texture = atlas.Albedo.Color;
         material.Maps[0].Color = Color.White;
         material.Maps[1].Texture = depth ? default : atlas.Normal.Color;
         return material;
+    }
+
+    /// <summary>
+    /// Pushes an impostor program's atlas values, or (M23b B5b) keeps them in its block when its v2 twin draws them: the
+    /// twin copies the block into each draw's record.
+    /// </summary>
+    private static void Push(LitShader lit, GpuProgram program, scoped in UniformWriter w)
+    {
+        if (program.V2 != null && lit.MeshDraw.DrawsV2) program.Stage(w);
+        else program.Push(w);
     }
 
     public void Clear()

@@ -32,6 +32,12 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
     /// <summary>Creates the plugin with default window settings.</summary>
     public ClientPlugin() : this(null) { }
 
+    /// <summary>
+    /// What <see cref="Build"/> calls when <see cref="WindowConfig.Backend"/> is null (tests inject a fake probe's
+    /// choice); by default <see cref="Client.DefaultBackend.Create(ILogger)"/>.
+    /// </summary>
+    internal Func<ILogger, ClientBackend>? DefaultBackendFactory { get; init; }
+
     /// <inheritdoc />
     public void Build(App app)
     {
@@ -42,7 +48,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var features = config.Features;
         app.Resources.Insert(config);
         // M19 (D-073): the backend's platform services (window, input, clipboard). Created now, opened by the runner.
-        var backend = config.Backend ?? DefaultBackend();
+        // An explicit backend (the game's, or the player's through the settings) is used as is and fails loudly; only the
+        // default probes and falls back (native Vulkan, then SDL3, then raylib).
+        var backend = config.Backend ?? (DefaultBackendFactory ?? DefaultBackend)(app.CreateLogger<ClientPlugin>());
         graphicsSettings?.Launched(config, backend.Name);
         var quality = app.Resources.GetOrInsert(() => new RenderQuality()); // M21: quality caps the renderers read
         var platform = app.Resources.Insert(backend.CreatePlatform());
@@ -75,7 +83,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var instancing = app.Resources.Insert(new Instancing());
         // M23 A7 (D-077): GPU-driven meshlets on the native full tier; the meshlet buffers are made as meshes upload.
         var meshlets = app.Resources.GetOrInsert(() => new MeshletRendering());
-        if (Environment.GetEnvironmentVariable(MeshletRendering.StatisticsVariable) == "1") meshlets.CpuStatistics = true; // a profiling switch
+        if (Environment.GetEnvironmentVariable(MeshletRendering.StatisticsVariable) == "1") meshlets.CpuStatistics = meshlets.GpuStatistics = true; // a profiling switch
+        if (Environment.GetEnvironmentVariable(MeshletRendering.EnableVariable) == "1") meshlets.Mode = MeshletRenderingMode.Auto; // an A/B switch (M23b B0)
         GpuInterop.Meshlets = meshlets;
         var renderStats = app.Resources.Insert(new RenderStats());
         var lit = new LitShader(lighting, shaders, textures, app.Time, instancing, renderStats);
@@ -178,6 +187,27 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimationHitboxSystem(animators, app.Resources), SystemOrder.Late + 5);
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Quality = quality, Streaming = streaming };
+        // M23b B1 (D-077): the ray-tracing scene (off by default; native Vulkan with ray queries).
+        var rayTracing = app.Resources.GetOrInsert(() => new RayTracing());
+        if (Environment.GetEnvironmentVariable(RayTracing.EnableVariable) == "1") rayTracing.Mode = RayTracingMode.Auto; // an A/B switch
+        var rayTracingLog = app.CreateLogger<RayTracing>();
+        renderer3D.RayTracing = new RayTracingScene(rayTracing)
+        {
+            Warning = message => rayTracingLog.LogWarning("{Message}", message),
+            Report = message => rayTracingLog.LogInformation("{Message}", message),
+        };
+        if (RayTracing.DebugView) renderer3D.RayTracingDebug = new RayTracingDebugView { Log = rayTracingLog };
+        // M23b B2: ray-traced shadows, occlusion and reflections (each falls back to its M22 feature where it can't run).
+        rayTracing.ApplyEffectsSwitch(Environment.GetEnvironmentVariable(RayTracing.EffectsVariable)); // an A/B switch
+        var rayTraced = new RayTracedFrame(rayTracing, renderer3D.RayTracing) { Quality = quality, Log = rayTracingLog };
+        renderer3D.RayTraced = rayTraced;
+        post.RayTraced = rayTraced;
+        post.HitLighting = renderer3D.ReflectionLighting;
+        lit.MeshDraw.Log = rayTracingLog;
+        // M23b B4: variable-rate shading (off by default; native Vulkan with VK_KHR_fragment_shading_rate).
+        var variableRate = app.Resources.GetOrInsert(() => new VariableRateShading());
+        variableRate.ApplySwitch(Environment.GetEnvironmentVariable(VariableRateShading.EnableVariable)); // an A/B switch
+        renderer3D.VariableRate = new ShadingRateImages(variableRate) { Quality = quality, Log = app.CreateLogger<VariableRateShading>() };
         // M22 S5 (D-076): clustered lighting on devices with compute and storage buffers (SDL3); the uniform arrays elsewhere.
         var lightingLog = app.CreateLogger<Lighting>();
         Action<string> lightingWarning = message => lightingLog.LogWarning("{Message}", message);
@@ -217,6 +247,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             if (win.IsOpen)
             {
                 post.Load(a.Log);
+                rayTracing.Supported = RayTracedFrame.DeviceSupports(GpuInterop.HasDevice ? GpuInterop.Device : null); // M23b B2
+                variableRate.Supported = ShadingRateImages.DeviceSupports(GpuInterop.HasDevice ? GpuInterop.Device : null); // M23b B4
                 sky.Load(a.Log);
                 ibl.Load(a.Log);
                 decalRenderer.Attach(a, a.Log);
@@ -252,9 +284,10 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
     }
 
     /// <summary>
-    /// The default backend, raylib. A separate method that is never inlined, so an app that picks another backend never
-    /// loads the raylib backend's assembly.
+    /// The default backend (<see cref="Client.DefaultBackend"/>: native Vulkan, else SDL3, else raylib, as this machine
+    /// allows), logged once. A separate method that is never inlined, so an app that picks another backend never loads
+    /// the default's assemblies.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static ClientBackend DefaultBackend() => Yeti.Backend.Raylib.RaylibBackend.Create();
+    private static ClientBackend DefaultBackend(ILogger log) => Client.DefaultBackend.Create(log);
 }

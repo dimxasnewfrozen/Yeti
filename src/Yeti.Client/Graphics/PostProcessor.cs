@@ -116,7 +116,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         public AmbientOcclusionMethod Method;
         public float Radius, Intensity, Sharpness, FalloffStart, MaxScreenRadius, Bias;
         public bool Half, Blur;
-        public int Slices, Steps, Samples;
+        public int Slices, Steps, Samples, Frames;
     }
 
     private readonly List<Buffers> _pool = [];
@@ -452,10 +452,11 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         var projection = _sceneSurface.Projection(view.Projection); // as drawn: Y flipped
         Matrix4x4.Invert(projection, out var inverse);
         _sceneColor = b.SceneColor;
-        if (_temporalNow != null) RunTemporal(cmd, p, b, view, src, viewRect, projection, inverse, linear); // M22 S4: may replace _sceneColor
+        var temporal = _temporalNow; // the camera's motion vectors and history this frame, or null (RunTemporal ends it)
+        if (temporal != null) RunTemporal(cmd, p, b, view, src, viewRect, projection, inverse, linear); // M22 S4: may replace _sceneColor
         var scene = new TextureView(_sceneColor, b.Width, b.Height);
 
-        var ao = view.Is3D && ResolveAo(p, out var aoParams) ? RunAo(cmd, aoParams, b, inverse, projection, viewRect) : default;
+        var ao = view.Is3D && ResolveAo(p, out var aoParams) ? RunAo(cmd, aoParams, b, inverse, projection, viewRect, view, src, temporal) : default;
         var exposure = ExposureActive(p.AutoExposure) ? RunExposure(cmd, p.AutoExposure, b, view, src, viewRect, linear) : default;
         var dofLens = Vector4.Zero;
         var dof = view.Is3D && DofActive(p.DepthOfField) && !b.SceneDepth.IsNull
@@ -471,10 +472,10 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         var extras = FinalExtras(bloomTexture, ao, exposure, dof, dof.IsNull ? default : b.SceneDepth, dirt);
         if (effects == 0)
         {
-            Draw(cmd, _final, scene, src, output, dest, Batch2D.Blend.Alpha, clear: true, default, extras);
+            Draw(cmd, _final, scene, src, output, dest, Batch2D.Blend.Alpha, clear: true, default, extras, CompositePass);
             return;
         }
-        Draw(cmd, _final, scene, Whole(scene), b.Ping.Surface, Whole(b.Ping.View), Batch2D.Blend.None, clear: false, default, extras);
+        Draw(cmd, _final, scene, Whole(scene), b.Ping.Surface, Whole(b.Ping.View), Batch2D.Blend.None, clear: false, default, extras, CompositePass);
 
         // User effects, ping-ponging; the last one writes the output.
         var source = b.Ping;
@@ -487,10 +488,10 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             Apply(program, e.Uniforms, new Vector2(b.Width, b.Height), (float)time.Elapsed);
             if (done == effects)
             {
-                Draw(cmd, program, source.View, Whole(source.View), output, dest, Batch2D.Blend.Alpha, clear: true, e.Uniforms, []);
+                Draw(cmd, program, source.View, Whole(source.View), output, dest, Batch2D.Blend.Alpha, clear: true, e.Uniforms, [], EffectPass);
                 break;
             }
-            Draw(cmd, program, source.View, Whole(source.View), spare.Surface, Whole(spare.View), Batch2D.Blend.None, clear: false, e.Uniforms, []);
+            Draw(cmd, program, source.View, Whole(source.View), spare.Surface, Whole(spare.View), Batch2D.Blend.None, clear: false, e.Uniforms, [], EffectPass);
             (source, spare) = (spare, source);
         }
     }
@@ -535,13 +536,15 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     /// One full-screen pass: a device render pass on <paramref name="target"/> (clearing it first when
     /// <paramref name="clear"/> and the surface carries a clear), in which the batch draws the <paramref name="sourceRect"/>
     /// pixels of <paramref name="source"/> into <paramref name="dest"/> with <paramref name="program"/> and
-    /// <paramref name="blend"/>, plus engine textures (each with its sampler) and an effect's texture uniforms.
+    /// <paramref name="blend"/>, plus engine textures (each with its sampler) and an effect's texture uniforms. A
+    /// <paramref name="name"/> names the pass in the render graph (its GPU time, <c>YETI_DEBUG_GPU_PASSES</c>).
     /// </summary>
     private void Draw(ICommandList cmd, GpuProgram program, in TextureView source, Rect sourceRect, in RenderSurface target, Rect dest,
-        in BlendState blend, bool clear, in MaterialUniforms uniforms, ReadOnlySpan<(int Unit, GpuTexture Texture, GpuSampler Sampler)> extras)
+        in BlendState blend, bool clear, in MaterialUniforms uniforms, ReadOnlySpan<(int Unit, GpuTexture Texture, GpuSampler Sampler)> extras,
+        string? name = null)
     {
         var section = Batch2D.ForSurface(clear ? target : target.WithClear(null)) with { ExternalPass = true };
-        cmd.BeginRenderPass(section.Pass);
+        cmd.BeginRenderPass(name == null ? section.Pass : section.Pass with { Name = name });
         batch.Begin(section);
         batch.SetShader(program);
         batch.SetBlend(blend);
@@ -561,9 +564,9 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
 
     /// <summary>A pass with one engine texture (the common case).</summary>
     private void Draw(ICommandList cmd, GpuProgram program, in TextureView source, in Buffer target, int unit = -1, GpuTexture extra = default,
-        GpuSampler sampler = default) =>
+        GpuSampler sampler = default, string? name = null) =>
         Draw(cmd, program, source, Whole(source), target.Surface, Whole(target.View), Batch2D.Blend.None, clear: false, default,
-            unit >= 0 && !extra.IsNull ? [(unit, extra, sampler.IsNull ? _pointClamp : sampler)] : []);
+            unit >= 0 && !extra.IsNull ? [(unit, extra, sampler.IsNull ? _pointClamp : sampler)] : [], name);
 
     private void SetFinalUniforms(in PostProcess p, Buffers b, int bloomMips, bool ao, bool autoExposure, bool dirt, bool linear, bool dof,
         Vector4 dofLens, in Matrix4x4 inverse, Vector4 viewRect)
@@ -622,6 +625,12 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     /// <summary>The quality caps (M21): occlusion, bloom, the exposure histogram and depth of field run only where they allow.</summary>
     internal RenderQuality? Quality { get; set; }
 
+    /// <summary>The frame's ray-traced effects (M23b B2): occlusion and reflections in place of GTAO/SSAO and SSR; null for none.</summary>
+    internal RayTracedFrame? RayTraced { get; set; }
+
+    /// <summary>What a ray-traced reflection's hit is lit by (M23b B2; the renderer's lights); null: no directional light, a grey ambient.</summary>
+    internal Func<RayTracedFrame.HitLighting>? HitLighting { get; set; }
+
     /// <summary>
     /// The occlusion a camera asks for: <see cref="PostProcess.AmbientOcclusion"/> when it is on (GTAO or SSAO), else the
     /// deprecated <c>PostProcess.Ssao</c>; false when neither runs (off, capped by the tier, or its shader failed).
@@ -640,7 +649,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
                 Method = gtao ? AmbientOcclusionMethod.Gtao : AmbientOcclusionMethod.Ssao,
                 Radius = a.Radius, Intensity = a.Intensity, Half = a.HalfResolution, Blur = a.Blur, Sharpness = a.BlurSharpness,
                 Slices = a.Slices, Steps = a.Steps, FalloffStart = a.FalloffStart, MaxScreenRadius = a.MaxScreenRadius,
-                Samples = a.Samples, Bias = a.Bias,
+                Samples = a.Samples, Bias = a.Bias, Frames = a.TemporalFrames,
             };
             return true;
         }
@@ -658,16 +667,29 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
 
     /// <summary>
     /// Ambient occlusion for the camera drawn into <paramref name="b"/>: GTAO or SSAO from the scene depth (full or half
-    /// size), then the bilateral blur both ways. Returns the occlusion texture, or none if the buffers can't be made.
+    /// size), then the bilateral blur both ways, then, when the camera has motion vectors (<paramref name="temporal"/>),
+    /// the temporal accumulation with its history (<see cref="AccumulateAo"/>). Returns the occlusion texture, or none if
+    /// the buffers can't be made.
     /// </summary>
-    private GpuTexture RunAo(ICommandList cmd, in AoParams ao, Buffers b, in Matrix4x4 inverse, in Matrix4x4 projection, Vector4 viewRect)
+    private GpuTexture RunAo(ICommandList cmd, in AoParams ao, Buffers b, in Matrix4x4 inverse, in Matrix4x4 projection, Vector4 viewRect, in CameraView view, Rect src,
+        TemporalState? temporal)
     {
-        if (b.SceneDepth.IsNull || !EnsureAo(b, ao.Half)) return default;
+        // M23b B2: ray-traced occlusion in place of GTAO and SSAO, at its own resolution, then the same blur.
+        var traced = RayTraced is { Occlusion: true } rt;
+        var half = traced ? !RayTracedEffectPolicy.FullResolution(RayTraced!.Settings.AmbientOcclusion.Resolution, Quality?.RayTracingFullResolution ?? false) : ao.Half;
+        if (b.SceneDepth.IsNull || !EnsureAo(b, half)) return default;
         var depth = new TextureView(b.SceneDepth, b.Width, b.Height);
         var radius = Math.Clamp(ao.Radius, 0.01f, 100f);
         var intensity = Math.Clamp(ao.Intensity, 0f, 4f);
         int aoWidth = b.AoA.Width, aoHeight = b.AoA.Height;
         var texel = new Vector2(1f / b.Width, 1f / b.Height);
+        if (traced)
+        {
+            var source = new RectI((int)src.X, (int)src.Y, Math.Max(1, (int)src.Width), Math.Max(1, (int)src.Height));
+            var occlusion = RayTraced!.TraceOcclusion(cmd, view.Entity.IsAlive ? view.Entity.Id : -1, view, view.View * projection, b.SceneDepth, source,
+                aoWidth, aoHeight, half ? 2 : 1, radius, intensity, lighting?.Fog is { } fogs ? new Vector2(fogs.Start, fogs.End) : Vector2.Zero);
+            if (!occlusion.IsNull) return BlurAo(cmd, ao, b, new TextureView(occlusion, aoWidth, aoHeight), inverse, viewRect, texel, aoWidth, aoHeight);
+        }
         var noiseScale = new Vector2(aoWidth / (float)SsaoKernel.NoiseSize, aoHeight / (float)SsaoKernel.NoiseSize);
         var fog = lighting?.Fog is { } f ? new Vector3(1f, f.Start, f.End) : Vector3.Zero;
 
@@ -689,7 +711,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             w.Set(g.Find("falloffStart"), float.IsFinite(ao.FalloffStart) ? Math.Clamp(ao.FalloffStart, 0f, 0.99f) : 0.4f);
             w.Set(g.Find("maxScreenRadius"), float.IsFinite(ao.MaxScreenRadius) ? Math.Clamp(ao.MaxScreenRadius, 0.001f, 1f) : 0.1f);
             g.Stage(w);
-            Draw(cmd, g, depth, b.AoA, _unitGtaoNoise, _noise, _pointClamp); // the depth is the source (texture0)
+            Draw(cmd, g, depth, b.AoA, _unitGtaoNoise, _noise, _pointClamp, AoPass); // the depth is the source (texture0)
         }
         else
         {
@@ -708,9 +730,17 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             w.Set(_locSsaoFog, fog);
             w.Set(_locSsaoDepthStep, DepthStep);
             _ssao.Stage(w);
-            Draw(cmd, _ssao, depth, b.AoA, _unitNoise, _noise, _pointClamp); // the depth is the source (texture0)
+            Draw(cmd, _ssao, depth, b.AoA, _unitNoise, _noise, _pointClamp, AoPass); // the depth is the source (texture0)
         }
-        if (!ao.Blur) return b.AoA.Texture;
+        var blurred = BlurAo(cmd, ao, b, b.AoA.View, inverse, viewRect, texel, aoWidth, aoHeight);
+        return temporal != null ? AccumulateAo(cmd, ao, b, temporal, blurred, inverse, viewRect, texel, aoWidth, aoHeight) : blurred;
+    }
+
+    /// <summary>The occlusion's bilateral blur both ways (when the camera asks for it): <paramref name="source"/> into AoB, then into AoA, which it returns.</summary>
+    private GpuTexture BlurAo(ICommandList cmd, in AoParams ao, Buffers b, in TextureView source, in Matrix4x4 inverse, Vector4 viewRect, Vector2 texel,
+        int aoWidth, int aoHeight)
+    {
+        if (!ao.Blur) return source.Handle;
 
         var sharpness = float.IsFinite(ao.Sharpness) && ao.Sharpness > 0f ? ao.Sharpness : AmbientOcclusion.DefaultBlurSharpness;
         var blur = _ssaoBlur.Begin();
@@ -720,13 +750,24 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         blur.Set(_locBlurDepthTexel, texel);
         blur.Set(_locBlurDirection, new Vector2(1f / aoWidth, 0f));
         _ssaoBlur.Stage(blur);
-        Draw(cmd, _ssaoBlur, b.AoA.View, b.AoB, _unitBlurDepth, b.SceneDepth);
+        Draw(cmd, _ssaoBlur, source, b.AoB, _unitBlurDepth, b.SceneDepth, name: AoBlurPass);
         blur = _ssaoBlur.Begin();
         blur.Set(_locBlurDirection, new Vector2(0f, 1f / aoHeight));
         _ssaoBlur.Stage(blur);
-        Draw(cmd, _ssaoBlur, b.AoB.View, b.AoA, _unitBlurDepth, b.SceneDepth);
+        Draw(cmd, _ssaoBlur, b.AoB.View, b.AoA, _unitBlurDepth, b.SceneDepth, name: AoBlurPass);
         return b.AoA.Texture;
     }
+
+    /// <summary>The occlusion passes' names in the render graph (their GPU time, <c>YETI_DEBUG_GPU_PASSES</c>).</summary>
+    internal const string AoPass = "ambient occlusion", AoBlurPass = "ambient occlusion blur", AoHistoryPass = "ambient occlusion history";
+
+    /// <summary>
+    /// The other post passes' names in the render graph (M23b B6: each feature's GPU time, <see cref="GpuPassTimings"/>):
+    /// TAA's resolve and sharpen, bloom's mip chain, depth of field's prepare and bokeh, the portable tier's exposure
+    /// meter, the composite (tone mapping), and user effects.
+    /// </summary>
+    internal const string TaaPass = "temporal anti-aliasing", BloomPass = "bloom", DofPass = "depth of field", ExposureMeterPass = "exposure meter",
+        CompositePass = "post composite", EffectPass = "post effect";
 
     private static bool EnsureAo(Buffers b, bool half)
     {
@@ -837,8 +878,8 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             w.Set(lum.Find("decode"), linear ? 1 : 0);
             lum.Stage(w);
             var scene = new TextureView(_sceneColor, b.Width, b.Height);
-            Draw(cmd, lum, scene, src, _meter[0].Surface, Whole(_meter[0].View), Batch2D.Blend.None, clear: false, default, []);
-            for (var i = 1; i < MeterLevels; i++) Draw(cmd, _meterReduce, _meter[i - 1].View, _meter[i]);
+            Draw(cmd, lum, scene, src, _meter[0].Surface, Whole(_meter[0].View), Batch2D.Blend.None, clear: false, default, [], ExposureMeterPass);
+            for (var i = 1; i < MeterLevels; i++) Draw(cmd, _meterReduce, _meter[i - 1].View, _meter[i], name: ExposureMeterPass);
 
             var adapt = _meterAdapt;
             var aw = adapt.Begin();
@@ -847,7 +888,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             aw.Set(adapt.Find("snap"), snap ? 1 : 0);
             adapt.Stage(aw);
             var target = new Buffer { Texture = next, Width = 1, Height = 1 };
-            Draw(cmd, adapt, _meter[MeterLevels - 1].View, target, adapt.FindTexture("previous"), previous);
+            Draw(cmd, adapt, _meter[MeterLevels - 1].View, target, adapt.FindTexture("previous"), previous, name: ExposureMeterPass);
         }
         state.Flip = !state.Flip;
         state.Valid = true;
@@ -946,7 +987,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         w.Set(prepare.Find("dofLens"), lens);
         w.Set(prepare.Find("decode"), linear ? 1 : 0);
         prepare.Stage(w);
-        Draw(cmd, prepare, new TextureView(_sceneColor, b.Width, b.Height), b.DofA, prepare.FindTexture("depthTex"), b.SceneDepth);
+        Draw(cmd, prepare, new TextureView(_sceneColor, b.Width, b.Height), b.DofA, prepare.FindTexture("depthTex"), b.SceneDepth, name: DofPass);
 
         var bokeh = _dofBokeh;
         var bw = bokeh.Begin();
@@ -954,7 +995,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         bw.Set(bokeh.Find("maxRadius"), maxRadius * 0.5f);
         bw.Set(bokeh.Find("spacing"), DofSpacing);
         bokeh.Stage(bw);
-        Draw(cmd, bokeh, b.DofA.View, b.DofB);
+        Draw(cmd, bokeh, b.DofA.View, b.DofB, name: DofPass);
         return b.DofB.Texture;
     }
 
@@ -995,7 +1036,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             w.Set(_locDownKnee, knee);
             w.Set(_locDownDecode, i == 0 && linear ? 1 : 0);
             _down.Stage(w);
-            Draw(cmd, _down, source, b.Mips[i]);
+            Draw(cmd, _down, source, b.Mips[i], name: BloomPass);
             source = b.Mips[i].View;
         }
 
@@ -1006,7 +1047,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             w.Set(_locUpTexel, new Vector2(1f / small.Width, 1f / small.Height));
             w.Set(_locUpRadius, radius);
             _up.Stage(w);
-            Draw(cmd, _up, small, Whole(small), b.Mips[i - 1].Surface, Whole(b.Mips[i - 1].View), Batch2D.Blend.Additive, clear: false, default, []);
+            Draw(cmd, _up, small, Whole(small), b.Mips[i - 1].Surface, Whole(b.Mips[i - 1].View), Batch2D.Blend.Additive, clear: false, default, [], BloomPass);
         }
     }
 

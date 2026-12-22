@@ -17,7 +17,8 @@ public sealed class DeviceSelfTestGuiTests
         var dll = Path.Combine(folder, "bin", Repo.Configuration, "net10.0", "Sandbox3D.Client.dll");
         Assert.True(File.Exists(dll), $"{dll} isn't built (dotnet build -c {Repo.Configuration})");
 
-        var result = Run.Dotnet(folder, Gui.Timeout(120), [dll, "--device-selftest"]);
+        // M23b B0a: raylib is no longer the default backend; name it.
+        var result = Run.Dotnet(folder, Gui.Timeout(120), [dll, "--device-selftest", "--backend", "raylib"]);
 
         Assert.False(result.TimedOut, result.ToString());
         Assert.True(result.ExitCode == 0, result.ToString());

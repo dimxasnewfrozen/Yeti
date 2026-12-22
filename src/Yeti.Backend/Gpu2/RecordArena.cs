@@ -1,55 +1,70 @@
 namespace Yeti.Backend;
 
 /// <summary>
-/// Where a v2 shader finds one record (M23 A6c, D-077 A6 answer 2): the heap index of the storage buffer it is in and
-/// its index in the buffer's array of records (a std430 <c>Record records[]</c> aliasing the heap's buffer array). Both
-/// go in push constants.
+/// Where a v2 shader finds one record (M23 A6c; M23b B0a): its bytes in the frame ring, which the full tier binds as the
+/// draw's uniform record (<see cref="ICommandListV2.SetDrawRecord"/>: set 2, a dynamic offset, read by the vertex and
+/// fragment stages through the uniform path), and their GPU address, which stages without that binding (task, mesh,
+/// compute) read through a buffer reference named by push-constant words 0–1 (<see cref="Push"/>).
 /// </summary>
-/// <param name="Buffer">The heap index of the buffer holding the record.</param>
-/// <param name="Index">The record's index in that buffer, counted in records from the buffer's start.</param>
-internal readonly record struct RecordRef(HeapIndex Buffer, uint Index)
+/// <param name="Slice">The record's bytes: its ring chunk, its offset (a multiple of <see cref="RecordArena.UniformAlignment"/>) and its size.</param>
+/// <param name="Address">The record's GPU address (the chunk's buffer device address plus the offset; 0 where the device has none).</param>
+internal readonly record struct RecordRef(BufferSlice Slice, ulong Address)
 {
     /// <summary>No record.</summary>
-    public static RecordRef None => new(HeapIndex.None, 0);
+    public static RecordRef None => default;
 
     /// <summary>Whether this names a record.</summary>
-    public bool IsValid => Buffer.IsValid;
+    public bool IsValid => !Slice.Buffer.IsNull;
+
+    /// <summary>Writes the record's address into push-constant words 0 (low) and 1 (high) of <paramref name="words"/>.</summary>
+    public void Push(Span<uint> words)
+    {
+        words[0] = (uint)Address;
+        words[1] = (uint)(Address >> 32);
+    }
 }
 
 /// <summary>
-/// A per-frame storage arena of fixed-size records carved from the frame ring (M23 A6c, D-077 A6 answer 2): the per-draw
-/// and per-view records of v2 draws. Each slice is a <see cref="ICommandList.Transient"/> allocation with the
-/// <see cref="BufferUsage.Storage"/> usage, so the GPU reads the ring directly; a shader addresses a record by the ring
-/// chunk's heap index and the record's index in the chunk (<see cref="RecordRef"/>), which is why a slice starts on a
-/// multiple of the stride (<see cref="Place"/>). A slice holds <see cref="RecordsPerSlice"/> records; the next one is
-/// taken when it is full, and a new frame starts over. The command list must give its slices' memory back
-/// (<see cref="ITransientMemory"/>). Main thread only; a steady frame allocates nothing.
+/// A per-frame arena of records carved from the frame ring (M23 A6c, D-077 A6 answer 2; M23b B0a): the per-draw records
+/// of v2 draws. Each slice is a <see cref="ICommandList.Transient"/> allocation with the <see cref="BufferUsage.Uniform"/>
+/// and <see cref="BufferUsage.Storage"/> usages, so the GPU reads the ring directly, as a uniform record at a dynamic offset
+/// (vertex and fragment stages) or through its address (<see cref="RecordRef"/>). Records start on a multiple of
+/// <see cref="UniformAlignment"/>, the largest <c>minUniformBufferOffsetAlignment</c> Vulkan allows, so the records'
+/// layout doesn't depend on the GPU. A slice holds <see cref="RecordsPerSlice"/> records; the next one is taken when it is
+/// full, and a new frame starts over. The command list must give its slices' memory back (<see cref="ITransientMemory"/>).
+/// Main thread only; a steady frame allocates nothing.
 /// </summary>
 /// <remarks>
 /// The ring is mapped memory the GPU reads directly, often write-combined: build a record in CPU memory and copy it in
 /// once (<see cref="Write"/>), rather than writing the ring member by member (scattered partial writes there cost several
-/// times a sequential copy).
+/// times a sequential copy). Only the record's own bytes are copied; the padding up to <see cref="Stride"/> stays unwritten.
 /// </remarks>
 internal sealed class RecordArena
 {
+    /// <summary>The alignment of every record: 256, Vulkan's largest allowed <c>minUniformBufferOffsetAlignment</c>.</summary>
+    public const int UniformAlignment = 256;
+
     private BufferSlice _slice;
-    private HeapIndex _heap = HeapIndex.None;
-    private uint _first;
+    private ulong _address;
     private int _skip, _used, _capacity;
     private long _frame = -1;
     private ICommandList? _list;
 
-    /// <summary>Makes an arena of <paramref name="stride"/>-byte records (a multiple of 16: std430 struct arrays).</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="stride"/> isn't a positive multiple of 16, or <paramref name="recordsPerSlice"/> isn't positive.</exception>
-    public RecordArena(int stride, int recordsPerSlice = 256)
+    /// <summary>Makes an arena of <paramref name="size"/>-byte records (a multiple of 16: std430 structs).</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> isn't a positive multiple of 16, or <paramref name="recordsPerSlice"/> isn't positive.</exception>
+    public RecordArena(int size, int recordsPerSlice = 256)
     {
-        if (stride <= 0 || stride % 16 != 0) throw new ArgumentOutOfRangeException(nameof(stride), stride, "Records are std430 structs: a positive multiple of 16 bytes.");
+        if (size <= 0 || size % 16 != 0) throw new ArgumentOutOfRangeException(nameof(size), size, "Records are std430 structs: a positive multiple of 16 bytes.");
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(recordsPerSlice);
-        Stride = stride;
+        Size = size;
+        Stride = Align(size, UniformAlignment);
         RecordsPerSlice = recordsPerSlice;
     }
 
     /// <summary>The bytes of one record.</summary>
+    public int Size { get; }
+
+    /// <summary>The distance between records: <see cref="Size"/> rounded up to <see cref="UniformAlignment"/>.</summary>
     public int Stride { get; }
 
     /// <summary>The records one ring slice holds.</summary>
@@ -62,25 +77,22 @@ internal sealed class RecordArena
     public int Count { get; private set; }
 
     /// <summary>
-    /// Where a slice at byte <paramref name="offset"/> of its ring chunk puts its first record: the record index (the
-    /// first multiple of <paramref name="stride"/> at or after the offset, counted in records) and the bytes skipped to get
-    /// there (less than one record). Pure.
+    /// The bytes skipped at the start of a slice at byte <paramref name="offset"/> of its chunk so its first record starts
+    /// on a multiple of <see cref="UniformAlignment"/>. Pure.
     /// </summary>
-    public static (uint Index, int Skip) Place(int offset, int stride)
-    {
-        var index = (offset + stride - 1) / stride;
-        return ((uint)index, index * stride - offset);
-    }
+    public static int Skip(int offset) => Align(offset, UniformAlignment) - offset;
+
+    private static int Align(int value, int alignment) => (value + alignment - 1) / alignment * alignment;
 
     /// <summary>
-    /// Writes <paramref name="record"/> (<see cref="Stride"/> bytes, built in CPU memory) as a new record for this frame on
+    /// Writes <paramref name="record"/> (<see cref="Size"/> bytes, built in CPU memory) as a new record for this frame on
     /// <paramref name="cmd"/>, in one sequential copy, and returns its reference. <paramref name="frame"/> is the device's
     /// frame number (<see cref="IGpuDevice.Frame"/>): the ring starts over each frame, and so does the arena.
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="record"/> isn't one record long.</exception>
     public RecordRef Write(ICommandList cmd, IGpuDevice2 device, long frame, ReadOnlySpan<byte> record)
     {
-        if (record.Length != Stride) throw new ArgumentException($"A record is {Stride} bytes; got {record.Length}.", nameof(record));
+        if (record.Length != Size) throw new ArgumentException($"A record is {Size} bytes; got {record.Length}.", nameof(record));
         var r = Next(cmd, device, frame, out var data);
         record.CopyTo(data);
         return r;
@@ -110,17 +122,20 @@ internal sealed class RecordArena
         }
         if (cmd is not ITransientMemory memory) throw new InvalidOperationException("A record arena needs a command list that gives its transient memory back (ITransientMemory).");
         if (_used == _capacity) Take(cmd, device);
-        data = memory.TransientData(_slice).Slice(_skip + _used * Stride, Stride);
+        var offset = _skip + _used * Stride;
+        data = memory.TransientData(_slice).Slice(offset, Size);
         Count++;
-        return new RecordRef(_heap, _first + (uint)_used++);
+        _used++;
+        return new RecordRef(new BufferSlice(_slice.Buffer, _slice.Offset + offset, Size), _address == 0 ? 0 : _address + (ulong)offset);
     }
 
     private void Take(ICommandList cmd, IGpuDevice2 device)
     {
-        // One extra record's bytes, so the first record can start on a multiple of the stride.
-        _slice = cmd.Transient(Stride * (RecordsPerSlice + 1), BufferUsage.Storage, out _);
-        _heap = device.HeapIndexOf(_slice.Buffer);
-        (_first, _skip) = Place(_slice.Offset, Stride);
+        // One alignment's extra bytes, so the first record can start on a multiple of it whatever the slice's offset.
+        _slice = cmd.Transient(Stride * RecordsPerSlice + UniformAlignment, BufferUsage.Uniform | BufferUsage.Storage, out _);
+        var address = device.DeviceAddressOf(_slice.Buffer);
+        _address = address == 0 ? 0 : address + (ulong)_slice.Offset;
+        _skip = Skip(_slice.Offset);
         _used = 0;
         _capacity = RecordsPerSlice;
         Slices++;

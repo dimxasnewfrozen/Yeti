@@ -10,10 +10,21 @@ struct FogVolumeRecord
 {
     mat4 inverseWorld; // world to the volume's unit shape (box: -0.5..0.5; sphere: radius 0.5)
     vec4 params;       // x: density (1/m), y: edge falloff (0..1), z: shape (0 box, 1 sphere), w: unused
+#ifdef YETI_V2
+    vec4 volumeAlbedo; // (v2: the record names the height fog's albedo `albedo`)
+#else
     vec4 albedo;       // rgb: linear scattering colour
+#endif
     vec4 emission;     // rgb: linear emitted light per meter (times its intensity)
 };
 
+#ifdef YETI_V2
+// M23b B5a: the v2 kernel (KernelTwin): the volumes through the heap at their v1 slot, the images likewise.
+layout(set = 0, binding = 3, std430) readonly buffer YetiFogVolumesHeap { FogVolumeRecord volumes[]; } yetiFogVolumesHeap[];
+#define volumes (yetiFogVolumesHeap[yetiDraw.yetiBuffers[0]].volumes)
+#define material yetiFogImage3D(0)
+#define emissive yetiFogImage3D(1)
+#else
 layout(std430, binding = 0) readonly buffer Volumes { FogVolumeRecord volumes[]; };
 layout(rgba16f, binding = 0) writeonly uniform image3D material; // rgb: scattering (1/m, per channel), a: extinction (1/m)
 layout(rgba16f, binding = 1) writeonly uniform image3D emissive; // rgb: emitted light (linear, per meter)
@@ -22,6 +33,7 @@ uniform vec4 height;      // x: density at the base (1/m), y: falloff (1/m), z: 
 uniform vec4 albedo;      // rgb: the height fog's linear albedo
 uniform vec4 noise;       // x: cells per meter, y: strength (0..1)
 uniform vec4 windOffset;  // xyz: how far the noise has drifted (m)
+#endif
 
 float hash(vec3 p)
 {
@@ -47,6 +59,9 @@ float fbm(vec3 p)
 
 void main()
 {
+#ifdef YETI_V2
+    fogLoadView();
+#endif
     ivec3 id = ivec3(gl_GlobalInvocationID);
     if (any(greaterThanEqual(id, grid.xyz))) return;
     vec3 p = fogFroxelWorld(id);
@@ -68,7 +83,11 @@ void main()
         float edge = v.params.y;
         float weight = edge > 0.0 ? 1.0 - smoothstep(1.0 - edge, 1.0, d) : 1.0;
         float add = v.params.x * weight;
+#ifdef YETI_V2
+        scattering += v.volumeAlbedo.rgb * add;
+#else
         scattering += v.albedo.rgb * add;
+#endif
         extinction += add;
         emitted += v.emission.rgb * weight;
     }

@@ -1,0 +1,125 @@
+// Ray-traced ambient occlusion (M23b B2, RayTracedAmbientOcclusion; native full tier, ray queries). For each texel of the
+// occlusion (full or half resolution), the surface under it from the scene depth, its normal from the depth's
+// neighbours, then RaysPerPixel cosine-weighted rays of the camera's occlusion radius through the scene (blue noise,
+// stepped each frame): a hit at distance t occludes by 1 - (t / radius)^2. The result is accumulated with the camera's
+// history (reprojected with last frame's view, rejected where the surface's distance disagrees, capped at TemporalFrames
+// frames; started again after a cut), written to the next history, and to the output as the occlusion's visibility to
+// the power of the intensity (faded out with distance and in the fog), which the bilateral blur and the composite read
+// as they read GTAO's.
+//
+// Push words: 0..1 the top level, 2..3 the records, 4..5 the parameters' address (YetiRtAoParams).
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "yeti_rt.glsl"
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer YetiRtAoParams
+{
+    mat4 inverseViewProjection;  // this frame's clip (as drawn) to world
+    mat4 previousViewProjection; // world to last frame's clip (as drawn)
+    vec4 eye;                    // xyz the camera, w the rays' length (m)
+    vec4 previousEye;            // xyz last frame's camera, w the most frames the history averages
+    ivec4 source;                // the viewport in the scene buffer: first pixel, size
+    ivec4 target;                // the viewport in the occlusion: first texel, size
+    uvec4 images;                // heap indices: x the scene depth, y the history to read, z the history to write, w the output
+    vec4 frame;                  // xy the frame's R2 offset, z rays per texel, w the intensity
+    uvec4 misc;                  // x the blue-noise texture, y buffer pixels per texel (1 or 2), z 1 when the history is valid
+    vec4 fade;                   // x the distance (m) at which the occlusion has faded out (0: never), yz the distance fog's start and end (z 0: none)
+};
+
+vec3 worldAt(YetiRtAoParams p, ivec2 pixel)
+{
+    // Native full tier: reverse-Z (stored = 1 - standard depth).
+    float d = 1.0 - yetiTexelFetch(p.images.x, pixel, 0).r;
+    vec2 ndc = (vec2(pixel - p.source.xy) + 0.5) / vec2(p.source.zw) * 2.0 - 1.0;
+    vec4 w = p.inverseViewProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
+    // w is 1 / distance, 0 on the sky with the infinite far plane (M23b B5c part 3): clamped, the sky is 10,000 km away.
+    return w.xyz / max(w.w, 1e-7);
+}
+
+void main()
+{
+    YetiRtAoParams p = YetiRtAoParams(yetiPushAddress(4));
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (id.x >= p.target.z || id.y >= p.target.w) return;
+    ivec2 texel = p.target.xy + id;
+    int scale = int(p.misc.y);
+    ivec2 pixel = min(p.source.xy + id * scale, p.source.xy + p.source.zw - 1);
+    float stored = yetiTexelFetch(p.images.x, pixel, 0).r;
+    if (stored <= 0.0)
+    {
+        // The far plane (the sky): nothing to occlude.
+        yetiImageStoreRgba16f(p.images.z, texel, vec4(1.0, 0.0, 0.0, 0.0));
+        yetiImageStore(p.images.w, texel, vec4(1.0));
+        return;
+    }
+    vec3 position = worldAt(p, pixel);
+    // The normal from the nearer neighbour on each axis (no smearing across depth edges), facing the camera.
+    ivec2 lo = p.source.xy, hi = p.source.xy + p.source.zw - 1;
+    vec3 px = worldAt(p, clamp(pixel + ivec2(1, 0), lo, hi)), nx = worldAt(p, clamp(pixel - ivec2(1, 0), lo, hi));
+    vec3 py = worldAt(p, clamp(pixel + ivec2(0, 1), lo, hi)), ny = worldAt(p, clamp(pixel - ivec2(0, 1), lo, hi));
+    vec3 dx = distance(px, position) < distance(nx, position) ? px - position : position - nx;
+    vec3 dy = distance(py, position) < distance(ny, position) ? py - position : position - ny;
+    vec3 n = cross(dx, dy);
+    float eyeDistance = distance(position, p.eye.xyz);
+    n = dot(n, n) > 1e-20 ? normalize(n) : normalize(p.eye.xyz - position);
+    if (dot(n, p.eye.xyz - position) < 0.0) n = -n;
+
+    float radius = p.eye.w;
+    vec4 noise = yetiTexelFetch(p.misc.x, texel & 63, 0);
+    vec3 origin = position + n * (0.01 + 0.001 * eyeDistance);
+    uvec2 tlas = yetiPushAddress(0), records = yetiPushAddress(2);
+    int rays = max(int(p.frame.z), 1);
+    float occlusion = 0.0;
+    for (int k = 0; k < 16; k++)
+    {
+        if (k >= rays) break;
+        vec3 dir = yetiRtCosine(n, yetiRtNoise(noise, false, p.frame.xy, k));
+        rayQueryEXT query;
+        rayQueryInitializeEXT(query, yetiTlas(tlas), gl_RayFlagsNoneEXT, YETI_RT_SURFACE_RAYS, origin, 0.0, dir, radius);
+        while (rayQueryProceedEXT(query))
+        {
+            if (rayQueryGetIntersectionTypeEXT(query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+            YetiRtRecord r = yetiRtRecord(records, uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)));
+            if (yetiRtSolid(r, uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)), rayQueryGetIntersectionBarycentricsEXT(query, false)))
+                rayQueryConfirmIntersectionEXT(query);
+        }
+        if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT)
+        {
+            float t = rayQueryGetIntersectionTEXT(query, true) / radius;
+            occlusion += 1.0 - t * t;
+        }
+    }
+    float visibility = 1.0 - occlusion / float(rays);
+
+    // The history: where this surface was last frame, if it was there (its distance from last frame's camera agrees).
+    float frames = 0.0;
+    float history = visibility;
+    if (p.misc.z != 0u)
+    {
+        vec4 clip = p.previousViewProjection * vec4(position, 1.0);
+        if (clip.w > 1e-5)
+        {
+            vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+            if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))))
+            {
+                ivec2 h = p.target.xy + ivec2(uv * vec2(p.target.zw));
+                vec4 last = yetiTexelFetch(p.images.y, h, 0);
+                float expected = distance(position, p.previousEye.xyz);
+                if (last.a > 0.5 && abs(last.g - expected) < 0.03 * expected + 0.05)
+                {
+                    frames = last.b;
+                    history = last.r;
+                }
+            }
+        }
+    }
+    float n1 = min(frames + 1.0, max(p.previousEye.w, 1.0));
+    float ao = mix(history, visibility, 1.0 / n1);
+    yetiImageStoreRgba16f(p.images.z, texel, vec4(ao, eyeDistance, n1, 1.0));
+    // Faded out with distance (where the raster's levels of detail and draw distances part from the scene's) and in the
+    // distance fog, as GTAO fades.
+    float keep = 1.0;
+    if (p.fade.x > 0.0) keep *= 1.0 - smoothstep(0.75 * p.fade.x, p.fade.x, eyeDistance);
+    if (p.fade.z > 0.0) keep *= clamp((p.fade.z - eyeDistance) / max(p.fade.z - p.fade.y, 1e-4), 0.0, 1.0);
+    float shown = mix(1.0, pow(clamp(ao, 0.0, 1.0), max(p.frame.w, 0.0)), keep);
+    yetiImageStore(p.images.w, texel, vec4(shown, shown, shown, 1.0));
+}

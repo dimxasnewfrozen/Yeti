@@ -89,6 +89,14 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     /// <inheritdoc />
     public override int StreamedTexture(int payload) => Payloads[payload].Material.Texture.Id;
 
+    /// <inheritdoc />
+    public override void CollectRayTracing(int payload, RayTracingScene scene)
+    {
+        ref readonly var p = ref Payloads[payload];
+        if (_meshes.TryGet(p.Mesh, out var mesh, out _))
+            scene.Add(mesh, Matrix4x4.Transpose(p.Transform), RayTracingScene.SurfaceOf(p.Material, _textures), Id); // raylib order back to System.Numerics
+    }
+
     /// <summary>The occluder fade the current camera applies to a payload.</summary>
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 

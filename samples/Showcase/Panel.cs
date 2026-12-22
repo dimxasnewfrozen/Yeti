@@ -31,7 +31,14 @@ internal sealed class PanelState
     public FoliageStats ShownFoliage = new(false, -1, 0, 0, 0, 0, 0, 0);
     // M22 S9: rain, the tour, the A/B measure row, and the panel's hide button and its tab.
     public Entity Rain, TourButton, MeasureFeature, MeasureFeatureLabel, MeasureButton, MeasureResult, HideButton, Tab;
+    // M23b B2: ray-traced shadows, ambient occlusion and reflections (native Vulkan with ray queries; null entities elsewhere).
+    public Entity RtShadows, RtAo, RtReflections, RtGi; // M23b B3a: global illumination
+    public Entity Vrs; // M23b B4: variable-rate shading
     public bool UserHidden;
+    // M23b B6: the GPU-time readout (Costs): the "GPU frame" line, a cell beside each feature, and GPU particles' toggle.
+    public Entity GpuFrame, GpuParticles;
+    public bool ShownGpuParticles = true;
+    public readonly List<CostCell> CostCells = [];
 }
 
 /// <summary>
@@ -40,7 +47,8 @@ internal sealed class PanelState
 /// reflections, the reflection probe; the post stack: auto-exposure, the tone mapper, GTAO or SSAO, bloom, depth of field;
 /// temporal anti-aliasing and screen-space reflections; GPU foliage, its Hi-Z culling and the foliage density), the
 /// quality tier through the M21 settings menu's binder (<c>graphics.quality</c>), and (M22 S9) rain, the guided tour and
-/// the A/B "frame time delta" measure row (<see cref="Measure"/>). The Hide button or F1 folds it away to a small tab.
+/// the A/B measure row (<see cref="Measure"/>). M23b B6: each feature's GPU time beside its toggle and a "GPU frame"
+/// line at the top (<see cref="Costs"/>). The Hide button or F1 folds it away to a small tab.
 /// </summary>
 internal static class Panel
 {
@@ -76,6 +84,9 @@ internal static class Panel
             canvas.AddChild(state.Tab);
             state.Tab.AddTag<UiHidden>();
             Add(world, left, Text(world, "RMB look, WASD, Q/E, Shift; Tab walk; F1 panel", 15, new Color(170, 180, 195)));
+            // M23b B6: the GPU frame's total (and the camera pass, where the "cam" costs sit), from the pass timings.
+            state.GpuFrame = Text(world, "", 15, new Color(150, 220, 160));
+            Add(world, left, state.GpuFrame);
             state.TimeLabel = Text(world, "", 18);
             Add(world, left, state.TimeLabel);
             state.Time = world.CreateEntity(UiRect.Sized(new Vector2(0, 22)), new UiSlider(0f, 1f, Slider(options.Hour), 0.005f),
@@ -86,20 +97,22 @@ internal static class Panel
             state.Reflections = Toggle(world, left, "IBL reflections", lighting.Ibl.Specular);
             state.Probes = Toggle(world, left, "Reflection probe", a.Resources.Get<ReflectionProbes>().Enabled);
             var post = FlyCamera.Post(options);
-            state.Exposure = Toggle(world, left, "Auto-exposure", post.AutoExposure.Enabled);
+            state.Exposure = Toggle(world, left, "Auto-exposure", post.AutoExposure.Enabled, state, "exposure");
             (state.ToneMapper, state.ToneMapperLabel) = Cycle(world, left, "Tone mapper", "tonemapper");
             (state.Ao, state.AoLabel) = Cycle(world, left, "Ambient occlusion", "ao");
-            state.Bloom = Toggle(world, left, "Bloom", post.Bloom.Enabled);
-            state.Dof = Toggle(world, left, "Depth of field (auto focus)", options.Dof);
+            Cost(world, state.Ao, state, "ao", () => state.AoMode != 2, CycleCostWidth);
+            state.Bloom = Toggle(world, left, "Bloom", post.Bloom.Enabled, state, "bloom");
+            state.Dof = Toggle(world, left, "Depth of field (auto focus)", options.Dof, state, "dof");
             // M22 S8: volumetric fog (the valley mist; off: the distance fog) and its density at dawn.
             var mist = a.Resources.Get<MistSettings>();
-            state.Fog = Toggle(world, left, "Volumetric fog (SDL3)", mist.Enabled);
+            state.Fog = Toggle(world, left, "Volumetric fog", mist.Enabled, state, "fog");
             state.FogDensity = world.CreateEntity(UiRect.Sized(new Vector2(80, 22)), new UiSlider(0f, 0.1f, mist.Density, 0.002f),
                 new UiLayoutElement { PreferredSize = new Vector2(80, 22) });
             Line(world, left, "Fog density").AddChild(state.FogDensity);
-            // M22 S9: rain (GPU particles), the guided tour, and the A/B frame-time probe on one feature.
-            Add(world, left, Text(world, "Weather, tour, cost", 18));
+            // M22 S9: rain (GPU particles), the guided tour, and the A/B probe on one feature; M23b B6: particles on the
+            // GPU or the CPU.
             state.Rain = Toggle(world, left, "Rain", options.Rain);
+            state.GpuParticles = Toggle(world, left, "GPU particles", true, state, "gpu-particles");
             var tour = Line(world, left, "Guided tour, night to dawn");
             state.TourButton = Button(world, "tour", "Play", 104);
             tour.AddChild(state.TourButton);
@@ -114,26 +127,47 @@ internal static class Panel
             Add(world, left, state.MeasureResult);
             // M22 S4: temporal anti-aliasing (off: no anti-aliasing; MSAA never applies to the HDR post buffer) and
             // screen-space reflections.
-            Add(world, right, Text(world, "Temporal (SDL3)", 18));
+            Add(world, right, Text(world, "Temporal", 18));
             state.Taa = post.TemporalAntiAliasing.Enabled;
             (state.Antialiasing, state.AntialiasingLabel) = Cycle(world, right, "Anti-aliasing", "antialiasing");
-            state.Ssr = Toggle(world, right, "Screen-space reflections", post.ScreenSpaceReflections.Enabled);
+            Cost(world, state.Antialiasing, state, "taa", () => state.Taa, CycleCostWidth);
+            state.Ssr = Toggle(world, right, "Screen-space reflections", post.ScreenSpaceReflections.Enabled, state, "ssr");
             // M22 S7: foliage on the GPU (off: placed and culled on the CPU), its occlusion culling and density.
             Add(world, right, Text(world, "Foliage", 18));
             var foliage = a.Resources.Get<FoliageSettings>();
-            state.GpuFoliage = Toggle(world, right, "GPU foliage (off: CPU)", !options.CpuFoliage);
+            state.GpuFoliage = Toggle(world, right, "GPU foliage", !options.CpuFoliage, state, "gpu-foliage");
             state.ShownGpu = !options.CpuFoliage;
-            state.HiZ = Toggle(world, right, "Hi-Z occlusion culling", foliage.HiZCulling);
+            state.HiZ = Toggle(world, right, "Hi-Z occlusion culling", foliage.HiZCulling, state, "hiz");
             var density = Line(world, right, "Foliage density");
             state.Density = world.CreateEntity(UiRect.Sized(new Vector2(80, 22)), new UiSlider(0f, 2f, foliage.Density, 0.05f),
                 new UiLayoutElement { PreferredSize = new Vector2(80, 22) });
             density.AddChild(state.Density);
             state.FoliageLabel = Text(world, "", 15, new Color(170, 180, 195));
             Add(world, right, state.FoliageLabel);
+            // M23b B2: ray tracing, each toggle against its raster fallback, only where the device traces rays.
+            var rayTracing = a.Resources.Get<RayTracing>();
+            if (rayTracing.Supported)
+            {
+                Add(world, right, Text(world, "Ray tracing (native Vulkan)", 18));
+                // Each cell names the raster fallback the toggle switches to (M23b B6).
+                state.RtShadows = Toggle(world, right, "RT shadows", rayTracing.Mode != RayTracingMode.Off && rayTracing.Shadows.Mode != RayTracedEffectMode.Off,
+                    state, "rt-shadows");
+                state.RtAo = Toggle(world, right, "RT ambient occlusion",
+                    rayTracing.Mode != RayTracingMode.Off && rayTracing.AmbientOcclusion.Mode != RayTracedEffectMode.Off, state, "rt-ao");
+                state.RtReflections = Toggle(world, right, "RT reflections",
+                    rayTracing.Mode != RayTracingMode.Off && rayTracing.Reflections.Mode != RayTracedEffectMode.Off, state, "rt-reflections");
+                state.RtGi = Toggle(world, right, "RT global illumination",
+                    rayTracing.Mode != RayTracingMode.Off && rayTracing.GlobalIllumination.Mode != RayTracedEffectMode.Off, state, "rt-gi");
+            }
+            // M23b B4: variable-rate shading, only where the device has it.
+            var vrs = a.Resources.Get<VariableRateShading>();
+            if (vrs.Supported)
+                state.Vrs = Toggle(world, right, "Variable-rate shading", vrs.Mode != VariableRateShadingMode.Off, state, "vrs");
             // M23 A7: static meshes as GPU-culled meshlets (native Vulkan with mesh shaders; elsewhere the classic path).
-            state.Meshlets = Toggle(world, right, "GPU meshlets (native Vulkan)", a.Resources.Get<MeshletRendering>().Mode != MeshletRenderingMode.Off);
+            // Built at load either way (BuildWhileOff, Program.cs), so the toggle switches them live (M23b B6).
+            state.Meshlets = Toggle(world, right, "GPU meshlets", a.Resources.Get<MeshletRendering>().Mode != MeshletRenderingMode.Off, state, "meshlets");
             // M22 S5: clustered lighting (off: the camera's 8 strongest point lights), its heat map, and the firefly lights.
-            state.Clustered = Toggle(world, right, "Clustered lighting", lighting.Clustered.Mode != ClusteredLightingMode.Off);
+            state.Clustered = Toggle(world, right, "Clustered lighting", lighting.Clustered.Mode != ClusteredLightingMode.Off, state, "clustered");
             state.Heatmap = Toggle(world, right, "Light cluster heat map", lighting.Clustered.DebugHeatmap);
             var fireflies = Line(world, right, "Firefly lights");
             state.Fireflies = world.CreateEntity(UiRect.Sized(new Vector2(80, 22)),
@@ -168,8 +202,11 @@ internal static class Panel
         return Math.Clamp(since / Hours, 0f, 1f);
     }
 
-    /// <summary>A column's width in the two-column panel.</summary>
-    private const float ColumnWidth = 360;
+    /// <summary>A column's width in the two-column panel: a 240-pixel label, the control, and (M23b B6) the GPU-time cell.</summary>
+    private const float ColumnWidth = 450;
+
+    /// <summary>The GPU-time cell's width and text size.</summary>
+    private const float CostWidth = 166, CycleCostWidth = 90, CostSize = 13;
 
     private static Entity Column(World world, Entity parent)
     {
@@ -177,6 +214,19 @@ internal static class Panel
             new UiLayoutElement { PreferredSize = new Vector2(ColumnWidth, 0) });
         parent.AddChild(column);
         return column;
+    }
+
+    /// <summary>
+    /// M23b B2: the ray-tracing scene on while any effect is, and each effect On (whatever the quality tier) or Off, so a
+    /// toggle compares it with its raster fallback.
+    /// </summary>
+    public static void ApplyRayTracing(RayTracing rayTracing, bool shadows, bool ao, bool reflections, bool gi)
+    {
+        rayTracing.Mode = shadows || ao || reflections || gi ? RayTracingMode.Auto : RayTracingMode.Off;
+        rayTracing.GlobalIllumination.Mode = gi ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
+        rayTracing.Shadows.Mode = shadows ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
+        rayTracing.AmbientOcclusion.Mode = ao ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
+        rayTracing.Reflections.Mode = reflections ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
     }
 
     private static Entity Text(World world, string text, float size, Color? color = null) =>
@@ -199,12 +249,22 @@ internal static class Panel
         return line;
     }
 
-    private static Entity Toggle(World world, Entity parent, string label, bool value)
+    private static Entity Toggle(World world, Entity parent, string label, bool value, PanelState? state = null, string? cost = null)
     {
         var line = Line(world, parent, label);
         var toggle = world.CreateEntity(UiRect.Sized(new Vector2(28, 28)), new UiToggle { Value = value }, new UiLayoutElement { PreferredSize = new Vector2(28, 28) });
         line.AddChild(toggle);
+        if (state != null && cost != null) Cost(world, toggle, state, cost, () => toggle.Get<UiToggle>().Value);
         return toggle;
+    }
+
+    /// <summary>M23b B6: a GPU-time cell after <paramref name="control"/> on its line, for feature <paramref name="id"/>.</summary>
+    private static void Cost(World world, Entity control, PanelState state, string id, Func<bool> on, float width = CostWidth)
+    {
+        var text = world.CreateEntity(UiRect.Sized(new Vector2(width, 28)), new UiText("", CostSize, TextAlign.Left) { Color = new Color(150, 220, 160) },
+            new UiLayoutElement { PreferredSize = new Vector2(width, 28) });
+        control.Parent.AddChild(text);
+        state.CostCells.Add(new CostCell(Costs.Row(id), text, on));
     }
 
     /// <summary>A row with a button that steps through choices; returns the button and its label.</summary>
@@ -228,11 +288,12 @@ internal static class Panel
 internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSystem
 {
     private Query<TimeOfDay> _time = null!;
+    private Query<ParticleEmitter> _emitters = null!;
 
     private static readonly ToneMapper[] Curves = [ToneMapper.AgX, ToneMapper.AcesFitted, ToneMapper.Aces, ToneMapper.Reinhard, ToneMapper.None];
     private static readonly string[] AoNames = ["GTAO", "SSAO", "off"];
 
-    protected override void OnAttach() => _time = App.World.Query<TimeOfDay>();
+    protected override void OnAttach() => (_time, _emitters) = (App.World.Query<TimeOfDay>(), App.World.Query<ParticleEmitter>());
 
     /// <summary>The post-stack rows onto the camera's <see cref="PostProcess"/> (M22 S3).</summary>
     private void ApplyPost()
@@ -322,6 +383,19 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
         }
         foliage.HiZCulling = state.HiZ.Get<UiToggle>().Value;
         App.Resources.Get<MeshletRendering>().Mode = state.Meshlets.Get<UiToggle>().Value ? MeshletRenderingMode.Auto : MeshletRenderingMode.Off;
+        if (state.RtShadows.IsAlive)
+            Panel.ApplyRayTracing(App.Resources.Get<RayTracing>(), state.RtShadows.Get<UiToggle>().Value, state.RtAo.Get<UiToggle>().Value,
+                state.RtReflections.Get<UiToggle>().Value, state.RtGi.Get<UiToggle>().Value);
+        var gpuParticles = state.GpuParticles.Get<UiToggle>().Value;
+        if (gpuParticles != state.ShownGpuParticles)
+        {
+            // M23b B6: every emitter on the GPU (where it can run there) or the CPU; the particles move over at once.
+            state.ShownGpuParticles = gpuParticles;
+            foreach (var chunk in _emitters.Chunks)
+                foreach (ref var emitter in chunk.Span1) emitter.Simulation = gpuParticles ? ParticleSimulation.Auto : ParticleSimulation.Cpu;
+        }
+        if (state.Vrs.IsAlive)
+            App.Resources.Get<VariableRateShading>().Mode = state.Vrs.Get<UiToggle>().Value ? VariableRateShadingMode.On : VariableRateShadingMode.Off;
         foliage.Density = state.Density.Get<UiSlider>().Value;
         var stats = foliage.LastFrame;
         if (stats != state.ShownFoliage && App.Time.Frame % 15 == 0)

@@ -22,9 +22,110 @@ This design was accepted as D-077. What M23a built, against the plan in section 
   investigation. Native is GPU-bound on the v2 twins' fragment stage (Forest about 16 % slower than SDL3; Showcase on
   par).
 - **Native is opt-in at M23a's merge,** not the default D7 and Q4 planned: the human's rule is to flip only at parity.
-  The fragment-path redesign and the default flip are M23b B0a. `WindowConfig.Backend = null` is still raylib.
-- **Not yet built from this design:** D9's `FrameTimeProbe` GPU-time mode, the documented v2 user shader interface (D8),
-  D7's automatic selection (`Backend = null` picking native where the baseline is met), and VMA memory aliasing for transients (graph phase 2).
+  The fragment-path redesign and the default flip landed in M23b B0a: `WindowConfig.Backend = null` is native Vulkan on Windows/Linux (SDL3 below the baseline and on macOS).
+- **Not yet built from this design:** the documented v2 user shader interface (D8), and VMA memory aliasing for
+  transients (graph phase 2). D7's automatic selection landed in M23b B0a; D9's GPU-time mode in M23b B6.
+
+## B5 migration status (M23b B5a survey, 2026-12-21)
+
+**Status:** the B5a and B5b rows below are done (D-077's B5a and B5b addenda). B5c is done: part 1 (user shaders on v2 twins, the deprecation and the migration guide), part 2 (the shim's drawing path deleted, D-077's B5c part-2 addendum) and part 3 (the infinite far plane, D-077's B5c part-3 addendum).
+
+What still records through the v1 shim (`VulkanGpuDevice`'s v1 path: `ICommandList` with v1 programs, texture units as
+per-draw descriptor sets, the merged uniform block in the dynamic-offset ring, SDL3's SPIR-V) on the native full tier,
+after B4. "Workarounds" are the SDL_gpu-shaped habits each system still carries there. Sizes count the lines a move
+touches (C# + GLSL). Every row keeps its v1 path on SDL3 and raylib (the portable tier).
+
+| System | Files | v1 features it relies on | Workarounds carried on native | Size | Step |
+|---|---|---|---|---|---|
+| **GPU foliage culling** | `Foliage/GpuFoliage.cs`; `foliage_reset/place/args.comp` | v1 kernels; `place`'s ~2 KB merged block (64 exclusions, 8 prototypes × 6 arrays); storage slots 0–7 and 6 Hi-Z images bound per dispatch | one compute pass per dependent dispatch; arguments in their own `Storage|Indirect` buffer; instance lists bound as vertex-buffer ranges because storage binds whole and `firstInstance` is 0; read-only Hi-Z images rewritten as sampled (`Sdl3ShaderRewrites`, ShaderAbi 5) | 700 C# + 440 GLSL | **B5a** |
+| **Hi-Z kernels** (`foliage_hiz_depth/reduce.comp`) | `GpuFoliage.cs`, `PostProcessor.Temporal.cs` (SSR's nearest-depth pyramid), `Meshlets/MeshletOcclusion.cs` | v1 kernels; `sceneDepth` on a unit; storage images | the read-only image rewrite; one pass per level | 70 GLSL + 3 callers | **B5a** (all three callers) |
+| **Foliage draws** (GPU and CPU layers) | `Foliage/FoliageKind.cs` (`FoliagePrograms`), `foliage.vert` with `lit.frag`, `shadow.frag`, `shadow_cutout.frag`; `MeshDraw.DrawInstancedIndirect`, `LodDrawIndirect` | three v1 programs; wind and 32 interactors (~700 B) pushed per prototype; material maps on units; fog through storage slot 12 | motion data and last bones on units 9/10; fog in storage slot 12; per-attachment-count fragment modules (lit.frag's G-buffer outputs); `SpirvLayout.Fix` on SDL3's SPIR-V; v1 reverse-Z through the shim's inverted depth range | 250 C# + 130 GLSL | **B5a** |
+| **GPU particles, simulation and sort** | `Particles/GpuParticles.cs`; `particles_emit/args/simulate/prefix/scatter/keys/sort/sort_local/unpack.comp`, `particles_common.glsl` | nine v1 kernels; storage slots 0–11; `DispatchIndirect` | one compute pass per dependent dispatch (5 per frame plus 3–20 for the sort); indirect arguments in their own buffers; one graphics use per written buffer; storage binds whole | 900 C# + 650 GLSL | **B5a** |
+| **GPU particles, draw** | `GpuParticles.Draw`, `particles_gpu.vert/frag` | a v1 program reading storage in the vertex stage (slots 0, 5, 6, 10), the clusters (13–15) and the fog (12); a ~1 KB merged block with 8 point and 8 spot lights; one `DrawIndexedIndirect` per emitter | fog in storage slot 12 (`imageLoad`, no sampled use); light clusters at fixed slots | 150 C# + 170 GLSL | **B5a** |
+| **CPU particles, trails** | `Particles/ParticleKinds.cs`, `MeshParticles.cs`, `Trails/Trails.cs` | billboards and trails go through `Batch3D` on Batch2D's default program, mesh particles through the lit program | none: both have had v2 twins since A6c/A6d (only a custom `Material.Shader` on a mesh particle stays v1, see user shaders) | 0 | done (A6c/A6d) |
+| **Volumetric fog** | `FroxelFog.cs`; `fog_inject/scatter/integrate.comp`, `fog_common.glsl`; readers through `yeti_fog.glsl` | three v1 kernels; `scatter`'s ~1 KB block; 3D storage images; a `sampler3D` history; clusters at slots 13–15 | one compute pass per dependent dispatch; the volume read with `imageLoad` through storage slot 12 by v1 readers (storage-only volumes, since SDL_gpu can't sample what a graphics stage reads as storage) | 540 C# + 340 GLSL | **B5a** |
+| **Light clusters build** | `ClusteredLights.cs`, `clusters_build.comp` | one v1 kernel | its own compute pass | 300 C# + 130 GLSL | **B5b** |
+| **Decals** | `DecalRenderer.cs`, `decal.vert/frag` | a v1 program through `MeshDraw.DrawWithState`; a depth copy | fog slot 12; units | 230 C# + 65 GLSL | **B5b** (the depth copy stays: see below) |
+| **Impostors** (scatter and foliage impostor levels, their bake) | `Impostors.cs`, `impostor*.vert/frag` | three v1 programs; `LodDrawIndirect` for GPU foliage's impostor slots | units; the atlas keeps v1's layout (A6b decision 2) | 570 C# + 200 GLSL | **B5b** (the atlas layout stays) |
+| **LOD crossfades, scatter** | `LodRendering.cs`, `Scatter.cs` | mesh levels already draw through the lit twins (`lodFade` is in the draw record); only impostor levels stay v1 | (with impostors) | 0 beyond impostors | **B5b** |
+| **Editor** | `ImGuiBackend/ImGuiRenderer.cs`, `AssetInspector.cs` (preview) | two v1 programs, `BindTextures`, `PushUniforms` | none beyond the shim | 800 C# | **B5b** |
+| **User GLSL 330 shaders** | `Shaders.cs`, `MeshDraw.cs` (custom `Material.Shader`/`Lighting.Shader`), `Batch2D.cs`, `RenderPass.cs`, `PostStack.cs` (`PostEffect`) | v1 programs: units 5–8, `texture0`, the merged block | all of the shim | `UserShaders2`, 510 C# | **B5c part 1** (twins; the v1 programs stay for reflection) |
+| **The shim itself** | `Yeti.Backend.Vulkan/V1Shim/*` (3,359 lines), the v1 half of `FrameRecorder`'s islands | per-draw descriptor sets, the dynamic-offset uniform ring, SDL's set/binding layout, `FragmentOutputs` (per-attachment-count modules), `SpirvLayout.Fix` on v1 modules, flipped v1 viewports and the inverted depth range (finite-far reverse-Z), `ShimBarriers` | all of them; lavapipe's push-constant offset quirk is the self-test's own | −3,300 | **done (B5c part 2):** the drawing path is gone; the rest moved to `GpuDevice/` (below) |
+
+**Not shim users** (checked): the ray-tracing, GI, VRS and meshlet kernels, the post core, sky, IBL, terrain, lit, shadow
+and Batch2D default programs dispatch or draw v2 programs through `ICommandListV2`; their remaining `ICommandList` calls
+are the portable tier's branches.
+
+**After B5b** (checked, not surveyed): the native device recorded every v1 program that drew or dispatched through the
+shim (`VulkanGpuDevice.ShimUsers`, `YETI_DEBUG_SHIM_USERS=1`; both removed in B5c part 2, where a v1 program's draw is
+skipped and reported once, `SkippedPrograms`). Under validation, the Showcase
+(`--rt on --vrs on`), Forest and the editor on Forest report none; Sandbox3D (`--decals --trails`) reports only
+`toon.frag?surface`, its custom surface shader. The decals keep their depth copy: they draw in the camera's pass, whose
+depth attachment is written there, so sampling it directly would need a read-only-depth section first (a renderer change,
+not a shim workaround). The impostor atlas keeps v1's layout, as the shadow atlas does (A6b decision 2): its writer and readers moved together,
+and the same unflipped bake gives the same atlas.
+
+**drawIndexedIndirectCount.** No B5a system loops over single indirect draws of one pipeline. GPU foliage issues one
+indirect draw per slot and mesh, each its own mesh, material and program, and GPU particles one per emitter, each its own
+texture, blend and lights; a count buffer would only collapse draws of the same mesh and material. B5a therefore keeps one
+indirect draw per slot, but on the full tier each draws its slot's range of one instance buffer with `firstInstance` (no
+per-slot vertex-buffer range), and the arguments are written by the same kernel pass.
+
+**Plan from here:**
+
+- **B5a:** GPU and CPU foliage, the Hi-Z kernels, GPU particles (CPU particles are already v2), volumetric fog.
+- **B5b:** light clusters, decals, impostors (with the impostor levels of scatter, LOD and foliage), the editor's two
+  programs. After B5b only user GLSL 330 shaders use the shim.
+- **B5c:** user GLSL 330 shaders through a compatibility prelude (`texture0` and units 5–8 as heap indices pushed per
+  draw), the deprecation and migration guide, then the shim's deletion: the v1 path of `VulkanGpuDevice`, its descriptor
+  sets and ring, `FragmentOutputs`, the v1 use of `SpirvLayout.Fix`, and the finite-far projection (A6b decision 1) gives
+  way to the infinite far plane.
+- **B5c part 1 (done):** user shaders get twins like the engine's (`UserShaders2`): every uniform a user stage declares
+  is a member of its draw record, copied from the v1 block (v1's semantics exactly); names the mesh record or the
+  engine's samplers carry keep the engine's macros; user samplers read the combined slot of their v1 unit. GLSL 330 is
+  rewritten (declarations removed, `discard` demotes, an own vertex stage gets v1's 0..1 fix-up after its `main` and a
+  `yeti_vertex.glsl` without it), shader interface v2 (`#version 460`, `YETI_UNIFORM`, `YETI_TEXTURE`, `yetiClip`)
+  compiles directly. With it nothing a frame draws on the native full tier records through the shim.
+- **B5c part 2 (open), what the deletion takes:** the v1 recording path of `VulkanGpuDevice` (v1 modules and
+  pipelines, per-draw read sets and `ShimLayouts`, v1 uniform pushes, `BindTextures`/`BindStorage` for v1 programs,
+  flipped v1 viewports, v1 compute dispatch) while v1 `CreateShader` stays for reflection (the twins copy from the v1
+  block); the `YETI_DEBUG_NO_V2_*` switches (17 files), which fall back to that path; the v1 sections of the native
+  self-test; and the native device tests that draw a v1 program as the twin's reference (about 3,500 lines), which need
+  another reference (SDL3's device, or the twin against stored images). Resources, the ring, the heap, `FragmentOutputs`
+  (v2 uses it for G-buffer programs) and `ShimBarriers` (resting layouts) stay, renamed out of `V1Shim/`. Then the
+  infinite far plane: the twins' projection, every depth decode (`yetiDepth`, `yetiLinearDepth`, fog, SSR, AO, depth
+  of field, decals, clusters, the sky) and the cascade splits.
+- **B5c part 2 (done):** the shim's drawing path is deleted. `VulkanGpuDevice` (now in `GpuDevice/`, no longer "the
+  shim") draws and dispatches v2 programs only, in graph passes and in the v1 contract's own passes alike: v1
+  `CreateShader`/`CreateComputeShader` compile for the reflection alone (no modules, layouts or pipelines), and a v1
+  program's draw or dispatch records nothing and is reported once (`SkippedPrograms`); `PushUniforms`, `BindTextures`
+  and `BindStorage` are checked and ignored. Gone: `ShimLayouts` and the per-draw read and write sets, the per-slot
+  descriptor pools, the v1 uniform copies into the ring, `yetiFragCoordFlip`'s device fill, the flipped viewports and
+  v1 front faces, the reverse-Z compare flip for v1 pipelines, the v1 pipeline variants (`Natives` holds one pipeline
+  per sample count) and `SpirvLayout.Fix` (only SDL3's v1 kernels needed it). Kept and renamed: the resources
+  (`NativeTexture`, `NativeBuffer`, `NativeProgram`, `NativePipeline`, `NativeCompute`), the frame ring and its uniform
+  sets (one layout, `UniformSetLayout`), the bindless heap, `FragmentOutputs`, `NativeFormats` and `TextureBarriers`
+  (the resting layouts). A v2 program in a v1-convention pass still stores v1's standard depth reversed (an upright
+  viewport with an inverted range), so the frame recorder's v1 passes are unchanged. The `YETI_DEBUG_NO_V2*` switches
+  are gone. The native `--device-selftest` runs the device self-test with v2 twins of its programs (its v1 compute case
+  is the graph and bindless self-tests'), and the graph self-test draws v2 programs on every tier. The device tests
+  that drew a v1 program as a twin's reference now draw it on SDL3's device on the same GPU
+  (`tests/Yeti.Backend.Sdl3.Tests/Vulkan/NativeReference.cs`): every one matched bit for bit, depth within one 24-bit
+  step. Untranslatable user shaders fail on native with an error naming them and the migration guide.
+- **B5c part 3 (done):** the infinite far plane. A perspective camera on the full tier draws with GL's infinite-far
+  perspective (`CameraView.GlPerspectiveInfinite`: clip z = w − 2·near), which the passes' 0..1 fix-up and inverted
+  depth range store as `near / distance` (reverse-Z, 0 only at infinity): the mapping changed, the passes did not.
+  `CameraView.Projection` and `ViewProjection` are what the GPU draws with, so every depth consumer that is handed them
+  (`yetiDepth` with the inverse projection in AO, DOF, SSR, TAA, decals, particles; the Hi-Z pyramids of foliage,
+  meshlets and SSR; RT AO, reflections and their resolve; VRS's fog input; motion vectors and reprojection) decodes
+  the new depth unchanged. `yetiDepth` stays `1 − stored`, now the infinite projection's standard depth (1 on the sky).
+  `Camera3D.Far` keeps its meaning as the draw distance: `CullingProjection`/`CullingViewProjection` (the same x and y
+  rows, the far plane at `Far`) feed frustum culling (CPU and GPU foliage), cascade fitting, picking rays, and the light
+  clusters' and fog's slicing, which unproject the far plane. Shadow maps, probe captures and orthographic cameras keep
+  finite projections. Two shader fixes: the sky's direction is homogeneous (its far point is at infinity), and depth
+  unprojections clamp `w` (1 / distance, 0 on the sky) at 1e-7, which puts the sky at 10,000 km instead of a NaN. Depth
+  stays Depth24 (X8_D24): one step of `near / distance` is about 6e-8, so the decoded distance resolves to ~0.1 % at
+  2 km with `near` 0.1. A D32F depth would bring reverse-Z's floating-point precision gain; that is a separate choice.
 
 **Direction (the human, through the orchestrator, 2026-12-20).** M23 is **renderer v2**, not a third backend bolted on
 beside the others:
@@ -218,7 +319,8 @@ Everything stays `internal` and hidden from games (rule 2). v2 is a new set of i
 **Conventions: Vulkan-native, no GL-isms.**
 
 - Clip space is Y-down, depth 0..1, framebuffer row 0 at the top, and `gl_FragCoord` origin top-left.
-- **Reverse-Z with an infinite far plane** is the default on the full tier (Q6).
+- **Reverse-Z with an infinite far plane** is the default on the full tier (Q6). *Built in M23b B5c part 3 for perspective
+  cameras, through GL-style matrices and the passes' inverted depth range ("B5 migration status" above).*
 - C# builds projections in these conventions directly, with System.Numerics-style 0..1 depth and Y flipped in the
   projection. `RlMatrix` is no longer used by v2 code.
 - v2 has no vertex z fix-up, no negated clip Y and no flipped blit: the full tier renders straight to the swapchain
@@ -435,6 +537,10 @@ It lives in `Yeti.Backend/Graph`: internal, backend-agnostic, and unit-tested wi
 
 ### D9. GPU cost readout
 
+**Built (M23b B6, D-077's B6 addendum):** `GpuPassTimings` (rolling medians of the graph's pass times by name or
+`prefix *` pattern), `FrameTimeProbe.Passes` and `FrameTimeProbeMode.GpuTime`, and the Showcase's per-feature cells and
+GPU frame line.
+
 - **Full tier:** every graph pass has a GPU time (`vkCmdWriteTimestamp2`, results read with no wait).
   `FrameTimeProbe` gets a `GpuTime` mode: it sums the passes a feature owns, with and without the feature, and labels
   the result **"GPU time"**.
@@ -631,7 +737,7 @@ projects; A6 splits by feature folder).
 | Q1 | **Split M23** into M23a (native device + v1 shim at parity, contract v2 + render graph + portable adapter, bindless + shader interface v2, the core renderer on v2, meshlets and mesh shaders) and M23b (RT shadows, reflections and AO; RT GI; VRS; the rest of the migration and shim deletion; showcase) | **Yes.** M23a delivers the architecture and is mergeable on its own; M23b is features on top of it. Each gets its own PR, golden pass and human check |
 | Q2 | **Approve A1–A3** (7.1) | **Approve all three.** Fallbacks: Silk.NET.Vulkan 2.23.0 for A1 (MIT; needs its own approval); VMA built by us for A2 (no new licence); a Yeti-owned C# meshlet builder for A3 (lower quality, no dependency) |
 | Q3 | **SDL_gpu and GL through one generic portable adapter** (v2's portable tier mapped onto their existing v1 devices), rather than SDL3 keeping v1 with its own renderer paths, or a direct SDL_gpu v2 implementation (D3) | **The adapter.** One renderer, no new code in the frozen backends, and the SDL_gpu workarounds become the adapter's job instead of every feature's |
-| Q4 | **Default backend:** `WindowConfig.Backend = null` picks native Vulkan on Windows and Linux when the baseline is met, and SDL3 otherwise; macOS gets SDL3; raylib only on request. Today the default is raylib | **Yes, from M23a's merge**, after A3's parity proof. The crash guard falls back to SDL3. Templates and samples need no change. *Amended (2026-12-21): the default stays raylib at M23a's merge; the flip is deferred to M23b B0a, once native is at or below SDL3 (D-077, "Default backend, corrected").* |
+| Q4 | **Default backend:** `WindowConfig.Backend = null` picks native Vulkan on Windows and Linux when the baseline is met, and SDL3 otherwise; macOS gets SDL3; raylib only on request. Today the default is raylib | **Yes, from M23a's merge**, after A3's parity proof. The crash guard falls back to SDL3. Templates and samples need no change. *Amended (2026-12-21): the default stays raylib at M23a's merge; the flip is deferred to M23b B0a, once native is at or below SDL3 (D-077, "Default backend, corrected"). Landed in B0a (2026-12-21).* |
 | Q5 | **Public user shaders:** keep GLSL 330 surface and screen shaders (units 5–11, `texture0`) working through M23 (the shim, then a compatibility prelude); document shader interface v2 in M23a; deprecate v1 user shaders in M23b; remove them no earlier than M24 | **Yes.** No game breaks in M23, and the migration guide ships with the deprecation |
 | Q6 | **Reverse-Z with an infinite far plane** on the full tier (GL and SDL3 keep standard depth through the adapter) | **Yes.** It's the standard for large outdoor scenes and fixes far-depth precision in Forest. The cost is a one-time golden re-baseline of the native captures after the human looks |
 | Q7 | **Native baseline:** Vulkan 1.3 + descriptor indexing + BDA + `drawIndirectCount` required; mesh, RT and VRS optional (D7) | **Yes.** Turing/RDNA1/Xe and newer, and lavapipe, all qualify; older GPUs get SDL3 |

@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Yeti.Backend;
 using Yeti.Client;
@@ -61,7 +60,7 @@ public sealed class GraphicsSettings
     /// <summary>A <see cref="QualityTier"/> name; null: <see cref="QualityTiers.DefaultTier"/>.</summary>
     public string? Quality;
 
-    /// <summary>A backend registered in <see cref="ClientBackends"/> (<c>"raylib"</c>, <c>"sdl3"</c>); null: the game's own. Applies at the next launch.</summary>
+    /// <summary>A backend registered in <see cref="ClientBackends"/> (<c>"vulkan"</c>, <c>"sdl3"</c>, <c>"raylib"</c>); null: the game's own. Applies at the next launch.</summary>
     public string? Backend;
 
     /// <summary>A copy.</summary>
@@ -164,6 +163,30 @@ public sealed record QualityTier(string Name)
     /// </summary>
     public bool VolumetricFogFullResolution { get; init; }
 
+    /// <summary>
+    /// Whether ray-traced shadows in <see cref="RayTracedEffectMode.Auto"/> may run (M23b B2; High and Ultra among the
+    /// default tiers; the ray-tracing scene must be on, <see cref="RayTracing.Mode"/>). Default true.
+    /// </summary>
+    public bool RayTracedShadows { get; init; } = true;
+
+    /// <summary>Whether ray-traced ambient occlusion in <see cref="RayTracedEffectMode.Auto"/> may run (High and Ultra among the default tiers). Default true.</summary>
+    public bool RayTracedAmbientOcclusion { get; init; } = true;
+
+    /// <summary>Whether ray-traced reflections in <see cref="RayTracedEffectMode.Auto"/> may run (Ultra among the default tiers). Default true.</summary>
+    public bool RayTracedReflections { get; init; } = true;
+
+    /// <summary>Whether ray-traced global illumination in <see cref="RayTracedEffectMode.Auto"/> may run (M23b B3a; Ultra among the default tiers). Default true.</summary>
+    public bool RayTracedGlobalIllumination { get; init; } = true;
+
+    /// <summary>Whether ray-traced effects at <see cref="RayTracingResolution.Auto"/> trace at full resolution (Ultra); else half. Default false.</summary>
+    public bool RayTracingFullResolution { get; init; }
+
+    /// <summary>
+    /// Whether variable-rate shading in <see cref="VariableRateShadingMode.Auto"/> may run (M23b B4; Low and Medium among
+    /// the default tiers, where frame time matters more than the last detail). Default true.
+    /// </summary>
+    public bool VariableRateShading { get; init; } = true;
+
     /// <summary>Multiplies <see cref="Lods.Bias"/>: below 1 drops detail sooner. Default 1.</summary>
     public float LodBias { get; init; } = 1;
 
@@ -225,6 +248,9 @@ public sealed record QualityTier(string Name)
 /// resolution on Ultra (each still runs only where a camera enables it).
 /// Volumetric fog: from High up, at half resolution on High and full on Ultra (it still runs only where
 /// <see cref="Lighting.VolumetricFog"/> enables it).
+/// Ray tracing (M23b B2; only while <see cref="RayTracing.Mode"/> turns the scene on, off by default): shadows and ambient
+/// occlusion from High up, at half resolution on High and full on Ultra, and reflections and global illumination (M23b
+/// B3a) on Ultra.
 /// </remarks>
 public sealed class QualityTiers
 {
@@ -248,6 +274,7 @@ public sealed class QualityTiers
             ScatterDensity = 0.5f, CullDistanceScale = 0.6f, ParticleLimit = 2_000, TextureBudgetBytes = 256L << 20,
             IblSpecular = false, ReflectionProbes = false, GpuParticleCapacity = 0,
             GpuFoliageInstances = 0, FoliageDensity = 0.4f, FoliageDistance = 0.6f,
+            RayTracedShadows = false, RayTracedAmbientOcclusion = false, RayTracedReflections = false, RayTracedGlobalIllumination = false,
         },
         new("Medium")
         {
@@ -255,13 +282,14 @@ public sealed class QualityTiers
             ScatterDensity = 0.75f, CullDistanceScale = 0.8f, ParticleLimit = 10_000, TextureBudgetBytes = 512L << 20,
             GpuParticleCapacity = 0, ExposureHistogram = false, DepthOfField = false, ClusteredLighting = false, Ssr = false, VolumetricFog = false,
             GpuFoliageInstances = 0, FoliageDensity = 0.7f, FoliageDistance = 0.8f,
+            RayTracedShadows = false, RayTracedAmbientOcclusion = false, RayTracedReflections = false, RayTracedGlobalIllumination = false,
         },
-        new("High") { ShadowResolution = 2048, DepthOfField = false },
+        new("High") { ShadowResolution = 2048, DepthOfField = false, RayTracedReflections = false, RayTracedGlobalIllumination = false, VariableRateShading = false },
         new("Ultra")
         {
             ShadowDistance = 1.25f, LodBias = 1.25f, CullDistanceScale = 1.25f, TextureBudgetBytes = 2L << 30, GpuParticleCapacity = 2_000_000,
             GpuFoliageInstances = 1_048_576, FoliageDensity = 1.25f, FoliageDistance = 1.25f, SsrFullResolution = true,
-            VolumetricFogFullResolution = true,
+            VolumetricFogFullResolution = true, RayTracingFullResolution = true, VariableRateShading = false,
         },
     ];
 
@@ -371,6 +399,24 @@ public sealed class RenderQuality
     /// <summary>Whether volumetric fog in <see cref="VolumetricFogResolution.Auto"/> builds its full grid (the Ultra tier); else half. Default false.</summary>
     public bool VolumetricFogFullResolution { get; set; }
 
+    /// <summary>Whether ray-traced shadows in <see cref="RayTracedEffectMode.Auto"/> may run (M23b B2). Default true.</summary>
+    public bool RayTracedShadows { get; set; } = true;
+
+    /// <summary>Whether ray-traced ambient occlusion in <see cref="RayTracedEffectMode.Auto"/> may run. Default true.</summary>
+    public bool RayTracedAmbientOcclusion { get; set; } = true;
+
+    /// <summary>Whether ray-traced reflections in <see cref="RayTracedEffectMode.Auto"/> may run. Default true.</summary>
+    public bool RayTracedReflections { get; set; } = true;
+
+    /// <summary>Whether ray-traced global illumination in <see cref="RayTracedEffectMode.Auto"/> may run (M23b B3a). Default true.</summary>
+    public bool RayTracedGlobalIllumination { get; set; } = true;
+
+    /// <summary>Whether ray-traced effects at <see cref="RayTracingResolution.Auto"/> trace at full resolution (the Ultra tier). Default false.</summary>
+    public bool RayTracingFullResolution { get; set; }
+
+    /// <summary>Whether variable-rate shading in <see cref="VariableRateShadingMode.Auto"/> may run (M23b B4). Default true.</summary>
+    public bool VariableRateShading { get; set; } = true;
+
     /// <summary>Multiplies <see cref="Lods.Bias"/>. Default 1.</summary>
     public float LodBias { get; set; } = 1;
 
@@ -419,6 +465,12 @@ public sealed class RenderQuality
         ClusteredLighting = tier.ClusteredLighting;
         VolumetricFog = tier.VolumetricFog;
         VolumetricFogFullResolution = tier.VolumetricFogFullResolution;
+        RayTracedShadows = tier.RayTracedShadows;
+        RayTracedAmbientOcclusion = tier.RayTracedAmbientOcclusion;
+        RayTracedReflections = tier.RayTracedReflections;
+        RayTracedGlobalIllumination = tier.RayTracedGlobalIllumination;
+        RayTracingFullResolution = tier.RayTracingFullResolution;
+        VariableRateShading = tier.VariableRateShading;
         LodBias = tier.LodBias;
         ScatterDensity = tier.ScatterDensity;
         CullDistanceScale = tier.CullDistanceScale;
@@ -437,7 +489,8 @@ public sealed class RenderQuality
         MaxShadowCascades = ShadowSettings.MaxCascades;
         ShadowDistanceScale = 1;
         Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = Gtao = ExposureHistogram = DepthOfField = ClusteredLighting = Taa = Ssr = VolumetricFog = true;
-        SsrFullResolution = VolumetricFogFullResolution = false;
+        SsrFullResolution = VolumetricFogFullResolution = RayTracingFullResolution = false;
+        RayTracedShadows = RayTracedAmbientOcclusion = RayTracedReflections = RayTracedGlobalIllumination = VariableRateShading = true;
         LodBias = ScatterDensity = CullDistanceScale = 1;
         MaxParticlesPerEmitter = int.MaxValue;
         MaxGpuParticles = int.MaxValue;
@@ -474,16 +527,31 @@ public sealed class RenderQuality
 }
 
 /// <summary>
-/// The backends a game ships, by name, so a graphics setting can pick one at the next launch. <c>"raylib"</c> is
-/// registered by default; register others with their factory, for example
-/// <c>backends.Register("sdl3", Sdl3Backend.Create)</c>. A resource added by <see cref="GraphicsSettingsPlugin"/>.
+/// The backends a game ships, by name, so a graphics setting can pick one at the next launch. Yeti's own three are
+/// registered by default (M23b B0a): <c>"vulkan"</c> (native, the default on Windows and Linux), <c>"sdl3"</c> (the
+/// default on macOS) and <c>"raylib"</c> (OpenGL 3.3, frozen); register others, or replace these, with their factory,
+/// for example <c>backends.Register("mine", MyBackend.Create)</c>. A resource added by <see cref="GraphicsSettingsPlugin"/>.
 /// </summary>
 public sealed class ClientBackends
 {
-    /// <summary>The default backend's name: <c>"raylib"</c>.</summary>
+    /// <summary>The raylib backend's name (OpenGL 3.3; frozen, used only when a game or the player picks it).</summary>
     public const string Raylib = "raylib";
 
-    private readonly List<(string Name, Func<ClientBackend> Create)> _backends = [(Raylib, RaylibFactory)];
+    /// <summary>The SDL3 backend's name (SDL_gpu on Vulkan, Metal on macOS; the default on macOS).</summary>
+    public const string Sdl3 = "sdl3";
+
+    /// <summary>The native Vulkan backend's name (the default on Windows and Linux since M23b).</summary>
+    public const string Vulkan = "vulkan";
+
+    /// <summary>
+    /// The engine's default backend's name on this machine (what a game gets with <c>WindowConfig.Backend</c> null):
+    /// <see cref="Vulkan"/> when a GPU meets the native baseline, else <see cref="Sdl3"/> when SDL3's device can run
+    /// (below the baseline, and on macOS), else <see cref="Raylib"/> (no Vulkan driver). Probed once per process.
+    /// </summary>
+    public static string Default => Client.DefaultBackend.Name;
+
+    private readonly List<(string Name, Func<ClientBackend> Create)> _backends =
+        [(Vulkan, Client.DefaultBackend.CreateVulkan), (Sdl3, Client.DefaultBackend.CreateSdl3), (Raylib, Client.DefaultBackend.CreateRaylib)];
 
     /// <summary>Registers (or replaces) a backend under <paramref name="name"/> (case-insensitive).</summary>
     public ClientBackends Register(string name, Func<ClientBackend> create)
@@ -518,9 +586,6 @@ public sealed class ClientBackends
             if (string.Equals(_backends[i].Name, name, StringComparison.OrdinalIgnoreCase)) return i;
         return -1;
     }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static ClientBackend RaylibFactory() => Yeti.Backend.Raylib.RaylibBackend.Create();
 }
 
 /// <summary>
@@ -570,7 +635,7 @@ public sealed class GraphicsSettingsState
     }
 
     /// <summary>The backend the game uses when the settings name none.</summary>
-    internal string DefaultBackendName { get; set; } = ClientBackends.Raylib;
+    internal string DefaultBackendName { get; set; } = ClientBackends.Default;
 
     /// <summary>The backend the settings ask for, checked against <see cref="Backends"/>; null: the game's own.</summary>
     internal string? RequestedBackend { get; init; }
@@ -594,7 +659,7 @@ public sealed class GraphicsSettingsState
     {
         var result = config.With(Settings.Value);
         ConfigHasSettings = true;
-        var gameDefault = config.Backend?.Name ?? ClientBackends.Raylib;
+        var gameDefault = config.Backend?.Name ?? ClientBackends.Default;
         if (RequestedBackend is { } name && !string.Equals(name, gameDefault, StringComparison.OrdinalIgnoreCase)
             && Backends?.Create(name) is { } backend)
         {

@@ -16,9 +16,9 @@ internal sealed class KernelTwin
 {
     private readonly RecordArena _arena;
     private readonly byte[] _record;
-    private readonly byte[] _push = new byte[LitInterface2.PushBytes];
+    private readonly byte[] _push = new byte[PushConstants.Bytes];
     private readonly HeapUse[] _uses = new HeapUse[LitInterface2.Units + BatchInterface2.KernelSlots];
-    private readonly int _offTextures, _offSamplers, _offBuffers, _offImages;
+    private readonly int _offTextures, _offBuffers, _offImages;
 
     private KernelTwin(GpuShader shader, GpuComputePipeline pipeline, V2DrawInterface family, ShaderReflection v1)
     {
@@ -30,7 +30,6 @@ internal sealed class KernelTwin
         _arena = new RecordArena(family.Layout.Size, BatchInterface2.RecordsPerSlice);
         _record = new byte[family.Layout.Size];
         _offTextures = family.Layout.OffsetOf("yetiTextures");
-        _offSamplers = family.Layout.OffsetOf("yetiSamplers");
         _offBuffers = family.Layout.OffsetOf("yetiBuffers");
         _offImages = family.Layout.OffsetOf("yetiImages");
     }
@@ -56,26 +55,28 @@ internal sealed class KernelTwin
     /// <summary>
     /// Compiles the v2 twin of the engine kernel <paramref name="file"/> (as written: its v2 branch) on
     /// <paramref name="device"/> at the full tier, planned from <paramref name="v1"/> (the v1 kernel's reflection). Null on
-    /// other tiers, while <paramref name="offVariable"/> or <c>YETI_DEBUG_NO_V2</c> is set, or when it fails (logged): the
-    /// kernel then dispatches on the v1 path.
+    /// other tiers (the kernel dispatches on v1 there) or when it fails (logged: the native device then skips the v1
+    /// kernel's dispatches, M23b B5c part 2). <paramref name="include"/> resolves the kernel's own includes as its v1
+    /// compile does (M23b B5a; <see cref="BatchInterface2.KernelFamily"/>).
     /// </summary>
-    public static KernelTwin? Create(IGpuDevice device, string file, ShaderReflection v1, ILogger? log, string offVariable = BatchInterface2.NoV2PostVariable)
+    public static KernelTwin? Create(IGpuDevice device, string file, ShaderReflection v1, ILogger? log,
+        Func<string, string?>? include = null)
     {
-        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2 || LitInterface2.V2Off(offVariable)) return null;
+        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2) return null;
         V2DrawInterface family;
         try
         {
-            family = BatchInterface2.KernelFamily(file);
+            family = BatchInterface2.KernelFamily(file, include);
         }
         catch (NotSupportedException e)
         {
-            log?.LogWarning("The kernel {Kernel} has no v2 form; it dispatches on the v1 path. {Message}", file, e.Message);
+            log?.LogWarning("The kernel {Kernel} has no v2 form; the native device skips its dispatches. {Message}", file, e.Message);
             return null;
         }
         var result = device2.CreateComputeShader2(new ComputeShaderDesc2(LitShader.ReadResourceRaw(file), file + " (v2)", "", family.Include));
         if (!result.Ok)
         {
-            log?.LogWarning("The v2 variant of the kernel {Kernel} failed to compile; it dispatches on the v1 path. {Log}", file, result.Log);
+            log?.LogWarning("The v2 variant of the kernel {Kernel} failed to compile; the native device skips its dispatches. {Log}", file, result.Log);
             return null;
         }
         return new KernelTwin(result.Shader, device2.GetComputePipeline2(new ComputePipelineDesc(result.Shader)), family, v1);
@@ -88,21 +89,39 @@ internal sealed class KernelTwin
     /// the pass declared), then <paramref name="x"/> × <paramref name="y"/> × <paramref name="z"/> groups.
     /// </summary>
     public void Dispatch(ICommandList cmd, ICommandListV2 list, ReadOnlySpan<byte> block, ReadOnlySpan<TextureBinding> textures,
-        ReadOnlySpan<StorageBinding> storage, ReadOnlySpan<StorageBinding> writes, int x, int y, int z, long frame)
+        ReadOnlySpan<StorageBinding> storage, ReadOnlySpan<StorageBinding> writes, int x, int y, int z, long frame) =>
+        Record(cmd, list, block, textures, storage, writes, frame, []).Dispatch(x, y, z);
+
+    /// <summary>
+    /// <see cref="Dispatch(ICommandList, ICommandListV2, ReadOnlySpan{byte}, ReadOnlySpan{TextureBinding}, ReadOnlySpan{StorageBinding}, ReadOnlySpan{StorageBinding}, int, int, int, long)"/>
+    /// with <paramref name="extra"/> in push words 2 and on (M23b B5a: a sampler's heap index, a pass parameter).
+    /// </summary>
+    public void Dispatch(ICommandList cmd, ICommandListV2 list, ReadOnlySpan<byte> block, ReadOnlySpan<TextureBinding> textures,
+        ReadOnlySpan<StorageBinding> storage, ReadOnlySpan<StorageBinding> writes, int x, int y, int z, long frame, ReadOnlySpan<uint> extra) =>
+        Record(cmd, list, block, textures, storage, writes, frame, extra).Dispatch(x, y, z);
+
+    /// <summary>
+    /// <see cref="Dispatch(ICommandList, ICommandListV2, ReadOnlySpan{byte}, ReadOnlySpan{TextureBinding}, ReadOnlySpan{StorageBinding}, ReadOnlySpan{StorageBinding}, int, int, int, long)"/>
+    /// with the group counts read from <paramref name="args"/> (M23b B5a: the GPU particles' indirect dispatches).
+    /// </summary>
+    public void DispatchIndirect(ICommandList cmd, ICommandListV2 list, ReadOnlySpan<byte> block, ReadOnlySpan<TextureBinding> textures,
+        ReadOnlySpan<StorageBinding> storage, ReadOnlySpan<StorageBinding> writes, BufferSlice args, long frame) =>
+        Record(cmd, list, block, textures, storage, writes, frame, []).DispatchIndirect(args);
+
+    private ICommandList Record(ICommandList cmd, ICommandListV2 list, ReadOnlySpan<byte> block, ReadOnlySpan<TextureBinding> textures,
+        ReadOnlySpan<StorageBinding> storage, ReadOnlySpan<StorageBinding> writes, long frame, ReadOnlySpan<uint> extra)
     {
         var device = list.Device2;
         var record = _record.AsSpan();
         record.Clear();
         Copy.Copy(block, record);
         var slots = MemoryMarshal.Cast<byte, int>(record.Slice(_offTextures, LitInterface2.Units * 4));
-        var slotSamplers = MemoryMarshal.Cast<byte, int>(record.Slice(_offSamplers, LitInterface2.Units * 4));
         var uses = 0;
         for (var k = 0; k < SamplerUnits.Length; k++)
             foreach (var t in textures)
             {
                 if (t.Unit != SamplerUnits[k] || t.Texture.IsNull) continue;
-                slots[k] = (int)device.HeapIndexOf(t.Texture).Value;
-                slotSamplers[k] = (int)(t.Sampler.IsNull ? device.SamplerHeapIndexOf(t.Texture) : device.HeapIndexOf(t.Sampler)).Value;
+                slots[k] = (int)device.CombinedHeapIndexOf(t.Texture, t.Sampler).Value;
                 _uses[uses++] = HeapUse.Sampled(t.Texture);
             }
         var buffers = MemoryMarshal.Cast<byte, int>(record.Slice(_offBuffers, BatchInterface2.KernelSlots * 4));
@@ -126,12 +145,12 @@ internal sealed class KernelTwin
         if (uses > 0) list.UseHeap(_uses.AsSpan(0, uses));
         var r = _arena.Write(cmd, device, frame, record);
         var push = MemoryMarshal.Cast<byte, uint>(_push.AsSpan());
-        push[LitInterface2.DrawBufferWord] = r.Buffer.Value;
-        push[LitInterface2.DrawIndexWord] = r.Index;
+        r.Push(push); // a kernel follows the record's address
+        extra.CopyTo(push[2..]);
         cmd.BindComputePipeline(Pipeline);
-        list.PushConstants(_push);
-        cmd.Dispatch(x, y, z);
+        list.PushConstants(_push.AsSpan(0, LitInterface2.PushBytes + extra.Length * 4));
         Dispatches++;
+        return cmd;
     }
 
     /// <summary>Destroys the v2 kernel (its pipeline goes with it).</summary>

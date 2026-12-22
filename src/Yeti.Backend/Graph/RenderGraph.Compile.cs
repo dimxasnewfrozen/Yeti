@@ -108,16 +108,30 @@ internal sealed partial class RenderGraph
                 Error(GraphRule.UnsupportedOnTier, p.Name, GraphError.SkippedPrefix + " the device has no compute (GL 3.3), so the compute pass doesn't run.");
                 continue;
             }
-            int depthUses = 0, width = -1, height = -1, samples = -1;
+            int depthUses = 0, rateUses = 0, width = -1, height = -1, samples = -1;
             for (var u = p.UseStart; u < p.UseStart + p.UseCount; u++)
             {
                 var use = _uses[u];
                 var r = _resources[use.Resource];
                 if (r.IsBuffer != IsBufferUsage(use.Usage) && use.Usage is not (GraphUsage.StorageRead or GraphUsage.StorageWrite or GraphUsage.IslandRead or GraphUsage.IslandWrite))
                     Error(GraphRule.InvalidDeclaration, p.Name, $"{use.Usage} of {(r.IsBuffer ? "buffer" : "texture")} '{NameOf(use.Resource)}'.");
-                if (!KindAllows(p.Kind, use.Usage)) Error(GraphRule.InvalidDeclaration, p.Name, $"{use.Usage} of '{NameOf(use.Resource)}' in a {p.Kind} pass.");
+                if (!KindAllows(p.Kind, use.Usage) && !(p.Kind == GraphPassKind.Render && use.Usage == GraphUsage.StorageWrite && r.IsBuffer))
+                    Error(GraphRule.InvalidDeclaration, p.Name, $"{use.Usage} of '{NameOf(use.Resource)}' in a {p.Kind} pass.");
+                if (IsAccelerationStructureUsage(use.Usage) && !_caps.Has(GpuFeatures2.RayQuery))
+                    Error(GraphRule.UnsupportedOnTier, p.Name, $"{use.Usage} of '{NameOf(use.Resource)}': the {_caps.Tier} tier has no acceleration structures (GpuFeatures2.RayQuery).");
+                if (use.Usage == GraphUsage.AccelerationStructureWrite && !r.Imported)
+                    Error(GraphRule.InvalidDeclaration, p.Name, $"'{NameOf(use.Resource)}' is a transient; an acceleration structure is the device's (import its storage, IGpuDevice2.StorageOf).");
                 if (GraphLayouts.Writes(use.Usage) && r.Imported && (r.Flags & ImportFlags.ReadOnly) != 0)
                     Error(GraphRule.WriteToReadOnly, p.Name, $"'{NameOf(use.Resource)}' is imported read-only.");
+                if (use.Usage == GraphUsage.ShadingRateAttachment)
+                {
+                    // M23b B4: one R8Uint image per pass, on a device with VRS.
+                    if (!_caps.Has(GpuFeatures2.VariableRateShading))
+                        Error(GraphRule.UnsupportedOnTier, p.Name, $"the shading-rate attachment '{NameOf(use.Resource)}': the device has no variable-rate shading (GpuFeatures2.VariableRateShading).");
+                    if (++rateUses > 1) Error(GraphRule.InvalidDeclaration, p.Name, "more than one shading-rate attachment.");
+                    if (r.TextureDesc.Format != TextureFormat.R8Uint)
+                        Error(GraphRule.InvalidDeclaration, p.Name, $"the shading-rate attachment '{NameOf(use.Resource)}' is {r.TextureDesc.Format}, not R8Uint.");
+                }
                 if (use.Usage is GraphUsage.DepthAttachment or GraphUsage.DepthRead && ++depthUses > 1)
                     Error(GraphRule.InvalidDeclaration, p.Name, "more than one depth attachment.");
                 if (use.Usage is GraphUsage.ColorAttachment or GraphUsage.DepthAttachment or GraphUsage.DepthRead)
@@ -150,14 +164,21 @@ internal sealed partial class RenderGraph
     /// <summary>A resource's name for findings: its own, or <c>#n</c> (made only when a finding needs it, so a clean compile allocates nothing).</summary>
     private string NameOf(int resource) => _resources[resource].Name ?? $"#{resource + 1}";
 
-    private static bool IsBufferUsage(GraphUsage usage) => usage is GraphUsage.Vertex or GraphUsage.Index or GraphUsage.Indirect or GraphUsage.Uniform;
+    private static bool IsBufferUsage(GraphUsage usage) => usage is GraphUsage.Vertex or GraphUsage.Index or GraphUsage.Indirect or GraphUsage.Uniform
+        || IsAccelerationStructureUsage(usage);
+
+    /// <summary>Whether <paramref name="usage"/> is one of M23b B1's acceleration-structure usages (buffers, compute passes; reads in render passes too).</summary>
+    internal static bool IsAccelerationStructureUsage(GraphUsage usage) =>
+        usage is GraphUsage.AccelerationStructureInput or GraphUsage.AccelerationStructureWrite or GraphUsage.AccelerationStructureRead;
 
     private static bool KindAllows(GraphPassKind kind, GraphUsage usage) => usage switch
     {
         GraphUsage.ColorAttachment or GraphUsage.DepthAttachment => kind is GraphPassKind.Render or GraphPassKind.Clear,
-        GraphUsage.DepthRead or GraphUsage.Resolve or GraphUsage.Vertex or GraphUsage.Index => kind == GraphPassKind.Render,
+        GraphUsage.DepthRead or GraphUsage.Resolve or GraphUsage.Vertex or GraphUsage.Index or GraphUsage.ShadingRateAttachment => kind == GraphPassKind.Render,
         GraphUsage.Indirect => kind is GraphPassKind.Render or GraphPassKind.Compute, // draw or dispatch arguments (M23 A6: recorded DispatchIndirect)
         GraphUsage.StorageWrite => kind == GraphPassKind.Compute,
+        // M23b B1: builds run outside render passes (compute passes); ray queries trace in either.
+        GraphUsage.AccelerationStructureInput or GraphUsage.AccelerationStructureWrite => kind == GraphPassKind.Compute,
         GraphUsage.CopySource or GraphUsage.CopyDestination => kind == GraphPassKind.Copy,
         GraphUsage.IslandRead or GraphUsage.IslandWrite => kind == GraphPassKind.Island,
         _ => kind is GraphPassKind.Render or GraphPassKind.Compute, // Sampled, StorageRead, Uniform
@@ -168,6 +189,7 @@ internal sealed partial class RenderGraph
     {
         depthSampled = (a == GraphUsage.DepthRead && b == GraphUsage.Sampled) || (b == GraphUsage.DepthRead && a == GraphUsage.Sampled);
         if (depthSampled) return false;
+        if (a == GraphUsage.ShadingRateAttachment || b == GraphUsage.ShadingRateAttachment) return true; // M23b B4: its own layout, nothing else in the pass
         if (a is GraphUsage.StorageWrite && b is GraphUsage.StorageRead or GraphUsage.StorageWrite) return false; // read-write storage
         if (b is GraphUsage.StorageWrite && a is GraphUsage.StorageRead) return false;
         var aw = GraphLayouts.Writes(a);
@@ -295,6 +317,7 @@ internal sealed partial class RenderGraph
         GraphUsage.Sampled => TextureUsage.Sampled,
         GraphUsage.StorageRead or GraphUsage.StorageWrite => TextureUsage.Storage,
         GraphUsage.ColorAttachment or GraphUsage.DepthAttachment or GraphUsage.DepthRead or GraphUsage.Resolve => TextureUsage.RenderTarget,
+        GraphUsage.ShadingRateAttachment => TextureUsage.ShadingRate,
         _ => TextureUsage.None, // copies: every texture can be copied
     };
 
@@ -450,7 +473,7 @@ internal sealed partial class RenderGraph
             p.BarrierStart = _barriers.Count;
             if (p.Kind == GraphPassKind.Island)
             {
-                // Everything back to rest before v1 code runs. The island's own v1 work ends with the shim's barriers, so
+                // Everything back to rest before v1 code runs. The island's own v1 work ends with the device's resting barriers, so
                 // afterwards each resource is as if just imported (Export leaves it so), contents kept.
                 for (var i = 0; i < phys.Length; i++) Export(i, ref phys[i], island: true);
                 p.BarrierCount = _barriers.Count - p.BarrierStart;
@@ -517,7 +540,7 @@ internal sealed partial class RenderGraph
 
     /// <summary>
     /// The state a resource enters the graph in: its resting layout, with every earlier write already visible (the v1
-    /// shim's barriers end that way) but readers anywhere (a write must wait for them). Discarded contents start undefined.
+    /// v1 contract's barriers end that way) but readers anywhere (a write must wait for them). Discarded contents start undefined.
     /// </summary>
     private static void Enter(ref PhysicalEntry ph)
     {

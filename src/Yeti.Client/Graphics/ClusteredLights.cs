@@ -64,6 +64,7 @@ internal sealed class ClusteredLights
     private int[] _order = new int[64];
     private int[] _pointSlot = new int[16], _spotSlot = new int[8];
     private readonly StorageBinding[] _binds = new StorageBinding[3];
+    private KernelTwin? _v2;
     private readonly int[] _shadowLights = new int[ShadowSpotSlots + ShadowPointSlots];
     private readonly Vector4[] _shadowVectors = new Vector4[6];
 
@@ -93,6 +94,9 @@ internal sealed class ClusteredLights
 
     /// <summary>The view of the last <see cref="Build"/>.</summary>
     public ClusterView View { get; private set; }
+
+    /// <summary>The dispatches the kernel's v2 twin made (M23b B5b; tests and stats).</summary>
+    internal int V2Dispatches => _v2?.Dispatches ?? 0;
 
     /// <summary>The buffers (tests): the lights, the cells and the indices.</summary>
     internal (GpuBuffer Lights, GpuBuffer Cells, GpuBuffer Indices) Buffers => (_lights, _cells, _indices);
@@ -184,6 +188,7 @@ internal sealed class ClusteredLights
         f.Clear();
         f[0] = light.Position.X; f[1] = light.Position.Y; f[2] = light.Position.Z; f[3] = light.Range;
         f[4] = light.Color.X; f[5] = light.Color.Y; f[6] = light.Color.Z; f[7] = spot ? 1f : 0f;
+        f[13] = light.CastShadows ? 1f : 0f; // M23b B2: ray-traced shadows trace every light that casts (extra.y)
         if (!spot) return;
         f[8] = light.Direction.X; f[9] = light.Direction.Y; f[10] = light.Direction.Z; f[11] = light.Cone.X;
         f[12] = light.Cone.Y;
@@ -203,10 +208,17 @@ internal sealed class ClusteredLights
         if (_device == null || _pipeline.IsNull || LightCount == 0 || _cells.IsNull) return false;
         var s = Settings;
         View = view;
-        cmd.BeginComputePass([StorageBinding.Of(KernelCells, _cells), StorageBinding.Of(KernelIndices, _indices)], "light clusters");
-        cmd.BindComputePipeline(_pipeline);
+        // M23b B5b: on the full tier the kernel dispatches through its v2 twin (one record, the three buffers by heap index;
+        // the graph orders it after the lights' upload and before this camera's readers).
+        var v2 = cmd is ICommandListV2 { DrawsV2: true } list && _v2 != null ? list : null;
+        ReadOnlySpan<StorageBinding> writes = [StorageBinding.Of(KernelCells, _cells), StorageBinding.Of(KernelIndices, _indices)];
+        cmd.BeginComputePass(writes, "light clusters");
         _binds[0] = StorageBinding.Of(KernelLights, _lights);
-        cmd.BindStorage(_binds.AsSpan(0, 1));
+        if (v2 == null)
+        {
+            cmd.BindComputePipeline(_pipeline);
+            cmd.BindStorage(_binds.AsSpan(0, 1));
+        }
         var reflection = _reflection!;
         var w = new UniformWriter(_shader, reflection, _block);
         w.Set(reflection.Find("view"), Matrix4x4.Transpose(view.View));
@@ -220,8 +232,19 @@ internal sealed class ClusteredLights
         for (var i = 0; i < 6; i++)
             _shadowVectors[i] = new Vector4(_shadowLights[i * 4], _shadowLights[i * 4 + 1], _shadowLights[i * 4 + 2], _shadowLights[i * 4 + 3]);
         w.SetArray(reflection.Find("shadowLights"), _shadowVectors); // floats, exact for these small indices
-        cmd.PushUniforms(w.Done());
-        cmd.Dispatch((view.Count + Group - 1) / Group);
+        var groups = (view.Count + Group - 1) / Group;
+        if (v2 != null)
+        {
+            _ = w.Done(); // the values stay in the block, which the twin's record copies
+            _binds[1] = writes[0];
+            _binds[2] = writes[1];
+            _v2!.Dispatch(cmd, v2, _block, [], _binds, writes, groups, 1, 1, _device.Frame);
+        }
+        else
+        {
+            cmd.PushUniforms(w.Done());
+            cmd.Dispatch(groups);
+        }
         cmd.EndComputePass();
         Builds++;
         return true;
@@ -229,7 +252,7 @@ internal sealed class ClusteredLights
 
     /// <summary>The cluster grid of <paramref name="settings"/> for a camera.</summary>
     public static ClusterView ViewOf(in ClusteredLighting settings, in CameraView camera) =>
-        new(camera.View, camera.Projection, camera.Near, camera.Far, settings.TilesX, settings.TilesY, settings.Slices);
+        new(camera.View, camera.CullingProjection, camera.Near, camera.Far, settings.TilesX, settings.TilesY, settings.Slices);
 
     // ---------------------------------------------------------------- resources
 
@@ -274,6 +297,8 @@ internal sealed class ClusteredLights
         _reflection = result.Reflection!;
         _block = new byte[Math.Max(16, _reflection.BlockSize)];
         _pipeline = device.GetComputePipeline(new ComputePipelineDesc(result.Shader));
+        // M23b B5b: on the native device's full tier the kernel dispatches through its v2 twin (KernelTwin).
+        _v2 = KernelTwin.Create(device, KernelFile, _reflection, null);
         return true;
     }
 
@@ -289,7 +314,9 @@ internal sealed class ClusteredLights
             foreach (var b in (ReadOnlySpan<GpuBuffer>)[_lights, _cells, _indices, _placeholder])
                 if (!b.IsNull) _device.Destroy(b);
             if (!_shader.IsNull) _device.Destroy(_shader);
+            _v2?.Release(_device);
         }
+        _v2 = null;
         _lights = _cells = _indices = _placeholder = default;
         _lightCapacity = _cellCapacity = _slotCapacity = 0;
         _shader = default;

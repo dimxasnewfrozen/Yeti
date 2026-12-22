@@ -326,6 +326,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         {
             MeshDraw.V2Black = GpuInterop.CreateTexture(1, 1, TextureFormat.Rgba8, [0, 0, 0, 255], default, name: "v2 unbound unit");
             LitInterface2.AttachMeshletTwin(_builtIn.Program, "lit.frag", defines, "lit (meshlets, v2)", log); // M23 A7
+            if (LitInterface2.CompileMeshletCull(defines, log) is { } cull) MeshDraw.MeshletCullKernel = cull; // M23b B0: the compute fallback
         }
         _material = DrawMaterial.Default(White); // raylib's LoadMaterialDefault
         Depth.Load(log);
@@ -747,6 +748,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         _material = default;
         if (!MeshDraw.V2Black.IsNull && GpuInterop.HasDevice) GpuInterop.Device.Destroy(MeshDraw.V2Black);
         MeshDraw.V2Black = default;
+        MeshDraw.Unload(); // M23b B0: the meshlet occlusion's buffers and pyramids, the fallback's kernel and arguments
         _builtIn!.Program.Release();
         _builtIn = null;
         _builtInSkinned?.Program.Release();

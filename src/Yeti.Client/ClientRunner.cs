@@ -72,6 +72,7 @@ internal sealed class ClientRunner : IAppRunner
         // S4: GPU resources (textures, targets, meshes, buffers) live on the device, and everything draws on it (S11).
         FrameRecorder? recorder = null;
         var reportFrame = int.TryParse(Environment.GetEnvironmentVariable(FrameGraphReportVariable), out var n) ? n : -1;
+        var passTimes = GpuPassTimes.FromEnvironment();
         if (device != null && platform.HasGpu)
         {
             GpuInterop.Attach(device);
@@ -141,6 +142,11 @@ internal sealed class ClientRunner : IAppRunner
                     if (frame != null && recorder != null)
                     {
                         recorder.Execute(); // the frame's render graph: compiled and run on the device
+                        if (passTimes is { Done: false })
+                        {
+                            passTimes.Collect(recorder.Graph, recorder.Device);
+                            if (passTimes.Done) app.Log.LogInformation("GPU pass times on {Device}: {Report}", device!.Name, passTimes.Report());
+                        }
                         if (++recordedFrames == reportFrame)
                         {
                             app.Log.LogInformation("Frame graph at frame {Frame} on {Device}: {Report}", recordedFrames, device!.Name, recorder.Report());
@@ -151,6 +157,11 @@ internal sealed class ClientRunner : IAppRunner
                         }
                     }
                     FinishDeviceFrame(device, commands);
+                    // M23b B0: the GPU's meshlet counters of the reported frame (YETI_DEBUG_MESHLET_STATS=1), read once it has run.
+                    if (recordedFrames == reportFrame && recorder != null && app.Resources.TryGet<RenderStats>(out var counted)
+                        && counted.ReadMeshletCounters?.Invoke() is { } c)
+                        app.Log.LogInformation("Meshlets at frame {Frame} (GPU): {Early} drawn early, {Late} drawn late, {Occluded} occluded, {Frustum} frustum-culled, {Cone} cone-culled; {Passes} occlusion passes",
+                            recordedFrames, c[0], c[1], c[2], c[3], c[4], counted.MeshletOcclusionPasses);
                 }
                 else if (_window.TakeScreenshotRequest() is { } path)
                 {
@@ -257,6 +268,16 @@ internal sealed class ClientRunner : IAppRunner
         app.Log.LogInformation("Meshlet self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
             device.Name, v2.Caps2.Tier, v2.Caps2.Features, meshlets.Passed ? "PASS" : "FAIL", meshlets.Report);
         if (!meshlets.Passed) Environment.ExitCode = 1;
+        // M23b B1 (D-077): acceleration structures and ray queries (devices with GpuFeatures2.RayQuery; skipped elsewhere).
+        var rays = RayQuerySelfTest.Execute(v2, _window.Width, _window.Height);
+        app.Log.LogInformation("Ray query self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
+            device.Name, v2.Caps2.Tier, v2.Caps2.Features, rays.Passed ? "PASS" : "FAIL", rays.Report);
+        if (!rays.Passed) Environment.ExitCode = 1;
+        // M23b B4 (D-077): variable-rate shading (devices with GpuFeatures2.VariableRateShading; skipped elsewhere).
+        var vrs = ShadingRateSelfTest.Execute(v2, _window.Width, _window.Height);
+        app.Log.LogInformation("Variable-rate shading self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
+            device.Name, v2.Caps2.Tier, v2.Caps2.Features, vrs.Passed ? "PASS" : "FAIL", vrs.Report);
+        if (!vrs.Passed) Environment.ExitCode = 1;
     }
 
     /// <summary>

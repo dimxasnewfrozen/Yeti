@@ -13,6 +13,11 @@ namespace Yeti.Backend;
 /// (read back as read-only storage textures by a third),
 /// read by an indirect draw (storage buffer and both textures in its fragment shader); without, they are reported
 /// skipped. Needs a GPU: on the <see cref="RecordingDevice"/> the pixels are zeros and it fails.
+/// <para>M23b B5c part 2: a device that draws v2 programs in its own passes (<see cref="ICommandListV2.DrawsV2"/>: the
+/// native device, which has no v1 drawing path) runs the same passes, clears, uploads, readbacks, MRT, block-compressed
+/// textures and unfed inputs with v2 twins of the programs (<see cref="Program"/>: values in push constants, textures by
+/// heap index). Its compute case is the render graph's and the bindless heap's self-tests (v2 kernels dispatch in graph
+/// passes only), so it is reported skipped here.</para>
 /// </summary>
 internal static class DeviceSelfTest
 {
@@ -177,6 +182,122 @@ internal static class DeviceSelfTest
     /// <param name="Report">One line per check.</param>
     public readonly record struct Result(bool Passed, string Report);
 
+    // M23b B5c part 2: the programs' v2 twins (shader interface v2) for a device that draws v2 programs in its own passes.
+    // Push constants: words 0..1 the offset, word 2 coordMode / which, word 3 the texture's heap index, words 4..7 the
+    // colour. In a v1 pass a v2 program's Y-down clip space lands on the rows a v1 program's GL clip space does.
+    private const string VertexSource2 = """
+        in vec2 vertexPosition;
+        void main() { gl_Position = vec4(vertexPosition + vec2(yetiPushF32(0), yetiPushF32(1)), 0.0, 1.0); }
+        """;
+
+    private const string FragmentSource2 = """
+        out vec4 finalColor;
+        void main() { finalColor = yetiPushVec4(4); }
+        """;
+
+    private const string SampleSource2 = """
+        out vec4 finalColor;
+        void main() { finalColor = yetiTexelFetch(yetiPushU32(3), ivec2(0), 0); }
+        """;
+
+    private const string TwoTargetsSource2 = """
+        layout(location = 0) out vec4 first;
+        layout(location = 1) out vec4 second;
+        void main()
+        {
+            first = vec4(1.0, 0.0, 0.0, 1.0);
+            second = vec4(0.0, 1.0, 0.0, 1.0);
+        }
+        """;
+
+    private const string InputsVertexSource2 = """
+        in vec2 vertexPosition;
+        in vec4 vertexColor;
+        in vec4 vertexTangent;
+        out vec4 input0;
+        void main()
+        {
+            input0 = yetiPushU32(2) == 0u ? vertexColor : vertexTangent;
+            gl_Position = vec4(vertexPosition + vec2(yetiPushF32(0), yetiPushF32(1)), 0.0, 1.0);
+        }
+        """;
+
+    private const string InputsFragmentSource2 = """
+        in vec4 input0;
+        out vec4 finalColor;
+        void main() { finalColor = input0; }
+        """;
+
+    /// <summary>
+    /// A self-test program: a v1 program (uniforms pushed, the texture on unit 0) or, on a device that draws v2 programs in
+    /// its own passes, its v2 twin (the same values in push constants, the texture by heap index).
+    /// </summary>
+    private sealed class Program
+    {
+        private readonly IGpuDevice _device;
+        private readonly IGpuDevice2? _device2;
+        private readonly ShaderReflection? _reflection;
+
+        private Program(IGpuDevice device, IGpuDevice2? device2, GpuShader shader, ShaderReflection? reflection)
+        {
+            (_device, _device2, Shader, _reflection) = (device, device2, shader, reflection);
+        }
+
+        /// <summary>The device program.</summary>
+        public GpuShader Shader { get; }
+
+        /// <summary>The v2 device when <paramref name="device"/> draws v2 programs in its own passes (the native device), else null.</summary>
+        public static IGpuDevice2? V2Of(IGpuDevice device) =>
+            device is IGpuDevice2 { Caps2.IsFull: true } d2 && device is ICommandListV2 { DrawsV2: true } ? d2 : null;
+
+        /// <summary>Compiles the v1 program, or its v2 twin where the device draws v2 programs; null with the log on failure.</summary>
+        public static Program? Create(IGpuDevice device, string vertex, string fragment, string vertex2, string fragment2, string name, out string log)
+        {
+            if (V2Of(device) is { } d2)
+            {
+                var v2 = d2.CreateShader2(new ShaderDesc2(vertex2, fragment2, name + " (v2)"));
+                log = v2.Log;
+                return v2.Ok ? new Program(device, d2, v2.Shader, null) : null;
+            }
+            var c = device.Conventions;
+            var v1 = device.CreateShader(new ShaderDesc(ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, "", _ => null, c),
+                ShaderPreprocessor.Prepare(fragment, ShaderStage.Fragment, "", _ => null, c), name));
+            log = v1.Log;
+            return v1.Ok ? new Program(device, null, v1.Shader, v1.Reflection) : null;
+        }
+
+        /// <summary>Its pipeline for <paramref name="desc"/> (whose shader is replaced with this program).</summary>
+        public GpuPipeline Pipeline(PipelineDesc desc) =>
+            _device2 != null ? _device2.GetPipeline2(desc with { Shader = Shader }) : _device.GetPipeline(desc with { Shader = Shader });
+
+        /// <summary>Sets the next draw's values: the offset, the colour, the mode (coordMode or which) and the texture.</summary>
+        public void Set(ICommandList cmd, Vector2 offset, Color color, int mode = 0, GpuTexture texture = default)
+        {
+            if (_device2 != null)
+            {
+                var list = (ICommandListV2)cmd;
+                if (!texture.IsNull) list.UseHeap([HeapUse.Sampled(texture)]);
+                Span<uint> words =
+                [
+                    BitConverter.SingleToUInt32Bits(offset.X), BitConverter.SingleToUInt32Bits(offset.Y), (uint)mode,
+                    texture.IsNull ? 0 : _device2.HeapIndexOf(texture).Value,
+                    BitConverter.SingleToUInt32Bits(color.R / 255f), BitConverter.SingleToUInt32Bits(color.G / 255f),
+                    BitConverter.SingleToUInt32Bits(color.B / 255f), BitConverter.SingleToUInt32Bits(color.A / 255f),
+                ];
+                list.PushConstants(MemoryMarshal.AsBytes(words), 0);
+                return;
+            }
+            if (!texture.IsNull) cmd.BindTextures([new TextureBinding(0, texture)]);
+            Span<byte> block = stackalloc byte[Math.Max(16, _reflection!.BlockSize)];
+            var w = new UniformWriter(Shader, _reflection, block);
+            w.Set(_reflection.Find("offset"), offset);
+            w.Set(_reflection.Find("color"), color);
+            w.Set(_reflection.Find("coordMode"), mode);
+            w.Set(_reflection.Find("which"), mode);
+            cmd.PushUniforms(w.Done());
+        }
+    }
+
     /// <summary>
     /// Runs the test as frames of <paramref name="width"/>×<paramref name="height"/> (the window's size). With
     /// <paramref name="behindDevice"/> (the GL device's <c>SetUniformAsRaylib</c> during the transition), a second frame
@@ -193,19 +314,21 @@ internal static class DeviceSelfTest
             report.Append(ok ? "  PASS " : "  FAIL ").AppendLine(what);
         }
 
-        var conventions = device.Conventions;
-        var shader = device.CreateShader(new ShaderDesc(
-            ShaderPreprocessor.Prepare(VertexSource, ShaderStage.Vertex, "", _ => null, conventions),
-            ShaderPreprocessor.Prepare(FragmentSource, ShaderStage.Fragment, "", _ => null, conventions), "device self-test"));
-        Check(shader.Ok, "shader compiles and links" + (shader.Ok ? "" : ": " + shader.Log));
-        if (!shader.Ok) return new Result(false, report.ToString());
-        var reflection = shader.Reflection!;
-        int offsetMember = reflection.Find("offset"), colorMember = reflection.Find("color"), modeMember = reflection.Find("coordMode");
-        Check(offsetMember >= 0 && colorMember >= 0, "reflection finds the uniforms 'offset' and 'color'");
+        var v2 = Program.V2Of(device) != null;
+        if (v2) report.AppendLine("  INFO the device draws v2 programs only (the native full tier): the programs are their v2 twins (M23b B5c part 2)");
+        var program = Program.Create(device, VertexSource, FragmentSource, VertexSource2, FragmentSource2, "device self-test", out var shaderLog);
+        Check(program != null, "shader compiles and links" + (program != null ? "" : ": " + shaderLog));
+        if (program == null) return new Result(false, report.ToString());
+        var shader = program.Shader;
+        if (!v2)
+        {
+            var reflection = device.Reflect(shader);
+            Check(reflection.Find("offset") >= 0 && reflection.Find("color") >= 0, "reflection finds the uniforms 'offset' and 'color'");
+        }
 
         var target = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "self-test"));
         var layout = new VertexLayout(new VertexStream(8, false, new VertexAttribute(AttributeLocations.Position, VertexFormat.Float2)));
-        var pipeline = device.GetPipeline(new PipelineDesc(shader.Shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
+        var pipeline = program.Pipeline(new PipelineDesc(shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
             CullMode.None, true, ColorMask.All, new TargetFormats(TextureFormat.Rgba8)));
         // The lower-left half of the target in NDC (x + y <= 0).
         ReadOnlySpan<Vector2> big = [new(-1, -1), new(1, -1), new(-1, 1)];
@@ -222,11 +345,7 @@ internal static class DeviceSelfTest
         cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(target, LoadOp.Clear, StoreOp.Store, new Color(0, 0, 255, 255)), Name: "self-test"));
         cmd.BindPipeline(pipeline);
         cmd.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 3 * 8)]);
-        Span<byte> block = stackalloc byte[reflection.BlockSize];
-        var uniforms = new UniformWriter(shader.Shader, reflection, block);
-        uniforms.Set(offsetMember, Vector2.Zero);
-        uniforms.Set(colorMember, new Color(255, 0, 0, 255));
-        cmd.PushUniforms(uniforms.Done());
+        program.Set(cmd, Vector2.Zero, new Color(255, 0, 0, 255));
         cmd.Draw(3);
 
         // A scissored clear inside the red half: pixels 8..15 turn green, their neighbours stay red.
@@ -243,9 +362,7 @@ internal static class DeviceSelfTest
         MemoryMarshal.Cast<byte, ushort>(indexData)[2] = 2;
         cmd.BindVertexBuffers(0, [slice]);
         cmd.BindIndexBuffer(indexSlice, IndexFormat.UInt16);
-        uniforms = new UniformWriter(shader.Shader, reflection, block);
-        uniforms.Set(colorMember, new Color(255, 255, 0, 255));
-        cmd.PushUniforms(uniforms.Done());
+        program.Set(cmd, Vector2.Zero, new Color(255, 255, 0, 255));
         cmd.DrawIndexed(3);
         cmd.EndRenderPass();
         cmd.Readback(target, i => image = i);
@@ -264,14 +381,19 @@ internal static class DeviceSelfTest
 
         Compressed(device, layout, vertices, width, height, Check, Expect);
         UnfedInputs(device, width, height, Check, Expect);
-        Compute(device, layout, vertices, width, height, Check, Expect);
+        if (v2) Check(true, "compute: skipped here (v2 kernels dispatch in render graph passes: the render graph and bindless heap self-tests cover them)");
+        else Compute(device, layout, vertices, width, height, Check, Expect);
         TwoTargets(device, layout, vertices, width, height, Check, Expect);
 
-        if (behindDevice != null) Transition(device, behindDevice, shader.Shader, reflection, pipeline, vertices, target, width, height, colorMember, modeMember, Check, Expect);
+        if (behindDevice != null && !v2)
+        {
+            var reflection = device.Reflect(shader);
+            Transition(device, behindDevice, shader, reflection, pipeline, vertices, target, width, height, reflection.Find("color"), reflection.Find("coordMode"), Check, Expect);
+        }
 
         device.Destroy(vertices);
         device.Destroy(target);
-        device.Destroy(shader.Shader);
+        device.Destroy(shader);
         var after = device.BeginFrame(Math.Max(1, width), Math.Max(1, height));
         if (after != null) device.EndFrame(after);
         Check(true, "destroyed the buffer, texture and shader (freed at the end of the frame)");
@@ -292,15 +414,12 @@ internal static class DeviceSelfTest
     private static void TwoTargets(IGpuDevice device, VertexLayout layout, GpuBuffer vertices, int width, int height,
         Action<bool, string> check, Action<ImageData, int, int, Color, string> expect)
     {
-        var conventions = device.Conventions;
-        var shader = device.CreateShader(new ShaderDesc(
-            ShaderPreprocessor.Prepare(VertexSource, ShaderStage.Vertex, "", _ => null, conventions),
-            ShaderPreprocessor.Prepare(TwoTargetsSource, ShaderStage.Fragment, "", _ => null, conventions), "device self-test (two targets)"));
-        check(shader.Ok, "a program with two colour outputs compiles" + (shader.Ok ? "" : ": " + shader.Log));
-        if (!shader.Ok) return;
+        var shader = Program.Create(device, VertexSource, TwoTargetsSource, VertexSource2, TwoTargetsSource2, "device self-test (two targets)", out var log);
+        check(shader != null, "a program with two colour outputs compiles" + (shader != null ? "" : ": " + log));
+        if (shader == null) return;
         var first = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "self-test first"));
         var second = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "self-test second"));
-        var pipeline = device.GetPipeline(new PipelineDesc(shader.Shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
+        var pipeline = shader.Pipeline(new PipelineDesc(shader.Shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
             CullMode.None, true, ColorMask.All, new TargetFormats(TextureFormat.Rgba8, TextureFormat.Rgba8)));
         ImageData? a = null, b = null;
         var cmd = device.BeginFrame(Math.Max(1, width), Math.Max(1, height));
@@ -310,10 +429,7 @@ internal static class DeviceSelfTest
             cmd.ClearRect(new RectI(0, 0, Size, Size), new Color(0, 0, 255, 255), null); // whole: the load operation
             cmd.BindPipeline(pipeline);
             cmd.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 3 * 8)]);
-            Span<byte> block = stackalloc byte[Math.Max(16, shader.Reflection!.BlockSize)];
-            var uniforms = new UniformWriter(shader.Shader, shader.Reflection, block);
-            uniforms.Set(shader.Reflection.Find("offset"), Vector2.Zero);
-            cmd.PushUniforms(uniforms.Done());
+            shader.Set(cmd, Vector2.Zero, default);
             cmd.Draw(3);
             cmd.ClearRect(new RectI(8, 8, 8, 8), new Color(0, 0, 255, 255), null); // scissored: the clear quad
             cmd.EndRenderPass();
@@ -373,13 +489,10 @@ internal static class DeviceSelfTest
     private static void Compressed(IGpuDevice device, VertexLayout layout, GpuBuffer vertices, int width, int height,
         Action<bool, string> check, Action<ImageData, int, int, Color, string> expect)
     {
-        var conventions = device.Conventions;
-        var shader = device.CreateShader(new ShaderDesc(
-            ShaderPreprocessor.Prepare(VertexSource, ShaderStage.Vertex, "", _ => null, conventions),
-            ShaderPreprocessor.Prepare(SampleSource, ShaderStage.Fragment, "", _ => null, conventions), "device self-test sampling"));
-        check(shader.Ok, "compressed: the sampling shader compiles" + (shader.Ok ? "" : ": " + shader.Log));
-        if (!shader.Ok) return;
-        var pipeline = device.GetPipeline(new PipelineDesc(shader.Shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
+        var shader = Program.Create(device, VertexSource, SampleSource, VertexSource2, SampleSource2, "device self-test sampling", out var log);
+        check(shader != null, "compressed: the sampling shader compiles" + (shader != null ? "" : ": " + log));
+        if (shader == null) return;
+        var pipeline = shader.Pipeline(new PipelineDesc(shader.Shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
             CullMode.None, true, ColorMask.All, new TargetFormats(TextureFormat.Rgba8)));
         var cases = new List<(TextureFormat Format, Color Color, GpuTexture Texture, GpuTexture Target)>();
         foreach (var (format, block, color) in CompressedBlocks())
@@ -411,7 +524,7 @@ internal static class DeviceSelfTest
                 cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(c.Target, LoadOp.Clear, StoreOp.Store, new Color(0, 0, 0, 0)), Name: "self-test compressed"));
                 cmd.BindPipeline(pipeline);
                 cmd.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 3 * 8)]);
-                cmd.BindTextures([new TextureBinding(0, c.Texture)]);
+                shader.Set(cmd, Vector2.Zero, default, texture: c.Texture);
                 cmd.Draw(3);
                 cmd.EndRenderPass();
             }
@@ -445,14 +558,9 @@ internal static class DeviceSelfTest
     private static void UnfedInputs(IGpuDevice device, int width, int height, Action<bool, string> check,
         Action<ImageData, int, int, Color, string> expect)
     {
-        var conventions = device.Conventions;
-        var shader = device.CreateShader(new ShaderDesc(
-            ShaderPreprocessor.Prepare(InputsVertexSource, ShaderStage.Vertex, "", _ => null, conventions),
-            ShaderPreprocessor.Prepare(InputsFragmentSource, ShaderStage.Fragment, "", _ => null, conventions), "device self-test inputs"));
-        check(shader.Ok, "unfed inputs: the shader compiles" + (shader.Ok ? "" : ": " + shader.Log));
-        if (!shader.Ok) return;
-        var reflection = shader.Reflection!;
-        int offsetMember = reflection.Find("offset"), whichMember = reflection.Find("which");
+        var shader = Program.Create(device, InputsVertexSource, InputsFragmentSource, InputsVertexSource2, InputsFragmentSource2, "device self-test inputs", out var log);
+        check(shader != null, "unfed inputs: the shader compiles" + (shader != null ? "" : ": " + log));
+        if (shader == null) return;
         // Fed: position, an RGBA8 colour and a float4 tangent, interleaved (28 bytes). Unfed: position only.
         var fedLayout = new VertexLayout(new VertexStream(28, false,
             new VertexAttribute(AttributeLocations.Position, VertexFormat.Float2, 0),
@@ -461,8 +569,8 @@ internal static class DeviceSelfTest
         var positionLayout = new VertexLayout(new VertexStream(8, false, new VertexAttribute(AttributeLocations.Position, VertexFormat.Float2)));
         PipelineDesc Desc(VertexLayout layout) => new(shader.Shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
             CullMode.None, true, ColorMask.All, new TargetFormats(TextureFormat.Rgba8));
-        var fed = device.GetPipeline(Desc(fedLayout));
-        var unfed = device.GetPipeline(Desc(positionLayout));
+        var fed = shader.Pipeline(Desc(fedLayout));
+        var unfed = shader.Pipeline(Desc(positionLayout));
 
         // One triangle in the lower-left quarter of NDC; the offset moves it to another quarter.
         ReadOnlySpan<Vector2> corner = [new(-1, -1), new(0, -1), new(-1, 0)];
@@ -487,22 +595,18 @@ internal static class DeviceSelfTest
             check(false, "BeginFrame returned a command list (inputs frame)");
             return;
         }
-        Span<byte> block = stackalloc byte[reflection.BlockSize];
         cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(target, LoadOp.Clear, StoreOp.Store, new Color(255, 0, 255, 255)), Name: "self-test inputs"));
-        void Draw(ICommandList c, GpuPipeline pipeline, GpuBuffer buffer, int stride, Vector2 offset, int which, Span<byte> uniformBlock)
+        void Draw(ICommandList c, GpuPipeline pipeline, GpuBuffer buffer, int stride, Vector2 offset, int which)
         {
             c.BindPipeline(pipeline);
             c.BindVertexBuffers(0, [new BufferSlice(buffer, 0, 3 * stride)]);
-            var w = new UniformWriter(shader.Shader, reflection, uniformBlock);
-            w.Set(offsetMember, offset);
-            w.Set(whichMember, which);
-            c.PushUniforms(w.Done());
+            shader.Set(c, offset, default, which);
             c.Draw(3);
         }
-        Draw(cmd, fed, fedVertices, 28, Vector2.Zero, 0, block);                // lower left: the fed colour, green
-        Draw(cmd, unfed, positions, 8, new Vector2(1f, 0f), 0, block);         // lower right: unfed vertexColor
-        Draw(cmd, fed, fedVertices, 28, new Vector2(1f, 1f), 1, block);        // upper right: the fed tangent, blue
-        Draw(cmd, unfed, positions, 8, new Vector2(0f, 1f), 1, block);         // upper left: unfed vertexTangent
+        Draw(cmd, fed, fedVertices, 28, Vector2.Zero, 0);                // lower left: the fed colour, green
+        Draw(cmd, unfed, positions, 8, new Vector2(1f, 0f), 0);         // lower right: unfed vertexColor
+        Draw(cmd, fed, fedVertices, 28, new Vector2(1f, 1f), 1);        // upper right: the fed tangent, blue
+        Draw(cmd, unfed, positions, 8, new Vector2(0f, 1f), 1);         // upper left: unfed vertexTangent
         cmd.EndRenderPass();
         ImageData? image = null;
         cmd.Readback(target, i => image = i);

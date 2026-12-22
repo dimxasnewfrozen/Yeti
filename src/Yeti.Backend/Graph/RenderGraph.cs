@@ -29,7 +29,7 @@ namespace Yeti.Backend;
 /// <item>brackets passes with GPU timestamps and debug labels.</item>
 /// </list></para>
 /// <para><b>v1 islands and imports (D-077 A4):</b> imported textures enter in the v1 device's resting layout
-/// (<see cref="GraphLayouts.Resting"/>) with their writes already visible (the v1 shim's barriers end that way), and leave
+/// (<see cref="GraphLayouts.Resting"/>) with their writes already visible (the v1 contract's barriers end that way), and leave
 /// in it. Before an island every resource goes back to rest; after it the graph assumes nothing.</para>
 /// </remarks>
 internal sealed partial class RenderGraph
@@ -209,6 +209,15 @@ internal sealed partial class RenderGraph
         _resources.Add(new ResourceEntry { Name = name ?? desc.Name, IsBuffer = true, Imported = true, Flags = flags, Buffer = buffer, BufferDesc = desc });
         return new GraphBuffer(_resources.Count);
     }
+
+    /// <summary>
+    /// Imports an acceleration structure (M23b B1) as the buffer that stands for it (<paramref name="storage"/>, from
+    /// <see cref="IGpuDevice2.StorageOf"/>): declare <see cref="GraphUsage.AccelerationStructureWrite"/> on the pass that
+    /// builds it (<see cref="GraphPassBuilder.Builds"/>) and <see cref="GraphUsage.AccelerationStructureRead"/> on the passes
+    /// that trace it.
+    /// </summary>
+    public GraphBuffer ImportAccelerationStructure(GpuBuffer storage, string? name = null) =>
+        Import(storage, new BufferDesc(1, BufferUsage.None, Name: name), name);
 
     /// <summary>
     /// Declares a transient texture: the graph makes it (from its pool) for the passes that use it. Its usage is what
@@ -446,6 +455,17 @@ internal readonly struct GraphPassBuilder
         return this;
     }
 
+    /// <summary>
+    /// Attaches <paramref name="rates"/> as the pass's shading-rate image (M23b B4; render passes on a device with
+    /// <see cref="GpuFeatures2.VariableRateShading"/>): an <see cref="TextureFormat.R8Uint"/> texture, one texel per
+    /// <see cref="GpuCaps2.ShadingRateTexelSize"/>-pixel tile. The graph moves it into the shading-rate layout before the pass.
+    /// </summary>
+    public GraphPassBuilder ShadingRate(GraphTexture rates)
+    {
+        _graph.Declare(_pass, rates.Id - 1, GraphUsage.ShadingRateAttachment);
+        return this;
+    }
+
     /// <summary>Declares a read of <paramref name="texture"/> (sampled by default; <see cref="GraphUsage.StorageRead"/> or <see cref="GraphUsage.CopySource"/>).</summary>
     public GraphPassBuilder Read(GraphTexture texture, GraphUsage usage = GraphUsage.Sampled)
     {
@@ -471,6 +491,16 @@ internal readonly struct GraphPassBuilder
     public GraphPassBuilder Write(GraphBuffer buffer, int slot)
     {
         _graph.Declare(_pass, buffer.Id - 1, GraphUsage.StorageWrite, slot: slot);
+        return this;
+    }
+
+    /// <summary>
+    /// Declares that the pass builds, refits or compacts into the acceleration structure <paramref name="structure"/>
+    /// (<see cref="RenderGraph.ImportAccelerationStructure"/>; compute passes, M23b B1).
+    /// </summary>
+    public GraphPassBuilder Builds(GraphBuffer structure)
+    {
+        _graph.Declare(_pass, structure.Id - 1, GraphUsage.AccelerationStructureWrite);
         return this;
     }
 
@@ -524,10 +554,10 @@ internal readonly struct GraphPassBuilder
     }
 
     /// <summary>
-    /// The render pass draws v1 programs in v1's conventions (M23 A6: the frame recorder's replay of v1 work): on the full
-    /// tier the device flips the viewport and keeps v1's front faces and standard depth, exactly as its v1 shim draws, so
-    /// the pass writes its targets in v1's row order (as an island would) while its barriers still come from the graph.
-    /// v2 programs can't draw in it. The portable tier draws every pass this way anyway.
+    /// The render pass holds v1's conventions (M23 A6: the frame recorder's replay of v1 work): standard depth values and
+    /// v1 rectangles. On the full tier its v2 programs (the only ones that draw there since M23b B5c part 2) store that
+    /// standard depth reverse-Z through an inverted depth range, while its barriers still come from the graph. The
+    /// portable tier draws every pass this way anyway.
     /// </summary>
     public GraphPassBuilder V1Conventions()
     {

@@ -364,6 +364,33 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
 
     public override void DrawDepth(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, true);
 
+    /// <inheritdoc />
+    /// <remarks>Every instance of the chunk (no culling, no draw distance), at level <see cref="RayTracing.LodLevel"/> of its prototype (or the last mesh level).</remarks>
+    public override void CollectRayTracing(int payload, RayTracingScene scene)
+    {
+        ref readonly var p = ref Payloads[payload];
+        var field = _fields[p.Field];
+        var instances = p.Chunk.Instances;
+        var matrices = p.Chunk.Matrices;
+        for (var i = 0; i < instances.Length; i++)
+        {
+            var proto = instances[i].Prototype;
+            if (proto >= field.Prototypes.Length || !field.Bounds[proto].Valid) continue;
+            ref readonly var prototype = ref field.Prototypes[proto];
+            var slot = Math.Min(scene.Settings.LodLevel, Math.Max(1, field.MeshLevels[proto]) - 1);
+            var world = field.Identity ? matrices[i] : matrices[i] * field.World;
+            var level = prototype.Lod.GetLevel(slot);
+            ref readonly var material = ref prototype.Material;
+            if (level.Model.IsValid)
+            {
+                if (_models.TryGet(level.Model.Id, out var asset))
+                    scene.AddModel(asset, slot, asset.Transform * world, Color.White, material.AlphaCutoff, material.TwoSided, false, Id);
+            }
+            else if (level.Mesh.IsValid && _meshes.TryGet(level.Mesh.Id, out var mesh, out _))
+                scene.Add(mesh, world, RayTracingScene.SurfaceOf(material, _textures), Id);
+        }
+    }
+
     private void DrawRun(ReadOnlySpan<RenderItem3D> run, bool depth)
     {
         var payloads = Payloads;

@@ -106,21 +106,46 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<GpuP
     /// full-screen vertex shader; a surface shader's lit program over its own <c>.vert</c> or the built-in lit one;
     /// with <see cref="ShaderVariant.Shadow"/> its own <c>.vert</c> with <c>SHADOW_PASS</c> and the depth fragment
     /// shader; with <see cref="ShaderVariant.Skinned"/> also <c>YETI_SKINNING</c> in the vertex stage. Null on failure,
-    /// with the GLSL log in <paramref name="log"/>.
+    /// with the GLSL log in <paramref name="log"/>. M23b B5c: the sources go to the device as v1 text
+    /// (<see cref="UserShaders2.ForV1"/>: GLSL 330 unchanged), and on the native full tier the program also gets its v2
+    /// twin (<see cref="UserShaders2"/>), which it draws with. M23b B5c part 2: the native device has no v1 drawing path,
+    /// so there a twin that can't be made (a sampler array, a non-2D sampler, a uniform block) fails the variant like any
+    /// compile error: null, with <see cref="UserShaders2.NoNativeForm"/> in <paramref name="log"/>.
     /// </summary>
     internal static GpuProgram? CompileVariant(IGpuDevice device, ShaderAsset asset, ShaderVariant key, string lightDefines, string name, out string log)
     {
+        var fragment = UserShaders2.ForV1(asset.Source);
+        var vertexSource = asset.VertexSource;
+        var v1Defines = UserShaders2.FormOf(asset.Source) == UserShaderForm.Interface2
+            || (vertexSource != null && UserShaders2.FormOf(vertexSource) == UserShaderForm.Interface2) ? UserShaders2.V1Defines : "";
+        var ownVertex = vertexSource == null ? null : UserShaders2.ForV1(vertexSource);
+        string twinLog;
         if (!asset.Surface)
-            return GpuProgram.Compile(device, LitShader.ReadResource("post.vert"), asset.Source, "", name, out log);
-        var skinning = (key & ShaderVariant.Skinned) != 0 ? LitShader.SkinningDefine : "";
+        {
+            var screen = GpuProgram.Compile(device, LitShader.ReadResource("post.vert"), fragment, v1Defines, name, out log);
+            if (screen != null && !UserShaders2.AttachScreen(device, screen, asset.Source, name, out twinLog) && twinLog.Length > 0)
+                return UserShaders2.Untranslatable(screen, name, twinLog, out log);
+            return screen;
+        }
+        var skinned = (key & ShaderVariant.Skinned) != 0;
+        var skinning = skinned ? LitShader.SkinningDefine : "";
+        GpuProgram? program;
         if ((key & ShaderVariant.Shadow) != 0)
         {
-            if (asset.VertexSource == null) throw new InvalidOperationException("Only a surface shader with its own .vert has a shadow variant.");
-            return GpuProgram.Compile(device, LitShader.InjectDefines(asset.VertexSource, "#define SHADOW_PASS 1\n" + skinning),
-                LitShader.ReadResource("shadow.frag"), lightDefines, name, out log);
+            if (ownVertex == null) throw new InvalidOperationException("Only a surface shader with its own .vert has a shadow variant.");
+            program = GpuProgram.Compile(device, LitShader.InjectDefines(ownVertex, UserShaders2.ShadowDefine + skinning),
+                LitShader.ReadResource("shadow.frag"), lightDefines + v1Defines, name, out log);
+            if (program != null && !UserShaders2.AttachSurface(device, program, vertexSource, null, shadow: true, skinned, lightDefines, name, out twinLog)
+                && twinLog.Length > 0)
+                return UserShaders2.Untranslatable(program, name, twinLog, out log);
+            return program;
         }
-        var vertex = asset.VertexSource ?? LitShader.ReadResource("lit.vert");
-        return GpuProgram.Compile(device, skinning.Length > 0 ? LitShader.InjectDefines(vertex, skinning) : vertex, asset.Source, lightDefines, name, out log);
+        var vertex = ownVertex ?? LitShader.ReadResource("lit.vert");
+        program = GpuProgram.Compile(device, skinning.Length > 0 ? LitShader.InjectDefines(vertex, skinning) : vertex, fragment, lightDefines + v1Defines, name, out log);
+        if (program != null && !UserShaders2.AttachSurface(device, program, vertexSource, asset.Source, shadow: false, skinned, lightDefines, name, out twinLog)
+            && twinLog.Length > 0)
+            return UserShaders2.Untranslatable(program, name, twinLog, out log);
+        return program;
     }
 
     public bool FinishOnMainThread(ShaderAsset asset, AssetLoadContext context)
@@ -129,6 +154,9 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<GpuP
             throw new InvalidOperationException("Shaders need the window: load them in app.OnStartup or in a system, not while building the app.");
         var device = GpuInterop.Device;
         var defines = asset.Surface ? lighting.FreezeDefines() : "";
+        if ((UserShaders2.FormOf(asset.Source) == UserShaderForm.Glsl330 || (asset.VertexSource != null && UserShaders2.FormOf(asset.VertexSource) == UserShaderForm.Glsl330))
+            && UserShaders2.WarnOnce(context.Path))
+            warn(UserShaders2.DeprecationMessage(context.Path)); // M23b B5c (D-077 Q5): once per file and process, on every backend
         var program = CompileVariant(device, asset, ShaderVariant.None, defines, context.Path, out var log)
             ?? throw new InvalidDataException($"The shader '{context.Path}' failed to compile: {log}");
         asset.Variants.Set(ShaderVariant.None, program);

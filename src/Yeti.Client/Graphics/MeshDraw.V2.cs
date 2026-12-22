@@ -9,11 +9,13 @@ namespace Yeti.Graphics;
 /// M23 A6c (D-077 A6 answer 2): mesh draws on v2 programs on the full tier. A program with a v2 twin
 /// (<see cref="GpuProgram.V2"/>: the built-in lit and shadow shaders) drawn through a command list that can draw v2
 /// programs (<see cref="ICommandListV2"/>: the frame recorder on the native device) writes one draw record in a per-frame
-/// storage arena carved from the frame ring (<see cref="RecordArena"/>) and draws with two words of push constants naming
-/// it; lit programs read the view's lighting from set 1's uniform block, the view constants, set once per pass and view
-/// (design D4: set 1 holds the frame and view constants). Textures, samplers, the light
-/// clusters and the fog are heap indices in the draw record, so there are no per-draw texture bindings, uniform pushes or
-/// descriptor writes; the camera's resources other passes write are declared once per section (<see cref="ICommandListV2.UseHeap"/>).
+/// arena carved from the frame ring (<see cref="RecordArena"/>) and binds it as the draw's uniform record (M23b B0a: set 2
+/// at a dynamic offset, read by the vertex and fragment stages through the uniform path; the meshlet stages follow its
+/// address in push words 0–1); lit programs read the view's lighting from set 1's uniform block, the view constants, set
+/// once per pass and view (design D4: set 1 holds the frame and view constants). Textures (combined heap slots, each with
+/// its sampler), the light clusters and the fog are heap indices in the draw record, so there are no per-draw texture
+/// bindings, uniform pushes or descriptor writes; the camera's resources other passes write are declared once per section
+/// (<see cref="ICommandListV2.UseHeap"/>).
 /// Everything else (the portable tier, custom user shaders, terrain, foliage) keeps the v1 path.
 /// </summary>
 internal sealed partial class MeshDraw
@@ -21,14 +23,14 @@ internal sealed partial class MeshDraw
     private readonly RecordArena _drawArena = new(LitInterface2.DrawLayout.Size);
     private ICommandListV2? _v2;
     private bool _v2Declared, _v2CameraDirty = true;
-    private readonly int[] _cameraTextures = new int[LitInterface2.Units], _cameraSamplers = new int[LitInterface2.Units];
+    private readonly int[] _cameraTextures = new int[LitInterface2.Units];
     private readonly int[] _cameraBuffers = new int[LitInterface2.Buffers];
     private int _cameraFog, _cameraWins;
     private Vector4 _fragCoordFlip = new(1, 0, 0, 0);
-    private readonly HeapUse[] _heapUses = new HeapUse[12];
+    private readonly HeapUse[] _heapUses = new HeapUse[20];
     private int _heapUseCount;
-    private readonly byte[] _push = new byte[LitInterface2.PushBytes];
     private readonly byte[] _record = new byte[LitInterface2.DrawLayout.Size]; // built here, copied into the ring at once
+    private byte[] _familyData = []; // the record of a family that extends the mesh record (M23b B5a: foliage)
     private V2Twin? _passView; // the twin whose view constants the open pass has, and their version
     private int _passViewVersion;
 
@@ -37,7 +39,7 @@ internal sealed partial class MeshDraw
         OffProjection = LitInterface2.DrawLayout.OffsetOf("matProjection"), OffColor = LitInterface2.DrawLayout.OffsetOf("colDiffuse"),
         OffFlip = LitInterface2.DrawLayout.OffsetOf("yetiFragCoordFlip"), OffMotion = LitInterface2.DrawLayout.OffsetOf("yetiMotion"),
         OffInstancing = LitInterface2.DrawLayout.OffsetOf("instancing"), OffFog = LitInterface2.DrawLayout.OffsetOf("yetiFogImage"),
-        OffTextures = LitInterface2.DrawLayout.OffsetOf("yetiTextures"), OffSamplers = LitInterface2.DrawLayout.OffsetOf("yetiSamplers"),
+        OffTextures = LitInterface2.DrawLayout.OffsetOf("yetiTextures"),
         OffBuffers = LitInterface2.DrawLayout.OffsetOf("yetiBuffers");
 
     /// <summary>
@@ -69,6 +71,19 @@ internal sealed partial class MeshDraw
         _passView = null;
     }
 
+    /// <summary>
+    /// Declares <paramref name="uses"/>, heap resources the next v2 draws' own textures name that earlier passes of the frame
+    /// wrote (M23b B5b: the decals' depth copy), in the open camera's section (opening one), so the graph orders the section
+    /// after their writers. Nothing where the camera doesn't draw v2 programs.
+    /// </summary>
+    public void UseHeapV2(ReadOnlySpan<HeapUse> uses)
+    {
+        if (_v2 == null || uses.IsEmpty) return;
+        if (!Active) throw new InvalidOperationException("MeshDraw needs a camera on the device (MeshDraw.Active).");
+        OpenSection();
+        _v2.UseHeap(uses);
+    }
+
     /// <summary>The camera's v2-side resources changed (shadow maps, IBL, clusters, fog, reflections, last frame's bones).</summary>
     private void CameraChangedV2()
     {
@@ -93,7 +108,7 @@ internal sealed partial class MeshDraw
     private GpuPipeline Pipeline2(V2Twin twin, in PipelineDesc v1) =>
         _v2!.Device2.GetPipeline2(v1 with
         {
-            Shader = twin.Shader,
+            Shader = ShaderFor(twin, meshlet: false), // M23b B2: the ray-traced shadows variant while the camera traces
             FrontCcw = !v1.FrontCcw,
             Depth = v1.Depth with { Compare = GpuConventions2.Full.DepthCompare(v1.Depth.Compare) },
         });
@@ -103,10 +118,7 @@ internal sealed partial class MeshDraw
     {
         var device = _v2!.Device2;
         var black = V2Black.IsNull ? device.V1.White : V2Black;
-        var blackIndex = (int)device.HeapIndexOf(black).Value;
-        var blackSampler = (int)device.SamplerHeapIndexOf(black).Value;
-        Array.Fill(_cameraTextures, blackIndex);
-        Array.Fill(_cameraSamplers, blackSampler);
+        Array.Fill(_cameraTextures, (int)device.CombinedHeapIndexOf(black).Value);
         _heapUseCount = 0;
         _cameraWins = 0;
         if (!_depthOnly)
@@ -125,6 +137,7 @@ internal sealed partial class MeshDraw
                 CameraTexture(device, TextureUnits.MotionData, _motionData);
             }
             CameraTexture(device, TextureUnits.Ssr, _ssr);
+            DeclareRayTraced(); // M23b B2
         }
         Array.Clear(_cameraBuffers);
         _cameraFog = 0;
@@ -149,8 +162,7 @@ internal sealed partial class MeshDraw
     private void CameraTexture(IGpuDevice2 device, int unit, GpuTexture texture)
     {
         if (texture.IsNull) return;
-        _cameraTextures[unit] = (int)device.HeapIndexOf(texture).Value;
-        _cameraSamplers[unit] = (int)device.SamplerHeapIndexOf(texture).Value;
+        _cameraTextures[unit] = (int)device.CombinedHeapIndexOf(texture).Value;
         _heapUses[_heapUseCount++] = HeapUse.Sampled(texture);
     }
 
@@ -189,15 +201,16 @@ internal sealed partial class MeshDraw
         if (mesh.IndexCount > 0 && !mesh.Indices.IsNull)
             cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
 
-        var data = _record.AsSpan();
+        // M23b B5a: a family that extends the mesh record (foliage's wind) writes a longer record into its own arena.
+        var family = twin.DrawInterface;
+        var mesh0 = ReferenceEquals(family, LitInterface2.Mesh);
+        if (!mesh0 && _familyData.Length != family.Layout.Size) _familyData = new byte[family.Layout.Size];
+        var data = mesh0 ? _record.AsSpan() : _familyData.AsSpan();
         FillRecord(twin, program, device, data, transform, albedo, textures, skinned, instanced);
-        var draw = _drawArena.Write(cmd, device, _device!.Frame, data);
+        var draw = (mesh0 ? _drawArena : ArenaFor(family)).Write(cmd, device, _device!.Frame, data);
 
         if (twin.Kind == V2ProgramKind.Lit) ViewConstants(twin, program, list);
-        var push = MemoryMarshal.Cast<byte, uint>(_push.AsSpan());
-        push[LitInterface2.DrawBufferWord] = draw.Buffer.Value;
-        push[LitInterface2.DrawIndexWord] = draw.Index;
-        list.PushConstants(_push);
+        list.SetDrawRecord(draw.Slice); // M23b B0a: the vertex and fragment stages read it as a uniform; no push constants
         V2Draws++;
         return cmd;
     }
@@ -221,7 +234,7 @@ internal sealed partial class MeshDraw
         }
         else
         {
-            var (model, mvp, normal) = RaylibMath.MeshMatrices(transform, _view.View, projection, twin.Kind == V2ProgramKind.Lit);
+            var (model, mvp, normal) = RaylibMath.MeshMatrices(transform, _view.View, projection, twin.NormalMatrix);
             Matrix(data, OffMvp, mvp);
             Matrix(data, OffModel, model);
             Matrix(data, OffNormal, normal);
@@ -239,16 +252,13 @@ internal sealed partial class MeshDraw
         MemoryMarshal.Write(data[OffFog..], _cameraFog);
 
         var units = MemoryMarshal.Cast<byte, int>(data.Slice(OffTextures, LitInterface2.Units * 4));
-        var samplers = MemoryMarshal.Cast<byte, int>(data.Slice(OffSamplers, LitInterface2.Units * 4));
         _cameraTextures.CopyTo(units);
-        _cameraSamplers.CopyTo(samplers);
         foreach (var t in textures)
         {
             if ((uint)t.Unit >= LitInterface2.Units || t.Texture.IsNull) continue;
             // The atlases and the IBL are the camera's when it has them (bound after the draw's own textures on v1, so they win there too).
             if ((_cameraWins & (1 << t.Unit)) != 0) continue;
-            units[t.Unit] = (int)device.HeapIndexOf(t.Texture).Value;
-            samplers[t.Unit] = (int)(t.Sampler.IsNull ? device.SamplerHeapIndexOf(t.Texture) : device.HeapIndexOf(t.Sampler)).Value;
+            units[t.Unit] = (int)device.CombinedHeapIndexOf(t.Texture, t.Sampler).Value;
         }
         _cameraBuffers.CopyTo(MemoryMarshal.Cast<byte, int>(data.Slice(OffBuffers, LitInterface2.Buffers * 4)));
     }
@@ -321,7 +331,7 @@ internal sealed partial class MeshDraw
     }
 
     /// <summary>
-    /// One indexed custom v2 draw with the current record (<see cref="CustomRecordV2"/>): push words 0–1 name the record,
+    /// One indexed custom v2 draw with the current record (<see cref="CustomRecordV2"/>): push words 0–1 hold the record's address (it is bound as the draw's uniform record too),
     /// words 2–3 carry <paramref name="word2"/> and <paramref name="word3"/> (a terrain chunk's corner). Count the draws with
     /// <see cref="CountDraws"/>.
     /// </summary>
@@ -340,15 +350,84 @@ internal sealed partial class MeshDraw
         V2Draws++;
     }
 
+    /// <summary>
+    /// Binds a v2 program that has no v1 <see cref="GpuProgram"/> (M23b B5a: the GPU particles' draw) for
+    /// <paramref name="pipeline"/> (its shader replaced, the full tier's depth compare and winding as <see cref="Pipeline2"/>
+    /// gives them), no vertex streams and <paramref name="indices"/>, and declares the camera's heap resources. False where
+    /// the open camera doesn't draw v2 programs (nothing is bound). The caller then writes a record
+    /// (<see cref="RawRecordV2"/>) and draws (<see cref="DrawRawIndexedIndirectV2"/>).
+    /// </summary>
+    public bool BindRawV2(GpuShader shader, in PipelineDesc pipeline, BufferSlice indices, IndexFormat format)
+    {
+        if (_v2 == null) return false;
+        if (!Active) throw new InvalidOperationException("MeshDraw needs a camera on the device (MeshDraw.Active).");
+        OpenSection();
+        var cmd = _cmd!;
+        var list = _v2;
+        if (_v2CameraDirty) PrepareCameraV2();
+        if (!_v2Declared)
+        {
+            list.UseHeap(_heapUses.AsSpan(0, _heapUseCount));
+            _v2Declared = true;
+        }
+        cmd.BindPipeline(list.Device2.GetPipeline2(pipeline with
+        {
+            Shader = shader,
+            FrontCcw = !pipeline.FrontCcw,
+            Depth = pipeline.Depth with { Compare = GpuConventions2.Full.DepthCompare(pipeline.Depth.Compare) },
+        }));
+        if (!indices.Buffer.IsNull) cmd.BindIndexBuffer(indices, format);
+        _customTwin = null;
+        _customProgram = null;
+        _customRecord = RecordRef.None;
+        return true;
+    }
+
+    /// <summary>
+    /// Writes <paramref name="record"/> (a record of <paramref name="family"/>, built by the caller) as the next raw draws'
+    /// record (<see cref="BindRawV2"/>), and declares <paramref name="uses"/>, the heap resources it names that earlier passes wrote.
+    /// </summary>
+    public void RawRecordV2(V2DrawInterface family, ReadOnlySpan<byte> record, ReadOnlySpan<HeapUse> uses)
+    {
+        var list = _v2 ?? throw new InvalidOperationException("No v2 camera is open (BindRawV2).");
+        if (!uses.IsEmpty) list.UseHeap(uses);
+        _customRecord = ArenaFor(family).Write(_cmd!, list.Device2, _device!.Frame, record);
+    }
+
+    /// <summary>One indexed indirect raw v2 draw with the current record (<see cref="RawRecordV2"/>). Count the draws with <see cref="CountDraws"/>.</summary>
+    public void DrawRawIndexedIndirectV2(BufferSlice args)
+    {
+        PushCustom(0, 0);
+        _cmd!.DrawIndexedIndirect(args);
+        V2Draws++;
+    }
+
     private void PushCustom(uint word2, uint word3)
     {
         if (!_customRecord.IsValid) throw new InvalidOperationException("No custom v2 record is written (CustomRecordV2).");
         var push = MemoryMarshal.Cast<byte, uint>(_customPush.AsSpan());
-        push[LitInterface2.DrawBufferWord] = _customRecord.Buffer.Value;
-        push[LitInterface2.DrawIndexWord] = _customRecord.Index;
+        _customRecord.Push(push);
         push[LitInterface2.TerrainChunkWord] = word2;
         push[LitInterface2.TerrainChunkWord + 1] = word3;
         _v2!.PushConstants(_customPush);
+        _v2.SetDrawRecord(_customRecord.Slice);
+    }
+
+    /// <summary>
+    /// <see cref="DrawInstancedIndirect"/> with the program's v2 twin (M23b B5a, GPU foliage): one draw record, the instances
+    /// in their stream, the count (and on the native full tier the first instance) from the arguments.
+    /// </summary>
+    private int DrawInstancedIndirectV2(V2Twin twin, MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
+        BufferSlice instances, BufferSlice args)
+    {
+        var cmd = BeginV2Draw(twin, program, mesh, Pipeline(program.Handle, mesh.LayoutFor(true, false), twoSided), Matrix4x4.Identity, albedo, textures,
+            skinned: false, instanced: true, out var streams);
+        _slices[0] = instances;
+        cmd.BindVertexBuffers(streams, _slices.AsSpan(0, 1));
+        if (mesh.IndexCount > 0) cmd.DrawIndexedIndirect(args);
+        else cmd.DrawIndirect(args);
+        DeviceDraws++;
+        return 1;
     }
 
     /// <summary><see cref="DrawInstanced"/> with the program's v2 twin: one draw record for the batch, the instances in their stream.</summary>
@@ -360,6 +439,22 @@ internal sealed partial class MeshDraw
         {
             // M23 A7: instances of a static mesh with meshlets: one task workgroup row per instance, the instances in storage.
             var desc = Pipeline(program.Handle, mesh.LayoutFor(true, false), twoSided);
+            if (UsesCulled(twin, mesh, desc, albedo, out var culled))
+            {
+                // M23b B0: the compute fallback: the instances are read by the cull kernel and as the vertex stream.
+                var slice = _cmd!.Transient(instances.Length * InstanceStride, BufferUsage.Vertex | BufferUsage.Storage, out var bytes);
+                MemoryMarshal.AsBytes(instances).CopyTo(bytes);
+                var queued = 0;
+                for (var first = 0; first < instances.Length; first += MaxMeshletInstancesPerDraw)
+                {
+                    var count = Math.Min(MaxMeshletInstancesPerDraw, instances.Length - first);
+                    QueueCulledV2(twin, program, mesh, culled, desc, Matrix4x4.Identity, albedo, textures,
+                        slice with { Offset = slice.Offset + first * InstanceStride, Size = count * InstanceStride }, count);
+                    queued++;
+                }
+                DeviceDraws += queued;
+                return queued;
+            }
             if (UsesMeshlets(twin, mesh, desc, albedo, out var meshlets))
             {
                 var cmd0 = _cmd!;
@@ -404,11 +499,131 @@ internal sealed partial class MeshDraw
 
     private readonly byte[] _meshletPush = new byte[MeshletPushBytes];
 
-    /// <summary>The bytes of push constants a meshlet draw sets (words 0–7; yeti_meshlet.glsl).</summary>
-    internal const int MeshletPushBytes = 32;
+    /// <summary>The bytes of push constants a meshlet draw sets (all 32 words: 0–7 the draw, 8–31 its occlusion; yeti_meshlet.glsl).</summary>
+    internal const int MeshletPushBytes = PushConstants.Bytes;
 
     /// <summary>The meshlet flags (yeti_meshlet.glsl).</summary>
-    internal const uint MeshletFrustum = 1, MeshletCone = 2, MeshletInstanced = 4;
+    internal const uint MeshletFrustum = 1, MeshletCone = 2, MeshletInstanced = 4, MeshletEarly = 8, MeshletLate = 16, MeshletNoHistory = 32, MeshletStats = 64;
+
+    // M23b B0: two-pass Hi-Z occlusion. The open camera's view state (null: one pass), and its early draws waiting for
+    // their late pass (FinishOcclusion): pipeline, record, twin and program, dispatch size, and their push words.
+    private MeshletOcclusion? _occlusion;
+    private MeshletOcclusion.View? _occlusionView;
+    private bool _occlusionDeclared;
+    private readonly List<LateMeshlets> _late = [];
+    private uint[] _latePush = new uint[64 * (MeshletPushBytes / 4)];
+    private readonly HeapUse[] _occlusionUses = new HeapUse[2 + MeshletOcclusion.MaxLevels];
+
+    private readonly record struct LateMeshlets(GpuPipeline Pipeline, V2Twin Twin, GpuProgram Program, BufferSlice Record, int GroupsX, int Rows);
+
+    /// <summary>
+    /// The occlusion key of the next camera (<see cref="BeginCamera"/>; M23b B0): its meshlet draws are culled against a
+    /// Hi-Z pyramid of its own depth, with a visibility history kept under this key from frame to frame (the renderer
+    /// gives each camera entity its id). -1 (the default, and again after each camera): no occlusion culling.
+    /// </summary>
+    public int OcclusionKey { get; set; } = -1;
+
+    /// <summary>The occlusion culling state (tests), made when a camera first culls.</summary>
+    internal MeshletOcclusion? Occlusion => _occlusion;
+
+    /// <summary>Early meshlet draws waiting for their late pass (tests).</summary>
+    internal int PendingLateDraws => _late.Count;
+
+    /// <summary>Starts the camera's occlusion culling when its key, the settings, the device and its depth allow it.</summary>
+    private void BeginOcclusion(IGpuDevice device, ICommandList cmd, GpuTexture depth)
+    {
+        _occlusionView = null;
+        _late.Clear();
+        _culled.Clear();
+        var key = OcclusionKey;
+        OcclusionKey = -1;
+        if (key < 0 || _v2 == null || _depthOnly || Meshlets is not { Enabled: true, OcclusionCulling: true } settings
+            || !(_v2.Device2.Caps2.Has(GpuFeatures2.MeshShaders) || (!_cullShader.IsNull && _v2.Device2.Caps2.Has(GpuFeatures2.DrawIndirectCount))))
+            return;
+        _occlusion ??= new MeshletOcclusion { Warning = device.Warning };
+        _occlusionView = _occlusion.Begin(device, _v2.Device2, cmd, key, depth, _view, settings);
+        if (_occlusionView != null && settings.GpuStatistics && Stats != null) Stats.ReadMeshletCounters = _occlusion.ReadCounters;
+    }
+
+    /// <summary>
+    /// Ends the camera's early meshlet passes (M23b B0): when meshlet draws wait for their late pass (or, on the compute
+    /// fallback, for their cull pass), ends the open section, culls the fallback's queued draws and draws them in a new
+    /// section, builds the camera's Hi-Z pyramid from its depth so far, then draws the late passes in a new section. The
+    /// renderer calls it after the opaque geometry (and before decals, which read the depth); <see cref="EndCamera"/> calls
+    /// it too. Leaves a section open.
+    /// </summary>
+    public void FinishOcclusion()
+    {
+        var culled = _culled.Count > 0;
+        var view = _occlusionView;
+        var meshLate = _late.Count > 0 && view != null;
+        if (!culled && !meshLate) return;
+        var culledLate = false;
+        foreach (var d in _culled) culledLate |= d.Occlude;
+        EndSection();
+        if (culled)
+        {
+            var early = CullPass(late: false);
+            OpenSection();
+            DeclareCamera();
+            DrawCulled(early, late: false);
+            if (!meshLate && !culledLate)
+            {
+                _culled.Clear();
+                return;
+            }
+            EndSection();
+        }
+        var occlusion = _occlusion!;
+        view!.Tested = false;
+        if (view.Used >= Meshlets!.OcclusionMinMeshlets)
+        {
+            occlusion.BuildHiZ(_cmd!, view, _pass.Depth.Texture);
+            if (Stats != null) Stats.MeshletOcclusionPasses++;
+        }
+        var lateArgs = culledLate ? CullPass(late: true) : 0;
+        OpenSection();
+        DeclareCamera();
+        var list = _v2!;
+        var device = list.Device2;
+        list.UseHeap(_occlusionUses.AsSpan(0, occlusion.Uses(view!, late: true, _occlusionUses)));
+        _occlusionDeclared = true;
+        var words = MeshletPushBytes / 4;
+        var push = MemoryMarshal.Cast<byte, uint>(_meshletPush.AsSpan());
+        for (var i = 0; i < _late.Count; i++)
+        {
+            var late = _late[i];
+            _cmd!.BindPipeline(late.Pipeline);
+            if (late.Twin.Kind == V2ProgramKind.Lit) ViewConstants(late.Twin, late.Program, list);
+            _latePush.AsSpan(i * words, words).CopyTo(push);
+            push[4] = (push[4] & ~MeshletEarly) | MeshletLate; // the same history flag as its early pass
+            occlusion.Push(push, view!, (int)push[MeshletOcclusion.BaseWord], late: true, device);
+            list.PushConstants(_meshletPush);
+            list.SetDrawRecord(late.Record);
+            list.DrawMeshTasks(late.GroupsX, late.Rows);
+        }
+        if (culledLate) DrawCulled(lateArgs, late: true);
+        _late.Clear();
+        _culled.Clear();
+    }
+
+    /// <summary>Declares the camera's heap resources in a section just opened (the v2 draws that follow read them).</summary>
+    private void DeclareCamera()
+    {
+        if (_v2CameraDirty) PrepareCameraV2();
+        _v2!.UseHeap(_heapUses.AsSpan(0, _heapUseCount));
+        _v2Declared = true;
+    }
+
+    /// <summary>Frees the occlusion culling's GPU resources (shutdown, or another device).</summary>
+    public void Unload()
+    {
+        UnloadFallback();
+        _occlusion?.Unload();
+        _occlusion = null;
+        _occlusionView = null;
+        _late.Clear();
+    }
 
     /// <summary>The meshlet settings the draws follow (the client plugin's resource); null: no meshlets.</summary>
     public MeshletRendering? Meshlets { get; set; }
@@ -453,36 +668,55 @@ internal sealed partial class MeshDraw
             _v2Declared = true;
         }
         var instanced = instanceCount > 0;
-        cmd.BindPipeline(list.Device2.GetPipeline2(v1 with
+        var pipeline = list.Device2.GetPipeline2(v1 with
         {
-            Shader = twin.Meshlet!.Value,
+            Shader = ShaderFor(twin, meshlet: true),
             Layout = VertexLayout.Empty,
             FrontCcw = !v1.FrontCcw,
             Depth = v1.Depth with { Compare = GpuConventions2.Full.DepthCompare(v1.Depth.Compare) },
-        }));
+        });
+        cmd.BindPipeline(pipeline);
         var data = _record.AsSpan();
         FillRecord(twin, program, device, data, transform, albedo, textures, skinned: false, instanced);
         var draw = _drawArena.Write(cmd, device, _device!.Frame, data);
         if (twin.Kind == V2ProgramKind.Lit) ViewConstants(twin, program, list);
 
         var settings = Meshlets!;
-        var flags = settings.FrustumCulling ? MeshletFrustum : 0u;
-        // The cones assume a perspective eye and culled back faces (the view's culling: v1's flipped passes cull the front).
-        var perspective = _view.Projection.M44 == 0;
-        if (settings.ConeCulling && perspective && v1.Cull == _view.Cull && v1.Cull != CullMode.None) flags |= MeshletCone;
-        if (instanced) flags |= MeshletInstanced;
+        var flags = MeshletFlags(settings, v1, instanced);
+        var rows = Math.Max(1, instanceCount);
+        // M23b B0: the camera's occlusion culling, for draws that test and write depth as the opaque geometry does.
+        var view = _occlusionView;
+        var occlude = view != null && Occludes(v1) && MeshletOcclusion.Allocate(view, (long)meshlets.Count * rows, out _);
+        if (occlude) flags |= MeshletEarly | (view!.History ? 0 : MeshletNoHistory);
+        if (view != null && settings.GpuStatistics && !_occlusion!.CountersBuffer.IsNull) flags |= MeshletStats;
         var push = MemoryMarshal.Cast<byte, uint>(_meshletPush.AsSpan());
-        push[LitInterface2.DrawBufferWord] = draw.Buffer.Value;
-        push[LitInterface2.DrawIndexWord] = draw.Index;
+        push.Clear();
+        draw.Push(push);
         push[2] = device.HeapIndexOf(meshlets.Buffer).Value;
         push[3] = (uint)meshlets.Count;
         push[4] = flags;
         push[5] = instanced ? device.HeapIndexOf(instances.Buffer).Value : 0;
         push[6] = instanced ? (uint)(instances.Offset / 4) : 0;
         push[7] = 0;
+        if (view != null && (occlude || (flags & MeshletStats) != 0))
+        {
+            _occlusion!.Push(push, view, occlude ? view.Used - meshlets.Count * rows : 0, late: false, device);
+            if (!_occlusionDeclared)
+            {
+                list.UseHeap(_occlusionUses.AsSpan(0, _occlusion.Uses(view, late: false, _occlusionUses)));
+                _occlusionDeclared = true;
+            }
+        }
         list.PushConstants(_meshletPush);
-        var rows = Math.Max(1, instanceCount);
+        list.SetDrawRecord(draw.Slice); // the fragment stage's
         list.DrawMeshTasks((meshlets.Count + 31) / 32, rows);
+        if (occlude)
+        {
+            var words = MeshletPushBytes / 4;
+            if ((_late.Count + 1) * words > _latePush.Length) Array.Resize(ref _latePush, _latePush.Length * 2);
+            push.CopyTo(_latePush.AsSpan(_late.Count * words));
+            _late.Add(new LateMeshlets(pipeline, twin, program, draw.Slice, (meshlets.Count + 31) / 32, rows));
+        }
         V2Draws++;
         MeshletDraws++;
         if (Stats is { } stats)
@@ -515,18 +749,21 @@ internal sealed partial class MeshDraw
     /// </summary>
     private void ViewConstants(V2Twin twin, GpuProgram program, ICommandListV2 list)
     {
-        if (twin.ViewVersion != program.ViewVersion)
+        if (twin.ViewVersion != program.ViewVersion || twin.RtStamp != _rtStamp)
         {
             var layout = twin.ViewLayout!;
             if (twin.ViewBytes.Length != layout.Size) twin.ViewBytes = new byte[layout.Size];
             else Array.Clear(twin.ViewBytes);
             twin.View!.Copy(program.Block, twin.ViewBytes);
+            if (_rtShadows || _rtGi) WriteRayTraced(layout, twin.ViewBytes, list.Device2); // M23b B2, B3a: no v1 uniform carries them
             twin.ViewVersion = program.ViewVersion;
+            twin.RtStamp = _rtStamp;
         }
-        if (ReferenceEquals(_passView, twin) && _passViewVersion == twin.ViewVersion) return;
+        if (ReferenceEquals(_passView, twin) && _passViewVersion == twin.ViewVersion && _passRtStamp == _rtStamp) return;
         list.SetViewConstants(twin.ViewBytes);
         _passView = twin;
         _passViewVersion = twin.ViewVersion;
+        _passRtStamp = _rtStamp;
     }
 
     private static void Matrix(Span<byte> data, int offset, in Matrix4x4 raylib)

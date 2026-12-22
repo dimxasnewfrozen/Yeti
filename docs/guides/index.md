@@ -50,6 +50,7 @@ These guides walk you through making games with Yeti. Start at the top if you're
 | [Extending Yeti](extending-yeti.md) | Replacing built-in plugins, file providers, asset loaders and their containment, scene value converters, custom rendering, shader includes and texture units |
 | [Testing your game](testing.md) | Headless gameplay tests with `Yeti.Testing`: stepping time, simulated input, in-memory scenes and saves, networked tests over a loopback network |
 | [Choosing a backend](backends.md) | raylib (OpenGL 3.3), SDL3 (Vulkan, Metal) or native Vulkan (opt-in): switching, requirements and fallback, shaders on SDL3 and native, the shader cache, packaging, macOS, which advanced visuals need SDL3, debug switches and validation |
+| [Migrating your shaders](shader-migration.md) | GLSL 330 custom shaders are deprecated (M23b, removed no earlier than M24): shader interface v2 (`#version 460`, `YETI_UNIFORM`, `YETI_TEXTURE`, `yetiClip`), before and after examples for surface, vertex and screen shaders, what each backend does with them |
 
 ## Reference
 

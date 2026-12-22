@@ -218,6 +218,8 @@ internal sealed class GpuProgram
         "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" => LitShader.ReadResource(name),
         ClusteredLights.IncludeFile => storageBuffers ? LitShader.ReadResource(name) : "",
         FroxelFog.IncludeFile => storageBuffers && fogVolume ? LitShader.ReadResource(name) : "",
+        RayTracedFrame.IncludeFile => "", // M23b B2: ray-traced shadows are the native v2 twins' (LitInterface2.Include), never a v1 program's
+        RayTracedFrame.GiIncludeFile => "", // M23b B3a: so is the probe volume
         _ => null,
     };
 
@@ -262,6 +264,7 @@ internal sealed class GpuProgram
         {
             GpuInterop.Device.Destroy(twin.Shader);
             if (twin.Meshlet is { } meshlet) GpuInterop.Device.Destroy(meshlet); // M23 A7
+            twin.DestroyRayTraced(GpuInterop.Device); // M23b B2
         }
         V2 = null;
     }

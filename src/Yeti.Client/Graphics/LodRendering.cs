@@ -421,6 +421,24 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
     /// <summary>The occluder fade the current camera applies to a payload.</summary>
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 
+    /// <inheritdoc />
+    /// <remarks>Level <see cref="RayTracing.LodLevel"/> (or the last mesh level), never the impostor, as <see cref="AddSlot"/> resolves it.</remarks>
+    public override void CollectRayTracing(int payload, RayTracingScene scene)
+    {
+        ref readonly var p = ref Payloads[payload];
+        var slot = Math.Min(scene.Settings.LodLevel, Math.Max(1, p.MeshLevels) - 1);
+        var level = p.Lod.GetLevel(slot);
+        if (level.Model.IsValid || (slot == 0 && !level.Mesh.IsValid && p.IsModel))
+        {
+            var model = level.Model.IsValid ? level.Model : p.RendererModel;
+            if (_models.TryGet(model.Id, out var asset))
+                scene.AddModel(asset, slot, asset.Transform * p.World, p.Tint, p.Cutoff, p.TwoSided, p.Tint.A < 255 && !(p.Cutoff > 0), Id);
+            return;
+        }
+        var mesh = level.Mesh.IsValid ? level.Mesh : p.RendererMesh;
+        if (mesh.IsValid && _meshes.TryGet(mesh.Id, out var data, out _)) scene.Add(data, p.World, RayTracingScene.SurfaceOf(p.Material, _textures), Id);
+    }
+
     public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
 
     public override void DrawDepth(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, true);

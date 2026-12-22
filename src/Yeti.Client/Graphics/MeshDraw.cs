@@ -308,7 +308,9 @@ internal sealed partial class MeshDraw
         _cmd = cmd;
         _view = view;
         _inCamera = true;
+        TakeCameraShadingRate(color.IsNull); // M23b B4: the camera's rate image on every section
         BeginV2(cmd, color.IsNull, target.Height); // M23 A6c
+        BeginOcclusion(device, cmd, color.IsNull ? default : depth); // M23b B0 (not the window's own depth)
         if (targetClear is { } whole)
         {
             // The first drawing on the target (a post-processing scene buffer, a render target's first camera this
@@ -350,6 +352,10 @@ internal sealed partial class MeshDraw
         _inCamera = true;
         _shadowMap = _localShadowMap = default;
         BeginV2(cmd, onWindow: false, device.Describe(depth).Height); // M23 A6c
+        _occlusionView = null; // M23b B0: atlases draw meshlets in one pass
+        _late.Clear();
+        _culled.Clear();
+        OcclusionKey = -1;
         var load = _pass;
         _pass = load with { Depth = load.Depth with { Load = LoadOp.Clear, ClearDepth = 1f } };
         OpenSection();
@@ -398,6 +404,7 @@ internal sealed partial class MeshDraw
         cmd.SetScissor(_view.Scissor);
         _inSection = true;
         _v2Declared = false; // M23 A6c: each section declares the heap resources its v2 draws read
+        _occlusionDeclared = false; // M23b B0: and the meshlet visibility
         _passView = null; // and starts with no view constants
         if (!_depthOnly && !_clusterCells.IsNull)
         {
@@ -409,6 +416,7 @@ internal sealed partial class MeshDraw
             cmd.BindStorage(_clusterBindings);
         }
         if (!_depthOnly && !_fogHeader.IsNull) BindFog(cmd);
+        ReapplyDrawShadingRate(); // M23b B4
     }
 
     private void BindFog(ICommandList cmd)
@@ -435,6 +443,8 @@ internal sealed partial class MeshDraw
     public void EndCamera()
     {
         if (!_inCamera) return;
+        FinishOcclusion(); // M23b B0: meshlet draws still waiting for their late pass
+        _occlusionView = null;
         EndSection();
         _inCamera = false;
         _depthOnly = false;
@@ -442,6 +452,11 @@ internal sealed partial class MeshDraw
         _motionView = -1;
         _ssr = _motionData = default;
         _shadowMap = _localShadowMap = default;
+        _rtShadows = _rtGi = false; // M23b B2, B3a: each camera sets its own
+        _rt = default;
+        _gi = default;
+        _rtStamp = 0;
+        EndCameraShadingRate(); // M23b B4
     }
 
     /// <summary>Whether the open camera writes motion vectors and the reflections' surface (M22 S4).</summary>
@@ -606,6 +621,13 @@ internal sealed partial class MeshDraw
     {
         if (UsesV2(program, out var twin))
         {
+            // M23b B0: a static mesh with meshlets on a GPU without mesh shaders: queued for the compute fallback.
+            if (!skinned && UsesCulled(twin, mesh, pipeline, albedo, out var culled))
+            {
+                QueueCulledV2(twin, program, mesh, culled, pipeline, transform, albedo, textures, default, 0);
+                DeviceDraws++;
+                return;
+            }
             // M23 A7: a static mesh with meshlets, through the twin's mesh-shader variant (culled per meshlet on the GPU).
             if (!skinned && UsesMeshlets(twin, mesh, pipeline, albedo, out var meshlets))
             {
@@ -698,6 +720,7 @@ internal sealed partial class MeshDraw
     public int DrawInstancedIndirect(MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
         BufferSlice instances, BufferSlice args)
     {
+        if (UsesV2(program, out var twin)) return DrawInstancedIndirectV2(twin, mesh, program, albedo, textures, twoSided, instances, args); // M23b B5a
         var cmd = Begin(Pipeline(program.Handle, mesh.LayoutFor(true, false), twoSided), mesh, textures, false, out var streams);
         _slices[0] = instances;
         cmd.BindVertexBuffers(streams, _slices.AsSpan(0, 1));

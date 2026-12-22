@@ -91,6 +91,15 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// <summary>The occluder fade the current camera applies to a payload.</summary>
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 
+    /// <inheritdoc />
+    /// <remarks>The model's LOD 0 meshes (what <see cref="Draw"/> draws), each with its material.</remarks>
+    public override void CollectRayTracing(int payload, RayTracingScene scene)
+    {
+        ref readonly var p = ref Payload(payload);
+        if (_models.TryGet(p.Model, out var asset))
+            scene.AddModel(asset, 0, Matrix4x4.Transpose(p.Transform), p.Tint, p.Cutoff, p.TwoSided, p.Tint.A < 255 && !(p.Cutoff > 0), Id);
+    }
+
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
         foreach (ref readonly var item in run)

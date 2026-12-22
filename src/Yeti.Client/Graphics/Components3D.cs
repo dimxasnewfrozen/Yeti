@@ -32,7 +32,12 @@ public struct Camera3D : IComponent
     /// <summary>Distance to the near clip plane in meters. Values &lt;= 0 are treated as 0.1.</summary>
     public float Near;
 
-    /// <summary>Distance to the far clip plane in meters. Values &lt;= <see cref="Near"/> are treated as <c>Near + 1000</c>.</summary>
+    /// <summary>
+    /// The draw distance in meters: renderables beyond it are culled, and it bounds the shadow cascades and the light
+    /// clusters. On SDL3 and raylib, and for orthographic cameras, it is also the far clip plane. On the native Vulkan
+    /// backend a perspective camera's depth has an infinite far plane (reverse-Z), so an object that reaches past it is
+    /// drawn whole rather than cut off. Values &lt;= <see cref="Near"/> are treated as <c>Near + 1000</c>.
+    /// </summary>
     public float Far;
 
     /// <summary>Perspective (the default) or orthographic.</summary>

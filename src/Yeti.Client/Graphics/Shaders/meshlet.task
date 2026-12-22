@@ -1,6 +1,8 @@
 // Yeti GPU-driven meshlets (M23 A7, D-077), task stage: one workgroup culls 32 meshlets of one object (workgroup y is
 // the instance of an instanced draw) against the frustum and, where back faces are culled, the normal cone, and
-// launches a mesh workgroup per meshlet that survives. Full tier only; see yeti_meshlet.glsl.
+// launches a mesh workgroup per meshlet that survives. M23b B0: with two-pass Hi-Z occlusion the draw runs twice, an
+// early pass (last frame's visible meshlets) and a late pass (the Hi-Z test, the visibility for next frame, and the
+// newly visible meshlets). Full tier only; see yeti_meshlet.glsl.
 #include "yeti_v2_draw.glsl"
 #include "yeti_meshlet.glsl"
 
@@ -15,8 +17,10 @@ taskPayloadSharedEXT YetiMeshletPayload yetiPayload;
 
 shared uint yetiVisible;
 shared mat4 yetiClip;
+shared mat4 yetiModel;
 shared vec3 yetiCamera;
 shared bool yetiCones;
+shared float yetiScale;
 
 void main()
 {
@@ -26,28 +30,26 @@ void main()
     {
         yetiVisible = 0u;
         yetiPayload.instance = instance;
-        // The object's model matrix and clip matrix, as the vertex path computes them.
-        mat4 model = (flags & YETI_MESHLET_INSTANCED) != 0u ? yetiMeshletInstanceMatrix(instance) : matModel;
-        yetiClip = (flags & YETI_MESHLET_INSTANCED) != 0u ? matProjection * matView * model : mvp;
-        // The camera in the object's space: the cone test is affine-invariant for a model matrix that keeps the winding.
-        mat3 rotation = mat3(matView);
-        vec3 eye = -(transpose(rotation) * matView[3].xyz);
-        yetiCamera = (inverse(model) * vec4(eye, 1.0)).xyz;
-        yetiCones = (flags & YETI_MESHLET_CONE) != 0u && determinant(mat3(model)) > 0.0;
+        // The object's matrices, as the vertex path computes them, the camera in its space and its scale.
+        mat4 model, clip;
+        vec3 camera;
+        bool cones;
+        float scale;
+        yetiMeshletObject(flags, instance, model, clip, camera, cones, scale);
+        yetiModel = model;
+        yetiClip = clip;
+        yetiCamera = camera;
+        yetiCones = cones;
+        yetiScale = scale;
     }
     barrier();
 
     uint index = yetiPushU32(7) + gl_WorkGroupID.x * uint(YETI_MESHLET_GROUP) + gl_LocalInvocationIndex;
-    if (index < yetiMeshletCount())
+    if (index < yetiMeshletCount()
+        && yetiMeshletDecide(yetiLoadMeshlet(index), index, instance, flags, yetiClip, yetiModel, yetiCamera, yetiCones, yetiScale))
     {
-        YetiMeshlet m = yetiLoadMeshlet(index);
-        bool culled = (flags & YETI_MESHLET_FRUSTUM) != 0u && yetiMeshletOutsideFrustum(yetiClip, m.sphere);
-        culled = culled || (yetiCones && yetiMeshletBackfacing(m.sphere, m.cone, yetiCamera));
-        if (!culled)
-        {
-            uint slot = atomicAdd(yetiVisible, 1u);
-            yetiPayload.meshlets[slot] = index;
-        }
+        uint slot = atomicAdd(yetiVisible, 1u);
+        yetiPayload.meshlets[slot] = index;
     }
     barrier();
     EmitMeshTasksEXT(yetiVisible, 1u, 1u);

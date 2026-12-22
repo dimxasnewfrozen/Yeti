@@ -276,6 +276,34 @@ public class ShaderInterface2ToolchainTests
     }
 
     /// <summary>
+    /// M23b B5b: the decals' and the impostors' v2 twins (lit, depth and bake) compile for the full tier against their
+    /// record families, the native seed list holds them, and their v1 text has no v2 branch left.
+    /// </summary>
+    [Fact]
+    public void The_decal_and_impostor_programs_v2_twins_compile_for_the_full_tier()
+    {
+        var native = EnginePrograms.Native().ToList();
+        var programs = Yeti.Graphics.LitInterface2.AllPrograms(EnginePrograms.LightDefines())
+            .Where(p => p.Name.StartsWith("decal", StringComparison.Ordinal) || p.Name.StartsWith("impostor", StringComparison.Ordinal)).ToList();
+        Assert.Equal(["decal (v2)", "impostor (v2)", "impostor depth (v2)", "impostor bake (v2)"], programs.Select(p => p.Name));
+        foreach (var (name, vertex, fragment, programDefines, include) in programs)
+        {
+            Assert.Contains(native, p => p.Name == name && p.Include != null);
+            var result = NativeShaderCompiler.CompileUncached(Sdl3ShaderSeed.PrepareNative(new NativeSeedProgram(name, vertex, fragment, programDefines, include)));
+            Assert.True(result.Program != null, name + ": " + result.Log);
+            Assert.Contains(result.Program!.Reflection.Inputs, i => i.Name == "vertexPosition" && i.Location == AttributeLocations.Position);
+        }
+        foreach (var file in (string[])["decal.vert", "decal.frag", "impostor.vert", "impostor.frag", "impostor_depth.frag", "impostor_bake.vert", "impostor_bake.frag"])
+        {
+            Assert.DoesNotContain("YETI_V2", Yeti.Graphics.LitShader.ReadResource(file), StringComparison.Ordinal);
+            Assert.Contains("YETI_V2", Yeti.Graphics.LitShader.ReadResourceRaw(file), StringComparison.Ordinal);
+        }
+        Assert.Contains("#define depthCopy yetiDrawTexture(2)", Yeti.Graphics.LitInterface2.Decal.Glsl, StringComparison.Ordinal);
+        Assert.Contains("#define texture1 yetiDrawTexture(1)", Yeti.Graphics.LitInterface2.Impostor.Glsl, StringComparison.Ordinal);
+        Assert.Contains("#define bakeNormals (yetiDraw.bakeNormals)", Yeti.Graphics.LitInterface2.ImpostorBake.Glsl, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// M23 A6d: the post stack's screen passes compile as v2 twins for the full tier, each against its generated batch
     /// family, and the tool's native seed list holds them with their resolvers.
     /// </summary>
@@ -288,6 +316,7 @@ public class ShaderInterface2ToolchainTests
             Assert.Contains(native, p => p.Name == name && p.Include != null);
             var result = NativeShaderCompiler.CompileUncached(Sdl3ShaderSeed.PrepareNative(new NativeSeedProgram(name, vertex, fragment, defines, include)));
             Assert.True(result.Program != null, name + ": " + result.Log);
+            if (name.StartsWith(Yeti.Graphics.GpuParticles.DrawProgramName, StringComparison.Ordinal)) continue; // M23b B5a: quads from the particle buffers, no vertex stream
             Assert.Contains(result.Program!.Reflection.Inputs, i => i.Name == "vertexTexCoord" && i.Location == AttributeLocations.TexCoord);
         }
     }

@@ -46,6 +46,27 @@ internal static unsafe class VulkanProbe
         return names;
     }
 
+    /// <summary>
+    /// M23b B4: the fragment sizes <paramref name="device"/> supports on single-sampled targets, as a <c>ShadingRateSet</c>
+    /// mask (bit <c>log2(width) &lt;&lt; 2 | log2(height)</c>).
+    /// </summary>
+    private static int ShadingRateMask(VkInstanceApi api, VkPhysicalDevice device)
+    {
+        uint count = 0;
+        if (api.vkGetPhysicalDeviceFragmentShadingRatesKHR(device, &count, null) != VkResult.Success || count == 0) return 0;
+        var rates = stackalloc VkPhysicalDeviceFragmentShadingRateKHR[(int)count];
+        for (var i = 0; i < count; i++) rates[i] = new VkPhysicalDeviceFragmentShadingRateKHR();
+        if (api.vkGetPhysicalDeviceFragmentShadingRatesKHR(device, &count, rates) != VkResult.Success) return 0;
+        var mask = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var size = rates[i].fragmentSize;
+            if (((uint)rates[i].sampleCounts & (uint)VkSampleCountFlags.Count1) == 0 || size.width is 0 or > 4 || size.height is 0 or > 4) continue;
+            mask |= 1 << (System.Numerics.BitOperations.Log2(size.width) << 2 | System.Numerics.BitOperations.Log2(size.height));
+        }
+        return mask;
+    }
+
     /// <summary>Reads <paramref name="device"/>; <paramref name="surface"/> is the window's (null without a window).</summary>
     public static VulkanFeatureSet Read(VulkanInstance instance, VkPhysicalDevice device, VkSurfaceKHR surface)
     {
@@ -134,6 +155,17 @@ internal static unsafe class VulkanProbe
         foreach (var heap in heaps)
             if ((heap.flags & VkMemoryHeapFlags.DeviceLocal) != 0) deviceLocal = Math.Max(deviceLocal, heap.size);
 
+        // M23b B4: VRS needs pipeline and attachment rates, and R8_UINT images the compute pass can write and the rasterizer read.
+        var vrsUsable = false;
+        var rates = 0;
+        if (vrs && vrsFeatures.attachmentFragmentShadingRate && vrsFeatures.pipelineFragmentShadingRate)
+        {
+            VkFormatProperties r8;
+            api.vkGetPhysicalDeviceFormatProperties(device, VkFormat.R8Uint, &r8);
+            const VkFormatFeatureFlags needed = VkFormatFeatureFlags.FragmentShadingRateAttachmentKHR | VkFormatFeatureFlags.StorageImage | VkFormatFeatureFlags.SampledImage;
+            vrsUsable = (r8.optimalTilingFeatures & needed) == needed;
+            rates = ShadingRateMask(api, device);
+        }
         ref readonly var limits = ref props.properties.limits;
         return new VulkanFeatureSet
         {
@@ -166,8 +198,10 @@ internal static unsafe class VulkanProbe
             UpdateUnusedWhilePending = is12 && f12.descriptorBindingUpdateUnusedWhilePending,
             BufferDeviceAddress = is12 && f12.bufferDeviceAddress,
             DrawIndirectCount = is12 && f12.drawIndirectCount,
+            DrawIndirectFirstInstance = features.features.drawIndirectFirstInstance,
             TimelineSemaphore = is12 && f12.timelineSemaphore,
             ScalarBlockLayout = is12 && f12.scalarBlockLayout,
+            UniformBufferStandardLayout = is12 && f12.uniformBufferStandardLayout,
             DynamicRendering = is13 && f13.dynamicRendering,
             Synchronization2 = is13 && f13.synchronization2,
             Maintenance4 = is13 && f13.maintenance4,
@@ -175,7 +209,10 @@ internal static unsafe class VulkanProbe
             AccelerationStructure = accel && accelFeatures.accelerationStructure,
             RayQuery = rayQuery && rayQueryFeatures.rayQuery,
             RayTracingPipeline = rtPipeline && rtFeatures.rayTracingPipeline,
-            FragmentShadingRate = vrs && vrsFeatures.attachmentFragmentShadingRate,
+            FragmentShadingRate = vrsUsable,
+            ShadingRateTexelMinimum = vrsUsable ? Math.Max(vrsProps.minFragmentShadingRateAttachmentTexelSize.width, vrsProps.minFragmentShadingRateAttachmentTexelSize.height) : 0,
+            ShadingRateCombinerMinMax = vrsUsable && vrsProps.fragmentShadingRateNonTrivialCombinerOps,
+            ShadingRates = vrsUsable ? (uint)rates : 0,
             MemoryBudget = extensions.Contains(MemoryBudget),
             TimestampComputeAndGraphics = limits.timestampComputeAndGraphics,
             TimestampValidBits = timestampBits,
@@ -192,7 +229,7 @@ internal static unsafe class VulkanProbe
             MaxMeshOutputVertices = mesh ? meshProps.maxMeshOutputVertices : 0,
             MaxMeshOutputPrimitives = mesh ? meshProps.maxMeshOutputPrimitives : 0,
             RayTracingHandleSize = rtPipeline ? rtProps.shaderGroupHandleSize : 0,
-            ShadingRateTexelSize = vrs ? Math.Max(vrsProps.maxFragmentShadingRateAttachmentTexelSize.width, vrsProps.maxFragmentShadingRateAttachmentTexelSize.height) : 0,
+            ShadingRateTexelSize = vrsUsable ? Math.Min(vrsProps.maxFragmentShadingRateAttachmentTexelSize.width, vrsProps.maxFragmentShadingRateAttachmentTexelSize.height) : 0,
         };
     }
 }

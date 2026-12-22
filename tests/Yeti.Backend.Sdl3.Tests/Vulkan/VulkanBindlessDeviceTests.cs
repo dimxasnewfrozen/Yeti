@@ -1,7 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Yeti.Backend.Vulkan;
-using Yeti.Graphics;
 using Yeti.Testing;
 
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
@@ -174,11 +173,12 @@ public class VulkanBindlessDeviceTests
     /// <summary>
     /// M23 A6c (updated deliberately: before A6c a v2 program was refused in a v1 pass). The engine's moved mesh draws put v2
     /// programs in the frame recorder's v1-convention passes, so a v2 program now draws in any pass: Y-down through an
-    /// upright viewport onto the rows a v1 program's flipped one gives, with the pass's depth (v1's standard values stored
-    /// reversed), so v1 and v2 draws test against each other. GetPipeline still refuses a v2 program.
+    /// upright viewport onto the rows a v1 program's flipped one gave, with the pass's depth (v1's standard values stored
+    /// reversed), so draws in the pass test against each other in standard terms. GetPipeline still refuses a v2 program.
+    /// (M23b B5c part 2: the v1 draw this test once shared the depth with is gone; a second v2 draw behind takes its place.)
     /// </summary>
     [Fact]
-    public void V2_programs_draw_in_v1_passes_upright_and_share_v1s_depth()
+    public void V2_programs_draw_in_v1_passes_upright_and_share_the_passs_depth()
     {
         using var device = Make();
         var shader = device.CreateShader2(new ShaderDesc2("in vec2 vertexPosition;\nvoid main() { gl_Position = vec4(vertexPosition, 0.25, 1.0); }", PushFragment, "v2 in v1"));
@@ -188,10 +188,9 @@ public class VulkanBindlessDeviceTests
             true, ColorMask.All, targets);
         Assert.Throws<ArgumentException>(() => device.GetPipeline(desc));
         var v2 = device.GetPipeline2(desc);
-        var flat = GpuProgram.Compile(device, "#version 330\nin vec2 vertexPosition;\nvoid main() { gl_Position = vec4(vertexPosition, 0.0, 1.0); }",
-            "#version 330\nuniform vec4 colDiffuse;\nout vec4 finalColor;\nvoid main() { finalColor = colDiffuse; }", "", "v1 flat", out var log) ?? throw new InvalidOperationException(log);
-        var v1 = device.GetPipeline(new PipelineDesc(flat.Handle, Positions, Primitive.Triangles, BlendState.None, DepthState.Default, CullMode.None, true,
-            ColorMask.All, targets));
+        var behind = device.CreateShader2(new ShaderDesc2("in vec2 vertexPosition;\nvoid main() { gl_Position = vec4(vertexPosition, 0.5, 1.0); }", PushFragment, "v2 behind"));
+        Assert.True(behind.Ok, behind.Log);
+        var back = device.GetPipeline2(desc with { Shader = behind.Shader });
         var color = device.CreateTexture(new TextureDesc(64, 64, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget));
         var depth = device.CreateTexture(new TextureDesc(64, 64, TextureFormat.Depth24, TextureUsage.RenderTarget));
         // The upper half (v2 clip y -1..0), then the whole target.
@@ -207,23 +206,23 @@ public class VulkanBindlessDeviceTests
         ((ICommandListV2)cmd).PushConstants(MemoryMarshal.AsBytes(new ReadOnlySpan<Vector4>(in red)));
         cmd.BindVertexBuffers(0, [new BufferSlice(half, 0, 48)]);
         cmd.Draw(6); // clip z 0.25: in a v1-convention pass, standard depth 0.25, stored reversed
-        cmd.BindPipeline(v1);
-        var w = flat.Begin();
-        w.Set(flat.Find("colDiffuse"), new Vector4(0, 1, 0, 1));
-        cmd.PushUniforms(w.Done());
+        cmd.BindPipeline(back);
+        var green = new Vector4(0, 1, 0, 1);
+        ((ICommandListV2)cmd).PushConstants(MemoryMarshal.AsBytes(new ReadOnlySpan<Vector4>(in green)));
         cmd.BindVertexBuffers(0, [new BufferSlice(whole, 0, 24)]);
-        cmd.Draw(3); // GL clip z 0: standard depth 0.5, behind the v2 draw (LessEqual)
+        cmd.Draw(3); // standard depth 0.5, behind the first draw (GreaterEqual on the reversed values)
         cmd.EndRenderPass();
         cmd.Readback(color, i => image = i);
         device.EndFrame(cmd);
 
         Assert.NotNull(image);
         Assert.Equal(new Color(255, 0, 0, 255), image.GetRgba8(10, 2)); // memory row 2: the v2 draw's top rows, in front
-        Assert.Equal(new Color(0, 255, 0, 255), image.GetRgba8(10, 61)); // below it the v1 draw passed the depth test
+        Assert.Equal(new Color(0, 255, 0, 255), image.GetRgba8(10, 61)); // below it the draw behind passed the depth test
+        Assert.Empty(device.SkippedPrograms);
         AssertNoValidationErrors(device);
     }
 
-    /// <summary>M23 A6c: ring chunks are storage buffers with heap slots, and their slices' memory can be fetched again (record arenas).</summary>
+    /// <summary>M23 A6c: ring chunks are storage buffers with heap slots and (M23b B0a) device addresses, and their slices' memory can be fetched again (record arenas).</summary>
     [Fact]
     public void Transient_slices_are_heap_storage_buffers_whose_memory_the_arena_fetches_again()
     {
@@ -237,8 +236,12 @@ public class VulkanBindlessDeviceTests
         var a = arena.Allocate(cmd, device, device.Frame, out var first);
         var b = arena.Allocate(cmd, device, device.Frame, out _);
         first[0] = 1;
-        Assert.Equal(a.Buffer, b.Buffer);
-        Assert.Equal(a.Index + 1, b.Index);
+        Assert.Equal(a.Slice.Buffer, b.Slice.Buffer);
+        Assert.Equal(a.Slice.Offset + arena.Stride, b.Slice.Offset);
+        // M23b B0a: records sit at uniform offsets the device's draw-record binding takes, and have GPU addresses.
+        Assert.Equal(0, a.Slice.Offset % RecordArena.UniformAlignment);
+        Assert.Equal(device.DeviceAddressOf(a.Slice.Buffer) + (ulong)a.Slice.Offset, a.Address);
+        Assert.NotEqual(0UL, a.Address);
         device.EndFrame(cmd);
         AssertNoValidationErrors(device);
     }

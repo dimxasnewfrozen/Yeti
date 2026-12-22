@@ -58,6 +58,17 @@ internal sealed class GpuParticles
         "particles_keys.comp", "particles_sort.comp", "particles_sort_local.comp", "particles_unpack.comp",
     ];
 
+    /// <summary>The dispatches the kernels' v2 twins made (M23b B5a; tests and stats).</summary>
+    internal int V2Dispatches
+    {
+        get
+        {
+            var n = 0;
+            foreach (var p in (ReadOnlySpan<Program?>)[_emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack]) n += p?.V2?.Dispatches ?? 0;
+            return n;
+        }
+    }
+
     /// <summary>The draw program's files.</summary>
     internal const string VertexFile = "particles_gpu.vert", FragmentFile = "particles_gpu.frag", IncludeFile = "particles_common.glsl";
 
@@ -357,32 +368,30 @@ internal sealed class GpuParticles
 
         var current = _flip ? _aliveB : _aliveA;
         var next = _flip ? _aliveA : _aliveB;
+        _v2 = V2List(cmd); // M23b B5a: the kernels' v2 twins on the full tier
         if (spawning)
         {
-            Begin(cmd, "particles emit", Of(SlotParticles, _particles), Of(SlotAlive, current), Of(SlotCounters, _counters));
-            cmd.BindComputePipeline(_emit!.Pipeline);
-            Read(cmd, Of(SlotDead, _dead), Of(SlotEmitters, _emitters), Of(SlotBatches, _batches));
-            var w = _emit.Begin();
+            ReadOnlySpan<StorageBinding> emitWrites = [Of(SlotParticles, _particles), Of(SlotAlive, current), Of(SlotCounters, _counters)];
+            Begin(cmd, "particles emit", emitWrites);
+            var w = _emit!.Begin();
             w.Set(_emit.Find("spawnTotal"), EmitCount);
             w.Set(_emit.Find("batchCount"), _batchCount);
-            cmd.PushUniforms(w.Done());
-            cmd.Dispatch((EmitCount + EmitGroup - 1) / EmitGroup);
+            Dispatch(cmd, _emit, emitWrites, [Of(SlotDead, _dead), Of(SlotEmitters, _emitters), Of(SlotBatches, _batches)], [], w, true,
+                (EmitCount + EmitGroup - 1) / EmitGroup);
             cmd.EndComputePass();
         }
 
-        Begin(cmd, "particles args", Of(SlotCounters, _counters), Of(SlotRanges, _ranges), Of(SlotDispatch, _dispatch));
-        cmd.BindComputePipeline(_args!.Pipeline);
-        cmd.Dispatch(1);
+        ReadOnlySpan<StorageBinding> argsWrites = [Of(SlotCounters, _counters), Of(SlotRanges, _ranges), Of(SlotDispatch, _dispatch)];
+        Begin(cmd, "particles args", argsWrites);
+        Dispatch(cmd, _args!, argsWrites, [], [], _args!.Begin(), false, 1);
         cmd.EndComputePass();
 
-        Begin(cmd, "particles simulate", Of(SlotParticles, _particles), Of(SlotDead, _dead), Of(SlotNext, next), Of(SlotCounters, _counters),
-            Of(SlotRanges, _ranges));
+        ReadOnlySpan<StorageBinding> simWrites = [Of(SlotParticles, _particles), Of(SlotDead, _dead), Of(SlotNext, next), Of(SlotCounters, _counters),
+            Of(SlotRanges, _ranges)];
+        Begin(cmd, "particles simulate", simWrites);
         var sim = _simulate!;
-        cmd.BindComputePipeline(sim.Pipeline);
-        Read(cmd, Of(SlotAlive, current), Of(SlotEmitters, _emitters));
         var depthOk = collisions && !_depth.IsNull && _depthFrame == device.Frame - 1;
         var unit = sim.Reflection.FindTexture("sceneDepth");
-        if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, depthOk ? _depth : device.White)]);
         {
             var w = sim.Begin();
             w.Set(sim.Find("dt"), dt);
@@ -399,20 +408,20 @@ internal sealed class GpuParticles
                 w.Set(sim.Find("depthUvRect"), _depthUvRect);
                 w.Set(sim.Find("depthTexel"), _depthTexel);
             }
-            cmd.PushUniforms(w.Done());
+            Dispatch(cmd, sim, simWrites, [Of(SlotAlive, current), Of(SlotEmitters, _emitters)],
+                unit >= 0 ? [new TextureBinding(unit, depthOk ? _depth : device.White)] : [], w, true, 0, new BufferSlice(_dispatch, 0, IndirectArgs.DispatchBytes));
         }
-        cmd.DispatchIndirect(new BufferSlice(_dispatch, 0, IndirectArgs.DispatchBytes));
         cmd.EndComputePass();
 
-        Begin(cmd, "particles prefix", Of(SlotCounters, _counters), Of(SlotRanges, _ranges), Of(SlotDispatch, _dispatch), Of(SlotDrawArgs, _drawArgs));
-        cmd.BindComputePipeline(_prefix!.Pipeline);
-        cmd.Dispatch(1);
+        ReadOnlySpan<StorageBinding> prefixWrites = [Of(SlotCounters, _counters), Of(SlotRanges, _ranges), Of(SlotDispatch, _dispatch), Of(SlotDrawArgs, _drawArgs)];
+        Begin(cmd, "particles prefix", prefixWrites);
+        Dispatch(cmd, _prefix!, prefixWrites, [], [], _prefix!.Begin(), false, 1);
         cmd.EndComputePass();
 
-        Begin(cmd, "particles scatter", Of(SlotDrawList, _drawList));
-        cmd.BindComputePipeline(_scatter!.Pipeline);
-        Read(cmd, Of(SlotNext, next), Of(SlotCounters, _counters), Of(SlotRanges, _ranges));
-        cmd.DispatchIndirect(new BufferSlice(_dispatch, IndirectArgs.DispatchBytes, IndirectArgs.DispatchBytes));
+        ReadOnlySpan<StorageBinding> scatterWrites = [Of(SlotDrawList, _drawList)];
+        Begin(cmd, "particles scatter", scatterWrites);
+        Dispatch(cmd, _scatter!, scatterWrites, [Of(SlotNext, next), Of(SlotCounters, _counters), Of(SlotRanges, _ranges)], [], _scatter!.Begin(), false, 0,
+            new BufferSlice(_dispatch, IndirectArgs.DispatchBytes, IndirectArgs.DispatchBytes));
         cmd.EndComputePass();
 
         _flip = !_flip;
@@ -444,16 +453,16 @@ internal sealed class GpuParticles
         if (estimate <= 0) return 0;
         var n = (int)Math.Min(BitOperations.RoundUpToPowerOf2((uint)Math.Max(estimate, LocalSort)), (uint)_pairCapacity);
         var before = ComputePasses;
+        _v2 = V2List(cmd); // M23b B5a
 
-        Begin(cmd, "particles keys", Of(SlotPairs, _pairs));
-        cmd.BindComputePipeline(_keys.Pipeline);
-        Read(cmd, Of(SlotParticles, _particles), Of(SlotCounters, _counters), Of(SlotEmitters, _emitters), Of(SlotDrawList, _drawList));
+        ReadOnlySpan<StorageBinding> pairs = [Of(SlotPairs, _pairs)];
+        Begin(cmd, "particles keys", pairs);
         var w = _keys.Begin();
         w.Set(_keys.Find("eye"), eye);
         w.Set(_keys.Find("forward"), forward);
         w.Set(_keys.Find("count"), n);
-        cmd.PushUniforms(w.Done());
-        cmd.Dispatch(n / Group);
+        Dispatch(cmd, _keys, pairs, [Of(SlotParticles, _particles), Of(SlotCounters, _counters), Of(SlotEmitters, _emitters), Of(SlotDrawList, _drawList)], [], w,
+            true, n / Group);
         cmd.EndComputePass();
 
         LocalPass(cmd, 0, n);
@@ -461,40 +470,73 @@ internal sealed class GpuParticles
         {
             for (var j = k >> 1; j >= LocalSort; j >>= 1)
             {
-                Begin(cmd, "particles sort", Of(SlotPairs, _pairs));
-                cmd.BindComputePipeline(_sort!.Pipeline);
-                var s = _sort.Begin();
+                Begin(cmd, "particles sort", pairs);
+                var s = _sort!.Begin();
                 s.Set(_sort.Find("blockSize"), k);
                 s.Set(_sort.Find("stride"), j);
                 s.Set(_sort.Find("count"), n);
-                cmd.PushUniforms(s.Done());
-                cmd.Dispatch(n / 2 / Group);
+                Dispatch(cmd, _sort, pairs, [], [], s, true, n / 2 / Group);
                 cmd.EndComputePass();
             }
             LocalPass(cmd, k, n);
         }
 
-        Begin(cmd, "particles unpack", Of(SlotDrawList, _drawList));
-        cmd.BindComputePipeline(_unpack!.Pipeline);
-        Read(cmd, Of(SlotCounters, _counters), Of(SlotPairs, _pairs));
-        var u = _unpack.Begin();
+        ReadOnlySpan<StorageBinding> drawList = [Of(SlotDrawList, _drawList)];
+        Begin(cmd, "particles unpack", drawList);
+        var u = _unpack!.Begin();
         u.Set(_unpack.Find("count"), n);
-        cmd.PushUniforms(u.Done());
-        cmd.Dispatch(n / Group);
+        Dispatch(cmd, _unpack, drawList, [Of(SlotCounters, _counters), Of(SlotPairs, _pairs)], [], u, true, n / Group);
         cmd.EndComputePass();
         return ComputePasses - before;
     }
 
     private void LocalPass(ICommandList cmd, int blockSize, int n)
     {
-        Begin(cmd, "particles sort local", Of(SlotPairs, _pairs));
-        cmd.BindComputePipeline(_sortLocal!.Pipeline);
-        var w = _sortLocal.Begin();
+        ReadOnlySpan<StorageBinding> pairs = [Of(SlotPairs, _pairs)];
+        Begin(cmd, "particles sort local", pairs);
+        var w = _sortLocal!.Begin();
         w.Set(_sortLocal.Find("blockSize"), blockSize);
         w.Set(_sortLocal.Find("count"), n);
-        cmd.PushUniforms(w.Done());
-        cmd.Dispatch(n / LocalSort);
+        Dispatch(cmd, _sortLocal, pairs, [], [], w, true, n / LocalSort);
         cmd.EndComputePass();
+    }
+
+    /// <summary>The list the kernels' v2 twins dispatch through (the native full tier, M23b B5a), or null for the v1 path.</summary>
+    private ICommandListV2? V2List(ICommandList cmd)
+    {
+        if (cmd is not ICommandListV2 { DrawsV2: true } list) return null;
+        foreach (var p in (ReadOnlySpan<Program?>)[_emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack])
+            if (p?.V2 == null) return null;
+        return list;
+    }
+
+    private ICommandListV2? _v2;
+    private readonly StorageBinding[] _v2Storage = new StorageBinding[12];
+
+    /// <summary>
+    /// One dispatch in the open compute pass (<paramref name="writes"/> its declared writes): on the v2 path the kernel's
+    /// twin with a record of its block, <paramref name="writes"/> and <paramref name="reads"/> by heap index; on v1 the
+    /// pipeline, the read bindings, the textures and (with <paramref name="push"/>) the uniforms. <paramref name="groups"/>
+    /// groups, or the arguments in <paramref name="indirect"/> when it has a buffer.
+    /// </summary>
+    private void Dispatch(ICommandList cmd, Program p, ReadOnlySpan<StorageBinding> writes, ReadOnlySpan<StorageBinding> reads,
+        ReadOnlySpan<TextureBinding> textures, scoped in UniformWriter w, bool push, int groups, BufferSlice indirect = default)
+    {
+        if (_v2 is { } v2)
+        {
+            writes.CopyTo(_v2Storage);
+            reads.CopyTo(_v2Storage.AsSpan(writes.Length));
+            var storage = _v2Storage.AsSpan(0, writes.Length + reads.Length);
+            if (!indirect.Buffer.IsNull) p.V2!.DispatchIndirect(cmd, v2, p.Block, textures, storage, writes, indirect, _device!.Frame);
+            else p.V2!.Dispatch(cmd, v2, p.Block, textures, storage, writes, groups, 1, 1, _device!.Frame);
+            return;
+        }
+        cmd.BindComputePipeline(p.Pipeline);
+        if (!reads.IsEmpty) Read(cmd, reads);
+        if (!textures.IsEmpty) cmd.BindTextures(textures);
+        if (push) cmd.PushUniforms(w.Done());
+        if (!indirect.Buffer.IsNull) cmd.DispatchIndirect(indirect);
+        else cmd.Dispatch(groups);
     }
 
     // ---------------------------------------------------------------- drawing
@@ -524,20 +566,24 @@ internal sealed class GpuParticles
         };
         var unit = _draw.Reflection.FindTexture("texture0");
         Span<TextureBinding> textures = [new TextureBinding(Math.Max(0, unit), texture)];
-        var cmd = meshes.BindCustom(desc, [], new BufferSlice(_quad, 0, 6 * sizeof(uint)), IndexFormat.UInt32, unit >= 0 ? textures : Span<TextureBinding>.Empty);
-        cmd.BindStorage([Of(SlotParticles, _particles), Of(SlotRanges, _ranges), Of(SlotEmitters, _emitters), Of(SlotDrawList, _drawList)]);
-        // M22 S5: the light clusters (yeti_clusters.glsl): the camera's, or a placeholder where it has none.
+        var quad = new BufferSlice(_quad, 0, 6 * sizeof(uint));
+        // M23b B5a: on the native full tier the draw's v2 twin reads its record; nothing is bound but the quad's indices.
+        var v2 = _drawV2 is { } shader2 && meshes.BindRawV2(shader2, desc, quad, IndexFormat.UInt32);
+        ICommandList? cmd = null;
         var (clusterLights, clusterCells, clusterIndices) = meshes.Clusters;
-        if (clusterCells.IsNull) clusterLights = clusterCells = clusterIndices = Placeholder();
-        cmd.BindStorage([Of(ClusteredLights.SlotLights, clusterLights), Of(ClusteredLights.SlotCells, clusterCells), Of(ClusteredLights.SlotIndices, clusterIndices)]);
-        var clustered = lighting.Lit && source is { ViewClustered: true } && !meshes.Clusters.Cells.IsNull;
-        // M22 S8: the volumetric fog's header and volume (yeti_fog.glsl, with 3D storage): the camera's, or placeholders ("off").
-        if (!_fogHeader.IsNull)
+        var (fogHeader, fogVolume) = meshes.Fog;
+        if (fogHeader.IsNull) (fogHeader, fogVolume) = (_fogHeader, _fogVolume);
+        if (!v2)
         {
-            var (fogHeader, fogVolume) = meshes.Fog;
-            if (fogHeader.IsNull) (fogHeader, fogVolume) = (_fogHeader, _fogVolume);
-            cmd.BindStorage([Of(FroxelFog.SlotHeader, fogHeader), StorageBinding.Of(FroxelFog.SlotVolume, fogVolume)]);
+            cmd = meshes.BindCustom(desc, [], quad, IndexFormat.UInt32, unit >= 0 ? textures : Span<TextureBinding>.Empty);
+            cmd.BindStorage([Of(SlotParticles, _particles), Of(SlotRanges, _ranges), Of(SlotEmitters, _emitters), Of(SlotDrawList, _drawList)]);
+            // M22 S5: the light clusters (yeti_clusters.glsl): the camera's, or a placeholder where it has none.
+            if (clusterCells.IsNull) clusterLights = clusterCells = clusterIndices = Placeholder();
+            cmd.BindStorage([Of(ClusteredLights.SlotLights, clusterLights), Of(ClusteredLights.SlotCells, clusterCells), Of(ClusteredLights.SlotIndices, clusterIndices)]);
+            // M22 S8: the volumetric fog's header and volume (yeti_fog.glsl, with 3D storage): the camera's, or placeholders ("off").
+            if (!_fogHeader.IsNull) cmd.BindStorage([Of(FroxelFog.SlotHeader, fogHeader), StorageBinding.Of(FroxelFog.SlotVolume, fogVolume)]);
         }
+        var clustered = lighting.Lit && source is { ViewClustered: true } && !meshes.Clusters.Cells.IsNull;
 
         var view = meshes.View;
         var p = _draw;
@@ -607,11 +653,70 @@ internal sealed class GpuParticles
             w.Set(p.Find("fogColor"), lighting.FogColor);
             w.Set(p.Find("fogRange"), new Vector2(lighting.FogStart, lighting.FogEnd));
         }
-        cmd.PushUniforms(w.Done());
-        cmd.DrawIndexedIndirect(new BufferSlice(_drawArgs, pool.GpuSlot * IndirectArgs.DrawIndexedBytes, IndirectArgs.DrawIndexedBytes));
+        var args = new BufferSlice(_drawArgs, pool.GpuSlot * IndirectArgs.DrawIndexedBytes, IndirectArgs.DrawIndexedBytes);
+        if (v2)
+        {
+            DrawV2(meshes, texture, clusterLights, clusterCells, clusterIndices, fogHeader, fogVolume);
+            meshes.DrawRawIndexedIndirectV2(args);
+        }
+        else
+        {
+            cmd!.PushUniforms(w.Done());
+            cmd.DrawIndexedIndirect(args);
+        }
         meshes.CountDraws(1);
         return true;
     }
+
+    /// <summary>
+    /// Writes the v2 draw's record (M23b B5a, <see cref="BatchInterface2.ParticleFamily"/>): the draw program's block, the
+    /// texture's combined slot, the clusters (0–2), the fog header (3) and the particle buffers (4–7) by heap index, the fog
+    /// volume's; and declares what the kernels wrote.
+    /// </summary>
+    private void DrawV2(MeshDraw meshes, GpuTexture texture, GpuBuffer clusterLights, GpuBuffer clusterCells, GpuBuffer clusterIndices, GpuBuffer fogHeader,
+        GpuTexture fogVolume)
+    {
+        var family = BatchInterface2.ParticleFamily;
+        var device = (IGpuDevice2)_device!;
+        var record = _drawRecord.AsSpan();
+        record.Clear();
+        _drawCopy!.Copy(_draw!.Block, record);
+        var layout = family.Layout;
+        MemoryMarshal.Write(record[layout.OffsetOf("yetiFragCoordFlip")..], new Vector4(1f, 0f, 0f, 0f));
+        MemoryMarshal.Write(record[layout.OffsetOf("yetiTextures")..], (int)device.CombinedHeapIndexOf(texture).Value);
+        var buffers = MemoryMarshal.Cast<byte, int>(record.Slice(layout.OffsetOf("yetiBuffers"), BatchInterface2.StorageBuffers * 4));
+        var uses = 0;
+        int Buffer(GpuBuffer b)
+        {
+            if (b.IsNull) return 0;
+            _drawUses[uses++] = HeapUse.Read(b);
+            var index = device.HeapIndexOf(b);
+            return index.IsValid ? (int)index.Value : 0;
+        }
+        buffers[0] = Buffer(clusterLights);
+        buffers[1] = Buffer(clusterCells);
+        buffers[2] = Buffer(clusterIndices);
+        buffers[3] = Buffer(fogHeader);
+        buffers[4] = Buffer(_particles);
+        buffers[5] = Buffer(_ranges);
+        buffers[6] = Buffer(_emitters);
+        buffers[7] = Buffer(_drawList);
+        if (!fogVolume.IsNull)
+        {
+            MemoryMarshal.Write(record[layout.OffsetOf("yetiFogImage")..], (int)device.HeapIndexOf(fogVolume).Value);
+            _drawUses[uses++] = HeapUse.Sampled(fogVolume);
+        }
+        _drawUses[uses++] = HeapUse.Sampled(texture);
+        meshes.RawRecordV2(family, record, _drawUses.AsSpan(0, uses));
+    }
+
+    private GpuShader? _drawV2;
+    private BlockTranscoder? _drawCopy;
+    private byte[] _drawRecord = [];
+    private readonly HeapUse[] _drawUses = new HeapUse[12];
+
+    /// <summary>The draw program's name (logs, the seed).</summary>
+    internal const string DrawProgramName = "particles gpu";
 
     /// <summary>
     /// Remembers the open camera's depth texture and matrices for the next frame's collisions, if it can be sampled (not
@@ -715,9 +820,11 @@ internal sealed class GpuParticles
                 return Fail($"The GPU particle kernel {KernelFiles[i]} failed to compile; GPU emitters run on the CPU. {result.Log}");
             }
             programs[i] = new Program(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
+            // M23b B5a: on the native device's full tier the kernels dispatch through their v2 twins (KernelTwin).
+            programs[i].V2 = KernelTwin.Create(device, KernelFiles[i], programs[i].Reflection, null, Include);
         }
         var (vertex, fragment) = PrepareDraw(conventions, device.Caps.StorageTextures3D);
-        var draw = device.CreateShader(new ShaderDesc(vertex, fragment, "particles gpu"));
+        var draw = device.CreateShader(new ShaderDesc(vertex, fragment, DrawProgramName));
         if (!draw.Ok)
         {
             foreach (var p in programs) p.Release(device);
@@ -726,7 +833,28 @@ internal sealed class GpuParticles
         (_emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack) =
             (programs[0], programs[1], programs[2], programs[3], programs[4], programs[5], programs[6], programs[7], programs[8]);
         _draw = new Program(draw.Shader, draw.Reflection!, default);
+        CompileDrawV2(device);
         return true;
+    }
+
+    /// <summary>
+    /// The draw program's v2 twin on the native full tier (M23b B5a; <see cref="BatchInterface2.ParticleFamily"/>): null on
+    /// other tiers, or when it fails (logged: the native device then skips the v1 program's draws).
+    /// </summary>
+    private void CompileDrawV2(IGpuDevice device)
+    {
+        if (device is not IGpuDevice2 { Caps2.IsFull: true } device2) return;
+        var family = BatchInterface2.ParticleFamily;
+        var result = device2.CreateShader2(new ShaderDesc2(LitShader.ReadResourceRaw(VertexFile), LitShader.ReadResourceRaw(FragmentFile), DrawProgramName + " (v2)",
+            LitInterface2.Defines("", false), family.Include));
+        if (!result.Ok)
+        {
+            Warning?.Invoke("The v2 variant of the GPU particle draw failed to compile; the native device skips its draws. " + result.Log);
+            return;
+        }
+        _drawV2 = result.Shader;
+        _drawCopy = new BlockTranscoder(family.Layout, _draw!.Reflection, family.FromBlock);
+        _drawRecord = new byte[family.Layout.Size];
     }
 
     private bool Fail(string message)
@@ -791,6 +919,9 @@ internal sealed class GpuParticles
             foreach (var p in (ReadOnlySpan<Program?>)[_emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack, _draw])
                 p?.Release(_device);
         _emit = _args = _simulate = _prefix = _scatter = _keys = _sort = _sortLocal = _unpack = _draw = null;
+        if (_drawV2 is { } v2Shader && _device != null) _device.Destroy(v2Shader);
+        _drawV2 = null;
+        _drawCopy = null;
         _depth = default;
         _depthFrame = long.MinValue;
         _device = null;
@@ -870,19 +1001,24 @@ internal sealed class GpuParticles
     /// <summary>A compiled kernel or the draw program, with its uniform block.</summary>
     private sealed class Program(GpuShader shader, ShaderReflection reflection, GpuComputePipeline pipeline)
     {
-        private readonly byte[] _block = new byte[Math.Max(16, reflection.BlockSize)];
-
         public GpuShader Shader { get; } = shader;
         public ShaderReflection Reflection { get; } = reflection;
         public GpuComputePipeline Pipeline { get; } = pipeline;
 
+        /// <summary>The uniform block (what a v2 twin's record copies).</summary>
+        public byte[] Block { get; } = new byte[Math.Max(16, reflection.BlockSize)];
+
+        /// <summary>The kernel's v2 twin on the full tier (M23b B5a), or null.</summary>
+        public KernelTwin? V2 { get; set; }
+
         public int Find(string name) => Reflection.Find(name);
 
-        public UniformWriter Begin() => new(Shader, Reflection, _block);
+        public UniformWriter Begin() => new(Shader, Reflection, Block);
 
         public void Release(IGpuDevice device)
         {
             if (!Shader.IsNull) device.Destroy(Shader);
+            V2?.Release(device);
         }
     }
 }

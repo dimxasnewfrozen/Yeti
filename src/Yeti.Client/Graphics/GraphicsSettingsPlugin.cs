@@ -32,7 +32,7 @@ public sealed class GraphicsSettingsPlugin : IPlugin
     /// <summary>Where the settings are stored in <see cref="SaveGames.Storage"/>. Default <see cref="GraphicsSettings.DefaultKey"/>.</summary>
     public string Key { get; init; } = GraphicsSettings.DefaultKey;
 
-    /// <summary>The backends the game ships, by name (<c>"raylib"</c> is always there): <c>Backends = { ["sdl3"] = Sdl3Backend.Create }</c>.</summary>
+    /// <summary>The backends the game ships, by name (Yeti's <c>"vulkan"</c>, <c>"sdl3"</c> and <c>"raylib"</c> are there by default): <c>Backends = { ["mine"] = MyBackend.Create }</c>.</summary>
     public ClientBackends Backends { get; } = new();
 
     /// <summary>The quality tiers; null uses <see cref="QualityTiers.Defaults"/>.</summary>
@@ -80,7 +80,7 @@ public sealed class GraphicsSettingsPlugin : IPlugin
             log.LogWarning("The graphics settings ask for the backend '{Backend}', which this game doesn't register; using the default", requested);
             requested = null;
         }
-        var state = app.Resources.Insert(new GraphicsSettingsState(settings, 0, ClientBackends.Raylib, fallback)
+        var state = app.Resources.Insert(new GraphicsSettingsState(settings, 0, ClientBackends.Default, fallback)
         {
             RequestedBackend = requested,
             Backends = backends,
@@ -90,7 +90,7 @@ public sealed class GraphicsSettingsPlugin : IPlugin
         if (app.Resources.TryGet<WindowConfig>(out var built))
         {
             // ClientPlugin was added first: the window opens with its own config; MSAA and the backend wait for a restart.
-            var platform = app.Resources.TryGet<IPlatform>(out var p) ? p.Name : ClientBackends.Raylib;
+            var platform = app.Resources.TryGet<IPlatform>(out var p) ? p.Name : ClientBackends.Default;
             state.Launched(built, platform);
             log.LogInformation("GraphicsSettingsPlugin was added after ClientPlugin: saved MSAA and backend apply at the next launch");
         }

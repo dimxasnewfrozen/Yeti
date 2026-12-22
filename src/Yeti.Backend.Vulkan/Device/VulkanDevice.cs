@@ -111,7 +111,7 @@ internal readonly record struct VulkanImage(VkImage Handle, VmaAllocation Alloca
 /// timeline passes the objects' last use.
 /// </summary>
 /// <remarks>
-/// Main thread only. The v1 shim (<see cref="VulkanGpuDevice"/>, A3) implements <c>IGpuDevice</c> on top of this: frames
+/// Main thread only. <see cref="VulkanGpuDevice"/> (A3) implements <c>IGpuDevice</c> on top of this: frames
 /// through <see cref="BeginFrame"/>/<see cref="EndFrame"/> (each with a "pre" command buffer for in-frame uploads, and
 /// <see cref="SwapchainPresented"/> once the present graph has handed the swapchain image over), resources through <see cref="CreateBuffer"/> and the deferred
 /// <c>Destroy</c> overloads, load-time batches through <see cref="SubmitBatch"/>, timestamps through
@@ -121,7 +121,7 @@ internal readonly record struct VulkanImage(VkImage Handle, VmaAllocation Alloca
 /// </remarks>
 internal sealed unsafe class VulkanDevice : IDisposable
 {
-    private enum ReleaseKind : byte { Buffer, Image, ImageView, QueryPool, Pipeline, PipelineLayout, ShaderModule }
+    private enum ReleaseKind : byte { Buffer, Image, ImageView, QueryPool, Pipeline, PipelineLayout, ShaderModule, AccelerationStructure }
 
     private readonly record struct Release(ReleaseKind Kind, ulong Handle, nint Allocation);
 
@@ -261,7 +261,17 @@ internal sealed unsafe class VulkanDevice : IDisposable
         var window = options.Window;
         var surfaceExtensions = window?.InstanceExtensions() ?? [];
         if (window != null && surfaceExtensions.Length == 0) throw new VulkanUnsupportedException("SDL reports no Vulkan surface extensions for the window");
-        var instance = VulkanInstance.Create(options.AppName, surfaceExtensions, options.Debug, options.SyncValidation, options.Log);
+        VulkanInstance instance;
+        try
+        {
+            instance = VulkanInstance.Create(options.AppName, surfaceExtensions, options.Debug, options.SyncValidation, options.Log);
+        }
+        finally
+        {
+            // The default backend's probe kept its instance so the drivers weren't unloaded and loaded again; now this one
+            // holds them (or creating it failed, and nothing native follows).
+            VulkanSupport.ReleaseProbeInstance();
+        }
         var device = new VulkanDevice(instance, options);
         try
         {
@@ -306,7 +316,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
         var extensions = Extensions(f, present);
         using var names = new Utf8Strings(extensions);
 
-        // The core and 1.1 features worth having where supported (what SDL_gpu enables, for the v1 shim's shaders).
+        // The core and 1.1 features worth having where supported (what SDL_gpu enables, which the engine's shaders were written against).
         var supported11 = new VkPhysicalDeviceVulkan11Features();
         var supported = new VkPhysicalDeviceFeatures2 { pNext = &supported11 };
         InstanceApi.vkGetPhysicalDeviceFeatures2(PhysicalDevice, &supported);
@@ -350,8 +360,10 @@ internal sealed unsafe class VulkanDevice : IDisposable
             drawIndirectCount = true,
             timelineSemaphore = true,
             scalarBlockLayout = f.ScalarBlockLayout,
+            uniformBufferStandardLayout = true, // M23b B0a: baseline (std430 draw records as uniforms)
         };
-        var f13 = new VkPhysicalDeviceVulkan13Features { dynamicRendering = true, synchronization2 = true, maintenance4 = true };
+        // M23b B2: demote (core and required in 1.3) keeps ray-traced shadows' cut-out pixels in their quads.
+        var f13 = new VkPhysicalDeviceVulkan13Features { dynamicRendering = true, synchronization2 = true, maintenance4 = true, shaderDemoteToHelperInvocation = true };
         var mesh = new VkPhysicalDeviceMeshShaderFeaturesEXT { taskShader = true, meshShader = true };
         var accel = new VkPhysicalDeviceAccelerationStructureFeaturesKHR { accelerationStructure = true };
         var rayQuery = new VkPhysicalDeviceRayQueryFeaturesKHR { rayQuery = true };
@@ -614,7 +626,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
 
     /// <summary>
     /// Clears the frame's swapchain image to a colour with dynamic rendering (the minimal path that clears and presents;
-    /// the window pass comes with the v1 shim). The image goes from undefined to a colour attachment through a
+    /// the window pass comes with VulkanGpuDevice). The image goes from undefined to a colour attachment through a
     /// synchronization2 barrier that waits for the acquire.
     /// </summary>
     public void ClearSwapchain(in VulkanFrame frame, float r, float g, float b, float a)
@@ -644,7 +656,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
     }
 
     /// <summary>
-    /// The frame's swapchain image was handed to presentation by someone else's barrier (the v1 shim's present graph, D-077
+    /// The frame's swapchain image was handed to presentation by someone else's barrier (VulkanGpuDevice's present graph, D-077
     /// A4): it is in <c>PRESENT_SRC</c> now, and the acquire semaphore is waited for at <paramref name="acquireStage"/>, the
     /// stage of the image's first use, which that barrier's first scope includes.
     /// </summary>
@@ -918,6 +930,13 @@ internal sealed unsafe class VulkanDevice : IDisposable
         _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.PipelineLayout, layout.Handle, 0));
     }
 
+    /// <summary>Destroys an acceleration structure (not its buffer) once the GPU is done with it (M23b B1).</summary>
+    public void Destroy(VkAccelerationStructureKHR structure)
+    {
+        if (structure.IsNull) return;
+        _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.AccelerationStructure, structure.Handle, 0));
+    }
+
     /// <summary>Destroys a shader module once the GPU is done with it.</summary>
     public void Destroy(VkShaderModule module)
     {
@@ -1002,6 +1021,9 @@ internal sealed unsafe class VulkanDevice : IDisposable
                 break;
             case ReleaseKind.ShaderModule:
                 Api.vkDestroyShaderModule(new VkShaderModule(item.Handle));
+                break;
+            case ReleaseKind.AccelerationStructure:
+                Api.vkDestroyAccelerationStructureKHR(new VkAccelerationStructureKHR(item.Handle));
                 break;
         }
     }

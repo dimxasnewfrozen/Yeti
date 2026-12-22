@@ -9,12 +9,27 @@ struct Slot
     mat4 pre;
     uvec4 info; // x: first instance, y: capacity
 };
+#ifdef YETI_V2
+// M23b B5a: the v2 kernel (KernelTwin): its values from the record, the buffers through the heap at their v1 slots. On the
+// full tier the draws bind the whole instance buffer and start at their slot's first instance (firstInstance), so the
+// arguments carry it; v1 binds each slot's range instead (SDL_gpu's firstInstance is 0).
+#include "yeti_v2_draw.glsl"
+layout(set = 0, binding = 3, std430) readonly buffer YetiFoliageSlots { Slot slots[]; } yetiFoliageSlots[];
+layout(set = 0, binding = 3, std430) readonly buffer YetiFoliageCounters { uint counters[]; } yetiFoliageCounters[];
+layout(set = 0, binding = 3, std430) readonly buffer YetiFoliageDraws { uvec4 draws[]; } yetiFoliageDraws[];
+layout(set = 0, binding = 3, std430) buffer YetiFoliageArgs { uint args[]; } yetiFoliageArgs[];
+#define slots (yetiFoliageSlots[yetiDraw.yetiBuffers[3]].slots)
+#define counters (yetiFoliageCounters[yetiDraw.yetiBuffers[4]].counters)
+#define draws (yetiFoliageDraws[yetiDraw.yetiBuffers[6]].draws)
+#define args (yetiFoliageArgs[yetiDraw.yetiBuffers[7]].args)
+#else
 layout(std430, binding = 3) readonly buffer Slots { Slot slots[]; };
 layout(std430, binding = 4) readonly buffer Counters { uint counters[]; };
 layout(std430, binding = 6) readonly buffer Draws { uvec4 draws[]; }; // x: slot, y: index (or vertex) count, z: first index, w: vertex offset (bits) | indexed flag in the slot's top bit
 layout(std430, binding = 7) buffer Args { uint args[]; };
 
 uniform int drawCount;
+#endif
 
 void main()
 {
@@ -28,6 +43,12 @@ void main()
     args[o] = draw.y;
     args[o + 1u] = count;
     args[o + 2u] = indexed ? draw.z : 0u;
+#ifdef YETI_V2
+    uint first = slots[slot].info.x;
+    args[o + 3u] = indexed ? draw.w : first;
+    args[o + 4u] = indexed ? first : 0u;
+#else
     args[o + 3u] = indexed ? draw.w : 0u;
     args[o + 4u] = 0u;
+#endif
 }

@@ -79,6 +79,12 @@ internal sealed class FoliageLayerState
     public readonly Dictionary<(int X, int Z), FoliageTile> Tiles = [];
     public int Signature;
 
+    // M23b B1: the whole layer placed on the CPU for the ray-tracing scene (sparse layers only), kept while the signature holds.
+    public Matrix4x4[] RayWorlds = [];
+    public byte[] RayPrototypes = [];
+    public int RayCount;
+    public int RaySignature = -1;
+
     // GPU: the terrain heights, the terrain layer's weights and the density map, as storage buffers.
     public GpuBuffer Heights, Splat, DensityBuffer;
     public int HeightsSize, SplatSize, DensitySize;

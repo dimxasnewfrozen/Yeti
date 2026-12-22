@@ -13,7 +13,7 @@ namespace Yeti.Backend.Sdl3;
 /// v2's one pipeline layout (the heap at set 0 bindings 0–3, the frame constants at set 1 binding 0, at most 128 B of
 /// push constants), and the compiler rejects anything else (a combined sampler, a uniform block of the program's own,
 /// another set or binding), so every v2 program fits the one layout. The reflection has the vertex inputs (the native
-/// device feeds inputs no stream feeds, as the v1 shim does) and a compute shader's workgroup size; no members, samplers
+/// device feeds inputs no stream feeds, as for every program) and a compute shader's workgroup size; no members, samplers
 /// or storage slots. The disk cache keys these with the <see cref="Sdl3ShaderTarget.Vulkan"/> target (ShaderAbi 6); the
 /// seed has none yet (no engine program is on v2 before A6). One instance per device; not thread-safe.
 /// </summary>
@@ -271,7 +271,7 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
 
     /// <summary>
     /// What is wrong with a stage's interface for contract v2's one pipeline layout, or null: every descriptor is one of the
-    /// heap's four arrays or the frame block, and the push constants fit in 128 B.
+    /// heap's five arrays, the frame block or the draw record, and the push constants fit in 128 B.
     /// </summary>
     internal static string? Interface(SpirvStageInfo info, string stage)
     {
@@ -283,13 +283,15 @@ internal sealed class NativeShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Sh
                 (ShaderInterface2.HeapSet, ShaderInterface2.SamplersBinding) => ResourceType.SeparateSamplers,
                 (ShaderInterface2.HeapSet, ShaderInterface2.ImagesBinding) => ResourceType.StorageImage,
                 (ShaderInterface2.HeapSet, ShaderInterface2.BuffersBinding) => ResourceType.StorageBuffer,
+                (ShaderInterface2.HeapSet, ShaderInterface2.CombinedBinding) => ResourceType.SampledImage, // M23b B0a: combined image samplers
                 (ShaderInterface2.FrameSet, 0) => ResourceType.UniformBuffer,
+                (ShaderInterface2.RecordSet, 0) => ResourceType.UniformBuffer, // M23b B0a: the draw record
                 _ => (ResourceType?)null,
             };
             if (expected == b.Kind) continue;
             return b.Kind == ResourceType.SampledImage
                 ? $"the {stage} stage declares the sampler '{b.Name}'; v2 programs read textures through the heap (yetiSample with indices from push constants)."
-                : $"the {stage} stage declares '{b.Name}' ({b.Kind}) at set {b.Set} binding {b.Binding}; v2 programs use only yeti.glsl's heap (set 0) and frame constants (set 1).";
+                : $"the {stage} stage declares '{b.Name}' ({b.Kind}) at set {b.Set} binding {b.Binding}; v2 programs use only yeti.glsl's heap (set 0), frame constants (set 1) and draw record (set 2).";
         }
         if (info.PushConstantBytes > PushConstants.Bytes)
             return $"the {stage} stage declares {info.PushConstantBytes} bytes of push constants; contract v2 has {PushConstants.Bytes}.";

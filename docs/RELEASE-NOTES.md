@@ -2,6 +2,85 @@
 
 Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each removal or deprecation is listed here.
 
+## Unreleased (M23b)
+
+### Behaviour changes
+
+- **Post-processing passes have names in the render graph** (M23b B6): `temporal anti-aliasing`, `bloom`,
+  `depth of field`, `exposure meter`, `post composite` and `post effect` (they were all `target`), so each has its own
+  GPU time. Nothing draws differently.
+
+- **Native Vulkan is the default backend on Windows and Linux** (D-077 Q4). Leaving `WindowConfig.Backend` out now
+  gives the native Vulkan backend there, and SDL3 (Metal) on macOS; until now it gave raylib. The default is a chain,
+  probed once before the window opens: native Vulkan when a GPU meets its baseline, else SDL3 when SDL's device can
+  run (below the baseline, and on macOS), else **raylib** when the machine has no Vulkan driver at all (some VMs,
+  remote desktop, old GPUs, CI with software OpenGL), with one log line saying which and why
+  ([The default's fallback chain](guides/backends.md#the-defaults-fallback-chain)). A backend the game names is never
+  switched; one the player picked in the settings goes through the crash-loop guard. The picture is
+  the same to the eye (see [Known differences](guides/backends.md#known-differences)), and the advanced visuals that
+  needed SDL3 (clustered lighting, TAA, SSR, volumetric fog, GPU particles and foliage) are now on by default where
+  their `Auto` modes allow. **To keep raylib**, reference `Yeti.Backend.Raylib` and set
+  `Backend = RaylibBackend.Create()`; the samples and `YetiEditor` take `--backend raylib`. See
+  [Choosing a backend](guides/backends.md).
+- **`Yeti.Client` now depends on `Yeti.Backend.Sdl3` and `Yeti.Backend.Vulkan`** (compile-private, like its raylib
+  dependency), so a game gets their native libraries (SDL3, glslang, SPIRV-Cross, VMA); their `buildTransitive`
+  targets keep only the win-x64, linux-x64 and macOS natives in `bin/`. A game that names a backend's type still
+  references that backend's package directly.
+- **`ClientBackends` registers Yeti's three backends by default** (`"vulkan"`, `"sdl3"`, `"raylib"`), so a settings
+  menu with `GraphicsSettingsPlugin` offers the graphics API choice without registering them. Registering one of those
+  names again replaces it.
+- **The native backend** reads the engine shaders' per-draw data as uniform data and its textures through combined
+  image-sampler slots (faster on the GPU; the same pixels), and its baseline adds `uniformBufferStandardLayout`, which
+  every Vulkan 1.3 driver has.
+- **The Showcase sample** runs on the engine's default backend instead of forcing SDL3, and builds GPU meshlets only
+  with `--meshlets on`.
+- **An infinite far plane on native Vulkan** (M23b B5c part 3). A perspective camera's depth there stores
+  `near / distance`, so an object reaching past `Camera3D.Far` is drawn whole instead of cut at the far plane. `Far`
+  stays the draw distance: objects beyond it are culled, and it still bounds the shadow cascades, light clusters and
+  fog volume. `RenderPass.Projection` is the projection the GPU draws with, so its far plane is at infinity there. A
+  custom shader that turns depth into distance with the camera's far distance needs the
+  [unprojection or `near / (1 - yetiDepth(d))`](guides/backends.md#shaders-on-native-vulkan). SDL3 and raylib are
+  unchanged.
+
+### Added
+
+- **`ClientBackends.Vulkan`, `ClientBackends.Sdl3`** (the backends' names) and **`ClientBackends.Default`** (the
+  default backend's name on this machine: the backend the fallback chain picked).
+- **`YETI_DEBUG_GPU_PASSES=N`**: on the native backend, logs the median GPU time of each render-graph pass over N
+  frames ([Debug switches](guides/backends.md#debug-switches)).
+- **GPU time per feature** (M23b B6): `GpuPassTimings` (with `GpuPassTimingsPlugin`) keeps the native backend's
+  render-graph pass times over the last frames and answers by pass name or `prefix *` pattern, with the frame's total.
+  `FrameTimeProbe.Passes` names a feature's passes: on native Vulkan the probe then measures their **GPU time**
+  (`FrameTimeProbeMode.GpuTime`, labelled "GPU time"); elsewhere the frame time delta as before
+  ([Measuring what a feature costs](guides/rendering-and-shadows.md#measuring-what-a-feature-costs)).
+- **`MeshletRendering.BuildWhileOff`** (M23b B6): builds meshlets at load while `Mode` is off, so `Mode` can switch
+  already loaded meshes at run time.
+- **Shader interface v2 for your own shaders** (M23b B5c): a shader file whose `#version` is 460 declares its
+  parameters with `YETI_UNIFORM(type, name)`, `YETI_UNIFORM_ARRAY(type, name, count)` and `YETI_TEXTURE(name)`, and
+  writes an own vertex shader's clip position through `yetiClip(...)`. Nothing changes on the C# side: the same
+  `Shaders.Load` and `LoadSurface`, uniform names and texture units. It compiles natively on the native Vulkan
+  backend, and as GLSL 330 on SDL3 and raylib. See [Migrating your shaders](guides/shader-migration.md).
+
+### Removed
+
+- **The native backend's older drawing path** (the "v1 shim", M23b B5c part 2). Every engine shader and every user
+  shader it can translate already drew through the new path, with the same pixels, so nothing changes for them. A GLSL
+  330 user shader it can't translate (sampler arrays, samplers other than `sampler2D`, uniform blocks, unusual uniform
+  types) now fails to load on native Vulkan, with an error naming the shader and
+  [Migrating your shaders](guides/shader-migration.md); draws that use it are skipped, and it still works on SDL3 and
+  raylib.
+- **The debug switches `YETI_DEBUG_NO_V2`, `YETI_DEBUG_NO_V2_MESH`, `_TERRAIN`, `_SKY`, `_POST`, `_2D`, `_FOG`,
+  `_FOLIAGE`, `_PARTICLES`, `_CLUSTERS`, `_DECALS`, `_IMPOSTORS`, `_EDITOR` and `YETI_DEBUG_SHIM_USERS`**: they kept
+  shaders on, or reported shaders on, the older path, which is gone.
+
+### Deprecated
+
+- **GLSL 330 custom shaders** (surface shaders, their own `.vert`, screen shaders and post effects; D-077 Q5). They
+  keep working on every backend, and are removed no earlier than M24. Loading one logs a warning once per file that
+  names [Migrating your shaders](guides/shader-migration.md), which has the before and after of each kind. On the
+  native backend they now draw through the same path as the engine's shaders (rewritten into that form when they
+  load), with the same pixels; one that can't be rewritten fails there (see Removed above).
+
 ## Unreleased (M23a)
 
 ### Added
@@ -24,8 +103,8 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   so the publish step, runs it by default (`--no-meshlets` turns it off), and the FBX processor's GLB carries the stream
   (`FbxProcessor.Version` 2). See [Textures and import](guides/textures-and-import.md#models-meshlets).
 - **Debug switches** for the native backend: `YETI_GPU`, `YETI_VK_SYNC_VALIDATION`, `YETI_DEBUG_FRAME_GRAPH`,
-  `YETI_DEBUG_NO_FRAME_GRAPH`, `YETI_DEBUG_NO_V2*`, `YETI_DEBUG_NO_MESHLETS` and `YETI_DEBUG_MESHLET_STATS`
-  ([Debug switches](guides/backends.md#debug-switches)).
+  `YETI_DEBUG_NO_FRAME_GRAPH`, `YETI_DEBUG_NO_V2*` (removed again in M23b), `YETI_DEBUG_NO_MESHLETS` and
+  `YETI_DEBUG_MESHLET_STATS` ([Debug switches](guides/backends.md#debug-switches)).
 
 ### Removed public API
 

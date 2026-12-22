@@ -13,9 +13,9 @@ namespace Yeti.Backend;
 /// <remarks>
 /// <list type="bullet">
 /// <item><b>Full tier (native Vulkan):</b> render passes become graph render passes in v1's conventions
-/// (<see cref="GraphPassBuilder.V1Conventions"/>: the v1 shim's viewports, faces, rectangles and standard depth values,
-/// which the device stores reverse-Z) and compute passes graph compute passes, so their barriers and layouts come from
-/// the graph, not from the shim's conservative brackets. Since A6b that includes the window's passes: they draw on the
+/// (<see cref="GraphPassBuilder.V1Conventions"/>: v1's rectangles and standard depth values, which the device stores
+/// reverse-Z) and compute passes graph compute passes, so their barriers and layouts come from
+/// the graph, not from the v1 contract's conservative brackets. Since A6b that includes the window's passes: they draw on the
 /// device's back buffer (<see cref="IGpuDevice2.TryGetWindowTargets"/>), a graph resource, top row first like every
 /// camera image there (<see cref="GpuConventions.Native"/>). The work outside passes (mipmaps, copies, readbacks) stays
 /// v1 islands with derived declarations.</item>
@@ -75,8 +75,12 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         PushConstants,
         UseHeap,
         ViewConstants,
+        DrawRecord,
         DrawMeshTasks,
+        ShadingRate,
         DrawIndexedIndirectCount,
+        BuildBottomLevel,
+        BuildTopLevel,
     }
 
     private struct Cmd
@@ -384,6 +388,13 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                         if (!w.Buffer.IsNull) _writtenBuffers.Add(w.Buffer.Value);
                     }
                     break;
+                case Op.BuildBottomLevel or Op.BuildTopLevel: // M23b B1: the structure's storage stands for it in the graph
+                    _writtenBuffers.Add(_device.StorageOf(new GpuAccelerationStructure(cmd.Handle)).Value);
+                    break;
+                case Op.UseHeap: // M23b B0: a storage buffer a render pass's shaders write (the meshlet visibility)
+                    foreach (var u in _heapUses.AsSpan(cmd.A, cmd.B))
+                        if (u.Write && !u.Buffer.IsNull) _writtenBuffers.Add(u.Buffer.Value);
+                    break;
                 case Op.GenerateMipmaps:
                     _writtenTextures.Add(cmd.Handle);
                     break;
@@ -419,7 +430,9 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         {
             var b = _graph.AddRenderPass(NameOf(kind, start), Body, state).V1Conventions();
             DeclareAttachments(b, _passes[cmds[start].A], island: false);
+            _declaringRender = true;
             for (var c = start; c < end; c++) DeclareReads(b, cmds[c], island: false);
+            _declaringRender = false;
         }
         else
         {
@@ -467,6 +480,9 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
             b.Color(new GraphTexture(Texture(c.Texture)), c.Load, resolve ? StoreOp.Resolve : c.Store == StoreOp.Resolve ? StoreOp.Store : c.Store, c.ClearColor,
                 resolve ? new GraphTexture(Texture(c.Resolve)) : default);
         }
+        // M23b B4: the shading-rate image, on graph passes of a device with VRS (islands and the portable tier ignore it).
+        if (!island && !pass.ShadingRate.IsNull && _device.Caps2.Has(GpuFeatures2.VariableRateShading))
+            b.ShadingRate(new GraphTexture(Texture(pass.ShadingRate)));
         var d = pass.Depth;
         if (d.Texture.IsNull) return;
         if (island) Declare(b, Texture(d.Texture), GraphUsage.IslandWrite);
@@ -503,16 +519,38 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                 if (Dynamic(_slices[c.B].Buffer)) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.Indirect);
                 if (Dynamic(_slices[c.B + 1].Buffer)) Declare(b, Buffer(_slices[c.B + 1].Buffer), island ? read : GraphUsage.Indirect);
                 break;
+            case Op.BuildBottomLevel: // M23b B1: the structure written, its geometry buffers read when the frame writes them
+            {
+                var structure = new GpuAccelerationStructure(c.Handle);
+                var storage = _device.StorageOf(structure);
+                Declare(b, Buffer(storage), island ? GraphUsage.IslandWrite : GraphUsage.AccelerationStructureWrite);
+                foreach (var g in _device.GeometriesOf(structure))
+                {
+                    if (Dynamic(g.Positions.Buffer)) Declare(b, Buffer(g.Positions.Buffer), island ? read : GraphUsage.AccelerationStructureInput);
+                    if (Dynamic(g.Indices.Buffer)) Declare(b, Buffer(g.Indices.Buffer), island ? read : GraphUsage.AccelerationStructureInput);
+                }
+                break;
+            }
+            case Op.BuildTopLevel:
+                Declare(b, Buffer(_device.StorageOf(new GpuAccelerationStructure(c.Handle))), island ? GraphUsage.IslandWrite : GraphUsage.AccelerationStructureWrite);
+                if (Dynamic(_slices[c.B].Buffer)) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.AccelerationStructureInput);
+                break;
             case Op.UseHeap: // M23 A6c: what v2 draws read through the heap
                 foreach (var u in _heapUses.AsSpan(c.A, c.B))
                 {
-                    if (u.IsTexture)
+                    if (u.IsStructure) // M23b B1: a top level ray queries trace, when the frame builds it
+                    {
+                        var storage = _device.StorageOf(u.Structure);
+                        if (Dynamic(storage)) Declare(b, Buffer(storage), island ? read : GraphUsage.AccelerationStructureRead);
+                    }
+                    else if (u.IsTexture)
                     {
                         // A storage-only texture (the fog volume) is read with imageLoad: a storage read, in the general layout.
                         if (Dynamic(u.Texture))
                             Declare(b, Texture(u.Texture), island || (_device.V1.Describe(u.Texture).Usage & TextureUsage.Sampled) != 0 ? read : GraphUsage.StorageRead);
                     }
-                    else if (Dynamic(u.Buffer)) Declare(b, Buffer(u.Buffer), island ? read : GraphUsage.StorageRead);
+                    else if (u.Write && !island && _declaringRender) Declare(b, Buffer(u.Buffer), GraphUsage.StorageWrite); // M23b B0
+                    else if (Dynamic(u.Buffer)) Declare(b, Buffer(u.Buffer), island ? (u.Write ? GraphUsage.IslandWrite : read) : GraphUsage.StorageRead);
                 }
                 break;
             case Op.BeginCompute when island:
@@ -580,6 +618,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     }
 
     private bool[] _isBuffer = new bool[256];
+    private bool _declaringRender; // a full-tier render segment's reads are being declared (its UseHeap writes become storage writes)
 
     private void Remember(int id, bool buffer)
     {
@@ -664,8 +703,12 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                 case Op.PushConstants: V2Of(list).PushConstants(_bytes.AsSpan(cmd.B, cmd.C), cmd.A); break;
                 case Op.UseHeap: V2Of(list).UseHeap(_heapUses.AsSpan(cmd.A, cmd.B)); break;
                 case Op.ViewConstants: V2Of(list).SetViewConstants(_bytes.AsSpan(cmd.B, cmd.C)); break;
+                case Op.DrawRecord: V2Of(list).SetDrawRecord(_slices[cmd.B]); break;
                 case Op.DrawMeshTasks: V2Of(list).DrawMeshTasks(cmd.A, cmd.B, cmd.C); break;
+                case Op.ShadingRate: V2Of(list).SetShadingRate((ShadingRate)cmd.A, (ShadingRateCombiner)cmd.B); break;
                 case Op.DrawIndexedIndirectCount: V2Of(list).DrawIndexedIndirectCount(_slices[cmd.B], _slices[cmd.B + 1], cmd.A); break;
+                case Op.BuildBottomLevel: V2Of(list).BuildBottomLevel(new GpuAccelerationStructure(cmd.Handle), cmd.A != 0); break;
+                case Op.BuildTopLevel: V2Of(list).BuildTopLevel(new GpuAccelerationStructure(cmd.Handle), _slices[cmd.B], cmd.C, cmd.A != 0); break;
             }
         }
     }
@@ -699,8 +742,12 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
             case Op.PushConstants: e.PushConstants(_bytes.AsSpan(cmd.B, cmd.C), cmd.A); break;
             case Op.UseHeap: e.UseHeap(_heapUses.AsSpan(cmd.A, cmd.B)); break;
             case Op.ViewConstants: e.SetViewConstants(_bytes.AsSpan(cmd.B, cmd.C)); break;
+            case Op.DrawRecord: e.SetDrawRecord(_slices[cmd.B]); break;
             case Op.DrawMeshTasks: e.DrawMeshTasks(cmd.A, cmd.B, cmd.C); break;
+            case Op.ShadingRate: e.SetShadingRate((ShadingRate)cmd.A, (ShadingRateCombiner)cmd.B); break;
             case Op.DrawIndexedIndirectCount: e.DrawIndexedIndirectCount(_slices[cmd.B], _slices[cmd.B + 1], cmd.A); break;
+            case Op.BuildBottomLevel: e.BuildBottomLevel(new GpuAccelerationStructure(cmd.Handle), cmd.A != 0); break;
+            case Op.BuildTopLevel: e.BuildTopLevel(new GpuAccelerationStructure(cmd.Handle), _slices[cmd.B], cmd.C, cmd.A != 0); break;
             case Op.Timestamp: frame.Timestamp(cmd.A); break;
         }
     }
@@ -952,6 +999,16 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     }
 
     /// <inheritdoc />
+    /// <remarks>M23b B4: recorded only on a device with VRS (elsewhere nothing: the rate is the pass's default there).</remarks>
+    public void SetShadingRate(ShadingRate rate, ShadingRateCombiner combiner = ShadingRateCombiner.Max)
+    {
+        RequirePass("SetShadingRate");
+        if (!_device.Caps2.Has(GpuFeatures2.VariableRateShading)) return;
+        ref var cmd = ref Add(Op.ShadingRate);
+        (cmd.A, cmd.B) = ((int)rate, (int)combiner);
+    }
+
+    /// <inheritdoc />
     /// <remarks>M23 A7: both slices are declared indirect reads of the pass when a pass of the frame writes them.</remarks>
     public void DrawIndexedIndirectCount(BufferSlice args, BufferSlice count, int maxDraws)
     {
@@ -1087,6 +1144,59 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         ref var cmd = ref Add(Op.ViewConstants);
         (cmd.B, cmd.C) = (_byteCount, data.Length);
         _byteCount += data.Length;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Replayed into the pass's encoder (M23b B0a).</remarks>
+    public void SetDrawRecord(BufferSlice record)
+    {
+        RequirePass("SetDrawRecord");
+        var start = AddSlices([record]);
+        Add(Op.DrawRecord).B = start;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// M23b B1: declared an <see cref="GraphUsage.AccelerationStructureWrite"/> of the compute pass (the structure's storage,
+    /// <see cref="IGpuDevice2.StorageOf"/>), with its geometry buffers as <see cref="GraphUsage.AccelerationStructureInput"/>
+    /// when a pass of the frame writes them (a skinning kernel's output).
+    /// </remarks>
+    public void BuildBottomLevel(GpuAccelerationStructure structure, bool update = false)
+    {
+        RequireStructureWork("BuildBottomLevel", structure);
+        ref var cmd = ref Add(Op.BuildBottomLevel);
+        cmd.Handle = structure.Value;
+        cmd.A = update ? 1 : 0;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>M23b B1: as <see cref="BuildBottomLevel"/>; the instances are an input when a pass of the frame writes them.</remarks>
+    public void BuildTopLevel(GpuAccelerationStructure structure, BufferSlice instances, int count, bool update = false)
+    {
+        RequireStructureWork("BuildTopLevel", structure);
+        if (count < 0 || (long)count * AccelerationStructureInstance.Size > instances.Size)
+            throw new ArgumentOutOfRangeException(nameof(count), $"BuildTopLevel: {count} instances in a {instances.Size}-byte slice.");
+        var start = AddSlices([instances]);
+        ref var cmd = ref Add(Op.BuildTopLevel);
+        cmd.Handle = structure.Value;
+        cmd.A = update ? 1 : 0;
+        (cmd.B, cmd.C) = (start, count);
+    }
+
+    /// <summary>
+    /// The recording checks of acceleration-structure work (M23b B1, the contract's validation on every device, the
+    /// recording device included): inside a compute pass, on a device with <see cref="GpuFeatures2.RayQuery"/>, a structure
+    /// handle the device knows.
+    /// </summary>
+    private void RequireStructureWork(string what, GpuAccelerationStructure structure)
+    {
+        if (!_inCompute) throw new InvalidOperationException($"{what} outside a compute pass (acceleration structures build outside render passes).");
+        if (!_device.Caps2.Has(GpuFeatures2.RayQuery))
+        {
+            if (_device.V1 is RecordingDevice recording) recording.Report(GpuRule.UnsupportedFeature, $"Frame recorder: {what} on a device without acceleration structures.");
+            throw new NotSupportedException($"{what} needs GpuFeatures2.RayQuery (the full tier on a GPU with acceleration structures).");
+        }
+        if (structure.IsNull || _device.StorageOf(structure).IsNull) throw new ArgumentException($"{what}: a null or destroyed acceleration structure.", nameof(structure));
     }
 
     /// <inheritdoc />

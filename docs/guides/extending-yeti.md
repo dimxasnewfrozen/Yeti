@@ -233,14 +233,14 @@ Games can add panels, inspectors, menu items, toolbar buttons and gizmos to the 
 
 ## Backends
 
-The window, input, audio, GPU and asset decoding sit behind Yeti's backend layer (M19, D-073). The renderers, the UI and the editor draw through a GPU device that the backend provides, so the same game runs on any backend without changes. Pick one in `WindowConfig.Backend`; leave it null for the default, raylib with OpenGL 3.3:
+The window, input, audio, GPU and asset decoding sit behind Yeti's backend layer (M19, D-073). The renderers, the UI and the editor draw through a GPU device that the backend provides, so the same game runs on any backend without changes. Pick one in `WindowConfig.Backend`; leave it null for the default, native Vulkan on Windows and Linux (SDL3 on macOS, and on GPUs below native Vulkan's baseline):
 
 ```csharp
 // The default: the same as leaving Backend out.
 app.AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720, Backend = null }));
 ```
 
-`ClientBackend` is opaque: backend packages hand out instances, and the interfaces behind it stay internal until a second backend has shaped them. Null (the default) means raylib, so you don't need to name it. To name a backend, reference its package directly: `RaylibBackend.Create()` lives in `Yeti.Backend.Raylib`, and `Yeti.Client`'s own reference to that package doesn't expose its types to your game (it is a compile-private dependency), so add `<PackageReference Include="Yeti.Backend.Raylib" />` first. Today raylib is the only backend; SDL3 GPU (Vulkan) is planned next. What stays the same on every backend: GLSL 330 shaders with the engine's includes, the [texture units](rendering-and-shadows.md#texture-units), and the coordinate helpers in `yeti_platform.glsl` (use `yetiFragCoord()`, not `gl_FragCoord`).
+`ClientBackend` is opaque: backend packages hand out instances, and the interfaces behind it stay internal. Null (the default) means native Vulkan (SDL3 on macOS), so you don't need to name it. To name a backend, reference its package directly: `RaylibBackend.Create()` lives in `Yeti.Backend.Raylib`, `Sdl3Backend.Create()` in `Yeti.Backend.Sdl3` and `VulkanBackend.Create()` in `Yeti.Backend.Vulkan`; `Yeti.Client`'s own references to those packages don't expose their types to your game (they are compile-private dependencies), so add the `<PackageReference>` first ([Choosing a backend](backends.md)). What stays the same on every backend: your shaders (shader interface v2, or the deprecated GLSL 330) with the engine's includes, the [texture units](rendering-and-shadows.md#texture-units), and the coordinate helpers in `yeti_platform.glsl` (use `yetiFragCoord()`, not `gl_FragCoord`).
 
 ## The SDK boundary
 

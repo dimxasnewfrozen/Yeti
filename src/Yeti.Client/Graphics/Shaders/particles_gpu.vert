@@ -5,10 +5,32 @@
 // M22 S5: while the view lights from its light clusters (yetiClustered), a lit particle takes every light of the
 // cluster its center is in instead of the emitter's uniform lights.
 // M22 S8: a fogged particle takes the camera's volumetric fog at its center while it has one (yeti_fog.glsl).
+#ifdef YETI_V2
+// M23b B5a: the v2 twin reads its values from its draw record (BatchInterface2.ParticleFamily); the record's `eye` waits
+// until after the includes, whose structs and parameters use that name.
+#include "yeti_v2_draw.glsl"
+#undef eye
+#endif
 #include "particles_common.glsl"
 #include "yeti_clusters.glsl"
 #include "yeti_fog.glsl"
 
+#ifdef YETI_V2
+#define eye (yetiDraw.eye)
+// Vulkan GLSL's names; the arguments start at vertex 0 and instance 0 (particles_prefix.comp), so they count the same.
+#define gl_InstanceID gl_InstanceIndex
+#define gl_VertexID gl_VertexIndex
+// The particle buffers through the heap, at record buffer slots 4-7 (0-2 are the clusters', 3 the fog header's).
+layout(set = 0, binding = 3, std430) readonly buffer YetiPParticles { Particle particles[]; } yetiPParticles[];
+layout(set = 0, binding = 3, std430) readonly buffer YetiPRanges { uint rangeStart[256]; uint rangeCount[256]; } yetiPRanges[];
+layout(set = 0, binding = 3, std430) readonly buffer YetiPEmitters { Emitter emitters[]; } yetiPEmitters[];
+layout(set = 0, binding = 3, std430) readonly buffer YetiPDrawList { uint drawList[]; } yetiPDrawList[];
+#define particles (yetiPParticles[yetiDraw.yetiBuffers[4]].particles)
+#define rangeStart (yetiPRanges[yetiDraw.yetiBuffers[5]].rangeStart)
+#define rangeCount (yetiPRanges[yetiDraw.yetiBuffers[5]].rangeCount)
+#define emitters (yetiPEmitters[yetiDraw.yetiBuffers[6]].emitters)
+#define drawList (yetiPDrawList[yetiDraw.yetiBuffers[7]].drawList)
+#else
 layout(std430, binding = 0) readonly buffer Particles { Particle particles[]; };
 layout(std430, binding = 5) readonly buffer Ranges { uint rangeStart[256]; uint rangeCount[256]; };
 layout(std430, binding = 6) readonly buffer Emitters { Emitter emitters[]; };
@@ -35,6 +57,7 @@ uniform vec4 spotColor[8];     // w: cos(outer half-angle)
 uniform vec3 fogColor;
 uniform vec2 fogRange;         // start, end
 uniform vec3 viewForward;      // the camera's forward axis (clustered lighting)
+#endif
 
 out vec2 fragTexCoord;
 out vec4 fragColor;
@@ -154,4 +177,9 @@ void main()
     fragTexCoord = uv0 + vec2(sx > 0.0 ? du : 0.0, sy > 0.0 ? 0.0 : dv);
     fragColor = clamp(color, 0.0, 1.0);
     gl_Position = mvp * vec4(world, 1.0);
+#ifdef YETI_V2
+    // v1's 0..1 depth fix-up (yetiClipPosition's): the twin draws in v1-convention passes and must test against the depth
+    // v1 programs stored there (a dropped particle's z = 2 stays clipped either way).
+    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+#endif
 }
