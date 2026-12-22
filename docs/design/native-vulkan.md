@@ -23,8 +23,8 @@ This design was accepted as D-077. What M23a built, against the plan in section 
   par).
 - **Native is opt-in at M23a's merge,** not the default D7 and Q4 planned: the human's rule is to flip only at parity.
   The fragment-path redesign and the default flip landed in M23b B0a: `WindowConfig.Backend = null` is native Vulkan on Windows/Linux (SDL3 below the baseline and on macOS).
-- **Not yet built from this design:** D9's `FrameTimeProbe` GPU-time mode, the documented v2 user shader interface (D8),
-  and VMA memory aliasing for transients (graph phase 2). D7's automatic selection landed in M23b B0a.
+- **Not yet built from this design:** the documented v2 user shader interface (D8), and VMA memory aliasing for
+  transients (graph phase 2). D7's automatic selection landed in M23b B0a; D9's GPU-time mode in M23b B6.
 
 ## B5 migration status (M23b B5a survey, 2026-12-21)
 
@@ -536,6 +536,10 @@ It lives in `Yeti.Backend/Graph`: internal, backend-agnostic, and unit-tested wi
   - v1 user shaders are deprecated in M23b and removed no earlier than M24, with a migration guide.
 
 ### D9. GPU cost readout
+
+**Built (M23b B6, D-077's B6 addendum):** `GpuPassTimings` (rolling medians of the graph's pass times by name or
+`prefix *` pattern), `FrameTimeProbe.Passes` and `FrameTimeProbeMode.GpuTime`, and the Showcase's per-feature cells and
+GPU frame line.
 
 - **Full tier:** every graph pass has a GPU time (`vkCmdWriteTimestamp2`, results read with no wait).
   `FrameTimeProbe` gets a `GpuTime` mode: it sums the passes a feature owns, with and without the feature, and labels

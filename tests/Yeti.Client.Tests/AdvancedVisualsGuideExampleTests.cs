@@ -161,9 +161,23 @@ public class AdvancedVisualsGuideExampleTests
         // Later, with the camera held still (from a debug key, say):
         var probe = new FrameTimeProbe("ssr",
             isOn: () => camera.Get<PostProcess>().ScreenSpaceReflections.Enabled,
-            setOn: on => camera.Get<PostProcess>().ScreenSpaceReflections.Enabled = on);
+            setOn: on => camera.Get<PostProcess>().ScreenSpaceReflections.Enabled = on)
+        {
+            Passes = ["ssr *"],   // its graph passes: GPU time where they're timed
+        };
         app.Resources.Get<FrameTimeProbes>().Start(probe);
         Assert.True(probe.Running);
+        Assert.Equal(FrameTimeProbeMode.FrameTime, probe.Mode); // no GPU here: the frame time delta
+
+        // M23b B6: the pass timings resource (FrameTimeProbePlugin added it), unsupported without a GPU.
+        var timings = app.Resources.Get<GpuPassTimings>();
+        if (timings.Supported)                                    // the native full tier
+        {
+            var fog = timings.Median(["fog *"]);                  // rolling median, ms; NaN when the passes didn't run
+            var frame = timings.FrameMilliseconds;                // every timed pass: the "GPU frame"
+            Assert.False(double.IsNegative(fog + frame));
+        }
+        Assert.True(double.IsNaN(timings.FrameMilliseconds));
         Assert.Equal(120 + 2 * 6 * (8 + 60), probe.Settings.TotalFrames);
 
         // The probe is pure logic: drive it with made-up frame times (SSR costs 1 ms here).

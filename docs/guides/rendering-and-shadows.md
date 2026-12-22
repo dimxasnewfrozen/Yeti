@@ -717,7 +717,24 @@ works only on passes with a depth attachment, which every camera pass has.
 
 On OpenGL and on the native Vulkan backend the profiler times the shadow, scene and post-processing passes on the GPU (`GPU.Shadows`, `GPU.Scene`, `GPU.PostProcess`). The native backend also times every pass of its render graph: set `YETI_DEBUG_FRAME_GRAPH=N` to log frame N's passes with their GPU times and their sum. Each timed pass takes two timestamps, and `WindowConfig.GpuTimestampsPerFrame` (default 512) caps a frame's; past it, later passes go untimed and the log says so once ([Choosing a backend](backends.md#settings)).
 
-SDL's GPU API has **no timestamp queries**, so on SDL3 the profiler shows "GPU n/a", and a pass can't be timed by itself. What you can measure there is the whole frame: `FrameTimeProbe` switches one feature off and on over alternating windows of frames and reports the median difference, the **frame time delta**. It's the feature's cost to the frame, CPU and GPU together, not a GPU time, and it works on every backend. (A GPU-time mode that sums the native backend's pass timings is planned; today the probe measures the frame time delta on native Vulkan too.)
+To read those pass times in a game (a debug panel, a profiler overlay), add `GpuPassTimingsPlugin` after `ClientPlugin`. Its `GpuPassTimings` resource keeps the last 31 completed frames (`WindowFrames`) and answers by pass name. A name ending in `*` matches every pass starting with the text before it, and passes that run more than once in a frame (one per camera) are summed:
+
+```csharp
+app.AddPlugin(new GpuPassTimingsPlugin());   // after ClientPlugin
+
+var timings = app.Resources.Get<GpuPassTimings>();
+if (timings.Supported)                                    // the native full tier
+{
+    var fog = timings.Median(["fog *"]);                  // rolling median, ms; NaN when the passes didn't run
+    var frame = timings.FrameMilliseconds;                // every timed pass: the "GPU frame"
+}
+```
+
+The engine's pass names: `camera` (a camera's scene pass: the lit draws, grass, the particles' draw), `shadow atlas`, `light clusters`, `fog inject`/`fog scatter`/`fog integrate`, `ambient occlusion` (with `ambient occlusion blur` and `ambient occlusion history`), `ssr hi-z N`, `ssr trace`, `temporal anti-aliasing`, `bloom`, `depth of field`, `exposure histogram`/`exposure adapt`, `post composite`, `post effect`, `particles ...`, `foliage ...`, `meshlet ...`, `ray tracing: ...` and `variable rate shading: rate image`. `YETI_DEBUG_GPU_PASSES=N` logs every name a scene uses with its median over N frames. A cost that sits inside another pass (ray-traced shadows and GI's lookups inside `camera`, say) can't be timed by name; measure it with the probe below.
+
+SDL's GPU API has **no timestamp queries**, so on SDL3 the profiler shows "GPU n/a", a pass can't be timed by itself, and `GpuPassTimings.Supported` is false. What you can measure there is the whole frame: `FrameTimeProbe` switches one feature off and on over alternating windows of frames and reports the median difference, the **frame time delta**. It's the feature's cost to the frame, CPU and GPU together, not a GPU time, and it works on every backend.
+
+**GPU-time mode** (native Vulkan's full tier): give the probe the passes the feature owns (`Passes`), and `FrameTimeProbes` sums their GPU time in each completed frame instead of reading the frame clock. The result is labelled **"GPU time"** (`Result.Mode` is `FrameTimeProbeMode.GpuTime`) and is free of the CPU's noise and of every other pass. For a feature that replaces a fallback, name the fallback's passes too, so the result is the feature's cost against it; for one whose cost sits inside the camera pass, name `camera`. Without pass timings the same probe quietly measures the frame time delta, and `FrameTimeProbeSettings.PreferGpuTime = false` asks for that everywhere.
 
 ```csharp
 app.AddPlugin(new FrameTimeProbePlugin());   // after ClientPlugin: it steps the probe each frame
@@ -725,16 +742,20 @@ app.AddPlugin(new FrameTimeProbePlugin());   // after ClientPlugin: it steps the
 // Later, with the camera held still (from a debug key, say):
 var probe = new FrameTimeProbe("ssr",
     isOn: () => camera.Get<PostProcess>().ScreenSpaceReflections.Enabled,
-    setOn: on => camera.Get<PostProcess>().ScreenSpaceReflections.Enabled = on);
+    setOn: on => camera.Get<PostProcess>().ScreenSpaceReflections.Enabled = on)
+{
+    Passes = ["ssr *"],   // its graph passes: GPU time where they're timed
+};
 app.Resources.Get<FrameTimeProbes>().Start(probe);
 
 // When probe.Stage is FrameTimeProbeStage.Done:
-// probe.Result → "ssr: frame time delta +0.84 ms (+/-0.05; on 6.10 ms, off 5.26 ms; 6 pairs x 60 frames)"
+// probe.Result → "ssr: GPU time +0.12 ms (+/-0.00; on 0.12 ms, off 0.00 ms; 6 pairs x 60 frames)" (native Vulkan)
+//             or "ssr: frame time delta +0.84 ms (+/-0.05; on 6.10 ms, off 5.26 ms; 6 pairs x 60 frames)" (SDL3)
 ```
 
-A run settles for 120 frames with the feature unchanged, then measures 6 pairs of 60-frame windows (off then on, then on then off, so a slow drift cancels out), dropping 8 frames after each switch. `FrameTimeProbeSettings` changes those numbers. While it runs, `FrameTimeProbes` turns v-sync and the frame cap off and restores them afterwards (`DisableVSync`), and at the end, or on `Cancel()`, the feature goes back to how it was. `Result.SpreadMilliseconds` says how far one pair typically strays: a delta smaller than about twice the spread is noise. The probe reads no clock itself (the plugin passes it `Time.RealDelta`), so it also runs in tests with made-up frame times.
+A run settles for 120 frames with the feature unchanged, then measures 6 pairs of 60-frame windows (off then on, then on then off, so a slow drift cancels out), dropping 8 frames after each switch. `FrameTimeProbeSettings` changes those numbers. While it runs, `FrameTimeProbes` turns v-sync and the frame cap off and restores them afterwards (`DisableVSync`), and at the end, or on `Cancel()`, the feature goes back to how it was. `Result.SpreadMilliseconds` says how far one pair typically strays: a delta smaller than about twice the spread is noise. The probe reads no clock itself (the plugin passes it `Time.RealDelta`, or in GPU-time mode the pass times `GpuPassTimings` recorded), so it also runs in tests with made-up times. In GPU-time mode it steps once per completed frame; the frames dropped after each switch also cover the frames still in flight.
 
-The Showcase sample's panel has a Measure row built on it, and `--measure <feature>` logs one result and exits.
+The Showcase sample's panel shows each feature's GPU time beside its toggle (both numbers where a feature replaces a fallback) and the GPU frame at the top, from `GpuPassTimings`. Its Measure row runs the probe, and `--measure <feature>` logs one result and exits. Pass times follow the GPU's clocks: with v-sync on, a laptop GPU with headroom may clock down and every pass reads slower than in a probe run, which turns v-sync off.
 
 ## What's not there yet
 

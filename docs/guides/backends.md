@@ -537,5 +537,5 @@ Other limits on native Vulkan today:
 - Windows and Linux x64 only; macOS stays on SDL3.
 - Ray tracing is used for shadows, ambient occlusion and reflections when a game turns it on ([Ray tracing](ray-tracing.md)); variable-rate shading when a game turns it on ([Variable-rate shading](rendering-and-shadows.md#variable-rate-shading)).
 - Meshlets have no occlusion culling yet and are off by default ([Large scenes](large-scenes.md#gpu-driven-meshlets-native-vulkan)).
-- `FrameTimeProbe` still measures the frame time delta; a GPU-time mode built on the pass timings is planned.
+- `FrameTimeProbe` measures the GPU time of a feature's passes here (`GpuPassTimings`, M23b B6); on SDL3 and raylib it measures the frame time delta ([Measuring what a feature costs](rendering-and-shadows.md#measuring-what-a-feature-costs)).
 - It is up to about 16 % slower than SDL3 on some scenes ([Status and performance](#status-and-performance)).

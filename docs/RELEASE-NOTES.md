@@ -6,6 +6,10 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 
 ### Behaviour changes
 
+- **Post-processing passes have names in the render graph** (M23b B6): `temporal anti-aliasing`, `bloom`,
+  `depth of field`, `exposure meter`, `post composite` and `post effect` (they were all `target`), so each has its own
+  GPU time. Nothing draws differently.
+
 - **Native Vulkan is the default backend on Windows and Linux** (D-077 Q4). Leaving `WindowConfig.Backend` out now
   gives the native Vulkan backend there, and SDL3 (Metal) on macOS; until now it gave raylib. The default is a chain,
   probed once before the window opens: native Vulkan when a GPU meets its baseline, else SDL3 when SDL's device can
@@ -44,6 +48,13 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   default backend's name on this machine: the backend the fallback chain picked).
 - **`YETI_DEBUG_GPU_PASSES=N`**: on the native backend, logs the median GPU time of each render-graph pass over N
   frames ([Debug switches](guides/backends.md#debug-switches)).
+- **GPU time per feature** (M23b B6): `GpuPassTimings` (with `GpuPassTimingsPlugin`) keeps the native backend's
+  render-graph pass times over the last frames and answers by pass name or `prefix *` pattern, with the frame's total.
+  `FrameTimeProbe.Passes` names a feature's passes: on native Vulkan the probe then measures their **GPU time**
+  (`FrameTimeProbeMode.GpuTime`, labelled "GPU time"); elsewhere the frame time delta as before
+  ([Measuring what a feature costs](guides/rendering-and-shadows.md#measuring-what-a-feature-costs)).
+- **`MeshletRendering.BuildWhileOff`** (M23b B6): builds meshlets at load while `Mode` is off, so `Mode` can switch
+  already loaded meshes at run time.
 - **Shader interface v2 for your own shaders** (M23b B5c): a shader file whose `#version` is 460 declares its
   parameters with `YETI_UNIFORM(type, name)`, `YETI_UNIFORM_ARRAY(type, name, count)` and `YETI_TEXTURE(name)`, and
   writes an own vertex shader's clip position through `yetiClip(...)`. Nothing changes on the C# side: the same
