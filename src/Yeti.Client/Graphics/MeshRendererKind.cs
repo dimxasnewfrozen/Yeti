@@ -34,6 +34,8 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     private CameraOccluders? _occluders;
     private Textures _textures = null!;
     private LitShader _shader = null!;
+    private Materials? _materials;
+    private Material _scratch;
     private Query<RenderMatrix, MeshRenderer> _plain = null!;
     private Query<RenderMatrix, MeshRenderer, DrawOrder> _ordered = null!;
     private InstanceData[] _instances = new InstanceData[256];
@@ -43,6 +45,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         _meshes = app.Resources.Get<Meshes>();
         _textures = app.Resources.Get<Textures>();
         _shader = shader;
+        app.Resources.TryGet(out _materials);
         app.Resources.TryGet(out _occluders);
         _plain = app.World.Query<RenderMatrix, MeshRenderer>().Without<DrawOrder>().Without<LodGroup>(); // LodGroup: LodRendererKind
         _ordered = app.World.Query<RenderMatrix, MeshRenderer, DrawOrder>().Without<LodGroup>();
@@ -67,7 +70,8 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
 
     private void Add(RenderQueue3D queue, in Matrix4x4 m, in MeshRenderer r, int layer, int entity)
     {
-        if (r.Material.Albedo.A == 0 || !_meshes.TryGet(r.Mesh.Id, out _, out var bounds)) return;
+        ref readonly var material = ref Materials.Resolve(_materials, r.Material, ref _scratch); // a shared material's values: the payload below copies them either way
+        if (material.Albedo.A == 0 || !_meshes.TryGet(r.Mesh.Id, out _, out var bounds)) return;
         var castShadows = true;
         ushort viewers = 0;
         var fade = _occluders?.RawFadeOf(entity, out castShadows, out viewers) ?? 0;
@@ -75,15 +79,15 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         var slot = motion is { Active: true } ? motion.Track(entity, m, -1, out _) : -1;
         var payload = AddPayload(new Item
         {
-            Transform = Matrix4x4.Transpose(m), Mesh = r.Mesh.Id, Material = r.Material, ReceiveShadows = r.ReceiveShadows,
+            Transform = Matrix4x4.Transpose(m), Mesh = r.Mesh.Id, Material = material, ReceiveShadows = r.ReceiveShadows,
             Fade = fade, FadeViewers = viewers, HideShadow = !castShadows,
             PreviousSlot = slot, Moving = slot >= 0,
         });
         // The occluder fade in the low bits, so faded renderers sort (and batch) apart from the rest.
-        var batch = ((r.Material.Unlit ? 1UL : 0UL) << 57) | ((r.ReceiveShadows ? 0UL : 1UL) << 56)
-                    | ((ulong)((uint)r.Material.Shader.Id & 0xFF) << 48)
-                    | ((ulong)((uint)r.Material.Texture.Id & 0xFFF) << 36) | ((ulong)((uint)r.Mesh.Id & 0xFFFFF) << 16) | ((ulong)fade << 8);
-        queue.Add(Id, payload, layer, batch, r.Material.IsTransparent,
+        var batch = ((material.Unlit ? 1UL : 0UL) << 57) | ((r.ReceiveShadows ? 0UL : 1UL) << 56)
+                    | ((ulong)((uint)material.Shader.Id & 0xFF) << 48)
+                    | ((ulong)((uint)material.Texture.Id & 0xFFF) << 36) | ((ulong)((uint)r.Mesh.Id & 0xFFFFF) << 16) | ((ulong)fade << 8);
+        queue.Add(Id, payload, layer, batch, material.IsTransparent,
             Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows); // HideShadow per camera
     }
 

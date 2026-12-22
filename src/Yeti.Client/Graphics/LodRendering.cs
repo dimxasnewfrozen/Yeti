@@ -113,10 +113,18 @@ internal static class LodDraw
     }
 
     public static void Mesh(LitShader lit, Textures textures, MeshData native, in Material material, bool receiveShadows,
+        ReadOnlySpan<InstanceData> items, bool depth) =>
+        Mesh(lit, textures, native, material, new Color(255, 255, 255, material.Albedo.A), receiveShadows, items, depth);
+
+    /// <summary>
+    /// <see cref="Mesh(LitShader, Textures, MeshData, in Material, bool, ReadOnlySpan{InstanceData}, bool)"/> with the colour
+    /// every instance's is multiplied by given: a model's replaced material, whose instances carry only the model's tint.
+    /// </summary>
+    private static void Mesh(LitShader lit, Textures? textures, MeshData native, in Material material, Color color, bool receiveShadows,
         ReadOnlySpan<InstanceData> items, bool depth)
     {
         if (items.IsEmpty) return;
-        var texture = material.Texture.IsValid ? textures.Resolve(material.Texture.Id) : default;
+        var texture = textures == null ? lit.TextureOf(material.Texture) : material.Texture.IsValid ? textures.Resolve(material.Texture.Id) : default;
         var windy = lit.MeshDraw.BeginWind(material.Wind, 0f); // Wind.DefaultHeight unless the response has its own
         if (depth)
         {
@@ -129,7 +137,7 @@ internal static class LodDraw
         {
             var program = lit.Resolve(material.Shader);
             // The instance alpha is the crossfade code, so a translucent material's alpha rides on the material colour.
-            var m = lit.Material(program, material, new Color(255, 255, 255, material.Albedo.A), texture, out var pbr);
+            var m = lit.Material(program, material, color, texture, out var pbr);
             program.SetSurface(material.Emissive, material.Unlit, receiveShadows, pbr, material.AlphaCutoff, fade: program.CanInstance);
             lit.ApplyUniforms(program, material.Uniforms, ref m);
             Instanced(lit, native, m, program.Program, program.CanInstance, items, material.TwoSided);
@@ -142,15 +150,22 @@ internal static class LodDraw
     /// its own material; instance matrices already include the model's root transform.
     /// </summary>
     public static void Model(LitShader lit, ModelAsset asset, int level, Shader custom, in MaterialUniforms uniforms, float cutoff, bool twoSided,
-        bool receiveShadows, ReadOnlySpan<InstanceData> items, bool depth, byte alpha = 255)
+        bool receiveShadows, ReadOnlySpan<InstanceData> items, bool depth, byte alpha = 255, MaterialSlot[]? slots = null)
     {
         if (items.IsEmpty) return;
+        Material scratch = default;
         var model = asset.Native;
         for (var i = 0; i < model.MeshCount; i++)
         {
             if (!asset.InLod(i, level)) continue;
-            var material = ModelRendererKind.MeshMaterial(model, i);
             var index = ModelRendererKind.MaterialIndex(model, i);
+            if (MaterialSlot.Find(slots, index) is >= 0 and var at)
+            {
+                ref readonly var own = ref Materials.Resolve(lit.Materials, slots![at].Material, ref scratch);
+                Mesh(lit, null, model.Meshes[i], own, own.Albedo with { A = (byte)(own.Albedo.A * alpha / 255) }, receiveShadows, items, depth);
+                continue;
+            }
+            var material = ModelRendererKind.MeshMaterial(model, i);
             var meshCutoff = cutoff > 0 ? cutoff : asset.Cutoff(index);
             var meshTwoSided = twoSided || asset.TwoSided(index);
             if (depth)
@@ -340,6 +355,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         public MaterialUniforms Uniforms;
         public float Cutoff;
         public bool TwoSided;
+        public MaterialSlot[]? Slots;
         public Vector3 Center;
         public float Radius;
         public ImpostorAtlas? Atlas;
@@ -366,9 +382,12 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
     private readonly LodBatches _batches = new();
     private readonly float[] _thresholds = new float[LodMath.MaxSlots];
     private float _detail; // the pixels per unit of the object being added (texture streaming)
+    private Materials? _materials;
+    private Material _scratch;
 
     public override void Attach(App app, LitShader shader)
     {
+        app.Resources.TryGet(out _materials);
         _meshes = app.Resources.Get<Meshes>();
         _models = app.Resources.Get<Models>();
         _textures = app.Resources.Get<Textures>();
@@ -414,7 +433,8 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
 
     private void AddMesh(RenderQueue3D queue, in Matrix4x4 m, in LodGroup lod, in MeshRenderer r, int layer, int entity)
     {
-        if (r.Material.Albedo.A == 0) return;
+        ref readonly var material = ref Materials.Resolve(_materials, r.Material, ref _scratch);
+        if (material.Albedo.A == 0) return;
         var level0 = lod.Level0;
         BoundingSphere bounds;
         if (level0.Model.IsValid)
@@ -426,14 +446,14 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         var item = new Item
         {
             World = m, Lod = lod, Entity = entity, MeshLevels = lod.LevelCount, Receive = r.ReceiveShadows,
-            Material = r.Material, RendererMesh = r.Mesh, Tint = r.Material.Albedo,
+            Material = material, RendererMesh = r.Mesh, Tint = material.Albedo,
         };
         if (lod.Impostor && _lods.ImpostorsEnabled)
             item.Atlas = level0.Model.IsValid ? _impostors.Request(ImpostorSource.Of(level0.Model))
-                : _impostors.Request(ImpostorSource.Of(level0.Mesh.IsValid ? level0.Mesh : r.Mesh, r.Material));
-        Finish(queue, ref item, m, bounds, layer, r.CastShadows, r.Material.IsTransparent,
-            ((r.Material.Unlit ? 1UL : 0UL) << 57) | ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)r.Material.Shader.Id & 0xFF) << 48)
-            | ((ulong)((uint)r.Material.Texture.Id & 0xFFF) << 36) | ((ulong)((uint)(level0.Mesh.IsValid ? level0.Mesh : r.Mesh).Id & 0xFFFFF) << 16));
+                : _impostors.Request(ImpostorSource.Of(level0.Mesh.IsValid ? level0.Mesh : r.Mesh, material));
+        Finish(queue, ref item, m, bounds, layer, r.CastShadows, material.IsTransparent,
+            ((material.Unlit ? 1UL : 0UL) << 57) | ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)material.Shader.Id & 0xFF) << 48)
+            | ((ulong)((uint)material.Texture.Id & 0xFFF) << 36) | ((ulong)((uint)(level0.Mesh.IsValid ? level0.Mesh : r.Mesh).Id & 0xFFFFF) << 16));
     }
 
     private void AddModel(RenderQueue3D queue, in Matrix4x4 m, in LodGroup lod, in ModelRenderer r, int layer, int entity)
@@ -446,6 +466,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         {
             World = m, Lod = lod, Entity = entity, MeshLevels = lod.LevelCount, IsModel = true, Receive = r.ReceiveShadows,
             RendererModel = r.Model, Tint = r.Tint, Material = new Material(r.Tint), Shader = r.Shader, Uniforms = r.Uniforms, Cutoff = r.AlphaCutoff, TwoSided = r.TwoSided,
+            Slots = r.Materials,
         };
         if (lod.Impostor && _lods.ImpostorsEnabled) item.Atlas = _impostors.Request(ImpostorSource.Of(model0));
         Finish(queue, ref item, m, asset.Bounds, layer, r.CastShadows, r.IsTransparent,
@@ -478,7 +499,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         {
             var model = level.Model.IsValid ? level.Model : p.RendererModel;
             if (_models.TryGet(model.Id, out var asset))
-                scene.AddModel(asset, slot, asset.Transform * p.World, p.Tint, p.Cutoff, p.TwoSided, p.Tint.A < 255 && !(p.Cutoff > 0), Id);
+                scene.AddModel(asset, slot, asset.Transform * p.World, p.Tint, p.Cutoff, p.TwoSided, p.Tint.A < 255 && !(p.Cutoff > 0), Id, p.Slots, _shader);
             return;
         }
         var mesh = level.Mesh.IsValid ? level.Mesh : p.RendererMesh;
@@ -497,7 +518,9 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         {
             var level = p.Lod.GetLevel(slot);
             var model = level.Model.IsValid ? level.Model : p.RendererModel;
-            if (_models.TryGet(model.Id, out var asset)) streaming.ReportModel(asset, -1, 0f);
+            if (!_models.TryGet(model.Id, out var asset)) continue;
+            streaming.ReportModel(asset, -1, 0f);
+            ModelRendererKind.ReportSlots(_materials, p.Slots, asset, streaming, 0f);
         }
     }
 
@@ -547,7 +570,10 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
                     break;
                 case LodBatchType.Model:
                     if (_models.TryGet(batch.Asset, out var asset))
-                        LodDraw.Model(_shader, asset, batch.Level, p.Shader, p.Uniforms, p.Cutoff, p.TwoSided, p.Receive, batch.Instances, depth, p.Tint.A);
+                    {
+                        if (streaming != null) ModelRendererKind.ReportSlots(_materials, p.Slots, asset, streaming, batch.PixelsPerUnit);
+                        LodDraw.Model(_shader, asset, batch.Level, p.Shader, p.Uniforms, p.Cutoff, p.TwoSided, p.Receive, batch.Instances, depth, p.Tint.A, p.Slots);
+                    }
                     break;
                 default:
                     if (_meshes.TryGet(batch.Asset, out var mesh, out _))
@@ -586,7 +612,8 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
     {
         if (a.IsModel != b.IsModel || a.Receive != b.Receive) return false;
         if (a.IsModel)
-            return a.Tint.A == b.Tint.A && a.Shader.Id == b.Shader.Id && a.Cutoff == b.Cutoff && a.TwoSided == b.TwoSided && InstanceMath.SameUniforms(a.Uniforms, b.Uniforms);
+            return a.Tint.A == b.Tint.A && a.Shader.Id == b.Shader.Id && a.Cutoff == b.Cutoff && a.TwoSided == b.TwoSided && InstanceMath.SameUniforms(a.Uniforms, b.Uniforms)
+                   && MaterialSlot.Same(a.Slots, b.Slots);
         ref readonly var x = ref a.Material;
         ref readonly var y = ref b.Material;
         return x.Shader.Id == y.Shader.Id && x.Texture.Id == y.Texture.Id && x.Emissive.Equals(y.Emissive) && x.Unlit == y.Unlit

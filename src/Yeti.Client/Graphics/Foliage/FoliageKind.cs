@@ -324,6 +324,8 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
         }
     }
 
+    private Material _scratch;
+
     /// <summary>Resolves a layer for this frame: its terrain, rules, prototypes, ring and where it runs. False when it can't draw.</summary>
     private bool Resolve(FoliageLayerState state, Entity entity, TerrainQueries terrains)
     {
@@ -356,6 +358,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
         {
             var fp = state.Protos[p];
             fp.Source = protos[p];
+            if (fp.Source.Prototype.Material.Shared.IsValid) fp.Source.Prototype.Material = Materials.Resolve(_shader?.Materials, protos[p].Prototype.Material, ref _scratch);
             fp.Valid = false;
             fp.Atlas = null;
             fp.Share = p == 0 ? rules.Pick[0] : rules.Pick[p] - rules.Pick[p - 1];

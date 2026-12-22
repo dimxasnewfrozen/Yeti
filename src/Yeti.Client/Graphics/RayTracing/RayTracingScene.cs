@@ -237,14 +237,23 @@ internal sealed class RayTracingScene(RayTracing settings)
     /// Adds every mesh of <paramref name="asset"/> that is in LOD level <paramref name="lod"/> (the model's own LOD meshes),
     /// placed by <paramref name="world"/> (its root transform included), with each mesh's material tinted by <paramref name="tint"/>.
     /// </summary>
-    public void AddModel(ModelAsset asset, int lod, in Matrix4x4 world, Color tint, float cutoff, bool twoSided, bool transparent, int kind)
+    public void AddModel(ModelAsset asset, int lod, in Matrix4x4 world, Color tint, float cutoff, bool twoSided, bool transparent, int kind,
+        MaterialSlot[]? slots = null, LitShader? shader = null)
     {
+        Material scratch = default;
         var model = asset.Native;
         for (var i = 0; i < model.MeshCount; i++)
         {
             if (!asset.InLod(i, lod)) continue;
-            var material = ModelRendererKind.MeshMaterial(model, i);
             var index = ModelRendererKind.MaterialIndex(model, i);
+            if (shader != null && MaterialSlot.Find(slots, index) is >= 0 and var at)
+            {
+                ref readonly var own = ref Materials.Resolve(shader.Materials, slots![at].Material, ref scratch);
+                Add(model.Meshes[i], world, new RayTracingSurface(shader.TextureOf(own.Texture).Handle, ModelRendererKind.Multiply(own.Albedo, tint), own.AlphaCutoff,
+                    own.TwoSided, transparent, PbrSurface.Of(own, 0).Emission.AsVector3()), kind);
+                continue;
+            }
+            var material = ModelRendererKind.MeshMaterial(model, i);
             ref readonly var albedo = ref material.Maps[DrawMaterial.Albedo];
             var surface = new RayTracingSurface(albedo.Texture, ModelRendererKind.Multiply(albedo.Color, tint), cutoff > 0 ? cutoff : asset.Cutoff(index),
                 twoSided || asset.TwoSided(index), transparent, material.Pbr.Emissive);

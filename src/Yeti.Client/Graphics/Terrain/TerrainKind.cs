@@ -94,6 +94,8 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         public readonly Texture[] Normal = new Texture[TerrainData.MaxLayers];
         public readonly string[] AlbedoPath = new string[TerrainData.MaxLayers];
         public readonly string[] NormalPath = new string[TerrainData.MaxLayers];
+        public readonly SharedMaterial[] Material = new SharedMaterial[TerrainData.MaxLayers];
+        public readonly string[] MaterialPath = new string[TerrainData.MaxLayers];
         public ChunkMesh Mesh = null!;
         public float MinY, MaxY;
         // The ray-tracing scene's grid (positions and 32-bit indices) and its geometry, made from the CPU heights.
@@ -231,8 +233,9 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         for (var i = 0; i < Math.Min(layers.Length, TerrainData.MaxLayers); i++)
         {
             var uvPerPixel = pixelsPerUnit > 0f ? 1f / (MathF.Max(layers[i].Tiling, 1e-3f) * pixelsPerUnit) : 0f;
-            streaming.ReportTexture(gpu.Albedo[i], uvPerPixel);
-            if (i < gpu.Normal.Length) streaming.ReportTexture(gpu.Normal[i], uvPerPixel);
+            var look = LookOf(gpu, i);
+            streaming.ReportTexture(look.Albedo, uvPerPixel);
+            streaming.ReportTexture(look.Normal, uvPerPixel);
         }
     }
 
@@ -322,8 +325,43 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 var normal = i < layers.Length ? layers[i].NormalMap ?? "" : "";
                 Swap(ref gpu.Albedo[i], ref gpu.AlbedoPath[i], albedo);
                 Swap(ref gpu.Normal[i], ref gpu.NormalPath[i], normal);
+                SwapMaterial(gpu, i, i < layers.Length ? layers[i].Material ?? "" : "");
             }
         }
+    }
+
+    /// <summary>Loads and releases the material file a layer takes its look from.</summary>
+    private void SwapMaterial(TerrainGpu gpu, int layer, string path)
+    {
+        if ((gpu.MaterialPath[layer] ?? "") == path || _lit?.Materials is not { } materials) return;
+        if (gpu.Material[layer].IsValid) ReleaseMaterial(gpu.Material[layer]);
+        gpu.Material[layer] = default;
+        gpu.MaterialPath[layer] = path;
+        if (path.Length == 0) return;
+        try
+        {
+            gpu.Material[layer] = materials.LoadAsync(path);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or InvalidOperationException)
+        {
+            _app.Log.LogWarning("Terrain layer material '{Path}': {Message}", path, e.Message);
+        }
+    }
+
+    private void ReleaseMaterial(SharedMaterial material)
+    {
+        if (_assets.GetRefCount(material.Id) > 0) _lit?.Materials?.Release(material);
+    }
+
+    /// <summary>A layer's textures and colour: its own, else its material file's (read each frame, so an edit of it shows).</summary>
+    private (Texture Albedo, Texture Normal, Color Tint) LookOf(TerrainGpu gpu, int layer)
+    {
+        var look = (Albedo: gpu.Albedo[layer], Normal: gpu.Normal[layer], Tint: Color.White);
+        if (!gpu.Material[layer].IsValid || _lit?.Materials is not { } materials || !materials.TryGet(gpu.Material[layer], out var m)) return look;
+        if (!look.Albedo.IsValid) look.Albedo = m.Texture;
+        if (!look.Normal.IsValid) look.Normal = m.NormalMap;
+        look.Tint = m.Albedo;
+        return look;
     }
 
     private void Swap(ref Texture texture, ref string current, string path)
@@ -606,11 +644,14 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         for (var i = 0; i < TerrainData.MaxLayers; i++)
         {
             var hasNormal = false;
+            Texture layerAlbedo = default;
             if (i < count)
             {
                 ref readonly var l = ref layers[i];
-                _tints[i] = new Vector4(l.Tint.R, l.Tint.G, l.Tint.B, l.Tint.A) / 255f;
-                var normal = useNormals == 1 && i < 4 && !l.Triplanar ? Ready(gpu.Normal[i]) : default;
+                var look = LookOf(gpu, i);
+                layerAlbedo = look.Albedo;
+                _tints[i] = new Vector4(l.Tint.R, l.Tint.G, l.Tint.B, l.Tint.A) * new Vector4(look.Tint.R, look.Tint.G, look.Tint.B, look.Tint.A) / (255f * 255f);
+                var normal = useNormals == 1 && i < 4 && !l.Triplanar ? Ready(look.Normal) : default;
                 hasNormal = !normal.IsNull;
                 _params[i] = new Vector4(1f / MathF.Max(l.Tiling, 1e-3f), l.Triplanar ? 1f : 0f, hasNormal ? 1f : 0f, AntiTiling(l.AntiTiling));
                 if (useNormals == 1 && i < 4) BindTiled(program.Normal[i], NormalUnit + i, hasNormal ? normal : white);
@@ -623,7 +664,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
             // With normal maps on (at most 4 layers), units 7..10 hold them; the unused albedo samplers 4..7 aren't read.
             if (useNormals == 0 || i < 4)
             {
-                var albedo = i < count ? Ready(gpu.Albedo[i]) : default;
+                var albedo = i < count ? Ready(layerAlbedo) : default;
                 BindTiled(program.Albedo[i], AlbedoUnit + i, !albedo.IsNull ? albedo : white);
             }
         }
@@ -695,8 +736,9 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
     {
         for (var i = 0; i < TerrainData.MaxLayers; i++)
         {
-            Ready(gpu.Albedo[i]);
-            if (i < gpu.Normal.Length) Ready(gpu.Normal[i]);
+            var look = LookOf(gpu, i);
+            Ready(look.Albedo);
+            Ready(look.Normal);
         }
     }
 
@@ -816,6 +858,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
         {
             if (gpu.Albedo[i].IsValid) Release(gpu.Albedo[i]);
             if (gpu.Normal[i].IsValid) Release(gpu.Normal[i]);
+            if (gpu.Material[i].IsValid) ReleaseMaterial(gpu.Material[i]);
         }
         _terrains.RemoveAt(index);
     }

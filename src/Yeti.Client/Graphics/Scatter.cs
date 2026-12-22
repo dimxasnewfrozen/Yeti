@@ -306,6 +306,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
         public bool Identity;
         public float Scale;
         public ScatterPrototype[] Prototypes = [];
+        public ScatterPrototype[] Resolved = []; // the prototypes with their shared materials' values
         public ScatterBounds[] Bounds = new ScatterBounds[8];
         public int[] MeshLevels = new int[8];
         public ImpostorAtlas?[] Atlases = new ImpostorAtlas?[8];
@@ -375,6 +376,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
         field.World = world;
         field.Identity = world.IsIdentity;
         field.Scale = RenderQueue3D.MaxScale(world);
+        if (_shader?.Materials is { } materials) prototypes = materials.Resolve(prototypes, ref field.Resolved);
         field.Prototypes = prototypes;
         if (field.Bounds.Length < prototypes.Length)
         {

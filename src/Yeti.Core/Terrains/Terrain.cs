@@ -17,6 +17,13 @@ public struct TerrainLayer
     /// </summary>
     [AssetPath] public string NormalMap;
 
+    /// <summary>
+    /// An optional material file (<c>.material.json</c>), relative to the asset root, to take the look from: its texture and
+    /// normal map where <see cref="Texture"/> and <see cref="NormalMap"/> are empty, and its colour, which multiplies
+    /// <see cref="Tint"/>. A change to the file shows at once. Loaded by clients only; its other fields don't apply to terrain.
+    /// </summary>
+    [AssetPath] public string Material;
+
     /// <summary>Meters one repeat of the texture covers. Default 4.</summary>
     [Unit(FieldUnit.Meters)]
     public float Tiling;
@@ -55,6 +62,7 @@ public struct TerrainLayer
     {
         Texture = "";
         NormalMap = "";
+        Material = "";
         Tiling = 4f;
         Tint = Color.White;
         AntiTiling = DefaultAntiTiling;

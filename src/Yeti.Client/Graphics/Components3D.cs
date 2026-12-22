@@ -152,9 +152,20 @@ public enum CameraShadows
 /// vertex animation casts matching shadows; otherwise the engine's depth shader.</para>
 /// <para>Many <see cref="MeshRenderer"/>s with the same mesh and an equal material (everything but <see cref="Albedo"/>,
 /// which becomes a per-instance tint) are drawn as one instanced draw call; see <see cref="Instancing"/>.</para>
+/// <para>To use one material on many objects, save it as a file and set <see cref="Shared"/> (see <see cref="Materials"/>).</para>
 /// </remarks>
-public struct Material
+[Assets.DataAsset, Scenes.SceneName("yeti.material")]
+public struct Material : Scenes.ISelectiveFields
 {
+    /// <summary>
+    /// A material file to draw with instead of the values below, shared with everything else that uses it. Only the fields named
+    /// in <see cref="Overrides"/> are then this object's own. <c>default</c> (none) uses the values below.
+    /// </summary>
+    [Scenes.OmitDefault] public SharedMaterial Shared;
+
+    /// <summary>With <see cref="Shared"/>, the fields that keep this object's own value.</summary>
+    [Scenes.OmitDefault] public MaterialFields Overrides;
+
     /// <summary>Base color, multiplied with <see cref="Texture"/> if one is set.</summary>
     public Color Albedo;
 
@@ -291,6 +302,13 @@ public struct Material
 
     /// <summary>Creates an opaque white material.</summary>
     public Material() : this(Color.White) { }
+
+    /// <summary>Creates a material that draws with a material file.</summary>
+    public Material(SharedMaterial shared) : this(Color.White) => Shared = shared;
+
+    /// <summary>Files hold what is used: without a shared material every field, with one only the overridden ones.</summary>
+    readonly bool Scenes.ISelectiveFields.Saves(string field) =>
+        !Shared.IsValid || field is nameof(Shared) or nameof(Overrides) || (Overrides & Materials.FieldOf(field)) != 0;
 
     /// <summary>Creates a lit material with a color and an optional texture: a dielectric of <see cref="DefaultRoughness"/>.</summary>
     public Material(Color albedo, Texture texture = default)
@@ -534,6 +552,15 @@ public struct ModelRenderer : IComponent
     /// its vertex colours. Off (the default). Native Vulkan backend only; animated models and LOD groups ignore it.
     /// </summary>
     public WindResponse Wind;
+
+    /// <summary>
+    /// Materials to draw parts of the model with instead of the file's own, by the index of the file's material
+    /// (<see cref="Models.MaterialCount"/>). Null (the default) keeps them all. <see cref="Tint"/> still multiplies them;
+    /// <see cref="Shader"/>, <see cref="Uniforms"/>, <see cref="AlphaCutoff"/>, <see cref="TwoSided"/> and <see cref="Wind"/>
+    /// are the material's own there. Whether the model is transparent still goes by <see cref="Tint"/>.
+    /// </summary>
+    /// <remarks>An array, so copies of the component share it; assign a new array to change one object.</remarks>
+    [Scenes.OmitDefault] public MaterialSlot[]? Materials;
 
     /// <summary>
     /// Whether the model draws in the transparent pass: tint alpha below 255 and no <see cref="AlphaCutoff"/>, the same

@@ -36,6 +36,20 @@ internal sealed class ParticlePool
 
     // Copied from the entity each simulated frame, so the render kinds don't touch the ECS.
     public ParticleEmitter Config;
+
+    private Material _material;
+    private bool _shared;
+
+    /// <summary>What mesh particles draw with: the emitter's own material, or what its shared one says this frame.</summary>
+    public ref readonly Material MeshMaterial => ref _shared ? ref _material : ref Config.MeshMaterial;
+
+    /// <summary>Reads the emitter's shared material, if it has one, for this frame.</summary>
+    public void ResolveMaterial(Materials? materials)
+    {
+        _shared = materials != null && Config.MeshMaterial.Shared.IsValid;
+        if (_shared) _material = materials!.Resolve(Config.MeshMaterial);
+    }
+
     public Matrix4x4 Matrix = Matrix4x4.Identity;
     public bool Is3D;
     public DrawOrder Order;
@@ -74,6 +88,7 @@ internal sealed class ParticlePool
         Array.Clear(Fired);
         Rng = 1;
         Config = default;
+        _shared = false;
         Matrix = Matrix4x4.Identity;
         Is3D = false;
         Order = default;

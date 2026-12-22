@@ -80,6 +80,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var cameras = app.Resources.Insert(new Cameras(app.World, win, sceneSettings, targets));
         var meshes = app.Resources.Insert(new Meshes(win, assets));
         var models = app.Resources.Insert(new Models(win, assets) { Streaming = streaming });
+        var materials = app.Resources.Insert(new Materials(assets, app.Resources.GetOrInsert(() => new DataAssets(assets, app.CreateLogger<DataAssets>()))));
         var pass = new RenderPass(textures, fonts, meshes, models, shaders, app.Time);
         var pipeline = app.Resources.Insert(new RenderPipeline(pass, app.CreateLogger<RenderPipeline>()));
         var instancing = app.Resources.Insert(new Instancing());
@@ -89,7 +90,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         if (Environment.GetEnvironmentVariable(MeshletRendering.EnableVariable) == "1") meshlets.Mode = MeshletRenderingMode.Auto; // an A/B switch
         GpuInterop.Meshlets = meshlets;
         var renderStats = app.Resources.Insert(new RenderStats());
-        var lit = new LitShader(lighting, shaders, textures, app.Time, instancing, renderStats);
+        var lit = new LitShader(lighting, shaders, textures, app.Time, instancing, renderStats) { Materials = materials };
         // Level of detail, billboard impostors and scatter (dense instances).
         app.Resources.Insert(new Lods());
         var impostors = app.Resources.Insert(new Impostors());
