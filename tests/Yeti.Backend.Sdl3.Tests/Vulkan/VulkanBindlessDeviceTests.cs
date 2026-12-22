@@ -222,6 +222,50 @@ public class VulkanBindlessDeviceTests
         AssertNoValidationErrors(device);
     }
 
+    /// <summary>
+    /// M24 A1 (D-078): <see cref="PipelineDesc.AlphaToCoverage"/> turns the output alpha into the samples' coverage on a
+    /// multisampled pass: white at alpha 0.5 over black covers about half of each pixel's 4 samples, so the resolve is
+    /// grey, while the same pipeline without it writes white; a single-sampled pass ignores it.
+    /// </summary>
+    [Fact]
+    public void Alpha_to_coverage_turns_alpha_into_sample_coverage_on_a_multisampled_pass()
+    {
+        using var device = Make();
+        var shader = device.CreateShader2(new ShaderDesc2(FlatVertex, PushFragment, "a2c"));
+        Assert.True(shader.Ok, shader.Log);
+        var desc = new PipelineDesc(shader.Shader, Positions, Primitive.Triangles, BlendState.None, DepthState.None, CullMode.None, true, ColorMask.All,
+            new TargetFormats(TextureFormat.Rgba8), 4);
+        var whole = device.CreateBuffer(new BufferDesc(24, BufferUsage.Vertex), MemoryMarshal.AsBytes((ReadOnlySpan<Vector2>)[new(-1, -1), new(3, -1), new(-1, 3)]));
+
+        Color Draw(bool coverage, int samples)
+        {
+            var target = device.CreateTexture(new TextureDesc(16, 16, TextureFormat.Rgba8, TextureUsage.RenderTarget | (samples == 1 ? TextureUsage.Sampled : 0),
+                SampleCount: samples));
+            var resolve = samples > 1 ? device.CreateTexture(new TextureDesc(16, 16, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget)) : target;
+            var pipeline = device.GetPipeline2(desc with { AlphaToCoverage = coverage, SampleCount = samples });
+            ImageData? image = null;
+            var cmd = device.BeginFrame(64, 64)!;
+            cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(target, LoadOp.Clear, samples > 1 ? StoreOp.Resolve : StoreOp.Store, new Color(0, 0, 0, 255),
+                samples > 1 ? resolve : default)));
+            cmd.BindPipeline(pipeline);
+            var white = new Vector4(1, 1, 1, 0.5f);
+            ((ICommandListV2)cmd).PushConstants(MemoryMarshal.AsBytes(new ReadOnlySpan<Vector4>(in white)));
+            cmd.BindVertexBuffers(0, [new BufferSlice(whole, 0, 24)]);
+            cmd.Draw(3);
+            cmd.EndRenderPass();
+            cmd.Readback(resolve, i => image = i);
+            device.EndFrame(cmd);
+            Assert.NotNull(image);
+            return image.GetRgba8(8, 8);
+        }
+
+        Assert.Equal(255, Draw(false, 4).R); // no coverage from alpha: every sample white
+        var covered = Draw(true, 4).R;
+        Assert.InRange((int)covered, 64, 192); // about half the samples (the GPU picks which, maybe dithered across pixels)
+        Assert.Equal(255, Draw(true, 1).R); // one sample: no alpha-to-coverage
+        AssertNoValidationErrors(device);
+    }
+
     /// <summary>M23 A6c: ring chunks are storage buffers with heap slots and (M23b B0a) device addresses, and their slices' memory can be fetched again (record arenas).</summary>
     [Fact]
     public void Transient_slices_are_heap_storage_buffers_whose_memory_the_arena_fetches_again()

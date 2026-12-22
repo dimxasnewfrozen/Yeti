@@ -63,10 +63,12 @@ public class MeshDrawV2Tests
         Assert.Equal(384, d.OffsetOf("yetiMotion"));
         Assert.Equal(400, d.OffsetOf("emissive"));
         Assert.Equal(428, d.OffsetOf("instancing"));
-        Assert.Equal(440, d.OffsetOf("yetiTextures")); // int[16]: stride 4 under std430 (16 under std140)
+        Assert.Equal(440, d.OffsetOf("yetiCoverage")); // M24 A1: after the fog image's int
+        Assert.Equal(448, d.OffsetOf("yetiTranslucency")); // M24 A1: a vec4, aligned to 16
+        Assert.Equal(464, d.OffsetOf("yetiTextures")); // int[16]: stride 4 under std430 (16 under std140)
         Assert.Equal(-1, d.IndexOf("yetiSamplers")); // M23b B0a: combined heap slots carry the sampler
-        Assert.Equal(504, d.OffsetOf("yetiBuffers"));
-        Assert.Equal(528, d.Size);
+        Assert.Equal(528, d.OffsetOf("yetiBuffers"));
+        Assert.Equal(544, d.Size);
         Assert.Equal(4, d.Strides[d.IndexOf("yetiTextures")]);
     }
 
@@ -548,12 +550,12 @@ public class MeshDrawV2Tests
         var mesh = LitInterface2.DrawLayout;
         var terrain = LitInterface2.TerrainDrawLayout;
         for (var i = 0; i < mesh.Members.Count; i++) Assert.Equal(mesh.Offsets[i], terrain.Offsets[i]);
-        Assert.Equal(528, terrain.OffsetOf("terrainOrigin"));
-        Assert.Equal(540, terrain.OffsetOf("terrainBlend")); // packs into the vec3's last word
-        Assert.Equal(560, terrain.OffsetOf("terrainCell"));
-        Assert.Equal(608, terrain.OffsetOf("layerTint"));
-        Assert.Equal(736, terrain.OffsetOf("layerParams"));
-        Assert.Equal(864, terrain.Size);
+        Assert.Equal(544, terrain.OffsetOf("terrainOrigin"));
+        Assert.Equal(556, terrain.OffsetOf("terrainBlend")); // packs into the vec3's last word
+        Assert.Equal(576, terrain.OffsetOf("terrainCell"));
+        Assert.Equal(624, terrain.OffsetOf("layerTint"));
+        Assert.Equal(752, terrain.OffsetOf("layerParams"));
+        Assert.Equal(880, terrain.Size);
         var glsl = LitInterface2.Terrain.Glsl;
         Assert.Contains("#define terrainChunk vec2(yetiPushF32(2), yetiPushF32(3))", glsl, StringComparison.Ordinal);
         Assert.Contains("#define terrainCell (yetiDraw.terrainCell)", glsl, StringComparison.Ordinal);
@@ -691,11 +693,11 @@ public class MeshDrawV2Tests
     public void The_sky_and_ibl_records_are_the_mesh_record_then_their_uniforms()
     {
         var sky = LitInterface2.SkyDrawLayout;
-        Assert.Equal(528, sky.OffsetOf("invViewProj"));
-        Assert.Equal(604, sky.OffsetOf("mode"));
-        Assert.Equal(688, sky.OffsetOf("fog"));
-        Assert.Equal(704, sky.Size);
-        Assert.Equal(520, LitInterface2.IblDrawLayout.OffsetOf("mode")); // right after the mesh record's last word (its size rounds to 528)
+        Assert.Equal(544, sky.OffsetOf("invViewProj"));
+        Assert.Equal(620, sky.OffsetOf("mode"));
+        Assert.Equal(704, sky.OffsetOf("fog"));
+        Assert.Equal(720, sky.Size);
+        Assert.Equal(544, LitInterface2.IblDrawLayout.OffsetOf("mode")); // right after the mesh record's last word (M24 A1: it ends on 16 now)
         Assert.Contains("#define panorama yetiDrawTexture(5)", LitInterface2.Sky.Glsl, StringComparison.Ordinal);
         Assert.Contains("#define texture0 yetiDrawTexture(0)", LitInterface2.Ibl.Glsl, StringComparison.Ordinal);
         foreach (var file in new[] { "sky.vert", "sky.frag", "ibl_filter.frag" })

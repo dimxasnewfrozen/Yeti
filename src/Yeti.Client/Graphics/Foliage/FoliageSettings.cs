@@ -25,7 +25,7 @@ public sealed class FoliageSettings
     public const int MaxGpuInstanceLimit = 1_800_000;
 
     private int _maxGpuInstances = DefaultGpuInstances;
-    private float _density = 1f, _distanceScale = 1f, _defaultDistance = 80f, _recovery = 1.5f, _windStrength = 0.12f;
+    private float _density = 1f, _distanceScale = 1f, _defaultDistance = 80f, _recovery = 1.5f, _windStrength = 0.12f, _minBladePixels = 1f;
     private int _cpuTiles = 64;
     private float _hizMinRadius = 1f;
 
@@ -74,6 +74,24 @@ public sealed class FoliageSettings
     /// layer wants Hi-Z culling (the window's own depth can't be read). Default true.
     /// </summary>
     public bool WindowCamerasUsePostBuffer { get; set; } = true;
+
+    /// <summary>
+    /// The fewest pixels a foliage blade is drawn across (M24, distance-aware blade width), 0..8: an instance whose
+    /// <see cref="FoliagePrototype.BladeWidth"/> would be thinner on screen widens across (at most 8 times) and keeps that
+    /// fraction of its pixels, dithered, so distant grass keeps its coverage instead of shimmering between pixels. Applies
+    /// on the native Vulkan backend to cameras with motion vectors, whose temporal anti-aliasing averages the dither,
+    /// while <see cref="Lighting.AntiAliasCutouts"/> is on. 0 turns it off. Default 1.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..8.</exception>
+    public float MinBladePixels
+    {
+        get => _minBladePixels;
+        set
+        {
+            if (!(value >= 0f && value <= 8f)) throw new ArgumentOutOfRangeException(nameof(value), "MinBladePixels must be in 0..8.");
+            _minBladePixels = value;
+        }
+    }
 
     /// <summary>Multiplies every layer's density, 0..4 (above 1 adds candidates). A quality knob for games; default 1.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Outside 0..4.</exception>

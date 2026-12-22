@@ -68,13 +68,19 @@ internal sealed class FoliagePrograms
     /// Pushes the wind, the interactors and one prototype's bend to <paramref name="program"/> (a foliage program), or with
     /// <paramref name="stage"/> (M23b B5a: a v2 twin draws it) only keeps them in its block for the twin's draw record.
     /// </summary>
-    public static void SetWind(GpuProgram program, in FoliageFrame frame, FoliageInteraction interaction, float response, float bendHeight, bool stage = false)
+    /// <remarks>
+    /// M24 A1: <paramref name="blade"/> is foliage.vert's <c>foliageBlade</c>: the blade width (m), the fewest pixels (0:
+    /// no widening), the camera's pixels per meter at 1 m (<see cref="MeshDraw.PixelScale"/>) and the root occlusion.
+    /// </remarks>
+    public static void SetWind(GpuProgram program, in FoliageFrame frame, FoliageInteraction interaction, float response, float bendHeight, Vector4 blade,
+        bool stage = false)
     {
         var w = program.Begin();
         w.Set(program.Find("foliageWind"), frame.Wind);
         w.Set(program.Find("foliageWave"), frame.Wave);
         w.Set(program.Find("foliageWindStep"), frame.Step); // M22 S4 (SDL3 programs only)
         w.Set(program.Find("foliageBend"), new Vector4(response, MathF.Max(bendHeight, 0.01f), frame.GustNumber, frame.MaxBend));
+        w.Set(program.Find("foliageBlade"), blade);
         var count = interaction.Count;
         w.Set(program.Find("foliageInteractorCount"), count);
         if (count > 0)
@@ -754,8 +760,17 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
     }
 
     /// <summary>Sets a foliage program's wind for <paramref name="proto"/> (staged for its v2 twin when the camera draws v2 programs, M23b B5a).</summary>
-    private void SetWind(GpuProgram program, FoliageProto proto) =>
-        FoliagePrograms.SetWind(program, _frame, _interaction, proto.Response, proto.BendHeight, program.V2 != null && _shader.MeshDraw.DrawsV2);
+    private void SetWind(GpuProgram program, FoliageProto proto)
+    {
+        var draws = _shader.MeshDraw;
+        var v2 = program.V2 != null && draws.DrawsV2;
+        // M24 A1: blades widen only where the dither is averaged (a v2 camera with motion vectors, MeshDraw.CoverageMode).
+        var minPixels = v2 && draws.CoverageMode == MeshDraw.CoverageDither ? _settings.MinBladePixels : 0f;
+        var source = proto.Source;
+        var blade = new Vector4(float.IsFinite(source.BladeWidth) ? MathF.Max(source.BladeWidth, 0f) : 0f, minPixels, draws.PixelScale,
+            float.IsFinite(source.RootOcclusion) ? Math.Clamp(source.RootOcclusion, 0f, 1f) : 0f);
+        FoliagePrograms.SetWind(program, _frame, _interaction, proto.Response, proto.BendHeight, blade, v2);
+    }
 
     /// <summary>Draws one slot of a prototype: a mesh level, a model level or the impostor, from CPU instances or a GPU list.</summary>
     private void DrawSlot(FoliageProto proto, int slot, bool depth, ReadOnlySpan<InstanceData> items, in IndirectInstances indirect, bool gpu, ImpostorAtlas? atlas)

@@ -22,7 +22,7 @@ internal sealed class LitProgram
         ViewDir, ShadowCascades, CascadeVP, CascadeSplits, CascadeRect, CascadeBias, ShadowAtlasTexel, ShadowBlend, ShadowDebug,
         LocalShadowGrid, LocalShadowTexel, LocalShadowBias, SpotShadowCount, SpotShadowVP, SpotShadowParams,
         PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset, AlphaCutoff, LodFade, OccluderFade,
-        LightModel, IblParams, ProbeCount, ProbeMin, ProbeMax, ProbeCenter, Pbr, Emission, PbrMaps,
+        LightModel, IblParams, ProbeCount, ProbeMin, ProbeMax, ProbeCenter, Pbr, Emission, PbrMaps, Translucency,
         Clustered;
 
     /// <summary>Whether the program's vertex shader takes the instancing attributes (yeti_vertex.glsl).</summary>
@@ -101,6 +101,7 @@ internal sealed class LitProgram
         Pbr = program.Find("yetiPbr", UniformType.Vec4);
         Emission = program.Find("yetiEmission", UniformType.Vec4);
         PbrMaps = program.Find("yetiPbrMaps", UniformType.Int);
+        Translucency = program.Find("yetiTranslucency", UniformType.Vec4); // M24 A1
         // M22 S5: clustered lighting (yeti_clusters.glsl; only programs compiled with storage buffers have them).
         Clustered = program.Find("yetiClustered", UniformType.Int);
         CanInstance = InstancedDrawer.Supports(program);
@@ -171,12 +172,13 @@ internal sealed class LitProgram
     public void SetPbr(in PbrSurface pbr)
     {
         if (Pbr < 0 && PbrMaps < 0) return;
-        if (pbr.Factors == _pbr.Factors && pbr.Emission == _pbr.Emission && pbr.Maps == _pbr.Maps) return;
+        if (pbr.Factors == _pbr.Factors && pbr.Emission == _pbr.Emission && pbr.Maps == _pbr.Maps && pbr.Translucency == _pbr.Translucency) return;
         _pbr = pbr;
         var w = Program.Begin();
         w.Set(Pbr, pbr.Factors);
         w.Set(Emission, pbr.Emission);
         w.Set(PbrMaps, pbr.Maps);
+        w.Set(Translucency, pbr.Translucency);
         Program.Push(w);
     }
 

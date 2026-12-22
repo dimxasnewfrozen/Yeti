@@ -395,7 +395,10 @@ public class ShaderPipelineTests
     /// shadows variant); GL's text changes, its output doesn't (GL captures identical to B1's). Updated for M23b B3a:
     /// yeti_lighting.glsl gained the <c>YETI_RT_GI</c> blocks (the probe volume's include and its use in yetiShadePbr), which
     /// GL never defines; GL's text changes, its output doesn't. Updated for M23b B7a: the <c>YETI_RT_GI</c> blocks gained the
-    /// specular occlusion (and <c>yetiEnvSkyShare</c>); GL's text changes, its output doesn't.
+    /// specular occlusion (and <c>yetiEnvSkyShare</c>); GL's text changes, its output doesn't. Updated for M24 A1: yeti_lighting.glsl
+    /// gained <c>yetiShadePbrFoliage</c> (yetiShadePbr calls it with no translucency and no foliage), lit.frag its coverage
+    /// modes (behind <c>#ifdef YETI_V2</c>) and translucency (a zero constant on GL, which has no <c>YETI_CLUSTERS</c>), and
+    /// foliage.vert the blade width; GL's text changes, its output doesn't.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -420,7 +423,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "C7F9634B25D1B13CBEE15B5EBB4A975BFF930D11B70A0278F9AC4D344051F232";
+    private const string GlEngineShadersHash = "8311E4822C81D45EAA2AD879D8E88684D8488487DE5100CAFBABE50A49998BC4";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()

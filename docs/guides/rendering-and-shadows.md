@@ -96,6 +96,47 @@ Use the constructors (`new Material(...)`): they set the roughness, normal scale
 - **Tangents** are read from the file when it has them. A mesh with a normal map and no tangents gets them generated at import (UV-derived, weighted as MikkTSpace does). A mesh without tangents drawn with a normal map you set yourself gets a per-pixel tangent frame from the UV derivatives.
 - **Two-channel normal maps work**: the lit, terrain and decal shaders rebuild Z from X and Y, so BC5 normal maps (as [the import pipeline](textures-and-import.md) writes them) look right.
 
+### Foliage: translucency, cut-out edges and thin blades
+
+Since M24 a `Material` can let the sun through, for thin leaves, grass blades, paper and cloth, and cut-out and thin foliage is anti-aliased. Every default leaves existing materials as they were.
+
+| Field | Default | What |
+|---|---|---|
+| `Translucency` | 0 | How much directional light (the sun) passes through, 0..4: 0 an opaque surface, 1 lets through as much as the lit side reflects. The surface glows softly through its back face and most when you look towards the sun through it. Its shadow is taken on its lit side, so a leaf doesn't shadow its own back. Point and spot lights don't pass through. |
+| `TranslucencyColor` | white | Tints the light that passes through, on top of the albedo: a warm yellow-green makes sunlit leaves glow. |
+| `Thickness` | 0 | 0..1: 0 paper-thin, 1 lets nothing through. The forward glow fades twice as fast as the soft back light. |
+| `TwoSided` | off | Draws both faces and lights each with the normal facing the viewer (two-sided lighting): use it with translucency on single-sheet geometry. |
+
+A translucent material is also shaded as foliage: its `OcclusionMap` darkens its reflections by view angle and roughness (specular occlusion), not only its ambient light, so leaves in a dense crown lose the open sky's sheen.
+
+```csharp
+var leaves = new Material(new Color(70, 110, 45), leafTexture)
+{
+    AlphaCutoff = 0.5f,
+    TwoSided = true,
+    Translucency = 0.6f,                            // the sun shines through
+    TranslucencyColor = new Color(255, 236, 150),   // warm
+    Thickness = 0.2f,
+};
+```
+
+Foliage layers ([GPU foliage](gpu-effects.md#gpu-foliage)) take two more fields on their `FoliagePrototype`:
+
+| Field | Default | What |
+|---|---|---|
+| `BladeWidth` | 0 (off) | The width (m) of the prototype's thinnest blades. Where a blade would be thinner on screen than `FoliageSettings.MinBladePixels` (1), the instance widens across, at most 8 times, and keeps that fraction of its pixels, dithered, so distant grass keeps its coverage instead of falling between pixels. Only on cameras with motion vectors (temporal anti-aliasing or screen-space reflections), whose history averages the dither. |
+| `RootOcclusion` | 0 | 0..1: how much the plants around an instance shade its base. Its ambient light and reflections darken from `1 - RootOcclusion` at the root to none at its bend height, the reflections by view angle (specular occlusion). |
+
+```csharp
+var prototype = new FoliagePrototype(grass) { BladeWidth = 0.05f, RootOcclusion = 0.5f };
+```
+
+**Cut-out edges.** `Lighting.AntiAliasCutouts` (on) smooths the edges of `AlphaCutoff` surfaces. A camera drawing straight into the multisampled window (`WindowConfig.MsaaSamples`, no post-processing) uses alpha-to-coverage: the alpha, sharpened to about a pixel around the cutoff, becomes the samples' coverage. A camera with motion vectors dithers the edge instead, and temporal anti-aliasing averages it. Other cameras keep the plain alpha test. Turn it off for the old hard edges.
+
+**Where it runs.** All of it runs on the native Vulkan backend. SDL3 gets the translucency only (no blade widening, root occlusion or cut-out anti-aliasing); OpenGL (frozen since M23b) ignores all of it. `Classic` lighting ignores the translucency.
+
+**Cost and effect** (Showcase dawn view, 1280×720, RTX 4060 Laptop, M24 A1). The grass uses `Translucency` 0.6, `Thickness` 0.2, `BladeWidth` 0.05 m and `RootOcclusion` 0.5. There are no new passes: the work is in the camera pass, whose GPU time (13.7 and 13.6 ms before, 14.6 and 12.2 ms after, `YETI_DEBUG_GPU_PASSES=300`, v-sync off) moved within its run-to-run noise. On a still camera (frames 200 and 201, rows 400 and below, pixels changing by more than 20 luma), the flicker went from 0.091 % to 0.097 %. That is wind and fireflies on near grass, which the brighter, back-lit blades make a little more visible, not shimmer. The widening acts on the distant meadow, which this view keeps under the fog, and it doesn't show in that count (with the fireflies off, rows 250..400: 0.015 % before, 0.016 % after; panned at 0.2 rad/s with motion compensation, 0.054 % both).
+
 ### Image-based lighting
 
 With PBR, surfaces take their indirect light from the **sky** rather than the flat or hemispheric ambient: the sky of the first 3D camera that has a `Sky` is captured into an environment map and prefiltered (diffuse irradiance, and a reflection map per roughness level). Shiny surfaces reflect the sky, and rough ones pick up its colours by direction (darker below, the horizon's tint at the sides). Without a sky, or with it off, the hemispheric ambient stays.

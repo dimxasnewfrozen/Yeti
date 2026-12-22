@@ -7,6 +7,11 @@
 //                                                         current Lighting.Model (PBR: a dielectric of roughness 0.8)
 //     vec3 yetiLightPbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n)
 //                                                         the same with the PBR inputs (Classic ignores them)
+//     vec3 yetiShadePbrFoliage(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n,
+//                              vec4 translucency, bool foliage)
+//                                                         M24: yetiShadePbr (linear) with the sun's light through thin
+//                                                         surfaces (translucency: rgb the tint times the strength, linear;
+//                                                         a the thickness 0..1) and, with foliage, specular occlusion
 //     vec3 yetiFog(vec3 color, vec3 position)
 // It includes yeti_platform.glsl (flipFacing, yetiFragCoord, yetiFrontFacing, yetiNdcToUv, yetiDepth) and yeti_brdf.glsl (the
 // GGX terms, yetiToLinear, yetiToDisplay). Don't redeclare these uniforms in a shader that includes it.
@@ -697,10 +702,38 @@ void yetiAddLightPbr(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 diffuseColor, v
     total += (diffuseColor * (vec3(1.0) - f) + YETI_PI * specular) * radiance * nl;
 }
 
+// M24 A1 (D-078): the light a thin surface (a leaf, a blade of grass) lets through from a light behind it (linear):
+// diffuse transmission (the back face's N.L) plus a forward-scattering lobe towards the viewer looking into the light
+// (Barre-Brisebois and Bouchard 2011, the light bent 0.2 towards the normal, power 4), both scaled by how thin the
+// surface is (1 - thickness; the lobe twice), tinted by the surface's diffuse colour and translucency.rgb (the
+// material's tint times its strength). The caller applies the light's shadow (seen from the lit side).
+vec3 yetiTransmission(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 diffuseColor, vec4 translucency)
+{
+    float thin = 1.0 - clamp(translucency.a, 0.0, 1.0);
+    float back = max(-dot(n, l), 0.0);
+    float forward = pow(clamp(-dot(v, normalize(l + n * 0.2)), 0.0, 1.0), 4.0);
+    return diffuseColor * translucency.rgb * radiance * (thin * (back + forward * thin));
+}
+
+// Lagarde and de Rousiers 2014: the reflection's share of an ambient occlusion, by view angle and roughness (rough and
+// grazing reflections lose as much as the diffuse light, a mirror seen head-on less). 1 where occlusion is 1.
+float yetiSpecularOcclusion(float nv, float occlusion, float a)
+{
+    return clamp(pow(nv + occlusion, exp2(-16.0 * a - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
+}
+
 // PBR: every light, then the indirect light (image-based from the sky and the probes, or the hemispheric ambient), in
 // linear light. albedo is a display colour; occlusion darkens the indirect light only.
-vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n)
+vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n);
+
+// yetiShadePbr with the foliage inputs (M24 A1): translucency (rgb: the tint times the strength, linear, zero for an
+// opaque surface; a: the thickness 0..1) lets the directional lights through (yetiTransmission), their shadow then seen
+// from the lit side so a leaf doesn't shadow its own back; foliage turns the occlusion's darkening of the reflections
+// into specular occlusion (yetiSpecularOcclusion), so dense grass and leaves lose the open sky's sheen with their
+// occlusion. With translucency zero and foliage false, the same as yetiShadePbr.
+vec3 yetiShadePbrFoliage(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n, vec4 translucency, bool foliage)
 {
+    bool translucent = max(translucency.r, max(translucency.g, translucency.b)) > 0.0;
     vec3 c = yetiToLinear(albedo);
     metallic = clamp(metallic, 0.0, 1.0);
     float r = clamp(roughness, YETI_MIN_ROUGHNESS, 1.0);
@@ -716,8 +749,11 @@ vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion,
     {
         if (i >= dirCount) break;
         vec3 radiance = dirColor[i];
-        if (i == shadowLight && shadowed) radiance *= yetiDirectionalShadow(position, n, -dirDirection[i]);
+        // A translucent surface lit from behind takes the shadow on its lit side (the normal offset towards the light).
+        bool transmits = translucent && dot(n, dirDirection[i]) > 0.0;
+        if (i == shadowLight && shadowed) radiance *= yetiDirectionalShadow(position, transmits ? -n : n, -dirDirection[i]);
         yetiAddLightPbr(n, v, -dirDirection[i], yetiToLinear(radiance), diffuseColor, f0, a, total);
+        if (translucent) total += yetiTransmission(n, v, -dirDirection[i], yetiToLinear(radiance), diffuseColor, translucency);
     }
 #ifdef YETI_CLUSTERS
     if (yetiClustered != 0)
@@ -818,8 +854,14 @@ vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion,
 #ifdef YETI_SPECULAR_HOOK
     prefiltered = YETI_SPECULAR_HOOK(prefiltered, r); // M22 S4: lit.frag blends in last frame's screen-space reflections
 #endif
-    total += (diffuseColor * irradiance + prefiltered * (f0 * brdf.x + brdf.y)) * occlusion;
+    if (foliage) total += diffuseColor * irradiance * occlusion + prefiltered * (f0 * brdf.x + brdf.y) * yetiSpecularOcclusion(nv, occlusion, a);
+    else total += (diffuseColor * irradiance + prefiltered * (f0 * brdf.x + brdf.y)) * occlusion;
     return total;
+}
+
+vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n)
+{
+    return yetiShadePbrFoliage(albedo, metallic, roughness, occlusion, position, n, vec4(0.0), false);
 }
 
 // The debug overlays (the shadow cascades' tints, the clusters' heat map), in either model; the PBR path's name for them.

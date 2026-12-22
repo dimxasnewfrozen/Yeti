@@ -40,7 +40,8 @@ internal sealed partial class MeshDraw
         OffFlip = LitInterface2.DrawLayout.OffsetOf("yetiFragCoordFlip"), OffMotion = LitInterface2.DrawLayout.OffsetOf("yetiMotion"),
         OffInstancing = LitInterface2.DrawLayout.OffsetOf("instancing"), OffFog = LitInterface2.DrawLayout.OffsetOf("yetiFogImage"),
         OffTextures = LitInterface2.DrawLayout.OffsetOf("yetiTextures"),
-        OffBuffers = LitInterface2.DrawLayout.OffsetOf("yetiBuffers");
+        OffBuffers = LitInterface2.DrawLayout.OffsetOf("yetiBuffers"),
+        OffCutoff = LitInterface2.DrawLayout.OffsetOf("alphaCutoff"), OffCoverage = LitInterface2.DrawLayout.OffsetOf("yetiCoverage");
 
     /// <summary>
     /// What an unbound v1 unit reads in a v2 draw: a 1×1 (0, 0, 0, 1) texture, as an unbound GL or SDL3 unit does (set by
@@ -195,18 +196,24 @@ internal sealed partial class MeshDraw
             list.UseHeap(_heapUses.AsSpan(0, _heapUseCount));
             _v2Declared = true;
         }
-        cmd.BindPipeline(Pipeline2(twin, v1));
-        nextSlot = mesh.Bind(_slices, skinned);
-        cmd.BindVertexBuffers(0, _slices.AsSpan(0, nextSlot));
-        if (mesh.IndexCount > 0 && !mesh.Indices.IsNull)
-            cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
-
         // M23b B5a: a family that extends the mesh record (foliage's wind) writes a longer record into its own arena.
         var family = twin.DrawInterface;
         var mesh0 = ReferenceEquals(family, LitInterface2.Mesh);
         if (!mesh0 && _familyData.Length != family.Layout.Size) _familyData = new byte[family.Layout.Size];
         var data = mesh0 ? _record.AsSpan() : _familyData.AsSpan();
         FillRecord(twin, program, device, data, transform, albedo, textures, skinned, instanced);
+        // M24 A1: a cut-out surface drawn into the multisampled window turns its sharpened alpha into coverage, opaque
+        // (no blending: the alpha is the coverage); FillRecord left those draws on the alpha test.
+        if (CoverageMode == CoverageAlphaToCoverage && !_depthOnly && MemoryMarshal.Read<float>(data[OffCutoff..]) > 0f)
+        {
+            MemoryMarshal.Write(data[OffCoverage..], CoverageAlphaToCoverage);
+            cmd.BindPipeline(Pipeline2(twin, v1 with { Blend = BlendState.None, AlphaToCoverage = true }));
+        }
+        else cmd.BindPipeline(Pipeline2(twin, v1));
+        nextSlot = mesh.Bind(_slices, skinned);
+        cmd.BindVertexBuffers(0, _slices.AsSpan(0, nextSlot));
+        if (mesh.IndexCount > 0 && !mesh.Indices.IsNull)
+            cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
         var draw = (mesh0 ? _drawArena : ArenaFor(family)).Write(cmd, device, _device!.Frame, data);
 
         if (twin.Kind == V2ProgramKind.Lit) ViewConstants(twin, program, list);
@@ -250,6 +257,8 @@ internal sealed partial class MeshDraw
             : new Int4(_motionView, _motion && !instanced ? _previousSlot : -1, _motion && skinned && !instanced && !_previousBones.IsNull ? _previousBoneOffset : -1, 0);
         MemoryMarshal.Write(data[OffMotion..], in motion);
         MemoryMarshal.Write(data[OffFog..], _cameraFog);
+        // M24 A1: the dither needs no pipeline state; alpha-to-coverage does (BeginV2Draw sets it with the pipeline).
+        MemoryMarshal.Write(data[OffCoverage..], _depthOnly || CoverageMode != CoverageDither ? CoverageAlphaTest : CoverageDither);
 
         var units = MemoryMarshal.Cast<byte, int>(data.Slice(OffTextures, LitInterface2.Units * 4));
         _cameraTextures.CopyTo(units);

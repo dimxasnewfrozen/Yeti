@@ -30,14 +30,18 @@ internal static class Foliage
         var settings = app.Resources.Get<FoliageSettings>();
         settings.MaxGpuInstances = 1_048_576; // room for the grass ring at the showcase's density (the quality tier caps it)
 
-        // Grass: a clump of three blades, two-sided, swaying freely.
+        // Grass: a clump of three blades, two-sided, swaying freely; the low sun shines through the blades (M24).
         var blades = Grass(meshes);
-        var grass = ScatterPrototype.ForMesh(blades, new Material(new Color(98, 138, 56)) { TwoSided = true, Roughness = 0.9f }, "grass");
+        var grassMaterial = new Material(new Color(98, 138, 56))
+        {
+            TwoSided = true, Roughness = 0.9f, Translucency = 0.6f, TranslucencyColor = new Color(255, 236, 150), Thickness = 0.2f,
+        };
+        var grass = ScatterPrototype.ForMesh(blades, grassMaterial, "grass");
         grass.DrawDistance = GrassDistance;
         grass.FadeDistance = 12f;
         grass.CastShadows = false;
         var grassRules = new ScatterBrushSettings { Density = GrassDensity, SlopeMax = 32f, ScaleMin = 0.7f, ScaleMax = 1.3f, AlignToNormal = 0.5f };
-        state.Layers.Add(Layer(app, valley, "Grass", new FoliageLayer(grassRules, new FoliagePrototype(grass) { Stiffness = 1f })
+        state.Layers.Add(Layer(app, valley, "Grass", new FoliageLayer(grassRules, new FoliagePrototype(grass) { Stiffness = 1f, BladeWidth = 0.05f, RootOcclusion = 0.5f })
         {
             Seed = 11, TileSize = 6f, TerrainLayer = 0, Placement = FoliagePlacement.Auto,
         }));

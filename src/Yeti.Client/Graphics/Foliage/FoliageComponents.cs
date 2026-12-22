@@ -58,6 +58,22 @@ public struct FoliagePrototype
     /// </summary>
     public float BendHeight;
 
+    /// <summary>
+    /// The width (meters, before the instance's scale) of the prototype's thinnest blades or leaves, for distance-aware
+    /// blade width (M24, <see cref="FoliageSettings.MinBladePixels"/>): where a blade would be drawn thinner than that many
+    /// pixels, the instance widens across and dithers to keep its coverage. 0 (the default) turns it off for this
+    /// prototype. For grass, about the blade's width at its middle.
+    /// </summary>
+    public float BladeWidth;
+
+    /// <summary>
+    /// How much the plants around an instance shade its base, 0..1 (M24): the ambient light and the reflections darken
+    /// from <c>1 - RootOcclusion</c> at the root to none at <see cref="BendHeight"/>, the reflections by view angle and
+    /// roughness (specular occlusion), so dense grass loses the open sky's sheen low down. Native Vulkan backend only.
+    /// 0 (the default) none.
+    /// </summary>
+    public float RootOcclusion;
+
     /// <summary>A prototype with the defaults (weight 1, stiffness 1, bend height from the mesh).</summary>
     public FoliagePrototype(ScatterPrototype prototype)
     {

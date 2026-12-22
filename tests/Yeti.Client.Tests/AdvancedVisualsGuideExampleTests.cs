@@ -46,6 +46,24 @@ public class AdvancedVisualsGuideExampleTests
         Assert.Equal(4f, lantern.EmissiveIntensity);
         Assert.Equal(0f, default(Material).Roughness);
 
+        // rendering-and-shadows.md: foliage shading (M24).
+        {
+            Texture leafTexture = default;
+            Mesh grass = default;
+            var leaves = new Material(new Color(70, 110, 45), leafTexture)
+            {
+                AlphaCutoff = 0.5f,
+                TwoSided = true,
+                Translucency = 0.6f,                            // the sun shines through
+                TranslucencyColor = new Color(255, 236, 150),   // warm
+                Thickness = 0.2f,
+            };
+            var prototype = new FoliagePrototype(ScatterPrototype.ForMesh(grass, leaves, "grass")) { BladeWidth = 0.05f, RootOcclusion = 0.5f };
+            Assert.Equal(0.6f, leaves.Translucency);
+            Assert.Equal(0.05f, prototype.BladeWidth);
+            Assert.True(app.Resources.Get<Lighting>().AntiAliasCutouts);
+        }
+
         // rendering-and-shadows.md: image-based lighting.
         {
             var lighting = app.Resources.Get<Lighting>();

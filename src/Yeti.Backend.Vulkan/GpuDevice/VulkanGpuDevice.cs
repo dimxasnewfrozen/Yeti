@@ -190,6 +190,9 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     /// <summary>The window back buffer's sample count (1 without MSAA), for tests.</summary>
     internal int BackBufferSamples => _backSamples;
 
+    /// <inheritdoc />
+    public int WindowSamples => Math.Max(1, _backSamples);
+
     /// <summary>The MSAA samples the back buffer asks for when there is no window (tests); a window's own setting wins.</summary>
     internal int WindowlessMsaa { get; set; }
 

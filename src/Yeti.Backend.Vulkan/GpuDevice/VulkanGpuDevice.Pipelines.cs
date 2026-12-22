@@ -244,7 +244,11 @@ internal sealed unsafe partial class VulkanGpuDevice
             depthClampEnable = false,
             lineWidth = 1f,
         };
-        var multisample = new VkPipelineMultisampleStateCreateInfo { rasterizationSamples = NativeFormats.Samples(samples) };
+        var multisample = new VkPipelineMultisampleStateCreateInfo
+        {
+            rasterizationSamples = NativeFormats.Samples(samples),
+            alphaToCoverageEnable = desc.AlphaToCoverage && samples > 1, // M24 A1
+        };
         var depth = new VkPipelineDepthStencilStateCreateInfo
         {
             depthTestEnable = desc.Depth.Test,

@@ -156,7 +156,7 @@ static class Meadow
 
 | Field | Default | What |
 |---|---|---|
-| `Prototypes` | | Up to 8 `FoliagePrototype`s, picked by `Weight`. Each wraps a `ScatterPrototype` (mesh or model levels, LOD and impostor, material, draw and fade distance, shadow flags) with `Weight` (1), `Stiffness` (1 for grass, 8..20 for trees: wind and interaction are divided by it) and `BendHeight` (0: the mesh's top). |
+| `Prototypes` | | Up to 8 `FoliagePrototype`s, picked by `Weight`. Each wraps a `ScatterPrototype` (mesh or model levels, LOD and impostor, material, draw and fade distance, shadow flags) with `Weight` (1), `Stiffness` (1 for grass, 8..20 for trees: wind and interaction are divided by it), `BendHeight` (0: the mesh's top), and since M24 `BladeWidth` and `RootOcclusion` (both 0: off; see [Foliage shading](rendering-and-shadows.md#foliage-translucency-cut-out-edges-and-thin-blades)). |
 | `Rules` | | A `ScatterBrushSettings`: `Density` is instances per square meter (grass 10..60, trees 0.01..0.1). Its `Radius` and `Spacing` don't apply: a stratified grid spaces instances evenly. |
 | `Seed` | 1 | Another seed places the same density elsewhere. A tree made of two layers (trunk and crown) with the same seed and rules puts each crown on its trunk. |
 | `Placement` | `Cpu` | `Cpu`, `Auto` or `Gpu` (below). |

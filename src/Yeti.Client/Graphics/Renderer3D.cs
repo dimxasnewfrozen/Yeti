@@ -983,6 +983,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var meshes = shader.MeshDraw;
         // M23b B0: each camera entity keeps its own meshlet occlusion history (not the probe bakes' six faces).
         meshes.OcclusionKey = !_bakingProbe && view.Entity.IsAlive ? view.Entity.Id : -1;
+        meshes.AntiAliasCutouts = lighting.AntiAliasCutouts; // M24 A1
         var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor,
             surface.Clear, color.IsNull ? default : gbuffer);
         if (ok) meshes.SetShadowMaps(shadowed ? _shadows.Atlas.Target.Depth : default, localShadowed ? _local.Atlas.Target.Depth : default);

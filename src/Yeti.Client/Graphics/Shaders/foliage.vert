@@ -30,6 +30,7 @@ uniform vec4 foliageBend;      // x: wind response (1 / stiffness), y: bend heig
 uniform int foliageInteractorCount;
 uniform vec4 foliageInteractors[32];       // xyz position, w radius
 uniform vec4 foliageInteractorStrength[8]; // the 32 strengths (m), four per vec4
+uniform vec4 foliageBlade;     // M24 A1: x blade width (m, 0 off), y fewest pixels (0 off), z pixels per meter at 1 m (< 0: orthographic, no depth), w root occlusion
 #if defined(YETI_GBUFFER) && !defined(SHADOW_PASS)
 uniform float foliageWindStep;             // M22 S4: seconds since last frame's wind (0: no history, camera motion only)
 #endif
@@ -41,6 +42,7 @@ out vec4 fragColor;
 out vec3 fragNormal;
 out float fragFade;       // the crossfade code, or -1 for none
 out vec4 fragTangent;     // world tangent and the bitangent's sign; zero when the mesh has no tangents
+out float fragOcclusion;  // M24 A1: the plant's own occlusion (lit.frag reads it in the foliage programs, YETI_FOLIAGE)
 #endif
 out vec2 fragTexCoord;
 
@@ -82,6 +84,21 @@ void main()
     yetiDeform(position, normal);
 #endif
     mat4 model = yetiModelMatrix();
+#ifndef SHADOW_PASS
+    // M24 A1 (D-078): distance-aware blade width. Where a blade (FoliagePrototype.BladeWidth at the instance's scale) would
+    // be thinner on screen than FoliageSettings.MinBladePixels, the instance widens across (object-space X and Z, at most
+    // 8 times) and keeps only that fraction of its pixels (the dither crossfade below), so its coverage stays and thin
+    // blades stop falling between pixels. Off (y = 0) unless the camera has motion vectors to average the dither.
+    float coverage = 1.0;
+    if (foliageBlade.x > 0.0 && foliageBlade.y > 0.0 && foliageBlade.z != 0.0)
+    {
+        float depth = foliageBlade.z > 0.0 ? max(-(matView * vec4(model[3].xyz, 1.0)).z, 1e-3) : 1.0;
+        float pixels = foliageBlade.x * length(model[0].xyz) * abs(foliageBlade.z) / depth;
+        float widen = clamp(foliageBlade.y / max(pixels, 1e-6), 1.0, 8.0);
+        position.xz *= widen;
+        coverage = 1.0 / widen;
+    }
+#endif
     vec4 world = model * vec4(position, 1.0);
 
     // Wind and interaction: bend the instance from its root, more towards its top.
@@ -115,6 +132,15 @@ void main()
         fragFade = tint.a;
         tint.a = 1.0;
     }
+    if (coverage < 1.0)
+    {
+        // Keep the coverage's fraction of the pixels: the crossfade code's kept fraction (lit.frag's yetiFadeDiscard)
+        // times the coverage, on the same side of its pattern.
+        float code = fragFade < 0.0 ? 127.0 : floor(fragFade * 255.0 + 0.5);
+        float side = code >= 128.0 ? 128.0 : 0.0;
+        fragFade = (floor((code - side) * coverage + 0.5) + side) / 255.0;
+    }
+    fragOcclusion = mix(1.0 - clamp(foliageBlade.w, 0.0, 1.0), 1.0, h);
     fragPosition = world.xyz;
     fragColor = vertexColor * tint;
     fragNormal = normalize(yetiNormalMatrix() * normal);

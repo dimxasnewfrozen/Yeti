@@ -484,13 +484,16 @@ internal static class LitInterface2
         new("instancing", UniformType.Int),
         new("yetiBoneOffset", UniformType.Int),
         new("yetiFogImage", UniformType.Int),
+        new("yetiCoverage", UniformType.Int), // M24 A1: the camera's coverage mode for cut-out surfaces (MeshDraw.CoverageMode)
+        new("yetiTranslucency", UniformType.Vec4), // M24 A1: the material's translucency (PbrSurface.Translucency)
         new("yetiTextures", UniformType.Int, Units),
         new("yetiBuffers", UniformType.Int, Buffers),
     ]);
 
     /// <summary>The names of the draw record's members copied from the v1 block: the surface's values (the rest the draw computes).</summary>
     internal static readonly string[] SurfaceFromBlock =
-        ["yetiPbr", "yetiEmission", "emissive", "unlit", "alphaCutoff", "occluderFade", "receiveShadows", "yetiPbrMaps", "lodFade", "yetiBoneOffset"];
+        ["yetiPbr", "yetiEmission", "emissive", "unlit", "alphaCutoff", "occluderFade", "receiveShadows", "yetiPbrMaps", "lodFade", "yetiBoneOffset",
+            "yetiTranslucency"];
 
     /// <summary>The draw record's members copied from the v1 block: the surface's values (the rest the draw computes).</summary>
     public static readonly int[] DrawFromBlock = [.. SurfaceFromBlock.Select(DrawLayout.IndexOf)];
@@ -669,13 +672,20 @@ internal static class LitInterface2
         new("foliageInteractorCount", UniformType.Int),
         new("foliageInteractors", UniformType.Vec4, 32),
         new("foliageInteractorStrength", UniformType.Vec4, 8),
+        new("foliageBlade", UniformType.Vec4), // M24 A1: blade width, fewest pixels, pixel scale, root occlusion
     ]);
 
-    /// <summary>The foliage programs' draw record (M23b B5a): <see cref="FoliageDrawLayout"/>.</summary>
+    /// <summary>
+    /// The foliage programs' draw record (M23b B5a): <see cref="FoliageDrawLayout"/>. Its include also defines
+    /// <c>YETI_FOLIAGE</c> (M24 A1), so lit.frag reads the plant's occlusion from foliage.vert and shades it as foliage.
+    /// </summary>
     public static readonly V2DrawInterface Foliage = new("foliage", FoliageDrawLayout,
         [.. SurfaceFromBlock, "foliageWind", "foliageWave", "foliageBend", "foliageWindStep", "foliageInteractorCount", "foliageInteractors",
-            "foliageInteractorStrength"],
-        DrawTextures, DrawSkip);
+            "foliageInteractorStrength", "foliageBlade"],
+        DrawTextures + FoliageDefine, DrawSkip);
+
+    /// <summary>The line the foliage family's include adds (M24 A1): lit.frag shades the foliage programs as foliage.</summary>
+    internal const string FoliageDefine = "#define YETI_FOLIAGE 1\n";
 
     /// <summary>
     /// The decals' draw record (M23b B5b; decal.vert/frag): the mesh record, then the decal's box and the camera's
