@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <!-- The <summary> comments of your components and scripts become their help in the editor's inspector. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- A game stands alone: don't pick up central package versions (Directory.Packages.props) from a repo it is created inside. -->
+    <ImportDirectoryPackagesProps>false</ImportDirectoryPackagesProps>
+    <!-- The Yeti engine: NuGet packages of this version... -->
+    <YetiVersion>0.1.0-preview.1</YetiVersion>
+    <!-- ...or, when set, project references to the src folder of a Yeti checkout (engine development). -->
+    <YetiSource>$(MSBuildThisFileDirectory)../../../../src</YetiSource>
+    <!-- Published textures: bc (block-compressed KTX2) or none. BC7 colour, BC5 normals, BC4 masks: a quarter of the memory. Per texture: a sidecar
+         <texture>.import.json, or <YetiTexture Include="../assets/ui/**" Compression="none" /> (docs: Textures and import). -->
+    <YetiTextureCompression>bc</YetiTextureCompression>
+  </PropertyGroup>
+  <!-- Yeti.Build's publish defaults (publish.ps1 / publish.sh, docs: PUBLISHING.md). With packages they come from the
+       Yeti.Build package (Directory.Build.targets references it); with YetiSource, straight from the engine source. -->
+  <Import Project="$(YetiSource)/Yeti.Build/build/Yeti.Build.props" Condition="'$(YetiSource)' != '' and Exists('$(YetiSource)/Yeti.Build/build/Yeti.Build.props')" />
+</Project>

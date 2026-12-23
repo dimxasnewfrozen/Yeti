@@ -1,4 +1,4 @@
-Every file in this folder is CC0 1.0 Universal (public domain dedication),
+Every file in this folder and the folders in it is CC0 1.0 Universal (public domain dedication),
 https://creativecommons.org/publicdomain/zero/1.0/
 Use them for anything, without asking or crediting.
 
@@ -14,3 +14,13 @@ fir.glb, rock.glb, hut_walls.glb, hut_roof.glb, valley_height.png
     Made by ../tools/make-assets.cs from the shapes the Forest sample generated in code. CC0.
     fir.glb and rock.glb have their levels of detail as nodes named _LOD0, _LOD1 and _LOD2.
     valley_height.png is a 513 x 513, 16-bit grayscale height map for a terrain 512 m wide and 110 m high.
+
+camp/hut_floor.glb, camp/campfire.glb, camp/log.glb
+    Made by ../tools/make-assets.cs. CC0.
+
+camp/*.wav, enemies/*.wav
+    Synthesized by Forest's asset generator (GeneratedSounds in samples/Forest/Forest.Client/WorldBuilder.cs): filtered noise
+    and simple tones, no recordings. CC0.
+
+camp/robot.anim.data.json, camp/forest_day.data.json
+    Written for this guide: the moments of the robot's steps and punch, and the colours of the day. CC0.

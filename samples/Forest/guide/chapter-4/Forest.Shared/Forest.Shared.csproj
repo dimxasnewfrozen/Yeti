@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Gameplay: components, systems and plugins. Headless (no graphics), so the server runs it too, and the Yeti
+       editor builds and loads it (yeti.project.json). -->
+  <ItemGroup>
+    <YetiReference Include="Yeti.Core" />
+    <YetiReference Include="Yeti.Gameplay" />
+    <YetiReference Include="Yeti.Gameplay.Physics3D" />
+    <YetiReference Include="Yeti.Physics3D" />
+    <YetiReference Include="Yeti.Gameplay.AI" />
+    <YetiReference Include="Yeti.AI" />
+    <YetiReference Include="Yeti.AI.Navigation" />
+    <YetiReference Include="Yeti.Navigation" />
+    <YetiReference Include="Yeti.Navigation.Physics3D" />
+  </ItemGroup>
+</Project>

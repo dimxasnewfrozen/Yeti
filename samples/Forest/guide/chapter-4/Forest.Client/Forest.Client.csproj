@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The windowed game. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Forest.Shared/Forest.Shared.csproj" />
+    <YetiReference Include="Yeti.Client" />
+    <YetiReference Include="Yeti.Gameplay.Client" />
+    <!-- The in-game editor (F2) and debug overlay (F1): Debug builds only. -->
+    <YetiReference Include="Yeti.Editor" Condition="'$(Configuration)' == 'Debug'" />
+    <YetiReference Include="Yeti.AI.Editor" Condition="'$(Configuration)' == 'Debug'" />
+    <!-- Yeti.Client brings its default backend (native Vulkan; SDL3 on macOS). To pick a backend in code, reference its
+         package, then set Backend in Program.cs (docs: Choosing a backend): -->
+    <!-- <YetiReference Include="Yeti.Backend.Raylib" /> -->
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../assets/**/*" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

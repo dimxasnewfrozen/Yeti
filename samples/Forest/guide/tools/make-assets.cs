@@ -38,12 +38,30 @@ Glb.Write(Path.Combine(folder, "hut_walls.glb"),
     new Part("Wall right", Box(new(w / 2, h / 2, 0), new(t, h, d)), wood),
     new Part("Wall front left", Box(new(-1.7f, h / 2, d / 2), new(1.6f, h, t)), wood),
     new Part("Wall front right", Box(new(1.7f, h / 2, d / 2), new(1.6f, h, t)), wood),
-    new Part("Lintel", Box(new(0, h - 0.3f, d / 2), new(1.8f, 0.6f, t)), wood),
+    new Part("Lintel", Box(new(0, h - 0.3f, d / 2), new(1.8f, 0.6f, t)), wood));
+var camp = Path.Combine(folder, "camp");
+Directory.CreateDirectory(camp);
+Glb.Write(Path.Combine(camp, "hut_floor.glb"),
     new Part("Floor", Box(new(0, 0.03f, 0), new(w, 0.06f, d)), floor),
     new Part("Table", Box(new(-1.2f, 0.4f, -1.2f), new(1.2f, 0.8f, 0.8f)), table));
 Glb.Write(Path.Combine(folder, "hut_roof.glb"),
     new Part("Roof", Box(new(0, h + t / 2, 0), new(w + 0.8f, t, d + 0.8f)), tiles),
     new Part("Ridge", Box(new(0, h + 0.55f, 0), new(w + 0.8f, 0.7f, 1.2f)), tiles));
+
+// The camp: a ring of stones with logs in it, and a log to sit on.
+var bark = new Look("Bark", Rgb(90, 60, 38));
+var cut = new Look("Cut wood", Rgb(176, 132, 84));
+var stones = Enumerable.Range(0, 9).Select(i => (MathF.Tau * i / 9, 1f + 0.18f * MathF.Sin(i * 2.4f)))
+    .Select(s => Move(Rock(8), Matrix4x4.CreateScale(0.15f * s.Item2) * Matrix4x4.CreateRotationY(s.Item1 * 2.3f) * Matrix4x4.CreateTranslation(MathF.Cos(s.Item1) * 0.65f, 0.06f, MathF.Sin(s.Item1) * 0.65f)));
+var logs = Enumerable.Range(0, 4).Select(i => Matrix4x4.CreateRotationZ(MathF.PI / 2 - 0.25f) * Matrix4x4.CreateRotationY(i * MathF.PI / 4 + 0.2f) * Matrix4x4.CreateTranslation(0, 0.14f, 0)).ToArray();
+Glb.Write(Path.Combine(camp, "campfire.glb"),
+    new Part("Stones", Join(stones), stone),
+    new Part("Logs", Join(logs.Select(m => Move(Cylinder(0.075f, 0.95f, 10, ends: false), m))), new Look("Charred", Rgb(58, 40, 30))),
+    new Part("Log ends", Join(logs.Select(m => Move(Cylinder(0.075f, 0.95f, 10, ends: true), m))), cut));
+var lying = Matrix4x4.CreateRotationZ(MathF.PI / 2) * Matrix4x4.CreateTranslation(0, 0.2f, 0);
+Glb.Write(Path.Combine(camp, "log.glb"),
+    new Part("Log", Move(Cylinder(0.23f, 1.7f, 14, ends: false), lying), bark),
+    new Part("Ends", Move(Cylinder(0.23f, 1.7f, 14, ends: true), lying), cut));
 
 File.WriteAllBytes(Path.Combine(folder, "valley_height.png"), Valley.HeightMap());
 return;
@@ -72,6 +90,54 @@ static Shape Box(Vector3 at, Vector3 size)
         shape.Indices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
     }
     return shape;
+}
+
+// An upright cylinder around the origin: its side, or its two ends.
+static Shape Cylinder(float radius, float length, int sides, bool ends)
+{
+    var shape = new Shape();
+    foreach (var end in ends ? new[] { -1f, 1f } : [0f])
+    {
+        var first = shape.Positions.Count;
+        for (var i = 0; i <= sides; i++)
+        {
+            var (sin, cos) = MathF.SinCos(MathF.Tau * i / sides);
+            foreach (var y in ends ? new[] { end } : [-1f, 1f])
+            {
+                shape.Positions.Add(new Vector3(cos * radius, y * length / 2, sin * radius));
+                shape.Normals.Add(ends ? new Vector3(0, end, 0) : new Vector3(cos, 0, sin));
+                shape.Uvs.Add(new Vector2((float)i / sides, y * 0.5f + 0.5f));
+            }
+            if (i == sides) continue;
+            if (!ends) shape.Indices.AddRange([i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]);
+            else if (i > 0) shape.Indices.AddRange(end > 0 ? [first, first + i + 1, first + i] : [first, first + i, first + i + 1]);
+        }
+    }
+    return shape;
+}
+
+static Shape Move(Shape shape, Matrix4x4 by)
+{
+    for (var i = 0; i < shape.Positions.Count; i++)
+    {
+        shape.Positions[i] = Vector3.Transform(shape.Positions[i], by);
+        shape.Normals[i] = Vector3.Normalize(Vector3.TransformNormal(shape.Normals[i], by));
+    }
+    return shape;
+}
+
+static Shape Join(IEnumerable<Shape> shapes)
+{
+    var all = new Shape();
+    foreach (var shape in shapes)
+    {
+        var first = all.Positions.Count;
+        all.Positions.AddRange(shape.Positions);
+        all.Normals.AddRange(shape.Normals);
+        all.Uvs.AddRange(shape.Uvs);
+        all.Indices.AddRange(shape.Indices.Select(i => i + first));
+    }
+    return all;
 }
 
 // A fir: a tapered trunk and tiers of crossed cards with leaves.
