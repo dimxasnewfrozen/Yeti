@@ -175,6 +175,6 @@ You can always compare with the finished chapter: open `samples/Forest/guide/cha
 
 ## What's next
 
-Chapter 5, the quest, is coming next: R-7, a conversation, and the golden gear at the end of the north-east path.
+[Chapter 5: The quest](5-quest.md) gives you a reason to go out there: R-7, a conversation, and the golden gear at the end of the north-east path.
 
-Until then: put a **ProjectileAttack** on an enemy in place of its **MeleeAttack** and set its **Attack distance** to `12`, or read about [enemies](../gameplay.md#enemies), [health and damage](../gameplay.md#health-and-damage) and [navigation](../navigation.md).
+Something to try before: put a **ProjectileAttack** on an enemy in place of its **MeleeAttack** and set its **Attack distance** to `12`, or read about [enemies](../gameplay.md#enemies), [health and damage](../gameplay.md#health-and-damage) and [navigation](../navigation.md).

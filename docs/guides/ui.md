@@ -2,7 +2,7 @@
 
 Yeti's game UI is **retained and built on entities**: a `UiCanvas` entity is the root, and its children are UI elements with a `UiRect` and widget components. Because it's plain data, UI saves in scenes and is edited in the editor. `ClientPlugin` adds it (`ClientFeatures.UI`), so there is nothing to install.
 
-This guide covers the basics, then **world-space UI** (nameplates and health bars), **floating text** (damage numbers), **rich text** (inline colors, icons and links), **slot grids** (inventories with drag and drop) and **tooltips**. Localized text has its own guide: [Localization](localization.md). For a complete menu, see [A main menu and a pause menu](how-to/menus.md).
+This guide covers the basics, then **world-space UI** (nameplates and health bars), **floating text** (damage numbers), **rich text** (inline colors, icons and links), **slot grids** (inventories with drag and drop) and **tooltips**. Localized text has its own guide: [Localization](localization.md). For ready-made menus, see [Menus and saved games](menus.md).
 
 The Sandbox3D sample shows all of it: run it with `--ui-demo` (`--locale de` starts in German).
 
@@ -21,9 +21,13 @@ canvas.AddChild(play);
 if (app.Resources.Get<UiEvents>().WasClicked(play)) { /* start the game */ }
 ```
 
+In YetiEditor, **Create > UI** has these ready to place, a health bar, item slots, and whole [menus](menus.md). The canvases fill the part of the view that no panel covers. A canvas with the tag `UiHidden` shows while it, or something on it, is selected.
+
+**The font.** Put a font file called `default-font.ttf` into your assets, and all text without a font of its own uses it (`WindowConfig.DefaultFont`, or `Fonts.Default` in code). Without one it is a small built-in pixel font.
+
 | Piece | What it does |
 |---|---|
-| `UiCanvas` | A root: reference resolution, scale mode, `SortOrder` between canvases |
+| `UiCanvas` | A root: reference resolution, scale mode (**Fit** always shows all of it), `SortOrder` between canvases |
 | `UiRect` | Anchors, offsets and pivot relative to the parent (presets: `Center`, `Stretch`, `TopLeft`, ...) |
 | `UiStack`, `UiLayoutElement` | Lay children out in a row or column |
 | `UiPanel`, `UiImage`, `UiText` | A color or 9-sliced texture, an image, text (`SizeToText` sizes the element to it) |

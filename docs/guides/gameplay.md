@@ -27,9 +27,11 @@ In a 2D view the same menu makes the 2D kind, in pixels.
 | **Checkpoint** | Where players come back |
 | **Spawner** | Makes copies of a prefab at its points. Put a prefab in its **Prefab** field |
 | **Route** | Points for enemies and platforms. Move its children to shape it |
+| **Character to Talk To** | Somebody with something to say, and the prompt that says so |
 | **Day and Night** | A clock that makes the sun go round. 3D only |
 | **Effects > Fire** | Flames, embers, smoke and a flickering light. 3D only |
 | **Solid > Box**, **Floor** | Something to stand on |
+| **UI > Health Bar**, **Items**, **Quest Line** | Pieces of a HUD. **UI** has menus, too: [Menus and saved games](menus.md) |
 
 > [!NOTE]
 > A mesh is only a picture: characters fall through it. **Create > Player** and **Enemy** make the shape or model they are put on solid. Other ground needs a static `RigidBody3D` and a `Collider3D`, which **Solid** objects have.
@@ -45,7 +47,8 @@ Add **Gameplay** in the [Packages panel](editor.md#packages). Its parts come alo
 | 3D physics | `CharacterMover3D`; walls stop projectiles, sight and the camera |
 | 2D physics | `CharacterMover2D`; walls stop projectiles and sight |
 | AI and Navigation | `PatrolChase`, `NoisySteps` |
-| a client project | `FollowCamera`, `CombatEffects`, `HealthBar`, `Footsteps`, `LightFlicker` |
+| Dialogue | `Talk`, and conditions such as `quest == 1` |
+| a client project | `FollowCamera`, `CombatEffects`, `HealthBar`, `Footsteps`, `LightFlicker`, `InteractPrompt`, `ItemEffects`, and the parts of a HUD |
 
 In code, add the plugins after the ones they build on:
 
@@ -160,6 +163,44 @@ To freeze the game for a moment on a hit, set **Hit stop** on the attack.
 
 To block the way or be stood on, a door or platform needs a kinematic `RigidBody3D` and a collider, as the ones from the Create menu have.
 
+## Talking and quests
+
+With the [Dialogue](dialogue.md) package, `Talk` makes somebody to talk to: a player presses interact near it, both turn to each other, and its **Dialogue** begins. The player stands still until it is over. Select it and open **Window > Dialogue** to write what it says.
+
+In the conversation:
+
+| Write | To |
+|---|---|
+| Speaker `npc`, `player`, or the character's name | Say who speaks |
+| Animation `wave` | Set that trigger in the speaker's animation graph |
+| Event `give`, with `"gold bolt"` and `3` | Put three into the player's `Inventory` |
+| Event `take`, with `"golden gear"` | Take one out |
+| Condition `has("golden gear")`, `count("coin") >= 10` | Ask what the player carries |
+
+**A quest is a global variable.** Declare `quest` in the conversation, let the answers set it, and ask it anywhere else:
+
+| Component | What it does |
+|---|---|
+| `UsableWhen` | On a pickup, a door or anything to interact with: works only while its **Condition** holds |
+| `ConditionalText` | On a UI text: the first of its lines whose condition holds. **Create > UI > Quest Line** makes one |
+| a script | `GetResource<DialogueVariables>().GetGlobal("quest")` and `SetGlobal` |
+
+Outside a conversation, a name without a prefix is a global variable, and one that was never set counts as 0. Conditions are the [expressions](dialogue.md#expressions) of conversations; without the Dialogue package, answer them yourself with `GameConditions.Test`.
+
+`InteractPrompt` on the player shows the key and what it would do, over the thing in reach. The words come from **Prompt** of its `Interactable`: yours, or a key of your [string tables](localization.md).
+
+## On the screen
+
+| Component | What it does |
+|---|---|
+| `Hud` | On a canvas: hides while a menu is open |
+| `HealthGauge` | Makes an element as wide as the health that is left, on the coloured part of a bar |
+| `ItemSlots` | Shows what the player carries in a `UiSlotGrid`: give each item its picture |
+| `ConditionalText` | Says what fits the moment |
+| `ItemEffects` | On the player: a sound and the item's name when they get one |
+
+They show the player's values, or somebody else's with **Of**.
+
 ## Enemies
 
 `PatrolChase` decides; the mover on the same object moves it and its attack attacks. It walks its **Route**, or stands guard without one. When its [perception](ai.md) sees or hears somebody of another team it gives chase, attacks from **Attack distance**, searches where it lost them for **Search time**, and goes back.
@@ -218,6 +259,8 @@ public sealed class HitCounter(GameplayEvents events) : GameSystem
 | `Spawned`, `SpawnerFinished` | the spawner | what it made |
 | `TargetSpotted`, `TargetLost` | the enemy | whom it is after |
 | `HourPassed` | the day clock | |
+| `TalkStarted`, `TalkEnded` | who they talk to | the player |
+| `ButtonPressed` | a button on the screen | its canvas |
 
 Scripts get their events at the end of the fixed step, when they can change the world. Your own events work the same way: a struct with `IGameplayEvent`, raised with `GameplayEvents.Raise`.
 
@@ -284,6 +327,7 @@ public static void UseMyRules(App app)
 | `DoorRules` | Who may open which door |
 | `SpawnRules` | Where a copy appears, and how it is made |
 | `ChaseRules` | Whom enemies go for, and when they attack |
+| `SaveRules` | What a [saved game](menus.md#saved-games) says something about |
 
 The rules serve every character. To treat one differently, look at the entity they are given.
 
@@ -291,7 +335,7 @@ The rules serve every character. To treat one differently, look at the entity th
 
 ### Turn it off on one object
 
-Every behaviour has **Enabled**. Turn it off in the Inspector or from a script while something else moves the character, such as a cutscene. `PlayerControl.Enabled` makes the player stand still during a conversation or a menu.
+Every behaviour has **Enabled**. Turn it off in the Inspector or from a script while something else moves the character, such as a cutscene. `PlayerControl.Enabled` makes the player stand still. For as long as something else has their attention, `PlayerHold.Hold(this)` is better: several can hold the player at once, and each lets go of its own.
 
 ### Leave a system out
 
@@ -310,4 +354,5 @@ The behaviours keep all their state in components and run in the fixed step, so 
 ## See also
 
 - [A third-person character](how-to/third-person-character.md), [an enemy](how-to/patrolling-enemy.md), [health](how-to/health-and-damage.md) and [items](how-to/pick-up-items.md), step by step, without code and with your own.
+- [Menus and saved games](menus.md).
 - [Combat and interaction](combat-and-interaction.md), [Physics](physics.md#character-controllers), [Cameras](cameras.md), [AI](ai.md) and [Navigation](navigation.md): what the behaviours are built on.

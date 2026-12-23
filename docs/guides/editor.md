@@ -70,7 +70,7 @@ The Physics entries are there when the game uses `Yeti.Physics2D` or `Yeti.Physi
 
 ## Creating things
 
-The **Create** menu, and the **+** in the Hierarchy, make ready objects to build on: a player, an enemy, a pickup, a door, a lift and more ([Ready-made behaviours](gameplay.md)). They appear on the surface in the middle of the view, between the panels, in the 2D or 3D kind by the view you are in, as one undo step. When one needs packages the project doesn't have, the editor offers to add them first.
+The **Create** menu, and the **+** in the Hierarchy, make ready objects to build on: a player, an enemy, a pickup, a door, a lift and more ([Ready-made behaviours](gameplay.md)). They appear on the surface in the middle of the view, between the panels, in the 2D or 3D kind by the view you are in, as one undo step. When one needs packages the project doesn't have, the editor offers to add them first. **Create > UI** has the pieces of a HUD, and whole [menus](menus.md).
 
 **Empty Entity** makes a plain one, with only a place. A game adds its own with [`EditorExtensions.AddCreateItem`](#extending-the-editor).
 
@@ -317,6 +317,7 @@ If a reload never comes back, for example because your new code throws on startu
 
 - **Game > Build & Run** (the gamepad in the toolbar) builds the client project and starts the game in its own window.
 - **Game > Run Server + Clients...** (also in the toolbar) starts a headless server and N clients connected to it. See [Multiplayer](multiplayer.md).
+- **Game > Add Tests** makes a test project with a first test in it, and is **Game > Run Tests** from then on: the results are in **Output**. See [Testing](testing.md).
 - **Game > Stop Running Games** stops them. They're also stopped when you reload, switch projects or exit, and even if the editor crashes.
 
 ## Publishing

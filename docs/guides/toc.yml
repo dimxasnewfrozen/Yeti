@@ -22,6 +22,12 @@
     href: build-forest/3-camp.md
   - name: 4. Enemies
     href: build-forest/4-enemies.md
+  - name: "5. The quest"
+    href: build-forest/5-quest.md
+  - name: "6. Menus and saving"
+    href: build-forest/6-menus.md
+  - name: "7. Make it yours, and share it"
+    href: build-forest/7-yours.md
 - name: How-to guides
   items:
   - name: Overview
@@ -110,6 +116,8 @@
     href: settings-and-rebinding.md
   - name: Dialogue
     href: dialogue.md
+  - name: Menus and saved games
+    href: menus.md
 - name: Going further
   items:
   - name: Multiplayer

@@ -66,11 +66,31 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - New objects are listed in the Hierarchy in the order they were made.
 - A dialog that opens after a reload no longer brings another panel to the front.
 - Selecting another file no longer drops the unsaved edits of the one before.
+- The game's UI keeps to the part of the view that no panel covers, so its corners can be seen and edited.
+- A game that pauses itself for its menu still shows through its own camera in the editor, and its buttons work. A game's Quit
+  ends Play, and no longer the editor.
+- Right-clicking a node or an output in the Dialogue panel opens its menu.
+- A `PointLight` or `SpotLight` added in the Inspector is white and shines; it used to be black.
 - An animation graph on a model under a `Yeti.Gameplay` character gets its `AnimationParameters` by itself.
 
 ### Added
 
-- **A guide that builds a game in the editor**, [Build Forest, step by step](guides/build-forest/index.md): four chapters so far.
+- **A guide that builds a game in the editor**, [Build Forest, step by step](guides/build-forest/index.md): seven chapters, from an empty project to a published game.
+- **Quests without code:** `Talk` makes somebody to talk to (**Create > Character to Talk To**), conversations give and take items and
+  ask what the player has, and their variables decide what can be used (`UsableWhen`) and what the screen says (`ConditionalText`).
+  `InteractPrompt` shows the key and what it does. In code, `DialogueRunner.Holds` asks a condition outside a conversation.
+- **A HUD from the Create menu:** **Create > UI** has a health bar, item slots, a quest line, and text, panels, pictures and buttons.
+  A script on a button gets `ButtonPressed`.
+- **Menus and settings** in the new optional package `Yeti.Menus`: a main menu, a pause menu and a settings screen, made with one
+  click each, with buttons that start, continue, save and quit. See [Menus and saved games](guides/menus.md).
+- **Saved games:** `GameSaves` in `Yeti.Gameplay` saves where characters are, their health and items, who was defeated, what was
+  taken, doors, the hour, checkpoints and dialogue variables, and brings them back on top of a fresh level.
+- **Game > Add Tests** makes a test project with a first test, and **Game > Run Tests** runs it.
+- **A default font:** `default-font.ttf` in the assets is used for all text that names no font (`WindowConfig.DefaultFont`,
+  `Fonts.Default`).
+- **The Dialogue panel follows the selection**, makes a conversation for the selected character, and keeps its tabs in sight.
+- `App.ExitRequested`, `SceneManager.ActivePath` and `IdOf`, `UiScaleMode.Fit`, `PlayerHold`, `IEarlyPlugin`, and the environment
+  variable `YETI_DATA` for a data folder of your own.
 - **Paint and scatter over a whole terrain**: **Paint Everywhere** within slope and height limits, **Fill the Terrain** with the
   scatter brush's rules, and **Keep off layer** for paths. `TerrainBrushes.Paint` takes height limits.
 - **Add Model...** in the Scatter panel, with levels of detail set up; file pickers for terrain layers and height maps; **Edit > Align

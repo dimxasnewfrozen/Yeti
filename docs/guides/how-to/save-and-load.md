@@ -2,6 +2,9 @@
 
 **You'll have:** F5 to save and F9 to load. A save brings back the level, the player's position and the items.
 
+> [!TIP]
+> Games made of [ready-made behaviours](../gameplay.md) are saved by one call, or a button: [Saved games](../menus.md#saved-games). This page writes a format of your own.
+
 You need [the third-person character](third-person-character.md) and [the inventory](pick-up-items.md).
 
 A save is a small object you write yourself, not a copy of the world. Loading starts the level fresh, then puts back what the object says. That keeps old saves working when you change the level.

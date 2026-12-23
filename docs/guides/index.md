@@ -13,7 +13,7 @@ New to Yeti? Read [Getting started](getting-started.md) and one of the first-pro
 
 ## Build Forest, step by step
 
-[A whole game in the editor](build-forest/index.md), click by click, from an empty project: [the world](build-forest/1-world.md), with a sculpted and painted valley, trees, sky and light, and [the player](build-forest/2-player.md), an animated robot with a camera behind it. Five more chapters are coming.
+[A whole game in the editor](build-forest/index.md), click by click, from an empty project: [the world](build-forest/1-world.md), with a sculpted and painted valley, trees, sky and light, [the player](build-forest/2-player.md), [a camp](build-forest/3-camp.md) with day and night, [enemies](build-forest/4-enemies.md), [a quest](build-forest/5-quest.md), [menus and saved games](build-forest/6-menus.md), and [your own rules, a test and a build](build-forest/7-yours.md) to give away.
 
 ## How-to guides
 

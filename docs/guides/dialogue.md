@@ -12,6 +12,9 @@ In YetiEditor, open **Packages** and add **Dialogue** ([Packages](editor.md#pack
 
 The Sandbox3D sample shows it: run it with `--dialogue-demo`, walk up to the robot and press E (gamepad Y). Add `--editor --dialogue-panel` to open its conversation in the Dialogue panel.
 
+> [!TIP]
+> With the **Gameplay** package, no code is needed: [Talking and quests](gameplay.md#talking-and-quests). [Build Forest, chapter 5](build-forest/5-quest.md) makes a quest step by step.
+
 ## Quick start
 
 If you added Dialogue in the Packages panel, leave out the `AddPlugin` lines here. The dialogue box's look and the text speed are in the form there.
@@ -138,7 +141,7 @@ functions.Register("gold", (args, session) => player.Gold, minArgs: 0, maxArgs: 
 // In the asset: "Condition": "has_item(\"key\") && gold() >= 10"
 ```
 
-Throw `ArgumentException` for bad arguments; the call then becomes an evaluation error. You can test an expression from code with `DialogueExpression.Parse(text).Evaluate(variables)`.
+Throw `ArgumentException` for bad arguments; the call then becomes an evaluation error. You can test an expression from code with `DialogueExpression.Parse(text).Evaluate(variables)`. To ask a condition anywhere in the game, use `runner.Holds("quest == 1")`: a name without a prefix is a global variable there, one that was never set is 0, and asking every frame allocates nothing.
 
 ## Variables and saves
 
@@ -264,6 +267,8 @@ public sealed class RobotVoice : Script, IScriptHandler<DialogueEvent>
 - **Input.** Mouse, keys and gamepads all work through the game UI. While a line shows, the box has focus. `ui.submit` (Enter, Space, gamepad A) or a click first finishes the typewriter, then advances. When choices appear, the first available one takes focus; `ui.navigate` moves between them and `ui.submit` picks one. Unavailable options show greyed out and can't be picked. The box never advances a session that is waiting on an event.
 - **Speaker names** come from `DialogueBoxStyle.SpeakerName`. By default it uses the `Localizer` string `speaker.<speaker>` if there is one, else the speaker as written.
 - **Replace what input does** with `box.AdvanceHandler` and `box.ChooseHandler`, for example to send a choice to a server (below).
+- **The button that starts a conversation leads through it**, too: `AdvanceAction`, by default the action `interact`.
+- **Code without a screen** starts conversations with `runner.Present(session)`, which shows them in the box (or in what you put into `runner.Presenter`).
 - **Its entities** (`Canvas`, `Panel`, `SpeakerLabel`, `TextLabel`, `ChoiceList`, `ChoiceButtons`) are yours to restyle after the box first shows.
 
 | `DialogueBoxStyle` | Default |
@@ -326,7 +331,7 @@ Sessions started from a `DialogueAsset` object rather than a handle don't follow
 
 Open **Window > Dialogue**. It is there once you add Dialogue in the Packages panel; in code, add `DialogueEditorPlugin` after `EditorPlugin`, in Debug builds. `new DialogueEditorPlugin(open: true, asset: "talk/robot.dialogue.data.json")` opens it on an asset at startup.
 
-- **Files.** Pick an asset from the list, type a path and **Open** or **New**, or **Import text** from a `.dialogue.txt`. **Save** writes the asset (one node per line) and a layout sidecar, `<name>.dialogue.layout.json`, that holds the node positions. **Revert** reloads both.
+- **Files.** Select somebody with a `Talk` component, and their conversation opens; without one, **New** makes it and gives it to them. Or pick an asset from the list, type a name and **Open** or **New**, or **Import text...** from a `.dialogue.txt`. For a component of your own, fill in the `DialogueOwners` resource from an [editor extension](extending-yeti.md). **Save** writes the asset (one node per line) and a layout sidecar, `<name>.dialogue.layout.json`, that holds the node positions. **Revert** reloads both.
 - **The canvas.** Right-click empty space to add a node. Drag a node to move it. Drag from one of its outputs (an option, a case, next) onto a node to connect them; drop on empty space to create a node already connected. Right-click a node to set it as the start, mark it an entry, play from it or delete it. Right-click an output to disconnect it. Middle-drag pans and the wheel zooms. Nodes with errors have a red outline; the node the preview is on has a green one.
 - **The Node tab** edits the selected node. Text has a **Localized** key toggle. Conditions and assignments show their syntax error under the field, with a caret at the spot. Options and cases can be added, reordered and removed. Targets are picked from a list.
 - **The Variables tab** edits the declarations (name, scope, default, note) and shows the running game's values.
