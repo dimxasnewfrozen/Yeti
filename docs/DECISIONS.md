@@ -1604,3 +1604,4 @@ The human wants raylib removed and native Vulkan as the only renderer, to cut co
   - They announce what happens through `GameplayEvents` (`IGameplayEvent`: a subject and another entity), which step 4's event lists will use.
   - Controls are an asset (`InputMap`), compatible with player rebinding.
   - Forest would still need code for its quest, HUD, damage numbers, ragdolls, saves and day clock.
+- **Forest guide, chapters 1 to 4:** built from the text alone with `YETI_EDITOR_DRIVE`, which drives YetiEditor with scripted clicks. Things any game wants went into `Yeti.Gameplay` (day clock, footsteps by surface, hit effects, health bars, flickering lights); what is Forest's own is two short scripts. No event lists or drawn paths were needed so far. CI builds every chapter project (`tools/check-guide-projects.ps1`).

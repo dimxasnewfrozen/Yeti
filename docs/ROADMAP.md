@@ -479,9 +479,9 @@ A developer should be able to build most of a game by configuring it in the edit
 - **New order (the human, 2026-12-22): the Forest guide comes first.** Steps 6 and 7 are done together, chapter by chapter: write how to build the chapter in the editor, build Forest that way, then hand the chapter to the human to try. Steps 4 and 5 are no longer steps of their own: build event lists, paths or anything else only when a chapter needs it and a short script would be worse. Some scripts are fine.
   1. ✅ The world: terrain, trees and rocks, sky, light, fog (72e3737; the human tries it next).
   2. ✅ The player: model, movement, camera, animations.
-  - Gaps found: terrain layer edits have no undo; scattered trees don't follow later sculpting; colliders for scattered models are typed by hand; the animation graph isn't saved by Ctrl+S; the chapter projects aren't built in CI.
-  3. The camp: hut, campfire, sounds, day and night.
-  4. Enemies: patrol, chase, fight, health.
+  - Gaps left: enemies fall with an animation, not as ragdolls; surfaces are numbers, not names; animation events have no timeline to edit them; the navigation map is baked at each Play.
+  3. ✅ The camp (d4b5ec0): hut, campfire, sounds, day and night.
+  4. ✅ Enemies: patrol, chase, fight, health.
   5. The quest: R-7, dialogue, the golden gear.
   6. Menus, HUD and saving.
   7. Override it in code, and publish.
