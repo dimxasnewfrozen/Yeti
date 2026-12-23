@@ -42,14 +42,16 @@ public sealed class EditorGui
     internal bool LeftLabels { get; set; }
 
     private bool _hasWidth; // SetNextWidth sized the next field
-    private float _sameLineAt = float.NaN; // the line SameLine last continued
+    private (float Y, int Frame, nint Window) _sameLineAt; // the line SameLine last continued: another window's or an older frame's isn't this one
+
+    private static unsafe (float, int, nint) Line() => (ImGui.GetCursorPosY(), ImGui.GetFrameCount(), (nint)ImGui.GetWindowDrawList().NativePtr);
 
     /// <summary>Begins a field row if this field takes one: then draw the widget as <c>##v</c> and call <see cref="Ui.EndField"/>.</summary>
     private bool Row(string label)
     {
         var sized = _hasWidth;
         _hasWidth = false;
-        if (!LeftLabels || sized || label.StartsWith("##", StringComparison.Ordinal) || ImGui.GetCursorPosY() == _sameLineAt) return false;
+        if (!LeftLabels || sized || label.StartsWith("##", StringComparison.Ordinal) || Line() == _sameLineAt) return false;
         Ui.BeginField(label);
         return true;
     }
@@ -84,7 +86,7 @@ public sealed class EditorGui
     public void SameLine()
     {
         ImGui.SameLine();
-        _sameLineAt = ImGui.GetCursorPosY();
+        _sameLineAt = Line();
     }
 
     /// <summary>A little vertical space.</summary>

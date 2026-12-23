@@ -53,6 +53,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
     private string _createName = "terrain";
     private string _pngPath = "heightmap.png";
     private string _status = "";
+    private (Vector2 At, float Height, float Slope)? _under; // the ground under the brush, for the panel
 
     private TerrainEditor(App app, TerrainEditorConfig config)
     {
@@ -130,6 +131,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
 
     private void DrawGizmo(EditorContext ctx)
     {
+        _under = null;
         if (Tool == TerrainTool.Select || !ctx.IsEditView || !ctx.Viewport.Is3D) return;
         var target = Target(ctx, out var data);
         if (!target.IsAlive) return;
@@ -138,6 +140,8 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         var (origin, direction) = view.ScreenRay(ctx.Gui.MousePosition);
         if (!data.Raycast(origin - corner, direction, 1e5f, out var hit)) return;
         var center = new Vector2(hit.Point.X, hit.Point.Z);
+        if (view.Hovered || _stroke != null)
+            _under = (center + new Vector2(corner.X, corner.Z), hit.Point.Y, MathF.Acos(Math.Clamp(data.SampleNormal(center.X, center.Y).Y, -1f, 1f)) * (180f / MathF.PI));
         DrawCircle(ctx, data, corner, center, Brush.Radius, _config.Brush);
         var inner = Brush.Radius * (1f - Math.Clamp(Brush.Falloff, 0f, 1f));
         if (inner > 0.05f) DrawCircle(ctx, data, corner, center, inner, _config.BrushInner);
@@ -308,6 +312,9 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             var tool = (int)Tool;
             if (gui.Combo("Tool", ref tool, Tools)) Tool = (TerrainTool)tool;
             gui.Tooltip($"Shortcuts: {_config.Raise} raise, {_config.Lower} lower, {_config.Smooth} smooth, {_config.Flatten} flatten, {_config.SetHeight} set height, {_config.Paint} paint, {_config.Select} select; {_config.SmallerBrush}/{_config.LargerBrush} size.");
+            gui.LabelDim(_under is { } under ? string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Under the brush: x {MathF.Round(under.At.X) + 0f:0}, z {MathF.Round(under.At.Y) + 0f:0}, height {under.Height:0.#} m, slope {under.Slope:0}°") : "Under the brush: -");
+            gui.Tooltip("Where the brush is, and the height and slope there: what the limits of Paint compare with.");
             gui.FloatField("Size (radius m)", ref Brush.Radius, 0.1f, 0.25f, _config.MaxBrushRadius);
             gui.FloatField("Strength", ref Strength, 0.005f, 0.01f, 1f);
             gui.FloatField("Falloff", ref Brush.Falloff, 0.005f, 0f, 1f);

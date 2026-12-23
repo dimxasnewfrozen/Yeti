@@ -291,15 +291,11 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         if (_doc == null) _gui.LabelDim("Select a " + AnimationGraph.Suffix + " in Assets, or an entity with an AnimationGraphPlayer.");
     }
 
-    /// <summary>Gives the open graph to the selected character, when it has none, and the parameters its movement sets. One undo step.</summary>
+    /// <summary>Gives the open graph to the selected character, when it has none.</summary>
     private void PlayOnCharacter()
     {
-        if (_doc == null || !_entity.IsAlive || !_entity.Has<Animator>() || _entity.Has<AnimationGraphPlayer>()) return;
-        _ctx.AsOneStep(() =>
-        {
+        if (_doc != null && _entity.IsAlive && _entity.Has<Animator>() && !_entity.Has<AnimationGraphPlayer>())
             _ctx.SetComponent(_entity, new AnimationGraphPlayer(_data!.LoadNow<AnimationGraph>(_doc.Path)));
-            if (!_entity.Has<AnimationParameters>()) _ctx.SetComponent(_entity, new AnimationParameters());
-        });
     }
 
     private void CreateGraph(string path)

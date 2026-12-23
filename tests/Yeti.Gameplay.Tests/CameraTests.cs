@@ -1,10 +1,11 @@
-using Yeti.Physics3D;
 using System.Numerics;
 using Xunit;
+using Yeti.Animation;
 using Yeti.Backend;
 using Yeti.Client;
 using Yeti.Graphics;
 using Yeti.Input;
+using Yeti.Physics3D;
 using Yeti.Transforms;
 
 namespace Yeti.Gameplay.Tests;
@@ -66,6 +67,21 @@ public class CameraTests
         var camera = w.World.CreateEntity(new Transform3D(), new Camera3D(), new FollowCamera { Smoothing = 0f });
         w.Run(0.3); // the player looks towards +Z, so it is on the wall's side
         Assert.InRange(camera.WorldPosition().Z, -3.75f, -3f);
+    }
+
+    [Fact]
+    public void An_animation_graph_under_a_character_gets_the_parameters_its_mover_sets()
+    {
+        using var w = WithClient();
+        var player = w.Player(Vector3.Zero);
+        var model = w.World.CreateEntity(new Transform3D(), new AnimationGraphPlayer());
+        player.AddChild(model);
+        var statue = w.World.CreateEntity(new Transform3D(), new AnimationGraphPlayer());
+        w.App.Input.Press(Key.W);
+        w.Run(1);
+        Assert.Equal(2f, model.Get<AnimationParameters>().GetFloat("speed"), 1);
+        Assert.True(model.Get<AnimationParameters>().GetBool("grounded"));
+        Assert.False(statue.Has<AnimationParameters>());
     }
 
     [Fact]

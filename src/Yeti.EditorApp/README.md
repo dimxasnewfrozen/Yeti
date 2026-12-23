@@ -313,6 +313,11 @@ Code-made asset handles are saved empty, and `[Transient]` components are droppe
 - `--smoke-multiplayer N`: Run Server + N Clients. Waits until the server logs N connections (the clients get
   `--smoke 8`), screenshots `yeti-editor-multiplayer.png`, and stops everything.
 
+**Working the editor from a script:** with `YETI_EDITOR_DRIVE` set to a folder, YetiEditor reads clicks, drags, keys and typing
+from `in.txt` in it and writes what each line gave to `out.txt`, through the same input devices a mouse and keyboard fill. A place is
+a point or a text on screen (`click "Create Terrain..."`), and `dump` lists every text with its position. The guide "Build
+Forest" is checked with it. The commands are in `UiDriver.cs`.
+
 The exit code is 0 for a pass. The output says `SMOKE PASS` or `SMOKE FAIL`. `tests/Yeti.Editor.Tests`
 (`YetiEditorSmokeTests`, with `YETI_GUI_TESTS=1`) runs `--smoke-new yeti-2d` with `--smoke-authoring`,
 `--smoke-reload`, `--smoke-reload-fail` and `--smoke-publish <this OS's RID>`; the same project has unit tests of the

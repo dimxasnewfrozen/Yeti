@@ -269,7 +269,7 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
             }
             if (gui.FileButton(Icons.Add + " Add Model...", [.. _assets.ExtensionsOf(typeof(ModelAsset))]) is { } model) AddModel(ctx, target, model);
             gui.Tooltip("Adds a model from the project (or drop one here). Its levels of detail are set up when its parts are named _LOD0, _LOD1 and so on.\nThe rest of its settings are in the Inspector, under Scatter Renderer.");
-            gui.Checkbox("Erase only checked models", ref Brush.EraseCheckedOnly);
+            gui.Checkbox("Erase checked only", ref Brush.EraseCheckedOnly);
         }
         if (gui.CollapsingHeader("Brush"))
         {

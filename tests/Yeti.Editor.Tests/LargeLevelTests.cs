@@ -1,6 +1,5 @@
 using System.Numerics;
 using ImGuiNET;
-using Yeti.Animation;
 using Yeti.Backend;
 using Yeti.Client;
 using Yeti.Editor.Scatter;
@@ -261,7 +260,7 @@ public sealed class LargeLevelTests : IDisposable
         Frame(Draw);
         Click(At("New"), 0, Draw);
         Assert.True(File.Exists(_dir["robot.animgraph.data.json"]));
-        Assert.True(robot.Has<AnimationGraphPlayer>() && robot.Has<AnimationParameters>()); // so that a mover can animate it
+        Assert.True(robot.Has<AnimationGraphPlayer>());
 
         Click(At("Any State") + new Vector2(0, 150), 1, Draw);
         Click(At("Add State"), 0, Draw);

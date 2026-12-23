@@ -1,4 +1,5 @@
 using System.Numerics;
+using Yeti.Animation;
 using Yeti.Graphics;
 using Yeti.Input;
 using Yeti.Scenes;
@@ -418,13 +419,42 @@ internal sealed class ProjectileLookSystem(Meshes meshes) : GameSystem
     private static readonly Color Glow = new(255, 190, 90);
 }
 
+/// <summary>
+/// Gives an animation graph on a character, or on a model under one, the parameters the behaviours set: without them it would
+/// stay in its first state. A graph that belongs to nothing with a mover is left alone.
+/// </summary>
+internal sealed class CharacterGraphSystem : GameSystem
+{
+    private readonly List<Entity> _new = [];
+    private Query<AnimationGraphPlayer> _without = null!;
+
+    protected override void OnAttach() => _without = World.Query<AnimationGraphPlayer>().Without<AnimationParameters>();
+
+    protected override void OnUpdate()
+    {
+        if (_without.Count == 0) return;
+        foreach (var chunk in _without.Chunks)
+            foreach (var entity in chunk.Entities)
+                if (IsCharacter(entity)) _new.Add(entity);
+        foreach (var entity in _new) entity.Add(new AnimationParameters());
+        _new.Clear();
+    }
+
+    private static bool IsCharacter(Entity entity)
+    {
+        for (; entity.IsAlive; entity = entity.Parent)
+            if (entity.Has<CharacterSpeed>()) return true; // every mover has one
+        return false;
+    }
+}
+
 /// <summary>Marks a projectile whose children are its look.</summary>
 [Transient]
 internal struct OwnLook : IComponent;
 
 /// <summary>
-/// The client part of <see cref="GameplayPlugin"/>: <see cref="FollowCamera"/>, characters that move relative to the camera, and a
-/// look for projectiles without one. Add it after <see cref="GameplayPlugin"/> and <see cref="Client.ClientPlugin"/>.
+/// The client part of <see cref="GameplayPlugin"/>: <see cref="FollowCamera"/>, characters that move relative to the camera,
+/// parameters for their animation graphs, and a look for projectiles without one. Add it after <see cref="GameplayPlugin"/> and <see cref="Client.ClientPlugin"/>.
 /// </summary>
 public sealed class GameplayClientPlugin : IPlugin
 {
@@ -436,6 +466,7 @@ public sealed class GameplayClientPlugin : IPlugin
         var rigs = app.Resources.Get<CameraRigs>();
         app.AddSystem(Phase.Update, new FollowCameraSystem(app.Resources.Get<InputActions>(), app.Resources.Get<InputDevices>(), window, events), SystemOrder.Late);
         app.AddSystem(Phase.PostUpdate, new FollowCamera2DSystem(events), SystemOrder.Engine + 51);
+        app.AddSystem(Phase.FixedUpdate, new CharacterGraphSystem(), GameplayOrder.Setup + 2);
         app.AddSystem(Phase.Update, new ProjectileLookSystem(app.Resources.Get<Meshes>()), SystemOrder.Late);
         // At startup: the 3D part of the package may be added after this.
         app.OnStartup(a =>
