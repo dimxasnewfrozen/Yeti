@@ -87,6 +87,18 @@ public sealed class EditorConfig
     public float Camera3DFar { get; init; } = 2000f;
 
     /// <summary>
+    /// Whether the 3D edit view starts with the sky and post-processing of the game's camera, so that a level looks as it will in the
+    /// game (View &gt; Camera's Look switches it). Default true.
+    /// </summary>
+    public bool ShowCameraLook { get; init; } = true;
+
+    /// <summary>Whether the 3D view is kept above the ground of terrains. Default true.</summary>
+    public bool Camera3DStaysAboveTerrain { get; init; } = true;
+
+    /// <summary>Whether the wheel zooms the 3D view towards the surface under the cursor; off, always towards what the view turns around. Default true.</summary>
+    public bool Camera3DZoomsToCursor { get; init; } = true;
+
+    /// <summary>
     /// The editor's UI scale, multiplied by the display's content scale and <see cref="DebugOverlayConfig.UiScale"/>,
     /// and by the user's zoom (View menu, <see cref="EditorKeys.ZoomIn"/>/<see cref="EditorKeys.ZoomOut"/>, 0.5–3).
     /// It sizes the panels' text and widgets and the viewport's gizmos, handles, pick radii and grid lines. Default 1.

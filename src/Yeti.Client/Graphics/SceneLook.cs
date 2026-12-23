@@ -282,7 +282,7 @@ internal sealed class ActiveSceneLook
     /// <summary>The post-processing <paramref name="view"/> uses: its camera's own, else the scene's default. False for none.</summary>
     public bool TryGetPostProcess(in CameraView view, out PostProcess post)
     {
-        if (view.Entity.IsAlive && view.Entity.TryGet(out post)) return true;
+        if (view.LookSource is { IsAlive: true } camera && camera.TryGet(out post)) return true;
         if (Source.IsAlive && (view.Is3D || Value.PostProcess2DCameras) && Source.TryGet(out post)) return true;
         post = default;
         return false;

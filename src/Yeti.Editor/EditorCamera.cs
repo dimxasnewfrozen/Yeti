@@ -1,6 +1,8 @@
 using System.Numerics;
 using ImGuiNET;
+using Yeti.Assets;
 using Yeti.Graphics;
+using Yeti.Terrains;
 using Yeti.Transforms;
 
 namespace Yeti.Editor;
@@ -12,7 +14,7 @@ internal sealed record EditorCameraState(
 /// <summary>
 /// The camera the scene is drawn through while editing (<see cref="Cameras.Override"/>): 2D pans with the middle (or
 /// right) mouse button and zooms with the wheel around the cursor; 3D orbits with the right button, pans with the middle
-/// one and zooms with the wheel. <see cref="EditorKeys.FrameSelection"/> (F) frames the selection. Game cameras are not touched.
+/// one and zooms with the wheel, towards the surface under the cursor. <see cref="EditorKeys.FrameSelection"/> (F) frames the selection. Game cameras are not touched.
 /// </summary>
 internal sealed class EditorCamera(App app, EditorConfig config)
 {
@@ -33,6 +35,9 @@ internal sealed class EditorCamera(App app, EditorConfig config)
 
     /// <summary>Whether the 3D camera is used (else 2D).</summary>
     public bool Is3D { get; private set; }
+
+    /// <summary>Whether the 3D view shows the game camera's sky and post-processing (View &gt; Camera's Look).</summary>
+    public bool ShowsGameLook { get; set; } = config.ShowCameraLook;
 
     /// <summary>The user picked 2D/3D with the toolbar toggle; stops following the scene.</summary>
     public bool Manual { get; set; }
@@ -92,12 +97,27 @@ internal sealed class EditorCamera(App app, EditorConfig config)
             _pivot += (-right * io.MouseDelta.X + up * io.MouseDelta.Y) * perPixel;
         }
         if (hovered && io.MouseWheel != 0)
+        {
+            var before = _distance;
             _distance = Math.Clamp(_distance * MathF.Pow(0.87f, io.MouseWheel), 0.05f, 10000f);
+            // Towards what is under the cursor, which stays there: how you get around a large level.
+            var (origin, direction) = View.ScreenRay(io.MousePos);
+            if (config.Camera3DZoomsToCursor && app.Resources.TryGet<EditorSurfaces>(out var surfaces) && surfaces.Raycast(origin, direction, config.Camera3DFar, out var under, out _))
+                _pivot = under + (_pivot - under) * (_distance / before);
+        }
     }
 
     /// <summary>Centers the view on <paramref name="entity"/>.</summary>
     public void Frame(Entity entity)
     {
+        if (Is3D && entity.TryGet<Terrain>(out var terrain) && terrain.Data.TryGet(app.Resources.Get<AssetServer>(), out var ground))
+        {
+            // All of it, from above: its position is only a corner.
+            _pivot = Terrain.GetOrigin(entity) + new Vector3(ground.Size.X * 0.5f, ground.SampleHeight(ground.Size.X * 0.5f, ground.Size.Y * 0.5f), ground.Size.Y * 0.5f);
+            _distance = MathF.Max(ground.Size.X, ground.Size.Y);
+            _pitch = MathF.Min(_pitch, -0.6f);
+            return;
+        }
         if (!entity.TryGet<WorldMatrix>(out var m)) return;
         if (Is3D)
         {
@@ -115,6 +135,24 @@ internal sealed class EditorCamera(App app, EditorConfig config)
     public float WorldPerPixel3D(float distance) =>
         2f * distance * MathF.Tan(_fov * 0.5f * MathF.PI / 180f) / Math.Max(1, View.ViewportHeight);
 
+    /// <summary>Lifts the 3D view out of the ground, where turning it around something low would put it: a terrain has nothing to see from below.</summary>
+    private void StayAboveTerrain()
+    {
+        if (!config.Camera3DStaysAboveTerrain || !app.Resources.TryGet<TerrainQueries>(out var terrains)) return;
+        var at = Placement3D.Translation;
+        if (terrains.SampleHeight(at, out var ground) && at.Y < ground + 0.5f) _pivot.Y += ground + 0.5f - at.Y;
+    }
+
+    /// <summary>Where the 3D camera is and which way it looks, as a world matrix.</summary>
+    public Matrix4x4 Placement3D
+    {
+        get
+        {
+            var rotation = Rotation3D();
+            return Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(_pivot + Vector3.Transform(Vector3.UnitZ, rotation) * _distance);
+        }
+    }
+
     private Quaternion Rotation3D() => Quaternion.CreateFromYawPitchRoll(_yaw, _pitch, 0);
 
     /// <summary>Starts drawing through the editor camera, starting from the game's main camera the first time.</summary>
@@ -124,10 +162,10 @@ internal sealed class EditorCamera(App app, EditorConfig config)
         var o = new CameraOverride { Is3D = Is3D };
         if (Is3D)
         {
-            var rotation = Rotation3D();
-            var forward = Vector3.Transform(-Vector3.UnitZ, rotation);
+            StayAboveTerrain();
             o.Camera3D = new Camera3D { FieldOfView = _fov, Near = config.Camera3DNear, Far = config.Camera3DFar, ClearColor = _clear3D ?? config.Colors.Background3D };
-            o.Matrix = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(_pivot - forward * _distance);
+            o.Matrix = Placement3D;
+            if (ShowsGameLook) o.Look = GameCamera();
         }
         else
         {
@@ -136,6 +174,21 @@ internal sealed class EditorCamera(App app, EditorConfig config)
         }
         _cameras.Override = o;
         View = _cameras.OverrideView(o);
+    }
+
+    /// <summary>The camera the game draws the window with: the lowest order wins, as what is drawn first is the scene.</summary>
+    private Entity GameCamera()
+    {
+        var found = default(Entity);
+        var order = int.MaxValue;
+        foreach (var chunk in _games3D.Chunks)
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                ref readonly var camera = ref chunk.Span1[i];
+                if (camera.Target.IsValid || camera.Order >= order) continue;
+                (found, order) = (chunk.Entities[i], camera.Order);
+            }
+        return found;
     }
 
     /// <summary>Back to the game's cameras.</summary>

@@ -92,6 +92,7 @@ internal sealed class SceneSettingsPanel : IEditorPanel
         // Under an active managed scene, only that scene's settings count: make the new entity part of it.
         if (_app.Resources.TryGet<SceneManager>(out var manager) && manager.Active.IsValid)
             entity.Add(new SceneMember { Instance = manager.Active.Id });
+        Authoring.MarkNew(entity); // part of the scene, so it is saved with it
         context.RecordCreated(entity);
         context.State.Selected = entity;
         return entity;

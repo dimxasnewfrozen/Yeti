@@ -105,7 +105,7 @@ internal sealed class EntityLabels(ObjectIcons? icons = null)
 /// </para>
 /// </remarks>
 /// <remarks>
-/// Built for big worlds: the tree is flattened into rows (roots by id, open nodes' children below them) that are
+/// Built for big worlds: the tree is flattened into rows (roots in the scene's order, open nodes' children below them) that are
 /// rebuilt only after a structural change (an entity created or deleted, or a reparent, seen through ECS events and
 /// the entity count) or when a node opens or closes, and drawn with a list clipper, so only the visible rows cost
 /// anything. The search results are cached the same way.
@@ -323,7 +323,19 @@ internal sealed class HierarchyPanel
         return child;
     }
 
-    /// <summary>Re-lists the roots (in id order) after a structural change; otherwise does nothing.</summary>
+    /// <summary>
+    /// Scene objects by their id in the file, then what isn't in one yet by entity id. Entity ids alone won't do: Stop makes the
+    /// entities anew, and the store hands out its free ids last first, which would turn the list around.
+    /// </summary>
+    internal static int ByPlace(Entity a, Entity b)
+    {
+        var (first, second) = (InFile(a), InFile(b));
+        return first != second ? first.CompareTo(second) : a.Id.CompareTo(b.Id);
+
+        static int InFile(Entity e) => e.TryGet<Authored>(out var authored) && authored.Id > 0 ? authored.Id : int.MaxValue;
+    }
+
+    /// <summary>Re-lists the roots (in the scene's order) after a structural change; otherwise does nothing.</summary>
     private void RefreshRoots()
     {
         var count = _world.Count;
@@ -333,7 +345,7 @@ internal sealed class HierarchyPanel
         _roots.Clear();
         foreach (var handle in _world.Store.Entities)
             if (handle.Parent.IsNull) _roots.Add(new Entity(handle));
-        _roots.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+        _roots.Sort(ByPlace);
         _open.RemoveWhere(static e => !e.IsAlive);
         _rowsDirty = true;
     }

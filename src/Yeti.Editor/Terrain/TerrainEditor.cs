@@ -35,11 +35,15 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
     internal float TargetHeight = 10f;
     internal int PaintLayer;
     internal float MinSlope, MaxSlope = 90f;
+    internal float MinHeight, MaxHeight = float.PositiveInfinity;
+
+    private static readonly string[] ImageEndings = [".png", ".jpg", ".jpeg", ".bmp"];
 
     // The stroke in progress.
     private TerrainStroke? _stroke;
     private Entity _strokeEntity;
     private float _flattenHeight;
+    private Vector2? _strokeAt; // where the stroke was the last frame
 
     // Create dialog.
     private bool _showCreate;
@@ -144,16 +148,26 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             _stroke = new TerrainStroke(target.Get<Terrain>().Data.Id);
             _strokeEntity = target;
             _flattenHeight = data.SampleHeight(center.X, center.Y);
+            _strokeAt = null;
         }
         if (_stroke == null || !ImGui.IsMouseDown(ImGuiMouseButton.Left)) return;
         var dt = Math.Clamp(ImGui.GetIO().DeltaTime, 0f, 0.1f);
-        Apply(data, _stroke, Tool, center, Brush, Strength, dt, _flattenHeight, TargetHeight, PaintLayer, MinSlope, MaxSlope, _config);
-        _unsaved.Add(_stroke.AssetId);
+        // Along the way since the last frame, so that a quick stroke has no gaps.
+        var from = _strokeAt ?? center;
+        var moved = Vector2.Distance(from, center);
+        var dabs = Math.Clamp((int)MathF.Ceiling(moved / (Brush.Radius * 0.25f)), 1, 256);
+        // Paint goes on with the way the brush makes, like a real one: at full strength one pass covers. Standing still, it goes on with time.
+        float? coat = _strokeAt == null || moved > 1e-3f ? 1f - MathF.Pow(1f - Math.Clamp(Strength, 0f, 1f), 0.25f) : null;
+        for (var i = 1; i <= dabs; i++)
+            Apply(data, _stroke, Tool, Vector2.Lerp(from, center, (float)i / dabs), Brush, Strength, dt / dabs, _flattenHeight, TargetHeight, PaintLayer, MinSlope, MaxSlope,
+                _config, MinHeight, MaxHeight, coat);
+        _strokeAt = center;
+        MarkUnsaved(_stroke.AssetId);
     }
 
     /// <summary>One frame of a brush: snapshot the chunks it may touch, then sculpt or paint.</summary>
     internal static TerrainRect Apply(TerrainData data, TerrainStroke stroke, TerrainTool tool, Vector2 center, in TerrainBrush brush, float strength,
-        float dt, float flattenHeight, float targetHeight, int layer, float minSlope, float maxSlope, TerrainEditorConfig config)
+        float dt, float flattenHeight, float targetHeight, int layer, float minSlope, float maxSlope, TerrainEditorConfig config, float minHeight = 0f, float maxHeight = float.PositiveInfinity, float? coat = null)
     {
         var r = brush.Radius;
         stroke.Touch(data, center.X - r - data.CellSize.X, center.Y - r - data.CellSize.Y, center.X + r + data.CellSize.X, center.Y + r + data.CellSize.Y);
@@ -165,9 +179,67 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             TerrainTool.Smooth => TerrainBrushes.Sculpt(data, center, brush, TerrainSculpt.Smooth, blend),
             TerrainTool.Flatten => TerrainBrushes.Sculpt(data, center, brush, TerrainSculpt.Flatten, blend, flattenHeight),
             TerrainTool.SetHeight => TerrainBrushes.Sculpt(data, center, brush, TerrainSculpt.SetHeight, blend, targetHeight),
-            TerrainTool.Paint => TerrainBrushes.Paint(data, center, brush, layer, blend, minSlope, maxSlope),
+            TerrainTool.Paint => TerrainBrushes.Paint(data, center, brush, layer, coat ?? blend, minSlope, maxSlope, minHeight, maxHeight),
             _ => TerrainRect.Empty,
         };
+    }
+
+    /// <summary>
+    /// Paints a layer on the whole terrain where the slope (degrees) and the height (meters above the terrain's lowest) are
+    /// within the limits. The edges are soft, and a height limit wavers a little, so that snow doesn't end on a contour line.
+    /// </summary>
+    internal static void Fill(TerrainData data, int layer, float minSlope, float maxSlope, float minHeight, float maxHeight, TerrainEditorConfig config)
+    {
+        var tx = data.Size.X / (data.SplatWidth - 1);
+        var tz = data.Size.Y / (data.SplatDepth - 1);
+        var splat = data.Splat;
+        Span<float> w = stackalloc float[TerrainData.MaxLayers];
+        for (var z = 0; z < data.SplatDepth; z++)
+            for (var x = 0; x < data.SplatWidth; x++)
+            {
+                var (px, pz) = (x * tx, z * tz);
+                var k = 1f;
+                if (minSlope > 0f || maxSlope < 90f)
+                {
+                    var slope = MathF.Acos(Math.Clamp(data.SampleNormal(px, pz).Y, -1f, 1f)) * (180f / MathF.PI);
+                    k *= Within(slope, minSlope, maxSlope >= 90f ? float.PositiveInfinity : maxSlope, config.FillSlopeBlend);
+                }
+                if (minHeight > 0f || float.IsFinite(maxHeight))
+                {
+                    var waver = config.FillHeightBlend * 0.5f * (MathF.Sin(px * 0.11f + 2f * MathF.Sin(pz * 0.07f)) * 0.5f + MathF.Sin(pz * 0.17f + 2f * MathF.Sin(px * 0.05f)) * 0.5f);
+                    k *= Within(data.SampleHeight(px, pz) + waver, minHeight, maxHeight, config.FillHeightBlend);
+                }
+                if (k <= 0f) continue;
+                var total = 0f;
+                for (var i = 0; i < TerrainData.MaxLayers; i++) total += w[i] = splat[data.SplatIndex(x, z, i)];
+                if (total <= 0f) (w[0], total) = (1f, 1f);
+                var left = 255;
+                for (var i = 0; i < TerrainData.MaxLayers; i++)
+                {
+                    if (i == layer) continue;
+                    var b = (byte)Math.Min(left, (int)MathF.Round(w[i] / total * 255f * (1f - k)));
+                    splat[data.SplatIndex(x, z, i)] = b;
+                    left -= b;
+                }
+                splat[data.SplatIndex(x, z, layer)] = (byte)left;
+            }
+        data.MarkSplatChanged();
+
+        // 1 inside the limits, 0 outside, and a smooth step around each of them; a limit of 0 or infinity is none.
+        static float Within(float value, float min, float max, float blend)
+        {
+            blend = MathF.Max(blend, 1e-3f);
+            var k = 1f;
+            if (min > 0f) k *= Smooth((value - min) / blend + 0.5f);
+            if (float.IsFinite(max)) k *= Smooth((max - value) / blend + 0.5f);
+            return k;
+        }
+
+        static float Smooth(float t)
+        {
+            t = Math.Clamp(t, 0f, 1f);
+            return t * t * (3f - 2f * t);
+        }
     }
 
     private void EndStroke(EditorContext ctx)
@@ -181,7 +253,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
     private void Record(EditorContext ctx, TerrainEditCommand command)
     {
         ctx.State.Undo.Execute(command);
-        _unsaved.Add(command.AssetId);
+        MarkUnsaved(command.AssetId);
     }
 
     private static void DrawCircle(EditorContext ctx, TerrainData data, Vector3 corner, Vector2 center, float radius, Color color)
@@ -237,13 +309,27 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             if (gui.Combo("Tool", ref tool, Tools)) Tool = (TerrainTool)tool;
             gui.Tooltip($"Shortcuts: {_config.Raise} raise, {_config.Lower} lower, {_config.Smooth} smooth, {_config.Flatten} flatten, {_config.SetHeight} set height, {_config.Paint} paint, {_config.Select} select; {_config.SmallerBrush}/{_config.LargerBrush} size.");
             gui.FloatField("Size (radius m)", ref Brush.Radius, 0.1f, 0.25f, _config.MaxBrushRadius);
-            gui.SliderField("Strength", ref Strength, 0.01f, 1f);
-            gui.SliderField("Falloff", ref Brush.Falloff, 0f, 1f);
+            gui.FloatField("Strength", ref Strength, 0.005f, 0.01f, 1f);
+            gui.FloatField("Falloff", ref Brush.Falloff, 0.005f, 0f, 1f);
             if (Tool == TerrainTool.SetHeight) gui.FloatField("Target height (m)", ref TargetHeight, 0.1f, 0f, data.HeightScale);
             if (Tool == TerrainTool.Paint)
             {
-                gui.SliderField("Min slope", ref MinSlope, 0f, 90f);
-                gui.SliderField("Max slope", ref MaxSlope, 0f, 90f);
+                gui.FloatField("Min slope (degrees)", ref MinSlope, 0.5f, 0f, 90f);
+                gui.FloatField("Max slope (degrees)", ref MaxSlope, 0.5f, 0f, 90f);
+                var top = MathF.Min(MaxHeight, data.HeightScale);
+                gui.FloatField("Min height (m)", ref MinHeight, 0.5f, 0f, data.HeightScale);
+                if (gui.FloatField("Max height (m)", ref top, 0.5f, 0f, data.HeightScale)) MaxHeight = top >= data.HeightScale ? float.PositiveInfinity : top;
+                gui.BeginDisabled(PaintLayer >= data.Layers.Length);
+                if (gui.Button("Paint Everywhere"))
+                {
+                    var all = new TerrainStroke(id);
+                    all.TouchAll(data);
+                    Fill(data, PaintLayer, MinSlope, MaxSlope, MinHeight, MaxHeight, _config);
+                    Record(ctx, all.Finish(Assets, data, MarkUnsaved));
+                    ctx.SetStatus("Painted the terrain where the slope and height fit");
+                }
+                gui.EndDisabled();
+                gui.Tooltip("Paints the selected layer on the whole terrain at once, wherever its slope and height are within these limits, with soft edges. One undo step.");
             }
         }
 
@@ -263,10 +349,10 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
                 if (PaintLayer == i)
                 {
                     gui.Indent();
-                    changed |= gui.TextField("Texture", ref l.Texture);
-                    changed |= gui.TextField("Normal map", ref l.NormalMap);
+                    changed |= gui.FileField("Texture", ref l.Texture, ImageEndings);
+                    changed |= gui.FileField("Normal map", ref l.NormalMap, ImageEndings);
                     l.Material ??= "";
-                    changed |= gui.TextField("Material", ref l.Material);
+                    changed |= gui.FileField("Material", ref l.Material, ".material.json");
                     gui.Tooltip("A material file to take the texture, normal map and colour from, where the layer has none of its own.");
                     changed |= gui.FloatField("Tiling (m)", ref l.Tiling, 0.05f, 0.1f, 1000f);
                     changed |= gui.ColorField("Tint", ref l.Tint);
@@ -277,7 +363,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
                         list.RemoveAt(i);
                         data.Layers = [.. list];
                         PaintLayer = Math.Max(0, PaintLayer - 1);
-                        _unsaved.Add(id);
+                        MarkUnsaved(id);
                         gui.Unindent();
                         gui.PopId();
                         break;
@@ -291,11 +377,11 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             {
                 data.Layers = [.. data.Layers, new TerrainLayer()];
                 PaintLayer = data.Layers.Length - 1;
-                _unsaved.Add(id);
+                MarkUnsaved(id);
             }
             gui.EndDisabled();
             var sharp = data.BlendSharpness;
-            if (gui.SliderField("Height blend", ref sharp, 0f, 1f))
+            if (gui.FloatField("Height blend", ref sharp, 0.005f, 0f, 1f))
             {
                 data.BlendSharpness = sharp;
                 changed = true;
@@ -303,14 +389,14 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             if (changed)
             {
                 data.MarkLayersChanged();
-                _unsaved.Add(id);
+                MarkUnsaved(id);
             }
         }
 
         if (gui.CollapsingHeader("Heightmap", defaultOpen: false))
         {
-            gui.TextField("PNG", ref _pngPath);
-            gui.LabelDim("Relative to the asset root. 16-bit grayscale; black is 0, white the height scale.");
+            gui.FileField("Image", ref _pngPath, ".png");
+            gui.LabelWrapped("A grayscale PNG: black is height 0, white the terrain's height range. 16-bit images are smoothest.");
             if (gui.Button("Import")) Import(ctx, data, id);
             gui.SameLine();
             if (gui.Button("Export")) Export(data);
@@ -346,8 +432,9 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             Tiles.TileEditor.MarkAuthored(e);
             ctx.RecordCreated(e);
             ctx.State.Selected = e;
+            ctx.State.Ui?.Camera.Frame(e); // it may be larger than the view, or around the camera
             _showCreate = false;
-            ctx.SetStatus($"Created {path}");
+            ctx.SetStatus($"Created {_config.Folder}/{name}.terrain");
             return e;
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or InvalidDataException)
@@ -390,7 +477,12 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         }
     }
 
-    private void MarkUnsaved(int id) => _unsaved.Add(id);
+    /// <summary>The file has changes; the scene shows it, since saving it saves them.</summary>
+    private void MarkUnsaved(int id)
+    {
+        _unsaved.Add(id);
+        _state?.MarkDirty();
+    }
 
     /// <summary>Writes every terrain edited since its last save.</summary>
     internal void SaveAll(EditorContext ctx)

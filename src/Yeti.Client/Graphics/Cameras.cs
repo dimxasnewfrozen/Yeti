@@ -245,7 +245,7 @@ public sealed class Cameras
 
     /// <summary>The view of <paramref name="o"/> for a window of the given size.</summary>
     internal static CameraView OverrideView(in CameraOverride o, int width, int height) => o.Is3D
-        ? CameraView.From3D(default, o.Camera3D, o.Matrix, width, height)
+        ? CameraView.From3D(default, o.Camera3D, o.Matrix, width, height) with { Look = o.Look }
         : CameraView.From(default, o.Camera2D, o.Matrix, width, height);
 
     /// <summary>The current override's view, for the editor's own picking and gizmos.</summary>
@@ -279,6 +279,8 @@ internal struct CameraOverride
     public Camera3D Camera3D;
     /// <summary>The camera's world matrix (what <see cref="RenderMatrix"/> would hold).</summary>
     public Matrix4x4 Matrix;
+    /// <summary>When 3D, the camera entity whose <see cref="Sky"/> and <see cref="PostProcess"/> it shows, or none.</summary>
+    public Entity Look;
 }
 
 /// <summary>A camera resolved for one frame: the mapping world → screen and what it draws.</summary>
@@ -286,6 +288,12 @@ internal struct CameraView
 {
     public Entity Entity;
     public int Order;
+
+    /// <summary>For a view without a camera entity (the editor's): the one whose sky and post-processing it shows.</summary>
+    public Entity Look;
+
+    /// <summary>The entity with the view's sky and post-processing: its camera, or <see cref="Look"/>. May be none.</summary>
+    public readonly Entity LookSource => Entity.IsAlive ? Entity : Look;
 
     /// <summary>The <see cref="RenderTarget"/> id the camera draws into; 0 for the window.</summary>
     public int TargetId;

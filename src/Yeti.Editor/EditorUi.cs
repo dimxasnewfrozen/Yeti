@@ -544,7 +544,12 @@ internal sealed partial class EditorUi : IImGuiLayer
         {
             var p = panels[i];
             if (!p.Open) continue;
-            if (p.Dock == EditorDock.Floating) ImGui.SetNextWindowSize(new Vector2(960, 560) * UiScaling.Current, ImGuiCond.FirstUseEver);
+            if (p.Dock == EditorDock.Floating)
+            {
+                ImGui.SetNextWindowSize(new Vector2(960, 560) * UiScaling.Current, ImGuiCond.FirstUseEver);
+                // Over the view: the hierarchy beside it stays in reach.
+                ImGui.SetNextWindowPos(ImGui.GetMainViewport().WorkPos + ImGui.GetMainViewport().WorkSize * new Vector2(0.21f, 0.06f), ImGuiCond.FirstUseEver);
+            }
             _context.Gui.LeftLabels = p.LeftLabels;
             if (Ui.BeginWindow(p.Panel.Title, ref p.Open)) p.Panel.Draw(_context);
             ImGui.End();

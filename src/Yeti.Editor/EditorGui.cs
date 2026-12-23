@@ -281,6 +281,31 @@ public sealed class EditorGui
         return changed;
     }
 
+    /// <summary>A path to one of the project's files, relative to the asset root: typed, dropped from Assets, or chosen from the list behind its button.</summary>
+    internal bool FileField(string label, ref string path, params string[] endings)
+    {
+        path ??= "";
+        var row = Row(label);
+        if (!row)
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(label);
+            ImGui.SameLine();
+        }
+        ImGui.PushID(label);
+        var changed = _fields.DrawPath("##v", ref path, endings);
+        ImGui.PopID();
+        if (row) Ui.EndField();
+        return changed;
+    }
+
+    /// <summary>A button that opens the list of the project's files with these endings, and takes one dropped on it. Returns the file, once it is chosen.</summary>
+    internal string? FileButton(string label, params string[] endings)
+    {
+        var picked = _fields.PickFile(ImGui.GetID(label), label, endings, "");
+        return picked ?? FieldEditor.AcceptFile(endings);
+    }
+
     /// <summary>A drop-down of <paramref name="items"/>; <paramref name="index"/> is the selected one (-1: none).</summary>
     public bool Combo(string label, ref int index, string[] items)
     {

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Yeti.Graphics;
+using Yeti.Terrains;
 using Yeti.Transforms;
 
 namespace Yeti.Editor;
@@ -23,6 +24,7 @@ internal sealed class Picking(App app)
     private readonly Query<RenderMatrix, Text2D> _texts = app.World.Query<RenderMatrix, Text2D>();
     private readonly MeshRaycast _raycast = new(app.World, app.Resources.Get<Meshes>(), app.Resources.Get<Models>());
     private readonly Models _models = app.Resources.Get<Models>();
+    private readonly TerrainQueries? _terrains = app.Resources.TryGet<TerrainQueries>(out var terrains) ? terrains : null;
     private readonly Query<WorldMatrix> _all = app.World.Query<WorldMatrix>();
 
     // ---------------------------------------------------------------- 2D
@@ -140,20 +142,21 @@ internal sealed class Picking(App app)
         return found;
     }
 
-    /// <summary>The nearest mesh or model surface along the ray, skipping <paramref name="ignoreRoot"/>'s subtree.</summary>
-    public bool Surface(Vector3 origin, Vector3 direction, float maxDistance, Entity ignoreRoot, out Vector3 point)
-    {
-        var found = _raycast.Raycast(origin, direction, maxDistance, out var hit, ignoreRoot);
-        point = hit.Point;
-        return found;
-    }
+    /// <summary>The nearest mesh, model or terrain surface along the ray, skipping <paramref name="ignoreRoot"/>'s subtree.</summary>
+    public bool Surface(Vector3 origin, Vector3 direction, float maxDistance, Entity ignoreRoot, out Vector3 point) =>
+        Surface(origin, direction, maxDistance, ignoreRoot, out point, out _);
 
     /// <summary>The entity whose mesh, model or terrain a ray first hits.</summary>
-    public bool SurfaceEntity(Vector3 origin, Vector3 direction, float maxDistance, out Entity entity)
+    public bool SurfaceEntity(Vector3 origin, Vector3 direction, float maxDistance, out Entity entity) =>
+        Surface(origin, direction, maxDistance, default, out _, out entity);
+
+    private bool Surface(Vector3 origin, Vector3 direction, float maxDistance, Entity ignoreRoot, out Vector3 point, out Entity entity)
     {
-        var found = _raycast.Raycast(origin, direction, maxDistance, out var hit);
-        entity = hit.Entity;
-        return found;
+        var found = _raycast.Raycast(origin, direction, maxDistance, out var hit, ignoreRoot);
+        (point, entity) = (hit.Point, hit.Entity);
+        if (_terrains == null || !_terrains.Raycast(origin, direction, found ? hit.Distance : maxDistance, out var ground)) return found;
+        (point, entity) = (ground.Point, ground.Entity);
+        return true;
     }
 
     /// <summary>The bounding-sphere radius of an entity's mesh or model in world units (1 if it has none).</summary>

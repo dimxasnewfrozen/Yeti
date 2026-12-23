@@ -270,21 +270,31 @@ internal sealed class AnimationGraphPanel : IEditorPanel
                 if (_entity.Has<Animator>() && !_entity.Has<AnimationGraphPlayer>())
                 {
                     _gui.SameLine();
-                    if (_gui.SmallButton("Play this graph on it"))
-                        _ctx.SetComponent(_entity, new AnimationGraphPlayer(_data!.LoadNow<AnimationGraph>(_doc.Path)));
+                    if (_gui.SmallButton("Play this graph on it")) PlayOnCharacter();
                 }
             }
             else _gui.LabelDim("no character selected: select one with an Animator for clips, bones and live state");
         }
+        // For a character without a graph yet: a name after its model.
+        if (_openPath.Length == 0 && _entity.IsAlive && _entity.TryGet<Animator>(out var animator) && !_entity.Has<AnimationGraphPlayer>()
+            && _assets?.GetPath(animator.Animations.Id) is { } model)
+            _openPath = Path.GetFileNameWithoutExtension(model) + AnimationGraph.Suffix;
         _gui.SetNextWidth(260);
         _gui.TextField("##open", ref _openPath, 260);
         _gui.SameLine();
         if (_gui.SmallButton("Open")) Open(_openPath);
         _gui.SameLine();
         if (_gui.SmallButton("New")) CreateGraph(_openPath);
-        _gui.Tooltip("Creates a graph with one layer at the path (" + AnimationGraph.Suffix + ") and opens it.");
+        _gui.Tooltip("Creates a graph with one layer at the path (" + AnimationGraph.Suffix + ") and opens it. The selected character plays it, if it has no graph yet.");
         if (_error != null) _gui.LabelColored(Warn, _error);
         if (_doc == null) _gui.LabelDim("Select a " + AnimationGraph.Suffix + " in Assets, or an entity with an AnimationGraphPlayer.");
+    }
+
+    /// <summary>Gives the open graph to the selected character, when it has none.</summary>
+    private void PlayOnCharacter()
+    {
+        if (_doc != null && _entity.IsAlive && _entity.Has<Animator>() && !_entity.Has<AnimationGraphPlayer>())
+            _ctx.SetComponent(_entity, new AnimationGraphPlayer(_data!.LoadNow<AnimationGraph>(_doc.Path)));
     }
 
     private void CreateGraph(string path)
@@ -300,6 +310,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
             var id = _data!.Create(typeof(AnimationGraph), path, graph);
             Open(path);
             _assets.Release(id);
+            PlayOnCharacter();
         });
     }
 

@@ -878,6 +878,7 @@ public sealed class EditorState
         var scenes = _app.Resources.Get<Scenes.Scenes>();
         var idPath = SessionIdPath(path);
         if (File.Exists(idPath)) File.Delete(idPath); // a failed save leaves no id, so no older history can match
+        SceneSaving?.Invoke(path); // painted terrains and scatter sets are files of their own: a snapshot of the world doesn't hold them
         scenes.Save(_app.World, path, SceneSaveOptions.Session);
         var id = Guid.NewGuid().ToString("N");
         File.WriteAllText(idPath, id);

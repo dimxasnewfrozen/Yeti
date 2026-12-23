@@ -3,6 +3,7 @@ using ImGuiNET;
 using Yeti.Assets;
 using Yeti.Graphics;
 using Yeti.Scatter;
+using Yeti.Terrains;
 using Yeti.Transforms;
 
 namespace Yeti.Editor.Scatter;
@@ -12,17 +13,24 @@ namespace Yeti.Editor.Scatter;
 /// any surface <see cref="EditorSurfaces"/> hits (meshes, and terrain through a raycast hook). Built on the public
 /// extension API: a panel (Window &gt; Scatter: prototypes, brush settings, Save), a viewport gizmo (the brush outline and
 /// painting) and an update hook (shortcuts from <see cref="ScatterEditorConfig"/>, viewport capture). Every stroke is
-/// one undo step; Save writes the <c>.scatter</c> file.
+/// one undo step; Save, or saving the scene, writes the <c>.scatter</c> file.
 /// </summary>
 internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
 {
+    private static readonly string[] Tools = ["Select", "Paint", "Erase"];
+
     private readonly App _app;
     private readonly ScatterEditorConfig _config;
     private readonly EditorSurfaces _surfaces;
     private readonly AssetServer _assets;
     internal readonly ScatterBrush Brush = new();
     private readonly HashSet<int> _unsaved = [];
+    private readonly TerrainQueries? _terrains;
+    private EditorState? _state;
     private Entity _strokeEntity;
+
+    /// <summary>The terrain layer nothing is placed on (a path), or -1 for none.</summary>
+    internal int KeepOff = -1;
     private Vector3 _lastDab;
     private string _newPath = "scatter/new.scatter";
 
@@ -37,6 +45,7 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
         _config = config;
         _surfaces = surfaces;
         _assets = app.Resources.Get<AssetServer>();
+        _terrains = app.Resources.TryGet<TerrainQueries>(out var terrains) ? terrains : null;
         _probe = Probe;
     }
 
@@ -48,7 +57,7 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
         {
             var surfaces = a.Resources.GetOrInsert(() => new EditorSurfaces(a));
             var tools = new ScatterTools(a, config, surfaces);
-            extensions.AddPanel(tools, EditorDock.Bottom, open: false);
+            extensions.AddPanel(tools, EditorDock.Right, open: false);
             extensions.AddGizmo(tools);
             extensions.AddUpdate(tools.Update);
         });
@@ -66,6 +75,11 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
 
     private void Update(EditorContext ctx)
     {
+        if (_state == null)
+        {
+            _state = ctx.State;
+            _state.SceneSaving += _ => SaveAll(ctx); // as terrains are
+        }
         var target = Target(ctx);
         if (Brush.Stroking && (!ImGui.IsMouseDown(ImGuiMouseButton.Left) || target != _strokeEntity || !ctx.IsEditView)) EndStroke(ctx);
         if (!ctx.IsEditView || !target.IsAlive || !ctx.Viewport.Is3D) return;
@@ -127,6 +141,7 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
         var origin = Vector3.Transform(new Vector3(xz.X, _probeTop, xz.Y), _field);
         var down = Vector3.TransformNormal(-Vector3.UnitY, _field);
         if (!_surfaces.Raycast(origin, down, down.Length() * _config.ProbeHeight * 2f, out var hit, out var n)) return false;
+        if (KeepOff >= 0 && LayerWeight(hit, KeepOff) > _config.KeepOffWeight) return false;
         point = Vector3.Transform(hit, _inverse);
         normal = Vector3.TransformNormal(n, _inverse);
         return true;
@@ -134,13 +149,56 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
 
     private void EndStroke(EditorContext ctx)
     {
-        var command = Brush.EndStroke(ctx.UndoStack, _assets, id => _unsaved.Add(id));
+        var command = Brush.EndStroke(ctx.UndoStack, _assets, MarkUnsaved);
         _strokeEntity = default;
         if (command == null) return;
-        _unsaved.Add(command.AssetId);
+        MarkUnsaved(command.AssetId);
         ctx.SetStatus(command.Added.Count > 0
             ? $"Scattered {command.Added.Count} instances" + (command.Removed.Count > 0 ? $", erased {command.Removed.Count}" : "")
             : $"Erased {command.Removed.Count} instances");
+    }
+
+    /// <summary>How much of a terrain's layer is painted at a world point, 0 to 1; 0 where there is no terrain.</summary>
+    private float LayerWeight(Vector3 at, int layer)
+    {
+        if (_terrains == null || !_terrains.SampleHeight(at, out _, out var terrain) || !_terrains.TryGetData(terrain, out var data) || layer >= data.Layers.Length) return 0f;
+        var local = at - Terrain.GetOrigin(terrain);
+        var x = Math.Clamp((int)MathF.Round(local.X / data.Size.X * (data.SplatWidth - 1)), 0, data.SplatWidth - 1);
+        var z = Math.Clamp((int)MathF.Round(local.Z / data.Size.Y * (data.SplatDepth - 1)), 0, data.SplatDepth - 1);
+        return data.GetWeight(x, z, layer) / 255f;
+    }
+
+    /// <summary>Scatters over every terrain at once with the brush's rules, as one stroke: dabs on a grid that cover it evenly.</summary>
+    internal void FillTerrains(EditorContext ctx, Entity target, ScatterData data, int asset)
+    {
+        _field = target.TryGet<WorldMatrix>(out var wm) ? wm.Value : Matrix4x4.Identity;
+        if (!Matrix4x4.Invert(_field, out _inverse)) return;
+        var settings = Brush.Settings;
+        // Small dabs, whatever the brush: each fills up to the density, so large ones would crowd where the rules leave little room.
+        Brush.Settings.Radius = MathF.Max(_config.FillDabRadius, 1f);
+        var step = Brush.Settings.Radius * MathF.Sqrt(2f); // the squares inside the dabs meet: no gaps
+        Brush.BeginStroke(asset);
+        foreach (var chunk in ctx.App.World.Query<Terrain>().Chunks)
+            foreach (var entity in chunk.Entities)
+            {
+                if (_terrains == null || !_terrains.TryGetData(entity, out var ground)) continue;
+                var corner = Terrain.GetOrigin(entity);
+                for (var z = step * 0.5f; z < ground.Size.Y; z += step)
+                    for (var x = step * 0.5f; x < ground.Size.X; x += step)
+                    {
+                        var center = Vector3.Transform(corner + new Vector3(x, ground.SampleHeight(x, z), z), _inverse);
+                        _probeTop = center.Y + _config.ProbeHeight;
+                        Brush.Paint(data, center, _probe);
+                    }
+            }
+        Brush.Settings = settings;
+        EndStroke(ctx);
+    }
+
+    private void MarkUnsaved(int id)
+    {
+        _unsaved.Add(id);
+        _state?.MarkDirty(); // saving the scene saves it
     }
 
     private static void DrawRing(EditorContext ctx, Vector3 center, float radius, Color color)
@@ -167,7 +225,7 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
         var target = Target(ctx);
         if (!target.IsAlive)
         {
-            gui.LabelWrapped("Select an entity with a ScatterRenderer to paint its instances, or create one with a new .scatter file:");
+            gui.LabelWrapped("Trees, rocks and other things there are many of. Select a scatter set to paint it, or make a new one:");
             gui.TextField("File", ref _newPath);
             if (gui.Button("Create Scatter Set")) Create(ctx);
             return;
@@ -181,22 +239,17 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
             gui.LabelDim(renderer.Data.IsValid ? $"Loading {path}..." : "The ScatterRenderer has no data: set its Data to a .scatter file.");
             return;
         }
-        gui.Label($"{data.Count} instances in {data.Chunks.Count} chunks of {data.ChunkSize:0.#} m");
-        gui.LabelDim(path ?? "");
+        gui.LabelDim($"{Path.GetFileName(path)}: {data.Count} placed");
+        gui.Tooltip($"{path}, in {data.Chunks.Count} chunks of {data.ChunkSize:0.#} m");
         var unsaved = _unsaved.Contains(renderer.Data.Id);
         gui.BeginDisabled(!unsaved || path == null);
-        if (gui.Button(unsaved ? "Save *" : "Save")) Save(ctx, renderer.Data.Id, data, path!);
+        if (gui.Button(unsaved ? "Save set*" : "Save set")) Save(ctx, renderer.Data.Id, data, path!);
         gui.EndDisabled();
+        gui.Tooltip("Writes the .scatter file. Saving the scene saves every edited set too.");
 
-        gui.Separator();
-        if (gui.Selectable($"Select ({_config.Select})", Brush.Tool == ScatterTool.Select)) Brush.Tool = ScatterTool.Select;
-        if (gui.Selectable($"Paint ({_config.Paint})", Brush.Tool == ScatterTool.Paint)) Brush.Tool = ScatterTool.Paint;
-        if (gui.Selectable($"Erase ({_config.Erase})", Brush.Tool == ScatterTool.Erase)) Brush.Tool = ScatterTool.Erase;
-        gui.LabelDim($"Radius: {_config.Smaller} / {_config.Larger}");
-
-        if (gui.CollapsingHeader("Prototypes"))
+        if (gui.CollapsingHeader("Models"))
         {
-            if (prototypes.Length == 0) gui.LabelDim("None yet: add them to the ScatterRenderer in the Inspector.");
+            if (prototypes.Length == 0) gui.LabelWrapped("None yet. Add the models to scatter: trees in one set, rocks in another, or both in one.");
             for (var i = 0; i < prototypes.Length; i++)
             {
                 gui.PushId(i);
@@ -207,9 +260,90 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
                 if (gui.FloatField("Weight", ref weight, 0.05f, 0f, 100f)) Brush.Weights[i] = MathF.Max(0, weight);
                 gui.PopId();
             }
-            gui.Checkbox("Erase only checked prototypes", ref Brush.EraseCheckedOnly);
+            if (gui.FileButton(Icons.Add + " Add Model...", [.. _assets.ExtensionsOf(typeof(ModelAsset))]) is { } model) AddModel(ctx, target, model);
+            gui.Tooltip("Adds a model from the project (or drop one here). Its levels of detail are set up when its parts are named _LOD0, _LOD1 and so on.\nThe rest of its settings are in the Inspector, under Scatter Renderer.");
+            gui.Checkbox("Erase only checked models", ref Brush.EraseCheckedOnly);
         }
-        if (gui.CollapsingHeader("Brush")) gui.Fields(ref Brush.Settings, 7101);
+        if (gui.CollapsingHeader("Brush"))
+        {
+            var tool = (int)Brush.Tool;
+            if (gui.Combo("Tool", ref tool, Tools)) Brush.Tool = (ScatterTool)tool;
+            gui.Tooltip($"Shortcuts: {_config.Paint} paint, {_config.Erase} erase, {_config.Select} select; {_config.Smaller}/{_config.Larger} size.");
+            gui.Fields(ref Brush.Settings, 7101);
+            DrawKeepOff(ctx);
+            var none = Brush.Choices().IsEmpty;
+            gui.BeginDisabled(none);
+            if (gui.Button("Fill the Terrain")) FillTerrains(ctx, target, data, renderer.Data.Id);
+            gui.EndDisabled();
+            gui.Tooltip("Scatters the checked models over the whole terrain with these rules (all but the radius). One undo step.");
+        }
+    }
+
+    /// <summary>The layer of the terrain that stays free: a drop-down of the first terrain's layers.</summary>
+    private void DrawKeepOff(EditorContext ctx)
+    {
+        var layers = Array.Empty<TerrainLayer>();
+        foreach (var chunk in ctx.App.World.Query<Terrain>().Chunks)
+            foreach (var entity in chunk.Entities)
+                if (layers.Length == 0 && _terrains != null && _terrains.TryGetData(entity, out var ground)) layers = ground.Layers;
+        if (layers.Length < 2) return;
+        if (_layerNames.Length != layers.Length + 1 || !_layersNamed.AsSpan().SequenceEqual(layers))
+        {
+            _layersNamed = [.. layers];
+            _layerNames = ["None", .. layers.Select(static (l, i) => l.Texture is { Length: > 0 } t ? $"{i}: {Path.GetFileNameWithoutExtension(t)}" : $"{i}: (no texture)")];
+        }
+        var choice = KeepOff < layers.Length ? KeepOff + 1 : 0;
+        if (ctx.Gui.Combo("Keep off layer", ref choice, _layerNames)) KeepOff = choice - 1;
+        ctx.Gui.Tooltip("Leaves the ground free where this layer is painted, such as a path.");
+    }
+
+    private TerrainLayer[] _layersNamed = [];
+    private string[] _layerNames = [];
+
+    /// <summary>Adds a model to what the selected set draws, with its levels of detail.</summary>
+    private void AddModel(EditorContext ctx, Entity target, string path)
+    {
+        var models = _app.Resources.Get<Models>();
+        try
+        {
+            var model = models.Load(path);
+            var levels = models.TryGet(model.Id, out var asset) ? asset.MaxLod + 1 : 1;
+            var renderer = target.Get<ScatterRenderer>();
+            renderer.Prototypes = [.. renderer.Prototypes ?? [], Prototype(model, Path.GetFileNameWithoutExtension(path), levels)];
+            ctx.SetComponent(target, renderer);
+            ctx.SetStatus($"Added {path}" + (levels > 1 ? $" with {levels} levels of detail" : ""));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException or InvalidOperationException)
+        {
+            ctx.SetStatus($"Couldn't add {path}: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// A prototype for a model. One with levels of detail gets them all, each until it is half as large on screen as the one
+    /// before, and a picture of itself beyond the last; one without is drawn as it is.
+    /// </summary>
+    internal static ScatterPrototype Prototype(Model model, string name, int levels)
+    {
+        var prototype = ScatterPrototype.ForModel(model, name);
+        if (levels < 2) return prototype;
+        ref var lod = ref prototype.Lod;
+        lod.Level0 = new LodLevel(model, 0.24f);
+        lod.Level1 = new LodLevel(model, 0.12f);
+        if (levels > 2) lod.Level2 = new LodLevel(model, 0.06f);
+        if (levels > 3) lod.Level3 = new LodLevel(model, 0.03f);
+        lod.Impostor = true;
+        lod.FadeBand = 0.15f;
+        lod.Shadows = LodShadows.OneCoarser;
+        return prototype;
+    }
+
+    /// <summary>Writes every set painted since its last save.</summary>
+    internal void SaveAll(EditorContext ctx)
+    {
+        foreach (var id in _unsaved.ToArray())
+            if (_assets.GetPath(id) is { } path && _assets.TryGet<ScatterData>(id, out var data) && data != null) Save(ctx, id, data, path);
+            else _unsaved.Remove(id);
     }
 
     private void Save(EditorContext ctx, int id, ScatterData data, string path)
@@ -235,12 +369,11 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
             if (!File.Exists(full)) new ScatterData().Save(full);
             var handle = ScatterAsset.LoadNow(_assets, full);
             var e = _app.World.CreateEntity(new Transform3D(), new Name(Path.GetFileNameWithoutExtension(path)),
-                new ScatterRenderer(handle, ScatterPrototype.ForMesh(_app.Resources.Get<Meshes>().Cube(1f), new Material(), "Cube")));
+                new ScatterRenderer(handle));
             Tiles.TileEditor.MarkAuthored(e);
             ctx.RecordCreated(e);
             ctx.State.Selected = e;
-            Brush.Tool = ScatterTool.Paint;
-            ctx.SetStatus($"Created a scatter set ({path}); set its prototypes in the Inspector");
+            ctx.SetStatus($"Created a scatter set ({path}): add the models to scatter");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException or ArgumentException)
         {

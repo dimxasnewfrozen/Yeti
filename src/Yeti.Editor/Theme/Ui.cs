@@ -418,7 +418,7 @@ internal static class Ui
     public static bool Number(string id, ref float value, float speed, float min = 0f, float max = 0f, string unit = "", bool mixed = false, double step = 0) =>
         Float(id, ref value, speed, min, max, unit, mixed, step, slider: false);
 
-    /// <summary>A slider filled to its value; the rest as <see cref="Number"/>. Ctrl+click types a value, also past the slider's ends.</summary>
+    /// <summary>A slider filled to its value; the rest as <see cref="Number"/>. A double-click or Ctrl+click types a value, also past the slider's ends.</summary>
     public static bool Slider(string id, ref float value, float min, float max, string unit = "", bool mixed = false, double step = 0) =>
         Float(id, ref value, 0f, min, max, unit, mixed, step, slider: true);
 
@@ -429,6 +429,17 @@ internal static class Ui
         for (var i = 0; i < typed.Size; i++)
             if (typed[i] is >= '0' and <= '9') return true;
         return false;
+    }
+
+    /// <summary>
+    /// ImGui's sliders take typing on Ctrl+click only, while dragged numbers do on a double-click: here a slider does on both.
+    /// True when Ctrl was set for the slider drawn next, to be cleared after it.
+    /// </summary>
+    private static bool DoubleClickTypes()
+    {
+        var io = ImGui.GetIO();
+        if (io.KeyCtrl || !ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) return false;
+        return io.KeyCtrl = true;
     }
 
     private static bool Float(string id, ref float value, float speed, float min, float max, string unit, bool mixed, double step, bool slider)
@@ -454,7 +465,9 @@ internal static class Ui
         {
             ImGui.PushStyleColor(ImGuiCol.SliderGrab, Vector4.Zero);
             ImGui.PushStyleColor(ImGuiCol.SliderGrabActive, Vector4.Zero);
+            var types = DoubleClickTypes();
             changed = ImGui.SliderFloat(id, ref shown, min, max, format);
+            if (types) ImGui.GetIO().KeyCtrl = false;
             ImGui.PopStyleColor(2);
         }
         else changed = ImGui.DragFloat(id, ref shown, speed, min, max, format);
@@ -498,7 +511,9 @@ internal static class Ui
         {
             ImGui.PushStyleColor(ImGuiCol.SliderGrab, Vector4.Zero);
             ImGui.PushStyleColor(ImGuiCol.SliderGrabActive, Vector4.Zero);
+            var types = DoubleClickTypes();
             changed = ImGui.SliderInt(id, ref shown, min, max, format);
+            if (types) ImGui.GetIO().KeyCtrl = false;
             ImGui.PopStyleColor(2);
         }
         else changed = ImGui.DragInt(id, ref shown, speed, min, max, format);

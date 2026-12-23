@@ -365,11 +365,25 @@ internal sealed partial class FieldEditor(AssetServer assets, World world, Entit
     private object? StartOf(FieldInfo field, object? inEffect) =>
         !_inElement && extensions.StartValues.TryGetValue(field, out var start) ? start(inEffect) : inEffect;
 
-    /// <summary>A nested struct: a tree node with a row per field.</summary>
+    /// <summary>Whether a nested struct is a feature that is switched off: its first field says so (<c>Enabled</c>, or a mode of None).</summary>
+    private static bool IsOff(StructMeta meta, object value) => meta.Fields is [var first, ..] && first.Name switch
+    {
+        "Enabled" => first.Field.GetValue(value) is false,
+        "Mode" => first.Field.GetValue(value) is Enum mode && mode.ToString() is "None" or "Off",
+        _ => false,
+    };
+
+    /// <summary>A nested struct: a tree node with a row per field. A feature that is off starts closed, so a list of them can be read.</summary>
     private bool DrawNested(string label, ValueMeta meta, ref object? value)
     {
-        var open = ImGui.TreeNodeEx(label, ImGuiTreeNodeFlags.DefaultOpen);
+        var off = !_inElement && value != null && IsOff(meta.Struct!, value);
+        var open = ImGui.TreeNodeEx(label, off ? ImGuiTreeNodeFlags.None : ImGuiTreeNodeFlags.DefaultOpen);
         if (!_inElement && _path.Count > 0) Ui.LabelItem(FieldHints.For(_path[^1]));
+        if (off)
+        {
+            ImGui.SameLine();
+            Ui.Dim("off");
+        }
         if (!open) return false;
         var nested = value!; // a boxed copy of the nested struct
         var changed = false;
@@ -873,17 +887,48 @@ internal sealed partial class FieldEditor(AssetServer assets, World world, Entit
     /// The button after an asset field: a searchable list of the project's files of its kind, with Import... for one from
     /// elsewhere. Returns the file to use, on the frame it is chosen or its import is done.
     /// </summary>
-    private string? PickAsset(uint key, Type assetType, string current)
+    private string? PickAsset(uint key, Type assetType, string current) => extensions.Importer is { } importer
+        ? Pick(key, null, importer, () => importer.FilesFor(assetType), importer.EndingsFor(assetType), current) : null;
+
+    /// <summary>The same for a path that isn't an asset handle (a terrain layer's texture): files with one of these endings.</summary>
+    /// <param name="key">The field's id.</param>
+    /// <param name="button">The button's text, or null for the small one that follows a field.</param>
+    /// <param name="endings">The endings that fit, with their dots.</param>
+    /// <param name="current">The path the field has.</param>
+    public string? PickFile(uint key, string? button, IReadOnlyList<string> endings, string current) =>
+        extensions.Importer is { } importer ? Pick(key, button, importer, () => importer.ProjectFiles(endings), endings, current) : null;
+
+    /// <summary>A text field for a file of the project, with a drop target and the list of files behind the button.</summary>
+    public unsafe bool DrawPath(string id, ref string path, IReadOnlyList<string> endings)
     {
-        if (extensions.Importer is not { } importer) return null;
-        ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
+        var key = ImGui.GetID(id);
+        ImGui.SetNextItemWidth(-(UiScaling.Px(EditorTheme.Current.IconButton) + ImGui.GetStyle().ItemInnerSpacing.X));
+        var changed = ImGui.InputTextWithHint(id, "(none: drop a file here)", ref path, 512);
+        if (AcceptFile(endings) is { } dropped) (path, changed) = (dropped, true);
+        if (PickFile(key, null, endings, path) is { } picked) (path, changed) = (picked, true);
+        return changed;
+    }
+
+    /// <summary>The file with one of these endings dropped from Assets on the item just drawn, or null.</summary>
+    public static unsafe string? AcceptFile(IReadOnlyList<string> endings)
+    {
+        if (!ImGui.BeginDragDropTarget()) return null;
+        var path = !AssetBrowser.DraggingFolder && AssetBrowser.DraggedPath is { } dragged && endings.Any(e => dragged.EndsWith(e, StringComparison.OrdinalIgnoreCase))
+            && ImGui.AcceptDragDropPayload(AssetBrowser.Payload).NativePtr != null ? dragged : null;
+        ImGui.EndDragDropTarget();
+        return path;
+    }
+
+    private string? Pick(uint key, string? button, AssetImporter importer, Func<List<string>> files, IReadOnlyList<string> endings, string current)
+    {
+        if (button == null) ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
         ImGui.PushID((int)key);
         string? picked = null;
         if (_imported is { } import && import.Field == key && import.Entity == _entityId) (picked, _imported) = (import.Path, null);
-        if (Ui.IconButton(Icons.Folder + "##pick", "Choose a file, or import one"))
+        if (button != null ? ImGui.Button(button) : Ui.IconButton(Icons.Folder + "##pick", "Choose a file, or import one"))
         {
             _pickSearch = "";
-            _pickFiles = importer.FilesFor(assetType);
+            _pickFiles = files();
             ImGui.OpenPopup("##files");
         }
         if (ImGui.BeginPopup("##files"))
@@ -891,7 +936,6 @@ internal sealed partial class FieldEditor(AssetServer assets, World world, Entit
             var width = UiScaling.Px(320);
             if (ImGui.Button(Icons.Import + " Import...", new Vector2(width, 0)))
             {
-                var endings = importer.EndingsFor(assetType);
                 var entity = _entityId;
                 importer.Choose(importer.FolderFor(current, endings), endings.Count > 0 ? ("Files for this field", endings) : null, many: false, files =>
                 {
