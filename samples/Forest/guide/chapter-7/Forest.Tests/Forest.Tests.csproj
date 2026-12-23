@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The game's tests, without a window: Game > Run Tests in YetiEditor, or dotnet run. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Forest.Shared/Forest.Shared.csproj" />
+    <YetiReference Include="Yeti.Testing" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../assets/**/*" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

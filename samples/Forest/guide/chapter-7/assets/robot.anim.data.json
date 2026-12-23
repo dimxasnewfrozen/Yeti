@@ -1,0 +1,14 @@
+{
+  "type": "yeti.animation-events",
+  "version": 1,
+  "data": {
+    "Events": [
+      { "Clip": "Robot_Walking", "Name": "footstep", "Time": 0.0, "Normalized": true },
+      { "Clip": "Robot_Walking", "Name": "footstep", "Time": 0.5, "Normalized": true },
+      { "Clip": "Robot_Running", "Name": "footstep", "Time": 0.0, "Normalized": true },
+      { "Clip": "Robot_Running", "Name": "footstep", "Time": 0.5, "Normalized": true },
+      { "Clip": "Robot_Punch", "Name": "hitbox_on:melee", "Time": 0.3, "Normalized": true },
+      { "Clip": "Robot_Punch", "Name": "hitbox_off:melee", "Time": 0.6, "Normalized": true }
+    ]
+  }
+}

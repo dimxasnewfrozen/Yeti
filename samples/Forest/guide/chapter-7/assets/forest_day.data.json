@@ -1,0 +1,19 @@
+{
+  "type": "yeti.day-cycle",
+  "version": 1,
+  "data": {
+    "SunriseHour": 6,
+    "SunsetHour": 18.5,
+    "SunriseAzimuth": -30,
+    "NoonElevation": 55,
+    "SunColor": {"Keys": [{"Hour": 5, "Color": "#FF783CFF"}, {"Hour": 7, "Color": "#FFC896FF"}, {"Hour": 12, "Color": "#FFF6E6FF"}, {"Hour": 17, "Color": "#FFC896FF"}, {"Hour": 19, "Color": "#FF6E3CFF"}]},
+    "SunIntensity": {"Keys": [{"Hour": 5.5, "Value": 0}, {"Hour": 7, "Value": 0.9}, {"Hour": 9, "Value": 1.2}, {"Hour": 15, "Value": 1.2}, {"Hour": 17.5, "Value": 0.9}, {"Hour": 18.8, "Value": 0}]},
+    "SkyZenith": {"Keys": [{"Hour": 0, "Color": "#101C42FF"}, {"Hour": 5, "Color": "#1E2C5AFF"}, {"Hour": 7, "Color": "#5A8CC8FF"}, {"Hour": 12, "Color": "#4682DCFF"}, {"Hour": 17, "Color": "#5A82C8FF"}, {"Hour": 19, "Color": "#343C78FF"}, {"Hour": 21, "Color": "#121E46FF"}]},
+    "SkyHorizon": {"Keys": [{"Hour": 0, "Color": "#26365CFF"}, {"Hour": 5, "Color": "#5A5070FF"}, {"Hour": 6, "Color": "#FAA06EFF"}, {"Hour": 8, "Color": "#C8D7E6FF"}, {"Hour": 12, "Color": "#B9D2EBFF"}, {"Hour": 17, "Color": "#D7C8B9FF"}, {"Hour": 18.5, "Color": "#FA8C50FF"}, {"Hour": 19.5, "Color": "#8C5A78FF"}, {"Hour": 21, "Color": "#2A3A62FF"}]},
+    "SkyGround": {"Keys": [{"Hour": 0, "Color": "#12182CFF"}, {"Hour": 7, "Color": "#46423CFF"}, {"Hour": 12, "Color": "#605C54FF"}, {"Hour": 18, "Color": "#463C36FF"}, {"Hour": 20, "Color": "#141A2EFF"}]},
+    "AmbientSky": {"Keys": [{"Hour": 0, "Color": "#7088CCFF"}, {"Hour": 5, "Color": "#7C8CC8FF"}, {"Hour": 6.5, "Color": "#D2B4AAFF"}, {"Hour": 9, "Color": "#C8DCF5FF"}, {"Hour": 16, "Color": "#C8DCF5FF"}, {"Hour": 18.5, "Color": "#D8A89CFF"}, {"Hour": 20, "Color": "#7C8CC8FF"}]},
+    "AmbientGround": {"Keys": [{"Hour": 0, "Color": "#343E60FF"}, {"Hour": 8, "Color": "#828070FF"}, {"Hour": 17, "Color": "#828070FF"}, {"Hour": 20, "Color": "#343E60FF"}]},
+    "AmbientIntensity": {"Keys": [{"Hour": 0, "Value": 0.6}, {"Hour": 6, "Value": 0.65}, {"Hour": 9, "Value": 0.6}, {"Hour": 16, "Value": 0.6}, {"Hour": 18.5, "Value": 0.75}, {"Hour": 20, "Value": 0.65}]},
+    "FogFromHorizon": true
+  }
+}

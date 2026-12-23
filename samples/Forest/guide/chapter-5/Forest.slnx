@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Forest.Shared/Forest.Shared.csproj" />
+  <Project Path="Forest.Client/Forest.Client.csproj" />
+  <Project Path="Forest.Server/Forest.Server.csproj" />
+</Solution>

@@ -1,0 +1,17 @@
+{
+  "name": "Forest",
+  "gameplayProject": "Forest.Shared/Forest.Shared.csproj",
+  "gamePlugin": "Forest.ForestPlugin",
+  "assets": "assets",
+  "startupScene": "main.scene.json",
+  "clientProject": "Forest.Client/Forest.Client.csproj",
+  "serverProject": "Forest.Server/Forest.Server.csproj",
+  "packages": [
+    { "id": "gameplay" },
+    { "id": "physics3d" },
+    { "id": "ai" },
+    { "id": "navigation" },
+    { "id": "dialogue" },
+    { "id": "menus" }
+  ]
+}

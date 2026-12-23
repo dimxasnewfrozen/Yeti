@@ -1,5 +1,6 @@
 // Makes the art of the guide "Build Forest, step by step" (docs/guides/build-forest): the fir, the rock, the hut's two parts
-// and the valley's height map. They are the shapes the Forest sample used to make in code. All CC0.
+// and the valley's height map (the shapes the Forest sample used to make in code), the props of the camp, the golden gear, its
+// sound and the item pictures. All CC0.
 //
 //     dotnet run samples/Forest/guide/tools/make-assets.cs samples/Forest/guide/starter-assets
 //
@@ -64,7 +65,113 @@ Glb.Write(Path.Combine(camp, "log.glb"),
     new Part("Ends", Move(Cylinder(0.23f, 1.7f, 14, ends: true), lying), cut));
 
 File.WriteAllBytes(Path.Combine(folder, "valley_height.png"), Valley.HeightMap());
+
+// The quest: the golden gear, which stands on its edge, and the sound of getting something.
+var quest = Path.Combine(folder, "quest");
+Directory.CreateDirectory(quest);
+var gold = new Look("Gold", Rgb(255, 196, 60), Glow: 0.4f); // seen at night, too
+Glb.Write(Path.Combine(quest, "gear.glb"), new Part("Gear", Move(Gear(0.42f, 0.32f, 0.12f, 0.12f, 10), Matrix4x4.CreateRotationX(MathF.PI / 2) * Matrix4x4.CreateTranslation(0, 0.5f, 0)), gold));
+File.WriteAllBytes(Path.Combine(quest, "pickup.wav"), Chime());
+
+// The pictures of the items, for the HUD.
+var menus = Path.Combine(folder, "menus");
+Directory.CreateDirectory(menus);
+File.WriteAllBytes(Path.Combine(menus, "icon_gear.png"), Icon(static p =>
+{
+    var (r, a) = (p.Length(), MathF.Atan2(p.Y, p.X));
+    var tooth = MathF.Cos(a * 10) > 0 ? 0.88f : 0.68f;
+    return r < tooth && r > 0.26f;
+}, new Vector3(255, 200, 70)));
+File.WriteAllBytes(Path.Combine(menus, "icon_bolt.png"), Icon(static p =>
+{
+    var q = new Vector2(p.X * 0.707f + p.Y * 0.707f, p.Y * 0.707f - p.X * 0.707f); // lying at 45 degrees
+    var head = q.X is > -0.85f and < -0.45f && MathF.Abs(q.Y) < 0.42f;
+    var thread = q.X is >= -0.45f and < 0.85f && MathF.Abs(q.Y) < (MathF.Sin(q.X * 30f) > 0 ? 0.2f : 0.15f);
+    return head || thread;
+}, new Vector3(255, 226, 130)));
 return;
+
+// A gear lying flat around the origin: teeth out to one radius, a rim at another, and a hole in the middle.
+static Shape Gear(float tips, float rim, float hole, float thick, int teeth)
+{
+    var shape = new Shape();
+    var steps = teeth * 4; // rim, rim, tip, tip
+    float Out(int i) => (i % 4) is 2 or 3 ? tips : rim;
+    Vector3 At(int i, float radius, float y)
+    {
+        var (sin, cos) = MathF.SinCos(MathF.Tau * (i + ((i % 4) is 2 ? -0.35f : (i % 4) is 3 ? 0.35f : 0f)) / steps);
+        return new Vector3(cos * radius, y, sin * radius);
+    }
+    void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+    {
+        var normal = Vector3.Normalize(Vector3.Cross(b - a, c - a));
+        var first = shape.Positions.Count;
+        foreach (var p in new[] { a, b, c, d })
+        {
+            shape.Positions.Add(p);
+            shape.Normals.Add(normal);
+            shape.Uvs.Add(new Vector2(p.X, p.Z));
+        }
+        shape.Indices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
+    }
+    var y = thick / 2;
+    for (var i = 0; i < steps; i++)
+    {
+        var j = i + 1;
+        var (oi, oj) = (Out(i), Out(j % steps));
+        Quad(At(i, hole, y), At(j, hole, y), At(j, oj, y), At(i, oi, y));
+        Quad(At(i, oi, -y), At(j, oj, -y), At(j, hole, -y), At(i, hole, -y));
+        Quad(At(i, oi, y), At(j, oj, y), At(j, oj, -y), At(i, oi, -y));
+        Quad(At(j, hole, y), At(i, hole, y), At(i, hole, -y), At(j, hole, -y));
+    }
+    return shape;
+}
+
+// Two rising notes, 0.6 seconds, as a 16-bit wave file.
+static byte[] Chime()
+{
+    const int rate = 44100;
+    var samples = new short[(int)(rate * 0.6f)];
+    for (var i = 0; i < samples.Length; i++)
+    {
+        var t = (float)i / rate;
+        var value = Note(t, 880f) + Note(t - 0.09f, 1318.5f);
+        samples[i] = (short)(Math.Clamp(value * 0.35f, -1f, 1f) * short.MaxValue);
+    }
+    using var stream = new MemoryStream();
+    using var writer = new BinaryWriter(stream);
+    writer.Write("RIFF"u8); writer.Write(36 + samples.Length * 2); writer.Write("WAVEfmt "u8); writer.Write(16);
+    writer.Write((short)1); writer.Write((short)1); writer.Write(rate); writer.Write(rate * 2); writer.Write((short)2); writer.Write((short)16);
+    writer.Write("data"u8); writer.Write(samples.Length * 2);
+    foreach (var sample in samples) writer.Write(sample);
+    return stream.ToArray();
+
+    static float Note(float t, float hertz) => t <= 0 ? 0 : MathF.Min(1f, t * 200f) * MathF.Exp(-t * 8f) * (MathF.Sin(MathF.Tau * hertz * t) + 0.3f * MathF.Sin(MathF.Tau * hertz * 2.01f * t));
+}
+
+// A 64 x 64 picture: a shape in one colour, lighter at the top, with a dark edge, on nothing.
+static byte[] Icon(Func<Vector2, bool> inside, Vector3 colour)
+{
+    const int size = 64, fine = 4;
+    var pixels = new byte[size * size * 4];
+    for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            float shape = 0, edge = 0;
+            for (var s = 0; s < fine * fine; s++)
+            {
+                var p = new Vector2((x + (s % fine + 0.5f) / fine) / size, (y + (s / fine + 0.5f) / fine) / size) * 2.1f - new Vector2(1.05f);
+                if (inside(p)) shape++;
+                else if (inside(p + new Vector2(0.09f, 0)) || inside(p - new Vector2(0.09f, 0)) || inside(p + new Vector2(0, 0.09f)) || inside(p - new Vector2(0, 0.09f))) edge++;
+            }
+            var alpha = (shape + edge) / (fine * fine);
+            if (alpha <= 0) continue;
+            var light = colour * (1.12f - 0.45f * y / size) * (shape / (shape + edge)) + new Vector3(24, 20, 16) * (edge / (shape + edge));
+            var at = (y * size + x) * 4;
+            (pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]) = ((byte)Math.Clamp(light.X, 0, 255), (byte)Math.Clamp(light.Y, 0, 255), (byte)Math.Clamp(light.Z, 0, 255), (byte)(alpha * 255));
+        }
+    return Png.Write(size, size, 8, 6, pixels);
+}
 
 static Vector3 Rgb(byte r, byte g, byte b)
 {
@@ -259,7 +366,7 @@ internal sealed class Shape
 }
 
 /// <summary>A glTF material: a linear colour and perhaps a texture.</summary>
-internal sealed record Look(string Name, Vector3 Colour, byte[]? Texture = null, bool Cutout = false);
+internal sealed record Look(string Name, Vector3 Colour, byte[]? Texture = null, bool Cutout = false, float Glow = 0f);
 
 /// <summary>A node with its mesh.</summary>
 internal sealed record Part(string Name, Shape Shape, Look Look);
@@ -283,6 +390,7 @@ internal static class Glb
             }
             var material = new JsonObject { ["name"] = look.Name, ["pbrMetallicRoughness"] = colour };
             if (look.Cutout) (material["alphaMode"], material["alphaCutoff"], material["doubleSided"]) = ("MASK", 0.5, true);
+            if (look.Glow > 0f) material["emissiveFactor"] = Floats(look.Colour.X * look.Glow, look.Colour.Y * look.Glow, look.Colour.Z * look.Glow);
             materials.Add(material);
         }
         foreach (var part in parts)
