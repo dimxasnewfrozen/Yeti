@@ -148,6 +148,7 @@ internal static class ProjectSession
             Supervisor.RequestRelaunch(["--error", "Could not open the project: " + message]);
             return Environment.ExitCode;
         }
+        UiDriver.Install(app);
         using (host)
             app.Run();
         return Environment.ExitCode;

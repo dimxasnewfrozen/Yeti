@@ -28,6 +28,7 @@ internal static class Hub
         var hub = new HubLayer(app, options, log);
         var layers = app.Resources.Get<ImGuiLayers>();
         app.OnStartup(_ => layers.List.Add(hub));
+        UiDriver.Install(app);
         app.Run();
         return Environment.ExitCode;
     }
