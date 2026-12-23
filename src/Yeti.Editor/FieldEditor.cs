@@ -813,8 +813,8 @@ internal sealed partial class FieldEditor(AssetServer assets, World world, Entit
     }
 
     /// <summary>
-    /// Shows the asset's path. Typing a path and pressing Enter, or dropping a file from the asset browser, loads it with
-    /// the handle's asset type. The load's reference goes to the undo command (see <see cref="TakeAssetChanges"/>); the
+    /// Shows the asset's path. Typing a path and pressing Enter, dropping a file from the asset browser, or choosing or
+    /// importing one in the list behind the button, loads it with the handle's asset type. The load's reference goes to the undo command (see <see cref="TakeAssetChanges"/>); the
     /// editor never releases references the game or a scene added.
     /// </summary>
     private unsafe bool DrawAsset(string label, ValueMeta meta, ref object? value, FieldInfo? field = null)
@@ -822,6 +822,8 @@ internal sealed partial class FieldEditor(AssetServer assets, World world, Entit
         var ops = meta.Handle!;
         var id = ops.GetId(value!);
         var path = PathOf(id);
+        var key = ImGui.GetID(label);
+        ImGui.SetNextItemWidth(-(UiScaling.Px(EditorTheme.Current.IconButton) + ImGui.GetStyle().ItemInnerSpacing.X)); // room for the list's button
         var hasOptions = field != null && FieldAssetKeyOptions.TryGetValue(field, out var options) || AssetKeyOptions.TryGetValue(meta.Type, out options);
         var entered = ImGui.InputTextWithHint(label, id == 0 ? "(none: drop a file here)" : "(made in code)", ref path, 512, ImGuiInputTextFlags.EnterReturnsTrue);
         if (!entered && ImGui.IsItemHovered())
@@ -836,6 +838,11 @@ internal sealed partial class FieldEditor(AssetServer assets, World world, Entit
                 entered = true;
             }
             ImGui.EndDragDropTarget();
+        }
+        if (PickAsset(key, ops.AssetType, path) is { } picked)
+        {
+            path = picked;
+            entered = true;
         }
         if (!entered) return false;
 
@@ -856,6 +863,62 @@ internal sealed partial class FieldEditor(AssetServer assets, World world, Entit
         Error = null;
         value = ops.FromId(newId);
         return true;
+    }
+
+    private string _pickSearch = "";
+    private List<string> _pickFiles = [];
+    private (uint Field, int Entity, string Path)? _imported; // what an import brought for a field, until it is drawn next
+
+    /// <summary>
+    /// The button after an asset field: a searchable list of the project's files of its kind, with Import... for one from
+    /// elsewhere. Returns the file to use, on the frame it is chosen or its import is done.
+    /// </summary>
+    private string? PickAsset(uint key, Type assetType, string current)
+    {
+        if (extensions.Importer is not { } importer) return null;
+        ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
+        ImGui.PushID((int)key);
+        string? picked = null;
+        if (_imported is { } import && import.Field == key && import.Entity == _entityId) (picked, _imported) = (import.Path, null);
+        if (Ui.IconButton(Icons.Folder + "##pick", "Choose a file, or import one"))
+        {
+            _pickSearch = "";
+            _pickFiles = importer.FilesFor(assetType);
+            ImGui.OpenPopup("##files");
+        }
+        if (ImGui.BeginPopup("##files"))
+        {
+            var width = UiScaling.Px(320);
+            if (ImGui.Button(Icons.Import + " Import...", new Vector2(width, 0)))
+            {
+                var endings = importer.EndingsFor(assetType);
+                var entity = _entityId;
+                importer.Choose(importer.FolderFor(current, endings), endings.Count > 0 ? ("Files for this field", endings) : null, many: false, files =>
+                {
+                    if (files.Count > 0) _imported = (key, entity, files[0]);
+                });
+                ImGui.CloseCurrentPopup();
+            }
+            Ui.Tooltip("Copy a file from your computer into the project and use it here");
+            if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+            ImGui.SetNextItemWidth(width);
+            ImGui.InputTextWithHint("##search", Icons.Search + "  Search", ref _pickSearch, 64);
+            if (ImGui.BeginChild("list", new Vector2(width, UiScaling.Px(260))))
+            {
+                if (_pickFiles.Count == 0) Ui.Dim("The project has no file of this kind yet.");
+                foreach (var file in _pickFiles)
+                {
+                    if (_pickSearch.Length > 0 && !file.Contains(_pickSearch, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!ImGui.Selectable(file, file == current)) continue;
+                    picked = file;
+                    ImGui.CloseCurrentPopup();
+                }
+            }
+            ImGui.EndChild();
+            ImGui.EndPopup();
+        }
+        ImGui.PopID();
+        return picked;
     }
 
     private string PathOf(int id)

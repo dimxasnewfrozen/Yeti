@@ -22,6 +22,9 @@ internal sealed class TypePicker(string popupId, string recentKey, EditorPrefere
     /// <summary>What to say after a type's name (the package it needs), or null.</summary>
     public Func<Type, string?>? Note { get; init; }
 
+    /// <summary>Draws above the search box (buttons for what isn't in the list); returns true to close the popup.</summary>
+    public Func<bool>? Top { get; init; }
+
     /// <summary>Closes the popup on its next draw (test support).</summary>
     public void Close() => _close = true;
 
@@ -52,6 +55,7 @@ internal sealed class TypePicker(string popupId, string recentKey, EditorPrefere
             return null;
         }
         Type? picked = null;
+        if (Top?.Invoke() == true) ImGui.CloseCurrentPopup();
         if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
         ImGui.SetNextItemWidth(UiScaling.Px(320));
         var enter = ImGui.InputTextWithHint("##search", "Search", ref _search, 64, ImGuiInputTextFlags.EnterReturnsTrue);

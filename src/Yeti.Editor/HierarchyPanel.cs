@@ -143,6 +143,9 @@ internal sealed class HierarchyPanel
     private Entity _pathFor;
     private bool _scrollToSelection;
     private string _filter = "";
+
+    /// <summary>The search box's text (test support).</summary>
+    internal string SearchText { get => _filter; set => _filter = value; }
     private Entity _dragged;
 
     /// <summary>A change to the hierarchy, made after the tree is drawn.</summary>
@@ -193,6 +196,15 @@ internal sealed class HierarchyPanel
         }
         ImGui.End();
         ApplyOp();
+        if (_assetDrop is { } drop)
+        {
+            _assetDrop = null;
+            if (Authoring.IsLinkedContent(drop.Parent))
+            {
+                if (_state.Ui is { } ui) ui.Context.Status = "A prefab's parts can't hold objects of the scene: drop it on the instance itself.";
+            }
+            else if (!drop.Parent.IsAlive || !ReadOnly(drop.Parent)) PlaceAsset?.Invoke(drop.Path, drop.Parent);
+        }
         if (!ImGui.IsMouseDown(ImGuiMouseButton.Left) && !ImGui.IsMouseReleased(ImGuiMouseButton.Left)) DraggedEntity = default;
     }
 
@@ -386,7 +398,7 @@ internal sealed class HierarchyPanel
             else _open.Remove(entity);
             _rowsDirty = true;
         }
-        if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen()) Click(entity, RowEntities());
+        if (Ui.ClickedWithoutDrag()) Click(entity, RowEntities());
         RowTooltipAndMenu(entity);
         if (scrollHere) ImGui.SetScrollHereY();
         DragAndDrop(entity, label);
@@ -428,7 +440,8 @@ internal sealed class HierarchyPanel
                 var label = _labels.Label(entity);
                 ImGui.PushID(entity.Id);
                 var selected = _state.IsSelected(entity);
-                if (ImGui.Selectable("##row", selected, ImGuiSelectableFlags.None, new Vector2(0, ImGui.GetFrameHeight()))) Click(entity, _filtered);
+                ImGui.Selectable("##row", selected, ImGuiSelectableFlags.None, new Vector2(0, ImGui.GetFrameHeight()));
+                if (Ui.ClickedWithoutDrag()) Click(entity, _filtered);
                 RowTooltipAndMenu(entity);
                 DragAndDrop(entity, label);
                 DrawRowContent(entity, label, ImGui.GetItemRectMin().X + UiScaling.Px(6f), selected);
@@ -457,8 +470,20 @@ internal sealed class HierarchyPanel
                 _opEntity = _dragged;
                 _opTarget = entity;
             }
+            DropAsset(entity);
             ImGui.EndDragDropTarget();
         }
+    }
+
+    /// <summary>Places prefabs, models and, in 2D, images: called with the file and the object to put it under, or none.</summary>
+    public Action<string, Entity>? PlaceAsset { get; set; }
+
+    private (string Path, Entity Parent)? _assetDrop;
+
+    /// <summary>A file dropped from the Assets panel onto a row (it goes under that object) or the empty space.</summary>
+    private unsafe void DropAsset(Entity parent)
+    {
+        if (!AssetBrowser.DraggingFolder && ImGui.AcceptDragDropPayload(AssetBrowser.Payload).NativePtr != null && AssetBrowser.DraggedPath is { } path) _assetDrop = (path, parent);
     }
 
     /// <summary>The empty space below the tree: dropping an entity there makes it a root.</summary>
@@ -474,6 +499,7 @@ internal sealed class HierarchyPanel
                 _op = Op.MakeRoot;
                 _opEntity = _dragged;
             }
+            DropAsset(default);
             ImGui.EndDragDropTarget();
         }
     }

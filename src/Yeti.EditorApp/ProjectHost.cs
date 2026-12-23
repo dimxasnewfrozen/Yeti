@@ -66,6 +66,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         var extensions = app.Resources.Get<EditorExtensions>();
         extensions.AddPanel(new OutputPanel(log), EditorDock.Bottom);
         AddPackagesPanel(extensions);
+        extensions.ScriptFiles = this;
         extensions.AddUpdate(ctx => _context = ctx);
         extensions.AddToolbarIcon(Icons.Refresh, "Rebuild & Reload", _ => StartReload(),
             "Rebuild the game code and reload it (Ctrl+R). The world, scene and camera are kept.", _ => _codeChanged || _reloadBuild != null);
@@ -92,6 +93,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         {
             layers.List.Insert(0, this); // before the editor's toolbar: File and Game come first in the menu bar
             OpenInitialScene();
+            AttachPendingScripts();
         });
         app.OnShutdown(_ =>
         {
@@ -231,8 +233,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 _context?.SetStatus($"Build failed ({_log.ErrorCount} error(s)): see Output");
                 ImGui.SetWindowFocus(OutputPanel.WindowTitle);
                 if (_pendingSmokeSession?.SmokeFile is { } added) File.Delete(added);
+                ScriptBuildFailed();
                 if (_smokeBrokenFile != null) SmokeReloadFailCheck();
-                else if (_smokeStage > 0) SmokeDone(false, "the rebuild failed");
+                else if (_smokeStage > 0 && _options.SmokeScripts == 0) SmokeDone(false, "the rebuild failed");
             }
         }
 
@@ -253,6 +256,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             EditorUi.EndBar();
         }
         DrawRunDialog();
+        DrawScriptDialogs();
         DrawPublishDialog();
         DrawRestorePrompt();
         Smoke();
@@ -461,6 +465,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         if (_smokeAuthoringReload) args.Add("--smoke-authoring-reload");
         if (_gameplaySmokeReload) args.Add("--smoke-gameplay-check");
         if (_options.SmokePackages > 0) args.AddRange(["--smoke-packages-stage", (_options.SmokePackages + 1).ToString(CultureInfo.InvariantCulture)]);
+        if (_options.SmokeScripts > 0) args.AddRange(["--smoke-scripts-stage", (_options.SmokeScripts + 1).ToString(CultureInfo.InvariantCulture)]);
         Supervisor.RequestRelaunch(args);
         _app.RequestExit();
     }
@@ -571,6 +576,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 if (_options.SmokeReloadCheck) SmokeReloadCheck();
                 else if (_options.SmokeGameplayCheck) _smokeStage = 20;
                 else if (_options.SmokePackages > 0) _smokeStage = 30;
+                else if (_options.SmokeScripts > 0) _smokeStage = 40;
                 else if (_options.SmokeGameplay) SmokeGameplayEdit();
                 else if (_options.SmokeAuthoringReload)
                 {
@@ -618,6 +624,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 break;
             case 30:
                 SmokePackagesStep();
+                break;
+            case 40:
+                SmokeScriptsStep();
                 break;
         }
     }

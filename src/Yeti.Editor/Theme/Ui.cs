@@ -71,6 +71,20 @@ internal static class Ui
         ImGui.PopFont();
     }
 
+    private static uint _pressed; // the item the left button went down on
+
+    /// <summary>
+    /// Whether the item just drawn was clicked: pressed and let go over it without dragging. For what can also be dragged, so
+    /// that starting a drag doesn't select it.
+    /// </summary>
+    public static bool ClickedWithoutDrag()
+    {
+        if (ImGui.IsItemClicked()) _pressed = ImGui.IsItemToggledOpen() ? 0 : ImGui.GetItemID();
+        if (!ImGui.IsMouseReleased(ImGuiMouseButton.Left) || _pressed == 0 || _pressed != ImGui.GetItemID()) return false;
+        _pressed = 0;
+        return ImGui.IsItemHovered() && ImGui.GetMouseDragDelta(ImGuiMouseButton.Left) == Vector2.Zero;
+    }
+
     /// <summary>Shows <paramref name="text"/> once the mouse rests on the previous widget (disabled ones too).</summary>
     public static void Tooltip(string text)
     {

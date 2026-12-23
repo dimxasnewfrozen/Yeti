@@ -65,7 +65,17 @@ The Physics entries are there when the game uses `Yeti.Physics2D` or `Yeti.Physi
 
 **The hierarchy:** drag to reparent (keeps the world position; hold Alt to keep the local transform instead). Right-click for Duplicate, Delete, **Save as Prefab...**, Make Local and Open Source Scene.
 
-**Placing things:** drag a `.scene.json` or `.prefab.json` from Assets into the view. In 3D it lands on the surface under the cursor. In 2D you can also drop a texture to make a sprite. Hold Alt to place an unlinked copy. In 3D, drop a [material file](rendering-and-shadows.md#material-files) on an object to give it that material.
+**Placing things:** drag a scene, a prefab or, in 3D, a **model** from Assets into the view. In 3D it lands on the surface under the cursor. A model becomes an object with a `ModelRenderer`, and an `Animator` that plays its idle (or first) animation when the file has any. In 2D you can also drop a texture to make a sprite. Drop any of them on the Hierarchy instead to place it in the middle of the view, or on an object to put it under that one. Hold Alt while you drop a scene or prefab in the view to place an unlinked copy. In 3D, drop a [material file](rendering-and-shadows.md#material-files) on an object to give it that material.
+
+## Importing files
+
+**Import...** in the Assets panel opens your system's file dialog and copies the files you choose into the folder shown. Dropping files or folders on the window from Explorer or a file manager does the same.
+
+- What a file needs comes along: a `.gltf`'s buffers and textures, and an `.obj`'s materials.
+- When the project has another file with that name, the editor asks whether to **Replace** it, **Keep Both** or **Cancel**.
+- Yeti says so when it can't use a file, and what to do instead. For a `.blend`, export a `.glb` from Blender.
+
+The folder button beside an asset field in the Inspector lists the project's files that fit it. **Import...** at its top brings in a new one and puts it in the field.
 
 ## The Inspector
 

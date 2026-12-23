@@ -74,7 +74,7 @@ internal sealed class InspectorPanel
         var recent = state.Config.RecentTypeCount;
         _componentPicker = new TypePicker("add-component", "components", prefs, recent) { Note = NeedsNote };
         _tagPicker = new TypePicker("add-tag", "tags", prefs, recent) { Note = NeedsNote };
-        _scriptPicker = new TypePicker("add-script", "scripts", prefs, recent);
+        _scriptPicker = new TypePicker("add-script", "scripts", prefs, recent) { Top = ScriptActions };
         _assetInspector = new AssetInspector(app, state, _fields);
         _authored = app.World.Query<Authored>();
         _edit = new SelectionEdit(state, labels, undo);
@@ -595,6 +595,21 @@ internal sealed class InspectorPanel
 
     // ---------------------------------------------------------------- scripts
 
+    /// <summary>Above the script list, in YetiEditor: a new script, or one from a file. True when one was chosen.</summary>
+    private bool ScriptActions()
+    {
+        if (_extensions.ScriptFiles is not { } files) return false;
+        var width = (UiScaling.Px(320) - ImGui.GetStyle().ItemSpacing.X) * 0.5f;
+        var create = ImGui.Button(Icons.Add + " Create script...", new Vector2(width, 0));
+        Ui.Tooltip("Write a new C# script and attach it here");
+        ImGui.SameLine();
+        var import = ImGui.Button(Icons.Import + " Import...", new Vector2(width, 0));
+        Ui.Tooltip("Copy a C# script file into the game and attach it here");
+        if (create) files.Create([.. _edit.Targets]);
+        else if (import) files.ChooseImport([.. _edit.Targets]);
+        return create || import;
+    }
+
     private IReadOnlyList<TypePicker.Item> ScriptItems()
     {
         var count = AppDomain.CurrentDomain.GetAssemblies().Length;
@@ -662,6 +677,11 @@ internal sealed class InspectorPanel
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.ForTooltip)) Ui.Help(type.FullName, XmlDocs.Summary(type) ?? "");
         if (ImGui.BeginPopupContextItem("##script-menu"))
         {
+            if (_extensions.ScriptFiles is { } source)
+            {
+                if (ImGui.MenuItem("Open", "", false, source.CanOpen(type))) source.Open(type);
+                ImGui.Separator();
+            }
             if (ImGui.MenuItem("Copy Values")) _values.Copy(script);
             if (ImGui.MenuItem("Paste Values", "", false, _values.Script == type)) _after = () => PutScript(runner, indices, type, _values.GetFields());
             if (ImGui.MenuItem("Reset to Default", "", false, FieldEditor.NewOf(type) != null))
@@ -700,6 +720,11 @@ internal sealed class InspectorPanel
         ImGui.BeginDisabled(index == count - 1 || !movable);
         if (Ui.IconButton(Icons.Down + "##down", "Move down")) _scriptMove = (index, index + 1);
         ImGui.EndDisabled();
+        if (_extensions.ScriptFiles is { } sources && sources.CanOpen(type))
+        {
+            ImGui.SameLine(0, 0);
+            if (Ui.IconButton(Icons.Open + "##open", "Open the script in your code editor")) sources.Open(type);
+        }
         if (script.IsStarted)
         {
             ImGui.SameLine();

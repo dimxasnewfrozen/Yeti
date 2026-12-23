@@ -303,6 +303,9 @@ Code-made asset handles are saved empty, and `[Transient]` components are droppe
 - `--smoke-packages`: adds 3D physics to a project without it, as the Packages panel does, reloads, changes its gravity in
   the settings form, reloads and checks it (`yeti-editor-package-needed.png`, `yeti-editor-packages.png`,
   `yeti-editor-package-settings.png`). The project keeps the package, so use a scratch one: `--smoke-new yeti-3d`.
+- `--smoke-scripts` (with `yeti-3d`): imports the Forest sample's robot, places it, and creates a script for it while the game has
+  a mistake in it; then repairs the game and checks after the reload that the script is attached
+  (`yeti-editor-create-script.png`, `yeti-editor-script.png`). The project keeps all of it.
 - `--smoke-multiplayer N`: Run Server + N Clients. Waits until the server logs N connections (the clients get
   `--smoke 8`), screenshots `yeti-editor-multiplayer.png`, and stops everything.
 

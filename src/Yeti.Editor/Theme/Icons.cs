@@ -10,7 +10,7 @@ internal static class Icons
         Up = "\uf077", Down = "\uf078", Right = "\uf054",
         Refresh = "\uf021", Revert = "\uf0e2", Material = "\uf53f", Differs = "\uf040", Save = "\uf0c7", Menu = "\uf0c9", Tiles = "\uf00a", List = "\uf03a",
         Link = "\uf0c1", Runtime = "\uf121", Lock = "\uf023", Error = "\uf06a", Warning = "\uf071", Keep = "\uf08d",
-        Gamepad = "\uf11b", Server = "\uf233", More = "\uf141",
+        Gamepad = "\uf11b", Server = "\uf233", More = "\uf141", Import = "\uf56f", Open = "\uf08e",
         // kinds of objects and files
         Entity = "\uf1b2", Component = "\uf12e", Prefab = "\uf466", Scene = "\uf5fd", Folder = "\uf07b", File = "\uf15b",
         Sun = "\uf185", Light = "\uf0eb", Fire = "\uf06d", Clock = "\uf017", Cloud = "\uf0c2", Settings = "\uf1de",

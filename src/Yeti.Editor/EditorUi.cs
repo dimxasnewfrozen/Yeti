@@ -115,6 +115,9 @@ internal sealed partial class EditorUi : IImGuiLayer
             extensions.AddUpdate(nav.Update);
         }
         _assets = new AssetBrowser(app, state, OpenScene, _prefs);
+        extensions.Importer = _importer = new AssetImporter(app, state, extensions) { Copied = _assets.MarkDirty };
+        _hierarchy.PlaceAsset = PlaceAsset;
+        _platform = app.Resources.TryGet<Yeti.Backend.IPlatform>(out var platform) ? platform : null;
         _camera = new EditorCamera(app, config);
         _picking = new Picking(app);
         _gizmo = new Gizmo(_grid, _undo, config);
@@ -122,6 +125,25 @@ internal sealed partial class EditorUi : IImGuiLayer
         _uiTool = new UiLayoutTool(app, state, _undo, _grid, labels);
         _clipboard = new SceneClipboard(app, state, _undo, labels, _grid, _log);
         _aligner = new Aligner(state, labels, _gizmo, _picking);
+    }
+
+    private readonly AssetImporter _importer;
+    private readonly Yeti.Backend.IPlatform? _platform;
+
+    /// <summary>Places a file dropped on the hierarchy: under <paramref name="parent"/>, or in the middle of the view.</summary>
+    private void PlaceAsset(string path, Entity parent)
+    {
+        var is3D = parent.IsAlive && parent.Has<Transform2D>() ? false : parent.IsAlive && parent.Has<Transform3D>() || _camera.Is3D;
+        var view = _camera.View;
+        var middle = new Vector2(view.ViewportX, view.ViewportY) + new Vector2(view.ViewportWidth, view.ViewportHeight) * 0.5f;
+        _placement.PlaceAt(path, is3D, _placement.PlacementPoint(in view, _camera.Is3D, middle, _grid.Snap), parent);
+        if (_placement.LastError is { } error) _context.Status = error;
+    }
+
+    /// <summary>Files dropped on the window from outside are copied into the folder the Assets panel shows.</summary>
+    private void TakeDroppedFiles()
+    {
+        if (_platform is { DroppedFiles.Count: > 0 } platform) _assets.Import([.. platform.DroppedFiles.Select(static f => f.Path)]);
     }
 
     // For test support (InternalsVisibleTo: tests/Yeti.Editor.Checks), which drives the tools directly.
@@ -184,6 +206,8 @@ internal sealed partial class EditorUi : IImGuiLayer
         DockNewWindows();
         DrawUnsavedPrompt();
         DrawSceneFileDialog();
+        TakeDroppedFiles();
+        _importer.Draw();
         if (_placement.LastError is { } placeError && placeError != _shownPlaceError) _context.Status = _shownPlaceError = placeError;
 
         // While the game runs, its keys are its own unless an editor window has focus.
