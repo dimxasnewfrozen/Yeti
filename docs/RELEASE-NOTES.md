@@ -44,6 +44,12 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   with `EditorExtensions.AddSaveHook` and `EditorContext.MarkUnsaved`.
 - **New objects appear in the middle of the part of the view that no panel covers.** **Empty Entity** has a transform, and is in the
   **Create** menu.
+- **F frames an object with everything under it, between the panels**, and the 3D view turns around what is there.
+- **Particles move in the edit view** (**View > Moving Effects**; `Particles.MovesWhilePaused`).
+- **The Inspector** shows the transform first, scrolls to what you add, and keeps **Add Component** and **Add Script** in reach below.
+- **A model with a `CameraOccluder` and no bounds of its own** is tested by its box instead of its bounding sphere.
+- **Follow cameras look through what fades** (`CameraOccluder`) instead of moving in front of it
+  (`GameplaySpace.CameraSeesThrough`).
 - **Trees and rocks follow the ground** when the terrain under them is sculpted, in the same undo step.
 
 ### Fixed
@@ -56,12 +62,15 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - The Hierarchy keeps its order when Play stops.
 - **Terrain layer edits can be undone:** adding, removing, texture, tiling, triplanar and the rest. Removing a layer moves the paint of
   the layers after it along with them; they used to swap looks.
+- **Create > Player** or **Enemy** on top of a character no longer gives that character's model a collider, which threw it about.
+- New objects are listed in the Hierarchy in the order they were made.
+- A dialog that opens after a reload no longer brings another panel to the front.
 - Selecting another file no longer drops the unsaved edits of the one before.
 - An animation graph on a model under a `Yeti.Gameplay` character gets its `AnimationParameters` by itself.
 
 ### Added
 
-- **A guide that builds a game in the editor**, [Build Forest, step by step](guides/build-forest/index.md): two chapters so far.
+- **A guide that builds a game in the editor**, [Build Forest, step by step](guides/build-forest/index.md): four chapters so far.
 - **Paint and scatter over a whole terrain**: **Paint Everywhere** within slope and height limits, **Fill the Terrain** with the
   scatter brush's rules, and **Keep off layer** for paths. `TerrainBrushes.Paint` takes height limits.
 - **Add Model...** in the Scatter panel, with levels of detail set up; file pickers for terrain layers and height maps; **Edit > Align
@@ -69,6 +78,9 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - **Make Solid** in the Scatter panel gives every scattered model a collider made from its shape, and **Edit > Make Solid** does it for
   the selected objects. **Edit > Drop to Ground** (End) puts objects on what is under them. Terrain layers have their **Surface** in
   the Terrain panel.
+- **Effects and time in `Yeti.Gameplay`:** `DayClock`, and on clients `CombatEffects` (flash, sounds, sparks, damage numbers),
+  `HealthBar`, `Footsteps` by surface and `LightFlicker`. **Create > Day and Night** and **Create > Effects > Fire**.
+- **`AudioPlayer.PlayAt`** plays a sound once at a place in the world.
 - **Ready-made behaviours** in the new optional package `Yeti.Gameplay`: player movement in 3D and 2D, a follow camera, health,
   teams and respawning, melee attacks and projectiles, pickups and inventories, doors, lifts and moving platforms, spawners, and
   enemies that patrol and chase. All set up in the inspector, headless but for the camera, and replaceable one rule at a time.

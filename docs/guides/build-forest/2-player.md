@@ -43,7 +43,7 @@ The capsule is only a stand-in. Its look is two objects under the player, which 
 
 The robot is twice as large as it should be:
 
-4. With **robot** selected, find **Transform3D** in the Inspector. Closing **ModelRenderer** with its triangle brings it up.
+4. With **robot** selected, look at **Transform3D** at the top of the Inspector.
 5. Set all three numbers of **Scale** to `0.5`.
 
 ![The robot on the crossing; it is a child of Player in the Hierarchy](../../images/build-forest/player-3-robot.jpg)
@@ -151,6 +151,6 @@ You can always compare with the finished chapter: open `samples/Forest/guide/cha
 
 ## What's next
 
-Chapter 3, the camp, is coming next: a hut, a campfire, sounds, and day and night.
+[Chapter 3: The camp](3-camp.md) brings a hut, a campfire, sounds, and day and night.
 
-Until then: try **View** on the camera's **FollowCamera** (**TopDown** suits Forest well), or read about [ready-made behaviours](../gameplay.md), [animation graphs](../animation.md#animation-graphs) and [scatter colliders](../large-scenes.md#scatter-sets).
+Something to try before: set **View** on the camera's **FollowCamera** to **TopDown**. To know more, read about [ready-made behaviours](../gameplay.md), [animation graphs](../animation.md#animation-graphs) and [scatter colliders](../large-scenes.md#scatter-sets).

@@ -219,8 +219,8 @@ How a scene looks as a whole is in the **Lighting** panel, and is saved with the
 
 The view you work in isn't the game's camera. Put that one in the clearing:
 
-1. Click **Camera** in the Hierarchy. In the Inspector, find **Transform3D**; it helps to close **Camera3D** and **Sky** with the small triangles before their names.
-2. Set **Position** to `-16`, `18`, `17` and **Rotation** to `-5`, `-45`, `0`.
+1. Click **Camera** in the Hierarchy.
+2. In the Inspector, under **Transform3D**, set **Position** to `-16`, `18`, `17` and **Rotation** to `-5`, `-45`, `0`.
 3. Press **Play** in the toolbar. You look across the crossing to the mountains, as in the picture at the top.
 4. Press **Stop**, then **Ctrl+S**.
 

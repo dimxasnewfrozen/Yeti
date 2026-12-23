@@ -13,7 +13,7 @@ Both edit the same runtime: the editor runs your real game code, not a separate 
 
 **The toolbar**, left to right:
 
-- **Menus.** In YetiEditor, **File** and **Game** come first; the in-game editor has its own **File**. **Edit** has Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, **Align** (align and distribute two or more selected entities), **Align With View** (put the selected object, such as the game's camera, where you are looking from), **Drop to Ground** (put the selected objects on what is under them) and **Make Solid** (give them colliders like their models, with the 3D physics package). **View** has the grid, the game's HUD and the UI zoom ([below](#shortcuts)). **Window** opens and closes panels.
+- **Menus.** In YetiEditor, **File** and **Game** come first; the in-game editor has its own **File**. **Edit** has Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, **Align** (align and distribute two or more selected entities), **Align With View** (put the selected object, such as the game's camera, where you are looking from), **Drop to Ground** (put the selected objects on what is under them) and **Make Solid** (give them colliders like their models, with the 3D physics package). **View** has the grid, the game's HUD and whether particles move while you edit, and the UI zoom ([below](#shortcuts)). **Window** opens and closes panels.
 - **Move, Rotate, Scale**, then **World/Local** (the gizmo's axes) and **Centre/Active** (its pivot).
 - **Snap** (the magnet) and, next to it, the arrow with the snap steps. Hold Ctrl while dragging to invert it.
 - **3D/2D** switches the editor camera.

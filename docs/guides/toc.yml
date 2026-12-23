@@ -18,6 +18,10 @@
     href: build-forest/1-world.md
   - name: 2. The player
     href: build-forest/2-player.md
+  - name: 3. The camp
+    href: build-forest/3-camp.md
+  - name: 4. Enemies
+    href: build-forest/4-enemies.md
 - name: How-to guides
   items:
   - name: Overview

@@ -27,6 +27,8 @@ In a 2D view the same menu makes the 2D kind, in pixels.
 | **Checkpoint** | Where players come back |
 | **Spawner** | Makes copies of a prefab at its points. Put a prefab in its **Prefab** field |
 | **Route** | Points for enemies and platforms. Move its children to shape it |
+| **Day and Night** | A clock that makes the sun go round. 3D only |
+| **Effects > Fire** | Flames, embers, smoke and a flickering light. 3D only |
 | **Solid > Box**, **Floor** | Something to stand on |
 
 > [!NOTE]
@@ -43,7 +45,7 @@ Add **Gameplay** in the [Packages panel](editor.md#packages). Its parts come alo
 | 3D physics | `CharacterMover3D`; walls stop projectiles, sight and the camera |
 | 2D physics | `CharacterMover2D`; walls stop projectiles and sight |
 | AI and Navigation | `PatrolChase`, `NoisySteps` |
-| a client project | `FollowCamera` |
+| a client project | `FollowCamera`, `CombatEffects`, `HealthBar`, `Footsteps`, `LightFlicker` |
 
 In code, add the plugins after the ones they build on:
 
@@ -56,7 +58,7 @@ public static void AddBehaviours(App app)
 }
 ```
 
-Everything but the camera is headless and runs in the fixed step, so it works on a server and in [tests](testing.md).
+Everything but the camera and the effects is headless and runs in the fixed step, so it works on a server and in [tests](testing.md).
 
 ## Players
 
@@ -127,6 +129,25 @@ A melee attack hits what is in its **Shape**. To hit with a sword or a hand inst
 
 A character that respawns comes back at the last checkpoint it touched, else at the nearest respawn point of its team, else where it started. One that falls out of the level dies (**Fall limit** in the package's settings).
 
+To time a blow by its animation, set **Timing** to Animation Events and give the clip the events `hitbox_on:melee` and `hitbox_off:melee`; that works for the attack's own **Shape**, too.
+
+## Effects
+
+What you see and hear of all this. They are in the client part, so a server has none of it.
+
+| Component | What it does |
+|---|---|
+| `CombatEffects` | On a character: the sound of its attack, and when it is hurt a flash, a sound, sparks and the damage as a number |
+| `HealthBar` | A bar over its head, while some health is missing or always |
+| `Footsteps` | The sound of its steps, by the ground: the **Surface** number of a terrain layer (Terrain panel) or of a floor's `ColliderSurface`. In time with `footstep` [events](animation.md) of its animations when it has them |
+| `LightFlicker` | On a light: flickers like a fire |
+
+To freeze the game for a moment on a hit, set **Hit stop** on the attack.
+
+## Day and night
+
+`DayClock` lets the time of a [`TimeOfDay`](sky-and-atmosphere.md#time-of-day) on the same object pass; **Day length** is in minutes. Scripts read and set the hour in `TimeOfDay.Hours`.
+
 ## Things in the level
 
 | Component | What it does |
@@ -196,6 +217,7 @@ public sealed class HitCounter(GameplayEvents events) : GameSystem
 | `PlatformArrived` | the platform | |
 | `Spawned`, `SpawnerFinished` | the spawner | what it made |
 | `TargetSpotted`, `TargetLost` | the enemy | whom it is after |
+| `HourPassed` | the day clock | |
 
 Scripts get their events at the end of the fixed step, when they can change the world. Your own events work the same way: a struct with `IGameplayEvent`, raised with `GameplayEvents.Raise`.
 
