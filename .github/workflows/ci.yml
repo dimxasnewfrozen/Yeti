@@ -70,6 +70,8 @@ jobs:
         run: pwsh tools/check-headless.ps1
       - name: SDK boundary check (samples use only Yeti APIs)
         run: pwsh tools/check-sdk-boundary.ps1
+      - name: Guide projects (every chapter of Build Forest builds against this engine and loads)
+        run: pwsh tools/check-guide-projects.ps1
       - name: Test (twice on main, to catch flaky tests)
         shell: bash
         env:
