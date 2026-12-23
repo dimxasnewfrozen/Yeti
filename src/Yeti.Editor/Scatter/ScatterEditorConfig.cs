@@ -36,9 +36,6 @@ public sealed class ScatterEditorConfig
     /// </summary>
     public float ProbeHeight { get; init; } = 200f;
 
-    /// <summary>The radius (meters) of the small dabs "Fill the Terrain" covers the ground with. Default 9.</summary>
-    public float FillDabRadius { get; init; } = 9f;
-
     /// <summary>How much of the "Keep off layer" may be painted (0 to 1) where something is still placed. Default 0.25.</summary>
     public float KeepOffWeight { get; init; } = 0.25f;
 

@@ -73,13 +73,17 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
         return e.IsAlive && e.Has<ScatterRenderer>() && !ctx.IsReadOnly(e) ? e : default;
     }
 
+    /// <summary>From the first use on, the sets are saved with the scene, as terrains are.</summary>
+    private void Attach(EditorContext ctx)
+    {
+        if (_state != null) return;
+        _state = ctx.State;
+        _state.SceneSaving += _ => SaveAll(ctx);
+    }
+
     private void Update(EditorContext ctx)
     {
-        if (_state == null)
-        {
-            _state = ctx.State;
-            _state.SceneSaving += _ => SaveAll(ctx); // as terrains are
-        }
+        Attach(ctx);
         var target = Target(ctx);
         if (Brush.Stroking && (!ImGui.IsMouseDown(ImGuiMouseButton.Left) || target != _strokeEntity || !ctx.IsEditView)) EndStroke(ctx);
         if (!ctx.IsEditView || !target.IsAlive || !ctx.Viewport.Is3D) return;
@@ -171,12 +175,15 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
     /// <summary>Scatters over every terrain at once with the brush's rules, as one stroke: dabs on a grid that cover it evenly.</summary>
     internal void FillTerrains(EditorContext ctx, Entity target, ScatterData data, int asset)
     {
+        Attach(ctx);
         _field = target.TryGet<WorldMatrix>(out var wm) ? wm.Value : Matrix4x4.Identity;
         if (!Matrix4x4.Invert(_field, out _inverse)) return;
         var settings = Brush.Settings;
-        // Small dabs, whatever the brush: each fills up to the density, so large ones would crowd where the rules leave little room.
-        Brush.Settings.Radius = MathF.Max(_config.FillDabRadius, 1f);
-        var step = Brush.Settings.Radius * MathF.Sqrt(2f); // the squares inside the dabs meet: no gaps
+        if (!(settings.Density > 0f)) return;
+        // Dabs of one instance each, whatever the brush: a dab fills up to its density, so a large one would crowd what little
+        // room the rules leave in it, such as beside a path. Dense sets get dabs of a meter.
+        Brush.Settings.Radius = MathF.Max(1f, MathF.Sqrt(1f / (MathF.PI * settings.Density)));
+        var step = Brush.Settings.Radius * MathF.Sqrt(MathF.PI); // squares as large as the dabs
         Brush.BeginStroke(asset);
         foreach (var chunk in ctx.App.World.Query<Terrain>().Chunks)
             foreach (var entity in chunk.Entities)

@@ -19,7 +19,7 @@ namespace Yeti.EditorApp;
 /// A place is <c>x,y</c> in window pixels or a text on screen in quotes: <c>"Create"</c>, <c>"Size"+120,0</c> to the right of
 /// its middle, <c>"Size"@1840</c> in its row at that x, <c>"Add"#2</c> for the second one from the top. Commands: <c>click</c>,
 /// <c>rclick</c>, <c>dclick</c> and <c>move</c> (a place), <c>drag</c>, <c>rdrag</c> and <c>mdrag</c> (places, then seconds),
-/// <c>wheel n</c>, <c>type text</c>, <c>key ctrl+s</c>, <c>hold w+leftshift seconds</c>, <c>wait seconds</c>,
+/// <c>wheel n</c>, <c>type text</c>, <c>key ctrl+s</c>, <c>hold w+leftshift seconds</c>, <c>press w</c> and <c>release</c>, <c>wait seconds</c>,
 /// <c>waitfor "text" seconds</c>, <c>dump</c> (every text with its place), <c>shot file.png</c>, <c>drop path</c> (a file dropped
 /// on the window) and <c>quit</c>.
 /// </remarks>
@@ -153,6 +153,12 @@ internal sealed class UiDriver : GameSystem
                 foreach (var key in Keys(rest[..at])) _held.Add(key);
                 _until = App.Time.RealElapsed + double.Parse(rest[at..], CultureInfo.InvariantCulture);
                 _release = true;
+                break;
+            case "press": // stays down until release
+                foreach (var key in Keys(rest)) _held.Add(key);
+                break;
+            case "release":
+                foreach (var key in _held.ToArray()) Release(key);
                 break;
             case "wait": _until = App.Time.RealElapsed + double.Parse(rest, CultureInfo.InvariantCulture); break;
             case "waitfor":

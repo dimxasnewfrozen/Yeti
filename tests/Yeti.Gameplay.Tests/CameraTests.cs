@@ -1,3 +1,4 @@
+using Yeti.Physics3D;
 using System.Numerics;
 using Xunit;
 using Yeti.Backend;
@@ -65,6 +66,23 @@ public class CameraTests
         var camera = w.World.CreateEntity(new Transform3D(), new Camera3D(), new FollowCamera { Smoothing = 0f });
         w.Run(0.3); // the player looks towards +Z, so it is on the wall's side
         Assert.InRange(camera.WorldPosition().Z, -3.75f, -3f);
+    }
+
+    [Fact]
+    public void Scattered_trees_are_no_walls()
+    {
+        using var w = WithClient();
+        w.Player(Vector3.Zero);
+        var camera = w.World.CreateEntity(new Transform3D(), new Camera3D(), new FollowCamera { Smoothing = 0f });
+        w.Run(0.3);
+        var free = camera.WorldPosition().Z;
+        var tree = w.Box(new Vector3(0, 2, -4), new Vector3(1, 6, 1));
+        tree.Add(new ScatterCollider());
+        w.Run(0.3);
+        Assert.Equal(free, camera.WorldPosition().Z, 0.05f);
+        tree.Remove<ScatterCollider>(); // the same thing as a wall
+        w.Run(0.3);
+        Assert.True(camera.WorldPosition().Z > free + 1f);
     }
 
     [Fact]

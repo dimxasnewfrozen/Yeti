@@ -332,6 +332,7 @@ public sealed class GameplayPhysics3DPlugin : IPlugin
         return false;
     }
 
+    /// <summary>Whether a wall is in the camera's way: anything solid but characters and scattered things.</summary>
     private static bool IsInTheWay(PhysicsWorld3D physics, Vector3 from, Vector3 direction, float distance, float radius, uint mask, out float free)
     {
         free = distance;
@@ -340,7 +341,8 @@ public sealed class GameplayPhysics3DPlugin : IPlugin
         {
             if (!physics.SphereCast(from + direction * gone, direction, distance - gone, radius, mask, out var hit)) return false;
             free = gone + hit.Distance;
-            if (!hit.Entity.IsAlive || !IsCharacter(hit.Entity)) return true;
+            // Trees and rocks of a scatter set are no walls: a camera that jumps in front of every trunk can't be watched.
+            if (!hit.Entity.IsAlive || (!IsCharacter(hit.Entity) && !hit.Entity.Has<ScatterCollider>())) return true;
             gone = free + 0.05f;
         }
         return false;

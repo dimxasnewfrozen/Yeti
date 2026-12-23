@@ -72,7 +72,7 @@ public struct FollowCamera : IComponent
     [Range(0, SoftMax = 1), Unit(FieldUnit.Seconds)]
     public float Smoothing;
 
-    /// <summary>Whether it stays in front of walls between it and the target.</summary>
+    /// <summary>Whether it stays in front of walls between it and the target. The trees and rocks of a scatter set don't count.</summary>
     [ShowIf(nameof(View), FollowView.ThirdPerson, FollowView.TopDown, FollowView.SideView)]
     public bool AvoidsWalls;
 

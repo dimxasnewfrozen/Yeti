@@ -50,6 +50,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
     private Entity _lastSelected;
     private string? _lastAsset;
     private string _openPath = "";
+    private bool _openMenu;
     private string? _error;
     private int _layer;
 
@@ -290,11 +291,15 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         if (_doc == null) _gui.LabelDim("Select a " + AnimationGraph.Suffix + " in Assets, or an entity with an AnimationGraphPlayer.");
     }
 
-    /// <summary>Gives the open graph to the selected character, when it has none.</summary>
+    /// <summary>Gives the open graph to the selected character, when it has none, and the parameters its movement sets. One undo step.</summary>
     private void PlayOnCharacter()
     {
-        if (_doc != null && _entity.IsAlive && _entity.Has<Animator>() && !_entity.Has<AnimationGraphPlayer>())
+        if (_doc == null || !_entity.IsAlive || !_entity.Has<Animator>() || _entity.Has<AnimationGraphPlayer>()) return;
+        _ctx.AsOneStep(() =>
+        {
             _ctx.SetComponent(_entity, new AnimationGraphPlayer(_data!.LoadNow<AnimationGraph>(_doc.Path)));
+            if (!_entity.Has<AnimationParameters>()) _ctx.SetComponent(_entity, new AnimationParameters());
+        });
     }
 
     private void CreateGraph(string path)
@@ -752,13 +757,15 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         {
             _contextNode = key;
             _contextEdge = -1;
-            _gui.OpenPopup("canvas-menu");
+            _openMenu = true; // opened where it is drawn: a state is drawn in an id scope of its own
         }
         if (isState && isLive && _gui.IsItemHovered && _gui.IsMouseDoubleClicked()) _animators!.PlayState(_entity, key, _layer, 0.1f);
     }
 
     private void DrawCanvasMenu(string layerKey, bool isLive)
     {
+        if (_openMenu) _gui.OpenPopup("canvas-menu");
+        _openMenu = false;
         if (!_gui.BeginPopup("canvas-menu")) return;
         var layer = _layer;
         if (_contextNode is { } node)
