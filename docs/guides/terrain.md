@@ -121,7 +121,7 @@ It costs two more texture reads per layer (six on a triplanar one); normal maps 
 var brush = new TerrainBrush(radius: 3f, falloff: 0.5f);
 // Dig a 1.5 m crater at a local point (meters from the terrain's corner, X and Z)...
 TerrainBrushes.Sculpt(data, new Vector2(64, 80), brush, TerrainSculpt.Lower, amount: 1.5f);
-// ...and scorch it with layer 1, only where the ground is flatter than 40 degrees.
+// ...and scorch it with layer 1, only where the ground is flatter than 40 degrees (there are limits for the height too).
 TerrainBrushes.Paint(data, new Vector2(64, 80), brush, layer: 1, amount: 0.8f, maxSlope: 40f);
 ```
 
@@ -220,9 +220,10 @@ Select a terrain entity and open the **Terrain** panel.
   | Esc | Back to selecting |
   | [ and ] | Smaller and larger brush |
 
-  Size, strength and falloff are in the panel. The paint brush can be limited to a range of slopes, for example rock only on slopes over 35 degrees.
-- **Layers.** Add up to 8 layers, and set each one's texture, normal map, tiling, tint and triplanar mapping. Click a layer to paint with it. Height blend sets `BlendSharpness`.
-- **Heightmap.** Import or export a PNG, relative to the asset root. Exports are 16-bit grayscale. Imports read 8- or 16-bit grayscale or color PNGs (the first channel), resampled to the terrain's size. Black is 0 and white is the height range. An import is one undo step.
+  Size, strength and falloff are in the panel, and under them where the brush is, with the height and the slope there. Painting goes on with the way the brush makes: at strength 1 one pass covers.
+- **Limits, and Paint Everywhere.** The paint brush can be limited to a range of slopes and heights: rock only on slopes over 35 degrees, snow only above 60 meters. **Paint Everywhere** paints the selected layer on the whole terrain at once, wherever those limits allow, with soft edges.
+- **Layers.** Add up to 8 layers, and set each one's texture, normal map, tiling, tint and triplanar mapping. The folder button lists the project's images. Click a layer to paint with it. Height blend sets `BlendSharpness`.
+- **Heightmap.** Choose a PNG and import it, or export one. Exports are 16-bit grayscale. Imports read 8- or 16-bit grayscale or color PNGs (the first channel), resampled to the terrain's size. Black is 0 and white is the height range. An import is one undo step.
 - **Saving.** Terrain files are saved when you save the scene, or with **Save terrain** (the button shows `*` when there are unsaved edits).
 
 All shortcuts, brush rates, colours and the defaults for new terrains are on `EditorConfig.Terrain` (`TerrainEditorConfig`).

@@ -74,7 +74,7 @@ For **first person**, set the camera's **View** to First Person and **Mouse** to
 
 ### Animation
 
-A mover sets the parameters of the character's [animation graph](animation.md), on the character or on a model under it. Give your graph parameters with these names:
+A mover sets the parameters of the character's [animation graph](animation.md), on the character or on a model under it. [Build Forest, chapter 2](build-forest/2-player.md#4-idle-walk-and-run) makes such a graph step by step. Give your graph parameters with these names:
 
 | Parameter | Kind | Set by |
 |---|---|---|

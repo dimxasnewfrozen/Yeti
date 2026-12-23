@@ -30,8 +30,33 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 
 - **The Hierarchy's + button opens a menu**; **Empty Entity** in it does what the button did.
 
+- **The 3D edit view shows the game camera's sky and post-processing**, so a level looks as it will in the game. **View > Camera's
+  Look** switches it off (`EditorConfig.ShowCameraLook`).
+- **The wheel zooms the 3D edit view towards the surface under the cursor**, and the view stays above terrains
+  (`EditorConfig.Camera3DZoomsToCursor`, `Camera3DStaysAboveTerrain`). **F** on a terrain frames all of it.
+- **The terrain paint brush covers with the way it makes**, not with time: at strength 1 one pass is enough. Quick strokes no
+  longer leave gaps.
+- **A new scatter set starts without a model** instead of a cube, and the Scatter panel is on the right.
+- **Follow cameras ignore the trees and rocks of a scatter set** (`FollowCamera.AvoidsWalls`).
+- Effects that are off start closed in the inspector.
+
+### Fixed
+
+- **Create Scene Look** and **Create Scene Settings** made an object that wasn't saved with the scene.
+- Objects made or dropped in the 3D view land on terrains; they used to land at height 0, under them.
+- **Rebuild & Reload** and adding a package no longer lose terrain and scatter strokes that weren't saved, and painting marks the
+  scene as changed.
+- Right-clicking a state in the Animation Graph panel opens its menu.
+- The Hierarchy keeps its order when Play stops.
+- An animation graph on a model under a `Yeti.Gameplay` character gets its `AnimationParameters` by itself.
+
 ### Added
 
+- **A guide that builds a game in the editor**, [Build Forest, step by step](guides/build-forest/index.md): two chapters so far.
+- **Paint and scatter over a whole terrain**: **Paint Everywhere** within slope and height limits, **Fill the Terrain** with the
+  scatter brush's rules, and **Keep off layer** for paths. `TerrainBrushes.Paint` takes height limits.
+- **Add Model...** in the Scatter panel, with levels of detail set up; file pickers for terrain layers and height maps; **Edit > Align
+  With View**.
 - **Ready-made behaviours** in the new optional package `Yeti.Gameplay`: player movement in 3D and 2D, a follow camera, health,
   teams and respawning, melee attacks and projectiles, pickups and inventories, doors, lifts and moving platforms, spawners, and
   enemies that patrol and chase. All set up in the inspector, headless but for the camera, and replaceable one rule at a time.

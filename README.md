@@ -45,6 +45,7 @@ public sealed class SpinSystem : QuerySystem<Transform2D, Spin>
 The documentation is at **https://dimxasnewfrozen.github.io/Yeti/**, or in [docs/guides](docs/guides/index.md):
 
 - [Getting started](docs/guides/getting-started.md), then [Your first 2D game](docs/guides/first-2d-game.md) or [Your first 3D scene](docs/guides/first-3d-scene.md)
+- [Build Forest, step by step](docs/guides/build-forest/index.md): make a 3D game in the editor, click by click, from an empty project
 - [How-to guides](docs/guides/how-to/index.md): a character, an enemy, menus, saving, a forest, multiplayer and more, with the full code
 - [Coming from Unity, Godot or Unreal](docs/guides/coming-from-unity-godot-unreal.md)
 - [Release notes](docs/RELEASE-NOTES.md)

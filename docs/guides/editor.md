@@ -13,7 +13,7 @@ Both edit the same runtime: the editor runs your real game code, not a separate 
 
 **The toolbar**, left to right:
 
-- **Menus.** In YetiEditor, **File** and **Game** come first; the in-game editor has its own **File**. **Edit** has Undo, Redo, Cut, Copy, Paste, Duplicate, Delete and **Align** (align and distribute two or more selected entities). **View** has the grid, the game's HUD and the UI zoom ([below](#shortcuts)). **Window** opens and closes panels.
+- **Menus.** In YetiEditor, **File** and **Game** come first; the in-game editor has its own **File**. **Edit** has Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, **Align** (align and distribute two or more selected entities) and **Align With View** (put the selected object, such as the game's camera, where you are looking from). **View** has the grid, the game's HUD and the UI zoom ([below](#shortcuts)). **Window** opens and closes panels.
 - **Move, Rotate, Scale**, then **World/Local** (the gizmo's axes) and **Centre/Active** (its pivot).
 - **Snap** (the magnet) and, next to it, the arrow with the snap steps. Hold Ctrl while dragging to invert it.
 - **3D/2D** switches the editor camera.
@@ -25,7 +25,7 @@ Hover a button to see what it does and its shortcut. When the window is too narr
 
 **The Hierarchy** shows an icon for what each entity is: a light, a camera, a prefab. Hover a row to see its components; the search box looks through names and components. A chain at the right marks a linked prefab or scene, a pencil a part of one that differs from its prefab, and `</>` with a grey name an entity that your code made, which isn't saved.
 
-**The Inspector** starts with the entity's icon, its name (click to edit it) and what it is to the scene file, such as **prefab**. Each component is a section you can collapse. Drag a number to change it, or double-click to type one. A field that has a range is filled up to its value. Click a colour to open the picker.
+**The Inspector** starts with the entity's icon, its name (click to edit it) and what it is to the scene file, such as **prefab**. Each component is a section you can collapse. Drag a number to change it, or double-click to type one (sliders too). A field that has a range is filled up to its value. Click a colour to open the picker.
 
 **Assets** shows one folder at a time as tiles. Double-click a folder to go in, and click a folder in the path to go back. The button next to the filter switches to a list of all folders and remembers your choice.
 
@@ -53,9 +53,9 @@ All of these are settings in `EditorConfig.Keys` (and `EditorConfig.Tiles` for t
 | **B / E / U / G / I** | Tile tools: paint, erase, rectangle, fill, pick (while a tile map is selected in a 2D view; see [Tile maps](tile-maps.md)) |
 | **Esc** | Tile, terrain and scatter tools: back to Select ([Painting tools](painting-tools.md)) |
 
-**The view:** middle- or right-drag pans; the wheel zooms. In 3D, right-drag orbits and middle-drag pans. Game input is turned off while you're editing.
+**The view:** middle- or right-drag pans; the wheel zooms. In 3D, right-drag orbits, middle-drag pans, and the wheel moves towards what is under the cursor. The view stays above terrains. Game input is turned off while you're editing.
 
-**The View menu:** the grid, **Hide HUD** (the game's immediate `Draw.Screen` drawing; UI canvases stay), **Game View** (F2), UI zoom, and:
+**The View menu:** the grid, **Camera's Look** (the 3D view shows the sky and post-processing of the game's camera), **Hide HUD** (the game's immediate `Draw.Screen` drawing; UI canvases stay), **Game View** (F2), UI zoom, and:
 
 - **Physics > Joints** draws every acting physics joint (anchors, axes, limits, lengths) in edit mode and during Play.
 - **Physics > Controllers** draws every character controller, not only the selected ones (see [Gameplay tools](#gameplay-tools)).
@@ -65,7 +65,7 @@ The Physics entries are there when the game uses `Yeti.Physics2D` or `Yeti.Physi
 
 **The hierarchy:** drag to reparent (keeps the world position; hold Alt to keep the local transform instead). Right-click for Duplicate, Delete, **Save as Prefab...**, Make Local and Open Source Scene.
 
-**Placing things:** drag a scene, a prefab or, in 3D, a **model** from Assets into the view. In 3D it lands on the surface under the cursor. A model becomes an object with a `ModelRenderer`, and an `Animator` that plays its idle (or first) animation when the file has any. In 2D you can also drop a texture to make a sprite. Drop any of them on the Hierarchy instead to place it in the middle of the view, or on an object to put it under that one. Hold Alt while you drop a scene or prefab in the view to place an unlinked copy. In 3D, drop a [material file](rendering-and-shadows.md#material-files) on an object to give it that material.
+**Placing things:** drag a scene, a prefab or, in 3D, a **model** from Assets into the view. In 3D it lands on the surface under the cursor: a mesh, a model or a terrain. A model becomes an object with a `ModelRenderer`, and an `Animator` that plays its idle (or first) animation when the file has any. In 2D you can also drop a texture to make a sprite. Drop any of them on the Hierarchy instead to place it in the middle of the view, or on an object to put it under that one. Hold Alt while you drop a scene or prefab in the view to place an unlinked copy. In 3D, drop a [material file](rendering-and-shadows.md#material-files) on an object to give it that material.
 
 ## Creating things
 
@@ -172,7 +172,7 @@ The editor finds the optional packages at run time, so these tools appear only w
 
 ### The Animation Graph panel
 
-**Window > Animation Graph** edits an animation graph (`.animgraph.data.json`, see [Animation](animation.md#animation-graphs)). It opens the graph selected in Assets (or **Open in Animation Graph** in its inspector), or the one the selected entity's `AnimationGraphPlayer` plays. **New** creates a graph at the path typed next to it.
+**Window > Animation Graph** edits an animation graph (`.animgraph.data.json`, see [Animation](animation.md#animation-graphs)). It opens the graph selected in Assets (or **Open in Animation Graph** in its inspector), or the one the selected entity's `AnimationGraphPlayer` plays. **New** creates a graph at the path next to it, and the selected character plays it if it has none yet.
 
 - **The canvas** shows one layer: states as nodes, transitions as arrows, the **Any State** node for `From: "*"` transitions, and the **Entry** marker pointing at the state the layer starts in. Blend-tree states are tinted.
   - Drag nodes to arrange them. Middle-drag pans, the wheel zooms, and **Frame All** (right-click empty space) fits the layer.

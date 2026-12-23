@@ -10,6 +10,14 @@
     href: first-3d-scene.md
   - name: Coming from Unity, Godot or Unreal
     href: coming-from-unity-godot-unreal.md
+- name: Build Forest, step by step
+  items:
+  - name: Overview
+    href: build-forest/index.md
+  - name: 1. The world
+    href: build-forest/1-world.md
+  - name: 2. The player
+    href: build-forest/2-player.md
 - name: How-to guides
   items:
   - name: Overview

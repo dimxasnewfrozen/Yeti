@@ -6,9 +6,9 @@ The editor has three brushes for building levels by painting rather than placing
 |---|---|---|---|
 | **Paints** | Tiles from a tileset into the layers of a `TileMap2D` | Heights (sculpt) and texture layer weights (paint) of a `Terrain` | Instances of meshes (trees, rocks, grass) into a `ScatterRenderer`'s set |
 | **View** | 2D | 3D | 3D |
-| **Opens from** | The **Tile Map** panel (bottom dock) or **Tiles > Create Tile Map...** | The **Terrain** panel (right dock) or **Terrain > Create Terrain...** | **Window > Scatter** |
+| **Opens from** | The **Tile Map** panel (bottom dock) or **Tiles > Create Tile Map...** | The **Terrain** panel (right dock) or **Terrain > Create Terrain...** | **Window > Scatter** (right dock) |
 | **Undo** | One step per stroke, rectangle or fill | One step per stroke, and per heightmap import | One step per stroke, even while the game runs |
-| **Saved** | In the scene, with the scene. The tileset is its own `.tileset.data.json`. | In its own `.terrain` file, when you save the scene or click **Save terrain** | In its own `.scatter` file, when you click **Save** |
+| **Saved** | In the scene, with the scene. The tileset is its own `.tileset.data.json`. | In its own `.terrain` file, when you save the scene or click **Save terrain** | In its own `.scatter` file, when you save the scene or click **Save set** |
 | **Keys on** | `EditorConfig.Tiles` | `EditorConfig.Terrain` | `EditorConfig.Scatter` |
 
 The same key can mean different things in different tools: B and E paint and erase both tiles and scatter instances. The selection decides which tool listens.
@@ -30,7 +30,7 @@ The full reference: [Tile maps](tile-maps.md).
 
 ## Terrain sculpt and paint
 
-For 3D outdoor ground: hills, valleys, paths and cliffs. Select a terrain entity (or make one with **Create Terrain...**) and open the **Terrain** panel. Pick a tool and drag on the terrain. The paint tool can be limited to a range of slopes, for example rock only on steep ground.
+For 3D outdoor ground: hills, valleys, paths and cliffs. Select a terrain entity (or make one with **Create Terrain...**) and open the **Terrain** panel. Pick a tool and drag on the terrain. The paint tool can be limited to a range of slopes and heights, for example rock only on steep ground, and **Paint Everywhere** paints all of the terrain within those limits.
 
 | Key | Tool |
 |---|---|
@@ -45,7 +45,7 @@ The full reference: [Terrain: the editor](terrain.md#the-editor).
 
 ## The scatter brush
 
-For thousands of repeated meshes: forests, rocks, grass. Select an entity with a `ScatterRenderer` and open **Window > Scatter** (or create one there). Tick the prototypes to paint, and drag over any mesh, model or terrain surface. The brush follows the slope, spacing and density rules in the panel.
+For thousands of repeated meshes: forests, rocks, grass. Select an entity with a `ScatterRenderer` and open **Window > Scatter** (or create one there). Add models, tick the ones to paint, and drag over any mesh, model or terrain surface. The brush follows the slope, spacing and density rules in the panel, and **Fill the Terrain** covers all of it with them.
 
 | Key | Tool |
 |---|---|

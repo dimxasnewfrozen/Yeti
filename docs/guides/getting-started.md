@@ -161,6 +161,7 @@ To open a command-line project in YetiEditor, use **Open project** in the hub an
 
 ## Next steps
 
+- [Build Forest, step by step](build-forest/index.md): a 3D game made in the editor, click by click, starting with an empty project.
 - [Your first 2D game](first-2d-game.md): build a tiny platformer.
 - [Your first 3D scene](first-3d-scene.md): lights, shadows, models and 3D physics.
 - [ECS basics](ecs-basics.md): how entities, components and systems fit together.

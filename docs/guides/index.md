@@ -11,6 +11,10 @@ New to Yeti? Read [Getting started](getting-started.md) and one of the first-pro
 | [Your first 3D scene](first-3d-scene.md) | Camera, lights and shadows, meshes and models, materials, physics |
 | [Coming from Unity, Godot or Unreal](coming-from-unity-godot-unreal.md) | How the concepts you know map to Yeti, and what Yeti doesn't have yet |
 
+## Build Forest, step by step
+
+[A whole game in the editor](build-forest/index.md), click by click, from an empty project: [the world](build-forest/1-world.md), with a sculpted and painted valley, trees, sky and light, and [the player](build-forest/2-player.md), an animated robot with a camera behind it. Five more chapters are coming.
+
 ## How-to guides
 
 [Start-to-finish recipes](how-to/index.md) with the full code: [a third-person character](how-to/third-person-character.md), [an enemy that chases](how-to/patrolling-enemy.md), [health and damage](how-to/health-and-damage.md), [items and a HUD](how-to/pick-up-items.md), [menus](how-to/menus.md), [saving](how-to/save-and-load.md), [an animated model](how-to/animated-model.md), [a small forest](how-to/small-forest.md), [day and night](how-to/day-and-night.md), [a slow scene](how-to/slow-scene.md), [a second player](how-to/second-player.md) and [publishing](how-to/publish-a-build.md).
