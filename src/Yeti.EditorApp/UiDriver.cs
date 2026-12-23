@@ -175,7 +175,10 @@ internal sealed class UiDriver : GameSystem
                 for (var i = 0; i < 3; i++) _frames.Enqueue(static () => { });
                 break;
             case "drop": App.Resources.Get<EditorState>().Ui?.AssetBrowser.Import([rest]); break;
-            case "quit": App.RequestExit(); break;
+            case "quit":
+                App.ExitRequested = null; // the editor, not a game that plays in it
+                App.RequestExit();
+                break;
             default: throw new ArgumentException("not a command");
         }
         _frames.Enqueue(static () => { });

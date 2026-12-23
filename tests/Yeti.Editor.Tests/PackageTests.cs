@@ -63,7 +63,7 @@ public sealed class PackageTests
     [Fact]
     public void Every_package_names_types_that_exist()
     {
-        Assert.Equal(["2D physics", "3D physics", "AI", "Dialogue", "Gameplay", "Navigation", "Networking", "Tiled maps"], PackageCatalog.Yeti.Select(p => p.Name));
+        Assert.Equal(["2D physics", "3D physics", "AI", "Dialogue", "Gameplay", "Menus", "Navigation", "Networking", "Tiled maps"], PackageCatalog.Yeti.Select(p => p.Name));
         foreach (var package in PackageCatalog.Yeti)
         {
             Assert.True(File.Exists(Path.Combine(Repo.Root, "docs", "guides", package.Guide + ".md")), package.Id);

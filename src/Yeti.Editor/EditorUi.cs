@@ -144,6 +144,9 @@ internal sealed partial class EditorUi : IImGuiLayer
         _gizmo = new Gizmo(_grid, _undo, config);
         _placement = new Placement(app, state, _undo, _grid, _picking, _log);
         _uiTool = new UiLayoutTool(app, state, _undo, _grid, labels);
+        // The game's UI keeps to what the panels leave free, or its corners would be under them.
+        if (app.Resources.TryGet<Yeti.UI.UiFrame>(out var uiFrame))
+            uiFrame.Area = () => _state.EditMode && DockBuilder.CentralRect(_dockSpace) is { } free ? new Rect(free.Min.X, free.Min.Y, free.Size.X, free.Size.Y) : null;
         _clipboard = new SceneClipboard(app, state, _undo, labels, _grid, _log);
         _aligner = new Aligner(state, labels, _gizmo, _picking);
     }
@@ -280,7 +283,7 @@ internal sealed partial class EditorUi : IImGuiLayer
 
         if (!io.WantTextInput && Pressed(_keys.ToggleEditMode, repeat: false))
             _state.EditMode = !_state.EditMode;
-        _context.IsEditView = _state.EditMode && (!_state.IsPlaying || _app.Time.Paused);
+        _context.IsEditView = _state.ShowsEditView;
         _context.CaptureViewport = false; // a viewport tool claims it again in its update this frame
         var updates = _extensions.Updates;
         for (var i = 0; i < updates.Count; i++) updates[i](_context);
@@ -297,7 +300,7 @@ internal sealed partial class EditorUi : IImGuiLayer
 
         DrawToolbar();
         // After the toolbar, so Play/Stop/Pause clicked this frame take effect this frame (no stale edit view).
-        var editView = _state.EditMode && (!_state.IsPlaying || _app.Time.Paused);
+        var editView = _state.ShowsEditView;
         _context.IsEditView = editView;
         if (_app.Resources.TryGet<Yeti.Graphics.Particles>(out var particles)) particles.MovesWhilePaused = !_state.IsPlaying && _playEffects;
         _layers.CaptureInput = editView; // clicks, keys and pads in the scene drive the editor, not the game

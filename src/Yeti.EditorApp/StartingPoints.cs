@@ -40,18 +40,22 @@ internal static class StartingPoints
         Add("Checkpoint", Checkpoint, "Players who touched it come back here after they died.");
         Add("Spawner", Spawner, "Makes copies of a prefab over time, at its two points.");
         Add("Route", static (c, at) => MakeRoute(c, at), "Points to walk or move along, for enemies and platforms.");
+        Add("Character to Talk To", Talker, "Somebody with something to say: players talk to it with the interact button. You write the conversation in the Dialogue panel.", talks: true);
         Add("Day and Night", DayAndNight, "Lets time pass: the sun goes round, and the sky, the light and the fog change with it.", only3D: true);
         Add("Effects/Fire", Fire, "Flames, embers, smoke and a flickering light.", only3D: true);
         Add("Solid/Box", static (c, at) => Solid(c, at, "Box", new Vector3(1, 1, 1), new Vector2(64, 64), Grey), "A box that things stand on and bump into.");
         Add("Solid/Floor", static (c, at) => Solid(c, at, "Floor", new Vector3(20, 0.5f, 20), new Vector2(1200, 40), Green, under: true), "A large flat floor.");
 
-        void Add(string name, Func<EditorContext, Vector3, Entity> create, string tooltip, bool brains = false, bool only3D = false) =>
+        void Add(string name, Func<EditorContext, Vector3, Entity> create, string tooltip, bool brains = false, bool only3D = false, bool talks = false) =>
             extensions.AddCreateItem(name, only3D ? (c, at) => In3D(c, at, create) : create, tooltip, is3D =>
             [
                 .. name.StartsWith("Solid/", StringComparison.Ordinal) ? Array.Empty<string>() : ["gameplay"],
                 .. only3D ? Array.Empty<string>() : [is3D ? "physics3d" : "physics2d"],
                 .. brains ? ["ai", "navigation"] : Array.Empty<string>(),
+                .. talks ? ["dialogue"] : Array.Empty<string>(),
             ]);
+        UiStartingPoints.Register(extensions);
+        extensions.AddEntityIcon<Talk>("\uf075"); // a speech bubble
     }
 
     // ---------------------------------------------------------------- characters
@@ -96,6 +100,24 @@ internal static class StartingPoints
             if (!player.Has<NoisySteps>()) context.SetComponent(player, is3D ? new NoisySteps() : new NoisySteps { FromSpeed = 150f });
         return entity;
     }
+
+    private static Entity Talker(EditorContext context, Vector3 at)
+    {
+        var world = context.App.World;
+        // Players see what the button does; the ones made before this don't have it.
+        foreach (var player in Find<PlayerControl>(world))
+            if (!player.Has<InteractPrompt>()) context.SetComponent(player, new InteractPrompt());
+        if (!context.Viewport.Is3D)
+            return world.CreateEntity(new Name("Talker"), new Transform2D(new Vector2(at.X, at.Y - 33f)), new RectShape(new Vector2(32, 64), Green), new Talk { Reach = 80f });
+        var talker = world.CreateEntity(new Name("Talker"), new Transform3D(at), new Talk(),
+            RigidBody3D.Static, Collider3D.Capsule(0.4f, 1.8f, new Vector3(0, 0.9f, 0)));
+        talker.AddChild(Look(context, "Body", new Vector3(0, 0.9f, 0), Vector3.One, context.App.Resources.Get<Meshes>().Capsule(0.4f, 1.8f), Green));
+        talker.AddChild(Look(context, "Visor", new Vector3(0, 1.45f, 0.32f), new Vector3(0.5f, 0.16f, 0.25f), context.App.Resources.Get<Meshes>().Cube(), Dark));
+        return talker;
+    }
+
+    private static Entity Look(EditorContext context, string name, Vector3 at, Vector3 scale, Mesh mesh, Color color) =>
+        context.App.World.CreateEntity(new Name(name), new Transform3D(at, null, scale), new MeshRenderer(mesh, new Material { Albedo = color, Roughness = 0.6f }));
 
     /// <summary>A body that walks: its position is at its feet in 3D, and in its middle in 2D.</summary>
     private static Entity Character(EditorContext context, Vector3 at, string name, Color color, CharacterMover3D mover3D, CharacterMover2D mover2D, float facing)

@@ -46,6 +46,17 @@ internal sealed class UiLayoutTool
         _undo = undo;
         _grid = grid;
         app.Resources.TryGet(out _frame);
+        if (_frame != null) _frame.ShowsHidden = IsWorkedOn;
+    }
+
+    /// <summary>A hidden menu shows in edit mode while it, or something in it, is selected.</summary>
+    private bool IsWorkedOn(Entity hidden)
+    {
+        if (!_state.EditMode || _state.IsPlaying) return false;
+        foreach (var selected in _state.Selection)
+            for (var e = selected; e.IsAlive; e = e.Parent)
+                if (e == hidden) return true;
+        return false;
     }
 
     /// <summary>A handle is hovered or a drag runs: the click belongs to this tool.</summary>

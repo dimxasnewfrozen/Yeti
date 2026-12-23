@@ -71,6 +71,7 @@ internal static partial class ScriptSource
         return path;
     }
 
+    // No fields of its own: scenes save them, and would warn about them once the reader writes their own class over it.
     internal static string Starter(string @namespace, string name) => $$"""
         using Yeti;
         using Yeti.Scripting;
@@ -81,9 +82,8 @@ internal static partial class ScriptSource
         /// <summary>What this script does. The inspector shows this text as its help.</summary>
         public sealed class {{name}} : Script
         {
-            // Public fields show in the inspector, and each object keeps its own value.
-            /// <summary>How fast it does it.</summary>
-            public float Speed = 1f;
+            // Public fields show in the inspector, and each object keeps its own value:
+            // public float Speed = 1f;
 
             /// <summary>Runs once, before the first update.</summary>
             public override void OnStart()
@@ -94,7 +94,7 @@ internal static partial class ScriptSource
             public override void OnUpdate()
             {
                 // To move the object, for example:
-                // Entity.Get<Transform3D>().Position.Y += Speed * Delta;
+                // Entity.Get<Transform3D>().Position.Y += 1f * Delta;
             }
         }
 

@@ -35,7 +35,9 @@
     <ProjectReference Include="../Yeti.Gameplay.Physics2D/Yeti.Gameplay.Physics2D.csproj" />
     <ProjectReference Include="../Yeti.Gameplay.Physics3D/Yeti.Gameplay.Physics3D.csproj" />
     <ProjectReference Include="../Yeti.Gameplay.AI/Yeti.Gameplay.AI.csproj" />
+    <ProjectReference Include="../Yeti.Gameplay.Dialogue/Yeti.Gameplay.Dialogue.csproj" />
     <ProjectReference Include="../Yeti.Gameplay.Client/Yeti.Gameplay.Client.csproj" />
+    <ProjectReference Include="../Yeti.Menus/Yeti.Menus.csproj" />
     <ProjectReference Include="../Yeti.Dialogue/Yeti.Dialogue.csproj" />
     <ProjectReference Include="../Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
     <ProjectReference Include="../Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj" />
@@ -50,6 +52,7 @@
     <EmbeddedResource Include="../Yeti.AI/yeti.package.json" LogicalName="yeti.package/ai" />
     <EmbeddedResource Include="../Yeti.Dialogue/yeti.package.json" LogicalName="yeti.package/dialogue" />
     <EmbeddedResource Include="../Yeti.Gameplay/yeti.package.json" LogicalName="yeti.package/gameplay" />
+    <EmbeddedResource Include="../Yeti.Menus/yeti.package.json" LogicalName="yeti.package/menus" />
     <EmbeddedResource Include="../Yeti.Net/yeti.package.json" LogicalName="yeti.package/networking" />
     <EmbeddedResource Include="../Yeti.Tiled/yeti.package.json" LogicalName="yeti.package/tiled" />
     <!-- The mascot in the hub's header: 96x96 RGBA, gzipped. -->

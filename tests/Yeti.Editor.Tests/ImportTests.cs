@@ -245,7 +245,6 @@ public sealed class ScriptSourceTests : IDisposable
         Assert.Contains("namespace Game;", text);
         Assert.Contains("override void OnStart()", text);
         Assert.Contains("override void OnUpdate()", text);
-        Assert.Contains("public float Speed", text);
         Assert.Equal(["Game.DoorOpener"], ScriptSource.ScriptsIn(text));
         Assert.Throws<IOException>(() => ScriptSource.Create(_project, "DoorOpener")); // never written over
     }

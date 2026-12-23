@@ -249,3 +249,28 @@ public sealed class TrustTests : IDisposable
         }
     }
 }
+
+/// <summary>Game &gt; Add Tests.</summary>
+public sealed class GameTestsTests
+{
+    [Fact]
+    public void It_makes_a_test_project_beside_the_game_and_adds_it_to_the_solution()
+    {
+        using var dir = new TempDir();
+        Projects.Make(dir.Path);
+        File.WriteAllText(dir["Game.slnx"], """
+            <Solution>
+              <Project Path="Game.Client/Game.Client.csproj" />
+            </Solution>
+            """);
+        var project = YetiProject.Load(dir.Path);
+        var test = GameTests.Create(project);
+        Assert.Equal(Path.GetFullPath(dir["Game.Tests/GameTests.cs"]), Path.GetFullPath(test));
+        var csproj = File.ReadAllText(GameTests.PathFor(project));
+        Assert.Contains("""<ProjectReference Include="../Game.Shared/Game.Shared.csproj" />""", csproj);
+        Assert.Contains("""Include="../assets/**/*" """.TrimEnd(), csproj);
+        Assert.Contains("AddPlugin<Game.GamePlugin>()", File.ReadAllText(test));
+        var paths = System.Xml.Linq.XDocument.Load(dir["Game.slnx"]).Root!.Elements("Project").Select(static p => (string?)p.Attribute("Path"));
+        Assert.Equal(["Game.Client/Game.Client.csproj", "Game.Tests/Game.Tests.csproj"], paths);
+    }
+}

@@ -207,6 +207,12 @@ public sealed class EditorState
     }
 
     /// <summary>
+    /// Whether the scene shows through the editor's camera, and the editor has the input: until Play, and while the editor paused
+    /// the game. A game that paused itself, for its menu, still runs as far as the player goes.
+    /// </summary>
+    internal bool ShowsEditView => EditMode && (!IsPlaying || (_app.Time.Paused && _pausedByEditor));
+
+    /// <summary>
     /// Sets the pause from the editor's own Pause/Resume button, so leaving edit mode knows the pause is the editor's.
     /// </summary>
     internal void SetPausedByEditor(bool paused)
@@ -510,7 +516,12 @@ public sealed class EditorState
         var roots = Scenes.Scenes.RootsOf(_app.World);
         _snapshot = WorldSnapshot.Capture(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));
         // Scene instances live in the manager, not in components: save them too, holding their scenes' assets.
-        _sceneState = _app.Resources.TryGet<SceneManager>(out var manager) ? manager.CaptureState() : null;
+        _sceneState = null;
+        if (_app.Resources.TryGet<SceneManager>(out var manager))
+        {
+            _sceneState = manager.CaptureState();
+            manager.EditedPath = ScenePath.Replace('\\', '/'); // the game can start it again
+        }
         Undo.ClearWorldCommands(); // asset edits (animation graphs) stay undoable across Play and Stop
         Undo.Recording = false; // world edits while playing are thrown away by Stop, so they aren't undoable either
         UpdateScriptsRunning();
