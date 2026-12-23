@@ -396,14 +396,16 @@ public sealed class LargeLevelTests : IDisposable
         Assert.False(_state.IsDirty);
         var graph = _state.AnimationGraph!.Open("robot.animgraph.data.json")!;
         graph.Edit(_ui.History, static (g, _) => g.Layers![0].Name = "Body");
-        Assert.True(graph.IsDirty && _state.IsDirty);
+        Assert.True(graph.IsDirty);
+        Assert.False(_state.IsDirty); // the graph is an asset, not an edit to the scene
         _state.SaveScene("level.scene.json");
         Assert.False(graph.IsDirty || _state.IsDirty);
         Assert.Contains("Body", File.ReadAllText(_dir["robot.animgraph.data.json"]), StringComparison.Ordinal);
         graph.Edit(_ui.History, static (g, _) => g.Layers![0].Name = "Feet");
         _state.Play();
         _state.Stop();
-        Assert.True(_state.IsDirty); // the graph still has to be saved
+        Assert.False(_state.IsDirty); // Stop keeps graph edits, which remain dirty in the graph document
+        Assert.True(graph.IsDirty);
     }
 
     [Fact]

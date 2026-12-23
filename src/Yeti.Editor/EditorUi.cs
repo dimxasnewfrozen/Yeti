@@ -116,7 +116,6 @@ internal sealed partial class EditorUi : IImGuiLayer
         extensions.AddPanel(new ProfilerPanel(app), EditorDock.Bottom, open: false); // Window > Profiler
         state.AnimationGraph = new AnimationGraphPanel(app);
         extensions.AddPanel(state.AnimationGraph, EditorDock.Floating, open: false);
-        state.AnimationGraph.Changed = state.MarkDirty;
         extensions.AddSaveHook(state.AnimationGraph.SaveAll);
         extensions.AddSaveHook(_ => _inspector.SaveAssets());
         state.SceneSaving += _ =>

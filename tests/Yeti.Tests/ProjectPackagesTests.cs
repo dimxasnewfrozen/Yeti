@@ -87,7 +87,10 @@ public sealed class ProjectPackagesTests
         Assert.True(app.HasPlugin<Physics>());
         Assert.True(app.HasPlugin<Bridge>());
         Assert.False(app.HasPlugin<NeedsMissing>());
-        Assert.Equal([typeof(Physics), typeof(Bridge)], app.PackagePlugins);
+        // Other tests can register more project plugins process-wide before this runs. Bridge's Build needs
+        // Physics's settings, so successful startup above already checks their dependency order.
+        Assert.Contains(typeof(Physics), app.PackagePlugins);
+        Assert.Contains(typeof(Bridge), app.PackagePlugins);
         var settings = app.Resources.Get<ModeSettings>();
         Assert.Equal((new Vector3(0, -20, 0), ModeSettings.Mode.Fast, 3f, 7f, 4), (settings.Gravity, settings.Kind, settings.Limit, settings.Nested.Size, settings.Steps));
         Assert.Equal(2, ModeSettings.Inner.Shared.Size); // the default everyone shares isn't written to
