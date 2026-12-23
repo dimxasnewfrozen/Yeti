@@ -126,4 +126,19 @@ public class EffectsTests
         for (var i = 0; i < 60; i++) w.App.Step();
         Assert.False(burst.IsAlive);
     }
+
+    [Fact]
+    public void An_attack_timed_by_its_animation_hits_with_its_own_shape_when_the_clip_says_so()
+    {
+        using var w = new World3D();
+        var attacker = w.Person(Vector3.Zero, team: 1);
+        attacker.Add(new MeleeAttack { Timing = AttackTiming.AnimationEvents, Duration = 0.8f });
+        var victim = w.Person(new Vector3(0, 0, 1.2f), team: 2);
+        victim.Add(new Health(50f));
+        w.Run(0.1);
+        attacker.Get<CharacterInput>().Attack = true;
+        Assert.Empty(w.Run<Damaged>(0.3)); // the arm is still going back
+        w.App.Get<Yeti.Combat.Hitboxes>().HandleAnimationEvent(attacker, "hitbox_on:melee");
+        Assert.Equal(20f, Assert.Single(w.Run<Damaged>(0.3)).Amount);
+    }
 }

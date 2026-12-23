@@ -179,6 +179,19 @@ public class AudioBackendTests
     }
 
     [Fact]
+    public void A_sound_at_a_place_is_quieter_far_away_and_not_played_beyond_its_reach()
+    {
+        using var rig = new Rig();
+        rig.App.World.CreateEntity(new Transform3D()).AddTag<AudioListener>();
+        rig.Frame();
+        Assert.True(rig.Player.PlayAt(rig.Hit, new Vector3(6, 0, 0), volume: 0.8f, minDistance: 2f, maxDistance: 10f).IsValid);
+        var voice = Assert.Single(rig.Silent.Voices);
+        Assert.Equal(0.4f, voice.Volume, 0.001f); // half way out
+        Assert.Equal(1f, voice.Pan, 0.001f); // to the right
+        Assert.False(rig.Player.PlayAt(rig.Hit, new Vector3(0, 0, 11), minDistance: 2f, maxDistance: 10f).IsValid);
+    }
+
+    [Fact]
     public void Pausing_the_game_pauses_sfx_voices_but_not_ui_ones()
     {
         using var rig = new Rig();

@@ -334,6 +334,9 @@ internal sealed class HierarchyPanel
         static int InFile(Entity e) => e.TryGet<Authored>(out var authored) && authored.Id > 0 ? authored.Id : int.MaxValue;
     }
 
+    private readonly Dictionary<Entity, int> _seen = [];
+    private int _forgotten;
+
     /// <summary>Re-lists the roots (in the scene's order) after a structural change; otherwise does nothing.</summary>
     private void RefreshRoots()
     {
@@ -345,6 +348,15 @@ internal sealed class HierarchyPanel
         foreach (var handle in _world.Store.Entities)
             if (handle.Parent.IsNull) _roots.Add(new Entity(handle));
         _roots.Sort(ByPlace);
+        // What isn't in the file yet goes in the order it was made, which entity ids don't tell once the store hands out used ones.
+        foreach (var root in _roots) _seen.TryAdd(root, _seen.Count + _forgotten);
+        _roots.Sort((a, b) => ByPlace(a, b) is var place && a.TryGet<Authored>(out var first) && b.TryGet<Authored>(out var second) && first.Id <= 0 && second.Id <= 0
+            ? _seen[a].CompareTo(_seen[b]) : place);
+        foreach (var gone in _seen.Keys.Where(static e => !e.IsAlive).ToList())
+        {
+            _seen.Remove(gone);
+            _forgotten++; // the numbers only go up
+        }
         _open.RemoveWhere(static e => !e.IsAlive);
         _rowsDirty = true;
     }

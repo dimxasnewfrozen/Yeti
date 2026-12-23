@@ -281,6 +281,7 @@ internal sealed class FootstepsSystem(GameplayEvents events, GameplaySpace space
 
     protected override void OnUpdate()
     {
+        if (App.Time.Paused) return;
         Characters.AddMissing(_fresh, _new, new FootstepsState());
         if (_query.Count == 0) return;
         if (animators != null)
