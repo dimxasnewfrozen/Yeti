@@ -309,6 +309,12 @@ public sealed class GameplaySpace
     /// <summary>What keeps the follow camera out of walls in 3D; null: nothing does.</summary>
     public SphereSweep? Sweep3D { get; set; }
 
+    /// <summary>What the follow camera looks through instead of staying in front of, besides characters; null: nothing. With the client package, whatever fades out of its way.</summary>
+    public Func<Entity, bool>? CameraSeesThrough { get; set; }
+
+    /// <summary>What the ground under a 3D point is made of, for <c>Footsteps</c>; null: nobody knows.</summary>
+    public Func<Vector3, Surfaces.SurfaceMaterial>? Surface3D { get; set; }
+
     /// <summary>The test for 2D objects; null: nothing is in the way.</summary>
     public SolidTest? Solid2D { get; set; }
 

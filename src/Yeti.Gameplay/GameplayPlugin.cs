@@ -35,6 +35,9 @@ public sealed class GameplayConfig
     /// <summary>Spawners.</summary>
     public bool Spawners { get; set; } = true;
 
+    /// <summary>Day clocks, which let the time of day pass.</summary>
+    public bool DayClocks { get; set; } = true;
+
     /// <summary>Whether members of a <see cref="Team"/> can hurt each other. Off by default.</summary>
     [Header("Rules")]
     public bool FriendlyFire { get; set; }
@@ -120,6 +123,7 @@ public sealed class GameplayPlugin : IPlugin
             app.AddSystem(Phase.FixedUpdate, new ContactDamageSystem(bodies, damage), GameplayOrder.Health);
             app.AddSystem(Phase.FixedUpdate, new HealthSystem(config, events, hitboxes, bodies, damage, removals), GameplayOrder.Health + 1);
         }
+        if (config.DayClocks) app.AddSystem(Phase.FixedUpdate, new DayClockSystem(events), GameplayOrder.Use + 4);
         if (config.Spawners) app.AddSystem(Phase.FixedUpdate, new SpawnerSystem(events, bodies), GameplayOrder.Health + 5);
     }
 }

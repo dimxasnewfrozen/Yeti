@@ -49,8 +49,8 @@ public struct CameraOccluder : IComponent
 
     /// <summary>
     /// A box in the entity's local space used to test whether it blocks the view: <see cref="BoundsCenter"/> and this full
-    /// size. Zero (the default) uses the renderer's bounding sphere, which is fine for round things (tree crowns) but
-    /// too fat for long walls: give those their box.
+    /// size. Zero (the default) uses a model's own box, and a mesh's bounding sphere, which is fine for round things but too fat
+    /// for long walls: give those their box.
     /// </summary>
     public Vector3 BoundsSize;
 
@@ -494,7 +494,10 @@ internal sealed class CameraOccluderSystem(CameraOccluders occluders, Meshes? me
         var radius = occluders.Radius;
         var margin = MathF.Max(occluders.TargetMargin, 0f);
         var cutaway = MathF.Max(occluders.CutawayDistance, 0f);
-        var hasBox = o.BoundsSize != Vector3.Zero;
+        var (size, middle) = (o.BoundsSize, o.BoundsCenter);
+        if (size == Vector3.Zero && models != null && !entity.Has<LodGroup>() && entity.TryGet<ModelRenderer>(out var renderer) && models.TryGet(renderer.Model.Id, out var file))
+            (size, middle) = (file.Native.BoundsMax - file.Native.BoundsMin, (file.Native.BoundsMin + file.Native.BoundsMax) * 0.5f);
+        var hasBox = size != Vector3.Zero;
         Matrix4x4 inverse = default;
         var center = Vector3.Zero;
         var sphere = 0f;
@@ -521,11 +524,11 @@ internal sealed class CameraOccluderSystem(CameraOccluders occluders, Meshes? me
                 // Into local space; the thickness becomes a margin on the box (exact for uniform scale).
                 var localRadius = scale > 1e-6f ? radius / scale : radius;
                 var localCamera = Vector3.Transform(a, inverse);
-                var half = Vector3.Abs(o.BoundsSize) * 0.5f;
-                hit = OccluderMath.SegmentHitsBox(localCamera, Vector3.Transform(b, inverse), o.BoundsCenter, half + new Vector3(localRadius));
+                var half = Vector3.Abs(size) * 0.5f;
+                hit = OccluderMath.SegmentHitsBox(localCamera, Vector3.Transform(b, inverse), middle, half + new Vector3(localRadius));
                 // The box's point closest to the camera, back in world space: exact under any scale.
                 if (hit && cutaway > 0f
-                    && Vector3.Distance(a, Vector3.Transform(Vector3.Clamp(localCamera, o.BoundsCenter - half, o.BoundsCenter + half), m)) <= cutaway)
+                    && Vector3.Distance(a, Vector3.Transform(Vector3.Clamp(localCamera, middle - half, middle + half), m)) <= cutaway)
                     near = true;
             }
             else

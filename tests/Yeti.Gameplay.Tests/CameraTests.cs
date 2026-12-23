@@ -70,6 +70,17 @@ public class CameraTests
     }
 
     [Fact]
+    public void A_wall_that_fades_does_not_push_it_in()
+    {
+        using var w = WithClient();
+        w.Player(Vector3.Zero);
+        w.Box(new Vector3(0, 2, -4), new Vector3(6, 6, 0.5f)).Add(new CameraOccluder());
+        var camera = w.World.CreateEntity(new Transform3D(), new Camera3D(), new FollowCamera { Smoothing = 0f });
+        w.Run(0.3);
+        Assert.True(camera.WorldPosition().Z < -5f, camera.WorldPosition().ToString());
+    }
+
+    [Fact]
     public void An_animation_graph_under_a_character_gets_the_parameters_its_mover_sets()
     {
         using var w = WithClient();

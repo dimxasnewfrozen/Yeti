@@ -223,6 +223,9 @@ internal sealed class ParticlePool
 /// </remarks>
 public sealed class Particles
 {
+    /// <summary>Whether particles go on while the game is paused, by real time. For an editor, which shows effects at work in its edit mode. False by default.</summary>
+    public bool MovesWhilePaused { get; set; }
+
     /// <summary>The default for <see cref="MaxParticlesPerEmitter"/>: 100 000.</summary>
     public const int DefaultMaxParticlesPerEmitter = 100_000;
 
@@ -796,7 +799,10 @@ internal sealed class ParticleSystem(Particles particles) : QuerySystem<Particle
 
     protected override void OnUpdate()
     {
-        particles.Simulate(Query, Delta, _deletes);
-        if (_deletes.Count > 0) _deletes.Playback();
+        // An editor shows effects moving in a scene that stands still.
+        particles.Simulate(Query, particles.MovesWhilePaused && App.Time.Paused ? MathF.Min((float)App.Time.RealDelta, 0.1f) : Delta, _deletes);
+        if (_deletes.Count == 0) return;
+        if (App.Time.Paused) _deletes.Clear(); // a scene being edited keeps its finished bursts
+        else _deletes.Playback();
     }
 }

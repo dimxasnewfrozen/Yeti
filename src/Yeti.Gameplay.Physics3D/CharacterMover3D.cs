@@ -302,11 +302,26 @@ public sealed class GameplayPhysics3DPlugin : IPlugin
         app.Resources.GetOrInsert(static () => new MoveRules3D());
         app.Resources.Get<GameplaySpace>().Solid3D ??= (Vector3 from, Vector3 to, Entity ignore, out Vector3 point) => IsSolid(physics, from, to, out point);
         app.Resources.Get<GameplaySpace>().Sweep3D ??= (Vector3 from, Vector3 direction, float distance, float radius, uint mask, out float free) =>
-            IsInTheWay(physics, from, direction, distance, radius, mask, out free);
+            IsInTheWay(physics, app.Resources.Get<GameplaySpace>(), from, direction, distance, radius, mask, out free);
+        app.Resources.Get<GameplaySpace>().Surface3D ??= at => SurfaceUnder(physics, at);
         if (!app.Resources.Get<GameplayConfig>().Movement) return;
         var movers = new CharacterMoverSystem3D(physics, events);
         app.AddSystem(Phase.FixedUpdate, new CharacterMoverSetup3D(movers), GameplayOrder.Setup + 1);
         app.AddSystem(Phase.FixedUpdate, movers, GameplayOrder.Movement);
+    }
+
+    /// <summary>What the ground under a character's feet is made of.</summary>
+    private static Surfaces.SurfaceMaterial SurfaceUnder(PhysicsWorld3D physics, Vector3 feet)
+    {
+        var from = feet + new Vector3(0, 0.5f, 0);
+        for (var (i, left) = (0, 1.5f); i < 8 && left > 0f; i++)
+        {
+            if (!physics.Raycast(from, -Vector3.UnitY, left, out var hit)) return default;
+            if (!hit.Entity.IsAlive || !IsCharacter(hit.Entity)) return physics.SurfaceOf(hit);
+            from.Y -= hit.Distance + 0.05f;
+            left -= hit.Distance + 0.05f;
+        }
+        return default;
     }
 
     /// <summary>The first thing between two points that isn't a character.</summary>
@@ -333,7 +348,7 @@ public sealed class GameplayPhysics3DPlugin : IPlugin
     }
 
     /// <summary>Whether a wall is in the camera's way: anything solid but characters and scattered things.</summary>
-    private static bool IsInTheWay(PhysicsWorld3D physics, Vector3 from, Vector3 direction, float distance, float radius, uint mask, out float free)
+    private static bool IsInTheWay(PhysicsWorld3D physics, GameplaySpace space, Vector3 from, Vector3 direction, float distance, float radius, uint mask, out float free)
     {
         free = distance;
         var gone = 0f;
@@ -342,7 +357,7 @@ public sealed class GameplayPhysics3DPlugin : IPlugin
             if (!physics.SphereCast(from + direction * gone, direction, distance - gone, radius, mask, out var hit)) return false;
             free = gone + hit.Distance;
             // Trees and rocks of a scatter set are no walls: a camera that jumps in front of every trunk can't be watched.
-            if (!hit.Entity.IsAlive || (!IsCharacter(hit.Entity) && !hit.Entity.Has<ScatterCollider>())) return true;
+            if (!hit.Entity.IsAlive || (!IsCharacter(hit.Entity) && !hit.Entity.Has<ScatterCollider>() && space.CameraSeesThrough?.Invoke(hit.Entity) != true)) return true;
             gone = free + 0.05f;
         }
         return false;

@@ -23,7 +23,7 @@ public enum AttackTiming
 
     /// <summary>
     /// The attack animation's events, <c>hitbox_on:name</c> and <c>hitbox_off:name</c>, with <see cref="MeleeAttack.HitboxName"/>
-    /// as the name. Animations only play on clients, so a dedicated server should use times.
+    /// as the name, or <c>melee</c> for the <see cref="MeleeAttack.Shape"/>. Animations only play on clients, so a dedicated server should use times.
     /// </summary>
     AnimationEvents,
 }
@@ -276,6 +276,7 @@ internal sealed class MeleeAttackSystem(GameplayEvents events, Hitboxes hitboxes
         {
             if (!pressed || !able) return;
             state.Time = 0f;
+            if (state.Hitbox == entity && string.IsNullOrEmpty(attack.HitboxName)) entity.Get<Hitbox>().Shape = attack.Shape;
             state.Rooted = !attack.CanMove;
             Facing.Turn(entity, input.Aim != Vector3.Zero ? input.Aim : new Vector3(input.Move.X, 0, input.Move.Y)); // strike the way the stick points
             CharacterAnimation.SetTrigger(entity, attack.AnimationTrigger);
@@ -286,7 +287,6 @@ internal sealed class MeleeAttackSystem(GameplayEvents events, Hitboxes hitboxes
         var time = state.Time;
         if (attack.Timing == AttackTiming.Times && state.Hitbox.IsAlive)
         {
-            if (state.Hitbox == entity && string.IsNullOrEmpty(attack.HitboxName)) entity.Get<Hitbox>().Shape = attack.Shape;
             var on = able && time >= attack.WindUp && time < attack.WindUp + attack.Active;
             if (on != state.Hitbox.Get<Hitbox>().Active)
             {

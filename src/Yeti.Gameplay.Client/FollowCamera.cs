@@ -1,5 +1,6 @@
 using System.Numerics;
 using Yeti.Animation;
+using Yeti.Audio;
 using Yeti.Graphics;
 using Yeti.Input;
 using Yeti.Scenes;
@@ -73,7 +74,7 @@ public struct FollowCamera : IComponent
     [Range(0, SoftMax = 1), Unit(FieldUnit.Seconds)]
     public float Smoothing;
 
-    /// <summary>Whether it stays in front of walls between it and the target. The trees and rocks of a scatter set don't count.</summary>
+    /// <summary>Whether it stays in front of walls between it and the target. The trees and rocks of a scatter set don't count, nor does what fades when it is in the way (<see cref="CameraOccluder"/>).</summary>
     [ShowIf(nameof(View), FollowView.ThirdPerson, FollowView.TopDown, FollowView.SideView)]
     public bool AvoidsWalls;
 
@@ -454,7 +455,8 @@ internal struct OwnLook : IComponent;
 
 /// <summary>
 /// The client part of <see cref="GameplayPlugin"/>: <see cref="FollowCamera"/>, characters that move relative to the camera,
-/// parameters for their animation graphs, and a look for projectiles without one. Add it after <see cref="GameplayPlugin"/> and <see cref="Client.ClientPlugin"/>.
+/// parameters for their animation graphs, a look for projectiles without one, and the effects: <see cref="CombatEffects"/>,
+/// <see cref="HealthBar"/>, <see cref="Footsteps"/> and <see cref="LightFlicker"/>. Add it after <see cref="GameplayPlugin"/> and <see cref="Client.ClientPlugin"/>.
 /// </summary>
 public sealed class GameplayClientPlugin : IPlugin
 {
@@ -468,6 +470,18 @@ public sealed class GameplayClientPlugin : IPlugin
         app.AddSystem(Phase.PostUpdate, new FollowCamera2DSystem(events), SystemOrder.Engine + 51);
         app.AddSystem(Phase.FixedUpdate, new CharacterGraphSystem(), GameplayOrder.Setup + 2);
         app.AddSystem(Phase.Update, new ProjectileLookSystem(app.Resources.Get<Meshes>()), SystemOrder.Late);
+        app.AddSystem(Phase.Update, new LightFlickerSystem(), SystemOrder.Late);
+        app.Resources.TryGet<AudioPlayer>(out var audio);
+        app.Resources.TryGet<Animators>(out var animators);
+        app.Resources.TryGet<UI.FloatingText>(out var text);
+        app.Resources.TryGet<Particles>(out var particles);
+        // After the animators fired this frame's events.
+        if (audio != null) app.AddSystem(Phase.Update, new FootstepsSystem(events, app.Resources.Get<GameplaySpace>(), audio, animators), SystemOrder.Late + 100);
+        app.AddSystem(Phase.Update, new CombatEffectsSystem(events, audio, text, particles, app.Resources.Get<Models>()), SystemOrder.Late + 100);
+        if (animators != null) app.AddSystem(Phase.Update, new AttackEventsSystem(animators, app.Resources.Get<Combat.Hitboxes>()), SystemOrder.Late + 100);
+        app.AddSystem(Phase.PostUpdate, new HealthBarSystem(app.Resources.Get<Draw>(), app.Resources.Get<Cameras>(), window), SystemOrder.Engine + 80);
+        // A wall that fades when it hides the character needn't push the camera, too.
+        app.Resources.Get<GameplaySpace>().CameraSeesThrough ??= static e => e.Has<CameraOccluder>();
         // At startup: the 3D part of the package may be added after this.
         app.OnStartup(a =>
         {
