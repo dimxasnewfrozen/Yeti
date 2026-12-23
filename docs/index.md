@@ -2,6 +2,8 @@
 _layout: landing
 ---
 
+<img src="images/yeti.png" width="180" alt="Yeti's mascot: a laughing yeti with orange goggles">
+
 # Yeti
 
 Yeti is a 2D and 3D game engine for C# and .NET 10, built on an entity component system. It's an SDK: your game is an ordinary .NET program that uses `Yeti.*` packages, and proven open-source libraries do the work underneath. The same game code runs in a window or as a headless dedicated server, on Windows and Linux.

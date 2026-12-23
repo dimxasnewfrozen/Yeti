@@ -1,5 +1,6 @@
 using System.Numerics;
 using ImGuiNET;
+using Yeti.Graphics;
 
 namespace Yeti.Editor;
 
@@ -364,6 +365,14 @@ internal static class Ui
             Help(cut ? text.ToString() : null, hints?.Tooltip ?? "", hints?.CodeName);
         _labelMenu |= ImGui.IsItemHovered() && ImGui.IsMouseReleased(ImGuiMouseButton.Right);
         ImGui.SameLine(column);
+    }
+
+    /// <summary>A texture at <paramref name="size"/>, or the same space while it isn't loaded.</summary>
+    public static void Image(Textures textures, Texture texture, Vector2 size)
+    {
+        var handle = textures.Handle(texture.Id);
+        if (handle.IsNull) ImGui.Dummy(size);
+        else ImGui.Image(ImGuiRenderer.TextureId(handle), size);
     }
 
     // ---------------------------------------------------------------- number fields
