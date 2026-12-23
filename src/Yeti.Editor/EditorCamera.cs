@@ -121,10 +121,23 @@ internal sealed class EditorCamera(App app, EditorConfig config)
         if (!entity.TryGet<WorldMatrix>(out var m)) return;
         if (Is3D)
         {
-            _pivot = m.Value.Translation;
-            _distance = Math.Max(3f, Picking.Radius3D(app, entity) * 3f);
+            var (low, high) = (new Vector3(float.PositiveInfinity), new Vector3(float.NegativeInfinity));
+            Extent(entity, ref low, ref high);
+            _pivot = low.X <= high.X ? (low + high) * 0.5f : m.Value.Translation;
+            _distance = low.X <= high.X ? Math.Clamp(Vector3.Distance(low, high) * 1.3f, 3f, 4000f) : 6f;
         }
         else _target = new Vector2(m.Value.M41, m.Value.M42);
+    }
+
+    /// <summary>Widens a box by what can be seen of an entity and everything under it.</summary>
+    private void Extent(Entity entity, ref Vector3 low, ref Vector3 high)
+    {
+        if (entity.TryGet<RenderMatrix>(out var at) && (entity.Has<MeshRenderer>() || entity.Has<ModelRenderer>()))
+        {
+            var (center, radius) = Picking.Sphere3D(app, entity, at.Value);
+            (low, high) = (Vector3.Min(low, center - new Vector3(radius)), Vector3.Max(high, center + new Vector3(radius)));
+        }
+        foreach (var child in entity.Children) Extent(child, ref low, ref high);
     }
 
     /// <summary>The 3D orbit camera's target point and its distance from the camera.</summary>
@@ -149,9 +162,18 @@ internal sealed class EditorCamera(App app, EditorConfig config)
         get
         {
             var rotation = Rotation3D();
-            return Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(_pivot + Vector3.Transform(Vector3.UnitZ, rotation) * _distance);
+            return Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(_pivot - OffCentre(rotation) + Vector3.Transform(Vector3.UnitZ, rotation) * _distance);
         }
     }
+
+    /// <summary>
+    /// How far, in pixels, the middle of what the panels leave free of the 3D view is from the window's middle. What the view
+    /// looks at and turns around is there.
+    /// </summary>
+    public Vector2 FreeCentre { get; set; }
+
+    private Vector3 OffCentre(Quaternion rotation) =>
+        FreeCentre == Vector2.Zero ? Vector3.Zero : Vector3.Transform(new Vector3(FreeCentre.X, -FreeCentre.Y, 0), rotation) * WorldPerPixel3D(_distance);
 
     private Quaternion Rotation3D() => Quaternion.CreateFromYawPitchRoll(_yaw, _pitch, 0);
 
@@ -222,9 +244,9 @@ internal sealed class EditorCamera(App app, EditorConfig config)
                 _pitch = MathF.Asin(Math.Clamp(forward.Y, -1f, 1f));
                 _yaw = MathF.Atan2(-forward.X, -forward.Z);
                 _distance = 10f;
-                _pivot = m.Translation + forward * _distance;
                 _clear3D = cam.ClearColor;
                 if (cam.FieldOfView is > 1 and < 179) _fov = cam.FieldOfView;
+                _pivot = m.Translation + forward * _distance + OffCentre(Rotation3D());
                 break;
             }
         }

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Yeti.AI;
 using Yeti.Assets;
+using Yeti.Atmosphere;
 using Yeti.Combat;
 using Yeti.Editor;
 using Yeti.Gameplay;
@@ -39,14 +40,16 @@ internal static class StartingPoints
         Add("Checkpoint", Checkpoint, "Players who touched it come back here after they died.");
         Add("Spawner", Spawner, "Makes copies of a prefab over time, at its two points.");
         Add("Route", static (c, at) => MakeRoute(c, at), "Points to walk or move along, for enemies and platforms.");
+        Add("Day and Night", DayAndNight, "Lets time pass: the sun goes round, and the sky, the light and the fog change with it.", only3D: true);
+        Add("Effects/Fire", Fire, "Flames, embers, smoke and a flickering light.", only3D: true);
         Add("Solid/Box", static (c, at) => Solid(c, at, "Box", new Vector3(1, 1, 1), new Vector2(64, 64), Grey), "A box that things stand on and bump into.");
         Add("Solid/Floor", static (c, at) => Solid(c, at, "Floor", new Vector3(20, 0.5f, 20), new Vector2(1200, 40), Green, under: true), "A large flat floor.");
 
-        void Add(string name, Func<EditorContext, Vector3, Entity> create, string tooltip, bool brains = false) =>
-            extensions.AddCreateItem(name, create, tooltip, is3D =>
+        void Add(string name, Func<EditorContext, Vector3, Entity> create, string tooltip, bool brains = false, bool only3D = false) =>
+            extensions.AddCreateItem(name, only3D ? (c, at) => In3D(c, at, create) : create, tooltip, is3D =>
             [
                 .. name.StartsWith("Solid/", StringComparison.Ordinal) ? Array.Empty<string>() : ["gameplay"],
-                is3D ? "physics3d" : "physics2d",
+                .. only3D ? Array.Empty<string>() : [is3D ? "physics3d" : "physics2d"],
                 .. brains ? ["ai", "navigation"] : Array.Empty<string>(),
             ]);
     }
@@ -86,6 +89,8 @@ internal static class StartingPoints
             brain.Route = route;
         }
         entity.Add(brain);
+        entity.Add(new CombatEffects());
+        entity.Add(is3D ? new HealthBar() : new HealthBar { Height = 50f });
         // Players are heard when they run.
         foreach (var player in Find<PlayerControl>(context.App.World))
             if (!player.Has<NoisySteps>()) context.SetComponent(player, is3D ? new NoisySteps() : new NoisySteps { FromSpeed = 150f });
@@ -175,6 +180,60 @@ internal static class StartingPoints
         return hazard;
     }
 
+    /// <summary>Things that make sense in 3D only: in a 2D view there is a message instead.</summary>
+    private static Entity In3D(EditorContext context, Vector3 at, Func<EditorContext, Vector3, Entity> create)
+    {
+        if (context.Viewport.Is3D) return create(context, at);
+        context.SetStatus("That is for 3D scenes. Switch the view to 3D (the 2D button in the toolbar) to make one.");
+        return default;
+    }
+
+    private static Entity DayAndNight(EditorContext context, Vector3 at)
+    {
+        var world = context.App.World;
+        var clocks = Find<TimeOfDay>(world);
+        if (clocks.Count > 0)
+        {
+            context.SetStatus($"The scene has a time of day already: {context.Label(clocks[0])}");
+            return default;
+        }
+        var suns = Find<DirectionalLight>(world);
+        return world.CreateEntity(new Name("Day and Night"), new TimeOfDay(10f) { Sun = suns.Count > 0 ? suns[0] : default }, new DayClock());
+    }
+
+    /// <summary>A campfire's worth of fire, standing on a point.</summary>
+    private static Entity Fire(EditorContext context, Vector3 at)
+    {
+        var world = context.App.World;
+        var fire = world.CreateEntity(new Name("Fire"), new Transform3D(at));
+        fire.AddChild(world.CreateEntity(new Name("Flames"), new Transform3D(new Vector3(0, 0.15f, 0)), new ParticleEmitter
+        {
+            Rate = 45, Prewarm = true, MaxParticles = 200, Shape = ParticleShape.Cone, ConeAngle = 14, Radius = 0.25f,
+            Speed = new ParticleRange(0.6f, 1.4f), Lifetime = new ParticleRange(0.45f, 0.85f), Size = new ParticleRange(0.3f, 0.5f),
+            Gravity = new Vector3(0, 1.5f, 0), AngularVelocity = new ParticleRange(-120, 120),
+            ColorOverLifetime = ColorGradient.Three(new Color(255, 240, 160), new Color(255, 130, 30), 0.45f, new Color(200, 30, 10, 0)),
+            SizeOverLifetime = ParticleCurve.Linear(1f, 0.25f), Look = ParticleLook.Soft, Blend = ParticleBlend.Additive,
+        }));
+        fire.AddChild(world.CreateEntity(new Name("Embers"), new Transform3D(new Vector3(0, 0.3f, 0)), new ParticleEmitter
+        {
+            Rate = 10, Prewarm = true, MaxParticles = 60, Shape = ParticleShape.Sphere, Radius = 0.2f,
+            Speed = new ParticleRange(0.8f, 2f), Lifetime = new ParticleRange(1f, 2f), Size = new ParticleRange(0.03f, 0.06f),
+            Gravity = new Vector3(0, 1.2f, 0), Drag = 0.5f,
+            ColorOverLifetime = ColorGradient.Linear(new Color(255, 200, 90), new Color(255, 80, 20, 0)),
+            Look = ParticleLook.Soft, Blend = ParticleBlend.Additive,
+        }));
+        fire.AddChild(world.CreateEntity(new Name("Smoke"), new Transform3D(new Vector3(0, 0.9f, 0)), new ParticleEmitter
+        {
+            Rate = 8, Prewarm = true, MaxParticles = 80, Shape = ParticleShape.Cone, ConeAngle = 10, Radius = 0.2f,
+            Speed = new ParticleRange(0.5f, 0.9f), Lifetime = new ParticleRange(3f, 4.5f), Size = new ParticleRange(0.5f, 0.8f),
+            Gravity = new Vector3(0.15f, 0.25f, 0), Drag = 0.3f, AngularVelocity = new ParticleRange(-30, 30), Tint = new Color(120, 118, 115),
+            AlphaOverLifetime = ParticleCurve.Linear(0.45f, 0f), SizeOverLifetime = ParticleCurve.Linear(0.6f, 2.4f),
+            Look = ParticleLook.Soft, Lighting = ParticleLighting.Lit | ParticleLighting.Fog,
+        }));
+        fire.AddChild(world.CreateEntity(new Name("Light"), new Transform3D(new Vector3(0, 0.8f, 0)), new PointLight(new Color(255, 150, 70), 2.2f, 12f, castShadows: true), new LightFlicker()));
+        return fire;
+    }
+
     private static Entity Checkpoint(EditorContext context, Vector3 at)
     {
         var world = context.App.World;
@@ -258,7 +317,9 @@ internal static class StartingPoints
     private static void MakeGroundSolid(EditorContext context, Vector3 at)
     {
         if (context.State.Ui is not { } ui || !ui.Picking.SurfaceEntity(at + new Vector3(0, 0.5f, 0), -Vector3.UnitY, 1f, out var ground)) return;
-        if (!ground.Has<Authored>() || Authoring.IsLinkedContent(ground) || ground.Has<Collider3D>() || ground.Has<RigidBody3D>() || ground.Has<Terrain>() || ground.Has<CharacterController3D>()) return;
+        for (var e = ground; e.IsAlive; e = e.Parent)
+            if (e.Has<CharacterController3D>()) return; // on somebody's head: a body in their own body would throw them about
+        if (!ground.Has<Authored>() || Authoring.IsLinkedContent(ground) || ground.Has<Collider3D>() || ground.Has<RigidBody3D>() || ground.Has<Terrain>()) return;
         if (ColliderOf(context.App, ground) is not { } collider) return;
         context.SetComponent(ground, collider);
         context.SetComponent(ground, RigidBody3D.Static);

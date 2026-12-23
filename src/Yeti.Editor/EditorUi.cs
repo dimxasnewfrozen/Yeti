@@ -105,6 +105,13 @@ internal sealed partial class EditorUi : IImGuiLayer
         _sceneSettings = new SceneSettingsPanel(app);
         extensions.Panels.Insert(0, new EditorExtensions.PanelEntry(_sceneSettings, EditorDock.Right) { Open = true });
         RenderingInspectors.Register(extensions, app, _sceneSettings); // MaterialUniforms drawer, surface shader fields, Lighting panel
+        extensions.AddFieldDrawer<Surfaces.SurfaceMaterial>(static (EditorGui gui, string label, ref Surfaces.SurfaceMaterial surface) =>
+        {
+            var number = (int)surface.Id;
+            if (!gui.IntField(label, ref number, 0.05f, 0, ushort.MaxValue)) return false;
+            surface.Id = (ushort)number;
+            return true;
+        });
         AnimationParametersUi.Register(extensions); // AnimationParameters as a compact list
         extensions.AddPanel(new ProfilerPanel(app), EditorDock.Bottom, open: false); // Window > Profiler
         state.AnimationGraph = new AnimationGraphPanel(app);
@@ -180,10 +187,21 @@ internal sealed partial class EditorUi : IImGuiLayer
     internal Vector3 MiddleOfView()
     {
         var view = _camera.View;
-        var middle = new Vector2(view.ViewportX, view.ViewportY) + new Vector2(view.ViewportWidth, view.ViewportHeight) * 0.5f;
-        if (DockBuilder.CentralRect(_dockSpace) is { } free) middle = free.Min + free.Size * 0.5f;
-        return _placement.PlacementPoint(in view, _camera.Is3D, middle, _grid.Snap);
+        var middle = WindowMiddle(view) + FreeCentre(view);
+        var at = _placement.PlacementPoint(in view, _camera.Is3D, middle, _grid.Snap);
+        // Looking over the ground, the middle of the view is far away: then on the ground under what the view is about.
+        if (!_camera.Is3D || Vector3.Distance(view.Position, at) < _camera.Distance3D * 3f) return at;
+        var about = _camera.Pivot3D;
+        return _picking.Surface(about + new Vector3(0, 0.5f, 0), -Vector3.UnitY, 1000f, default, out var ground)
+            || _picking.Surface(about with { Y = about.Y + 1000f }, -Vector3.UnitY, 2000f, default, out ground) ? ground : at;
     }
+
+    private static Vector2 WindowMiddle(in Yeti.Graphics.CameraView view) =>
+        new Vector2(view.ViewportX, view.ViewportY) + new Vector2(view.ViewportWidth, view.ViewportHeight) * 0.5f;
+
+    /// <summary>How far the middle of what no panel covers is from the window's.</summary>
+    private Vector2 FreeCentre(in Yeti.Graphics.CameraView view) =>
+        DockBuilder.CentralRect(_dockSpace) is { } free && view.ViewportWidth > 0 ? free.Min + free.Size * 0.5f - WindowMiddle(view) : Vector2.Zero;
 
     /// <summary>Creates a starting point at a place in the world, as one undo step, and selects it.</summary>
     internal Entity CreateAt(EditorExtensions.CreateEntry entry, Vector3 at)
@@ -281,12 +299,14 @@ internal sealed partial class EditorUi : IImGuiLayer
         // After the toolbar, so Play/Stop/Pause clicked this frame take effect this frame (no stale edit view).
         var editView = _state.EditMode && (!_state.IsPlaying || _app.Time.Paused);
         _context.IsEditView = editView;
+        if (_app.Resources.TryGet<Yeti.Graphics.Particles>(out var particles)) particles.MovesWhilePaused = !_state.IsPlaying && _playEffects;
         _layers.CaptureInput = editView; // clicks, keys and pads in the scene drive the editor, not the game
         // Client hook (internal): the game's immediate Draw.Screen isn't replayed in the edit view; UI canvases stay.
         _draw.SuppressScreen = editView && _hideScreenDraw;
         DrawDockSpace();
         Ui.KeepTabs = _drawnFrames < 3; // the first frames after the editor opens
         _drawnFrames++;
+        Ui.Front = _drawnFrames == SettlesAt ? _front : null;
         _hierarchy.Draw();
         _inspector.Draw();
         _assets.Draw();
@@ -294,6 +314,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         ImGui.End();
         DrawPanels();
         FocusDefaultTabs();
+        KeepFrontTabs();
         DockNewWindows();
         DrawUnsavedPrompt();
         DrawSceneFileDialog();
@@ -321,6 +342,7 @@ internal sealed partial class EditorUi : IImGuiLayer
     {
         var selected = _state.Selected;
         _camera.Follow(selected);
+        _camera.FreeCentre = FreeCentre(_camera.View);
         _camera.Apply();
         var view = _camera.View;
         var is3D = _camera.Is3D;
@@ -411,6 +433,8 @@ internal sealed partial class EditorUi : IImGuiLayer
     }
 
     private readonly List<Entity> _boxHits = [];
+
+    private bool _playEffects = true; // View > Moving Effects
 
     /// <summary>Outlines every selected entity (2D bounds; 3D origin markers), the active one brighter.</summary>
     private void DrawSelection(in Yeti.Graphics.CameraView view, bool is3D)
@@ -699,6 +723,24 @@ internal sealed partial class EditorUi : IImGuiLayer
             if (node != 0) DockBuilder.DockWindow(window, node);
             _toDock.RemoveAt(i); // one try: a partner that is itself floating leaves the window as it is
         }
+    }
+
+    private const int SettlesAt = 8; // frames: a fresh layout has chosen its tabs by then
+    private readonly List<string> _front = [];
+
+    /// <summary>Whether the panels are in place. Dialogs that open by themselves wait for it.</summary>
+    internal bool Settled => _drawnFrames > SettlesAt && _front.Count == 0;
+
+    /// <summary>
+    /// Once after opening, focuses the panels that show, one a frame. The UI library gives the focus back to the last focused window
+    /// when a dialog or menu closes; without this it would be the last panel ever made, whose tab then covers the one in use.
+    /// </summary>
+    private void KeepFrontTabs()
+    {
+        if (_drawnFrames <= SettlesAt || _front.Count == 0) return;
+        ImGui.SetWindowFocus(_front[^1]);
+        _front.RemoveAt(_front.Count - 1);
+        if (_front.Count == 0) ImGui.SetWindowFocus(null);
     }
 
     private int _focusDefaults;

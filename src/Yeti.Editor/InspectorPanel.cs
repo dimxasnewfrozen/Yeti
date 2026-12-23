@@ -146,6 +146,7 @@ internal sealed class InspectorPanel
             var targets = _edit.Targets;
             if (_toAdd is { } add && SelectionCommands.Add(add, targets) is { } adding) _undo.Execute(adding);
             if (_toRemove is { } remove && SelectionCommands.Remove(remove, targets) is { } removing) _undo.Execute(removing);
+            _show = _toAdd is { IsTag: false } ? _toAdd.Type : _scriptToAdd ?? _show;
             if (_scriptToAdd is { } type) AddScript(targets, type);
             if (_scriptToRemove >= 0) RemoveScript(_scriptToRemove);
             if (_scriptMove.Index >= 0) MoveScript(lead, _scriptMove.Index, _scriptMove.To);
@@ -427,6 +428,11 @@ internal sealed class InspectorPanel
         DrawTags(_edit.IsMulti ? _edit.Tags : info.Tags);
         ImGui.Spacing();
 
+        // The components scroll by themselves, so that the Add buttons under them never leave the panel.
+        var footer = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.Y * 3f;
+        ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, MathF.Max(UiScaling.Px(80), ImGui.GetContentRegionAvail().Y - footer)));
+        ImGui.BeginChild("##components", Vector2.Zero, ImGuiChildFlags.AutoResizeY);
+
         if (_fields.Error is { } error) Ui.Error(error, wrap: 0f);
 
         var components = _edit.IsMulti ? _edit.Components : info.Components;
@@ -434,6 +440,7 @@ internal sealed class InspectorPanel
             if (Shown(components[i].Type)) DrawComponent(entity, components[i]);
         DrawScripts(entity);
         DrawRemoved();
+        ImGui.EndChild();
 
         ImGui.Separator();
         ImGui.Spacing();
@@ -503,8 +510,19 @@ internal sealed class InspectorPanel
             _toAdd = ComponentInfo.For(picked);
     }
 
+    private Type? _show; // the component or script just added: scrolled to when it is drawn
+
+    /// <summary>Brings the section about to be drawn into view when it was just added.</summary>
+    private void ShowAdded(Type type)
+    {
+        if (_show != type) return;
+        _show = null;
+        ImGui.SetScrollHereY(0f);
+    }
+
     private void DrawComponent(Entity entity, ComponentInfo component)
     {
+        ShowAdded(component.Type);
         ImGui.PushID(component.Name);
         if (component.ReadOnly)
         {
@@ -671,6 +689,7 @@ internal sealed class InspectorPanel
         var multi = match != null;
         var movable = !multi && !Authoring.IsLinkedContent(entity); // the order of a prefab's scripts is the prefab's
         var type = script.GetType();
+        ShowAdded(type);
         var serialized = SerializedType.For(type);
         var keep = true;
         var kept = _state.IsPlaying && _state.IsKept(entity, ComponentInfo.For(typeof(Scripts)));

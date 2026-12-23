@@ -25,8 +25,7 @@ internal sealed partial class EditorUi
                 var world = entity.ComputeWorldMatrix();
                 var at = world.Translation;
                 var foot = Foot(entity, world);
-                if (!_picking.Surface(at with { Y = foot + StepUp }, -Vector3.UnitY, Reach, entity, out var ground)
-                    && !_picking.Surface(at with { Y = foot + Reach }, -Vector3.UnitY, Reach * 2f, entity, out ground)) continue;
+                if (!Below(at with { Y = foot + StepUp }, out var ground) && !Below(at with { Y = foot + Reach }, out ground)) continue;
                 var to = at + new Vector3(0, ground.Y - foot, 0);
                 if (entity.Parent.IsAlive)
                 {
@@ -38,6 +37,20 @@ internal sealed partial class EditorUi
             }
         });
         _context.Status = moved == 0 ? "There is no ground under it" : moved == 1 ? "Dropped to the ground" : $"Dropped {moved} to the ground";
+    }
+
+    /// <summary>The first surface under a point that isn't one of the objects being dropped.</summary>
+    private bool Below(Vector3 from, out Vector3 ground)
+    {
+        for (var i = 0; i < 64 && _picking.SurfaceEntity(from, -Vector3.UnitY, Reach * 2f, out var hit, out ground); i++)
+        {
+            var moves = false;
+            for (var e = hit; e.IsAlive && !moves; e = e.Parent) moves = _rootMost.Contains(e);
+            if (!moves) return true;
+            from = ground - new Vector3(0, 0.01f, 0);
+        }
+        ground = default;
+        return false;
     }
 
     /// <summary>How high the lowest point of an object's own mesh or model is. A model that reaches a little below its origin stands on that.</summary>

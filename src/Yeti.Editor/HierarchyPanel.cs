@@ -21,6 +21,8 @@ internal sealed class EntityLabels(ObjectIcons? icons = null)
     private readonly Dictionary<FArchetype, ArchetypeInfo> _archetypes = new();
     private readonly StringBuilder _builder = new();
 
+    private static bool IsPlace(ComponentInfo component) => component.Type == typeof(Transform3D) || component.Type == typeof(Transform2D);
+
     /// <summary>What the panel shows for every entity of one archetype.</summary>
     internal sealed class ArchetypeInfo(string summary, ComponentInfo[] components, ComponentInfo[] tags, bool replicated, string icon)
     {
@@ -64,7 +66,9 @@ internal sealed class EntityLabels(ObjectIcons? icons = null)
             if (ComponentInfo.For(type.Type) is { } t) tags.Add(t);
         }
         // Editable components first, then read-only (derived) ones; each by name.
-        components.Sort(static (a, b) => a.ReadOnly != b.ReadOnly ? a.ReadOnly.CompareTo(b.ReadOnly) : string.CompareOrdinal(a.Name, b.Name));
+        // Where it is comes first: that is what an object is opened for most.
+        components.Sort(static (a, b) => a.ReadOnly != b.ReadOnly ? a.ReadOnly.CompareTo(b.ReadOnly)
+            : IsPlace(a) != IsPlace(b) ? IsPlace(b).CompareTo(IsPlace(a)) : string.CompareOrdinal(a.Name, b.Name));
         tags.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
 
         _builder.Clear();
@@ -233,7 +237,6 @@ internal sealed class HierarchyPanel
         ImGui.SameLine(0, 0);
         if (Ui.IconButton(Icons.Delete + "##delete", _deleteTip)) DeleteSelected();
         ImGui.EndDisabled();
-        if (_state.Selection.Count > 1) Ui.Dim($"{_state.Selection.Count} selected");
     }
 
     /// <summary>Draws the starting points (<see cref="EditorExtensions.AddCreateItem(string, Func{EditorContext, Vector3, Entity}, string?)"/>).</summary>

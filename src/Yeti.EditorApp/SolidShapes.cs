@@ -37,8 +37,8 @@ internal static class SolidShapes
 
         void Add(Entity entity)
         {
-            if (context.IsReadOnly(entity)) return;
-            if (!entity.Has<Collider3D>() && !entity.Has<CharacterController3D>() && StartingPoints.ColliderOf(context.App, entity) is { } collider)
+            if (context.IsReadOnly(entity) || entity.Has<CharacterController3D>()) return; // a character's body is its controller
+            if (!entity.Has<Collider3D>() && StartingPoints.ColliderOf(context.App, entity) is { } collider)
             {
                 context.SetComponent(entity, collider);
                 if (!entity.Has<RigidBody3D>()) context.SetComponent(entity, RigidBody3D.Static);

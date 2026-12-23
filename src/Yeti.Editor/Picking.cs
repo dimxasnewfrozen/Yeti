@@ -146,6 +146,10 @@ internal sealed class Picking(App app)
     public bool Surface(Vector3 origin, Vector3 direction, float maxDistance, Entity ignoreRoot, out Vector3 point) =>
         Surface(origin, direction, maxDistance, ignoreRoot, out point, out _);
 
+    /// <summary>The entity whose mesh, model or terrain a ray first hits, and where.</summary>
+    public bool SurfaceEntity(Vector3 origin, Vector3 direction, float maxDistance, out Entity entity, out Vector3 point) =>
+        Surface(origin, direction, maxDistance, default, out point, out entity);
+
     /// <summary>The entity whose mesh, model or terrain a ray first hits.</summary>
     public bool SurfaceEntity(Vector3 origin, Vector3 direction, float maxDistance, out Entity entity) =>
         Surface(origin, direction, maxDistance, default, out _, out entity);
@@ -159,15 +163,14 @@ internal sealed class Picking(App app)
         return true;
     }
 
-    /// <summary>The bounding-sphere radius of an entity's mesh or model in world units (1 if it has none).</summary>
-    public static float Radius3D(App app, Entity entity)
+    /// <summary>The sphere around an entity's mesh or model in the world (1 m around its origin while neither is loaded).</summary>
+    public static (Vector3 Center, float Radius) Sphere3D(App app, Entity entity, in Matrix4x4 world)
     {
-        if (!entity.TryGet<RenderMatrix>(out var m)) return 1f;
-        if (entity.TryGet<MeshRenderer>(out var mesh) && app.Resources.Get<Meshes>().TryGet(mesh.Mesh.Id, out _, out var b))
-            return b.Radius * RenderQueue3D.MaxScale(m.Value);
-        if (entity.TryGet<ModelRenderer>(out var model) && app.Resources.Get<Models>().TryGet(model.Model.Id, out var asset))
-            return asset.Bounds.Radius * RenderQueue3D.MaxScale(m.Value);
-        return 1f;
+        BoundingSphere bounds;
+        if (entity.TryGet<MeshRenderer>(out var mesh) && app.Resources.Get<Meshes>().TryGet(mesh.Mesh.Id, out _, out var ball)) bounds = ball;
+        else if (entity.TryGet<ModelRenderer>(out var model) && app.Resources.Get<Models>().TryGet(model.Model.Id, out var asset)) bounds = asset.Bounds;
+        else return (world.Translation, 1f);
+        return (Vector3.Transform(bounds.Center, world), bounds.Radius * RenderQueue3D.MaxScale(world));
     }
 
     // ---------------------------------------------------------------- box select

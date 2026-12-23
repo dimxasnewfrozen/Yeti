@@ -163,7 +163,7 @@ internal sealed partial class ProjectHost : IScriptFiles
 
     private void DrawScriptDialogs()
     {
-        if (_openScriptDialog is { } dialog)
+        if (_openScriptDialog is { } dialog && _state.Ui is not { Settled: false })
         {
             _openScriptDialog = null;
             ImGui.OpenPopup(dialog);

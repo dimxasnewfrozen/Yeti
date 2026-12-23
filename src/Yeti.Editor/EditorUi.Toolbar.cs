@@ -371,6 +371,8 @@ internal sealed partial class EditorUi
         Ui.Tooltip("Hide the game's Draw.Screen drawing in the edit view.\nGame UI canvases stay visible: click them to select, drag to move, handles to resize.");
         if (ImGui.MenuItem("Camera's Look", "", _camera.ShowsGameLook)) _camera.ShowsGameLook = !_camera.ShowsGameLook;
         Ui.Tooltip("Shows the sky and post-processing of the game's camera in the 3D view");
+        ImGui.MenuItem("Moving Effects", "", ref _playEffects);
+        Ui.Tooltip("Lets particles such as fire and smoke move while you edit");
         if ((_state.Joints != null || _state.Controllers != null) && ImGui.BeginMenu("Physics"))
         {
             var joints = _state.ShowJoints;

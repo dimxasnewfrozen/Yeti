@@ -27,10 +27,19 @@ internal static class Ui
     private static ImGuiWindowFlags WindowFlags => KeepTabs ? ImGuiWindowFlags.NoFocusOnAppearing : ImGuiWindowFlags.None;
 
     /// <summary>Begins an editor window (<see cref="KeepTabs"/>). Always pair with <c>ImGui.End</c>.</summary>
-    public static bool BeginWindow(string title) => ImGui.Begin(title, WindowFlags);
+    public static bool BeginWindow(string title) => Seen(title, ImGui.Begin(title, WindowFlags));
 
     /// <summary>Begins an editor window with a close button.</summary>
-    public static bool BeginWindow(string title, ref bool open) => ImGui.Begin(title, ref open, WindowFlags);
+    public static bool BeginWindow(string title, ref bool open) => Seen(title, ImGui.Begin(title, ref open, WindowFlags));
+
+    /// <summary>When set, takes the titles of the windows that show: those whose tab is at the front.</summary>
+    public static List<string>? Front { get; set; }
+
+    private static bool Seen(string title, bool shows)
+    {
+        if (shows) Front?.Add(title);
+        return shows;
+    }
 
     // ---------------------------------------------------------------- text
 
