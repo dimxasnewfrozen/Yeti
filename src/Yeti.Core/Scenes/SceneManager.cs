@@ -156,6 +156,9 @@ public sealed class SceneManager
         public int Id;
         public string Path = "";
         public SceneHandle Handle;
+        public Entity[] Created = []; // by place in the scene
+        public int[] Ids = [];
+        public Dictionary<Entity, int>? IdOf; // made when somebody asks
     }
 
     private readonly World _world;
@@ -188,6 +191,44 @@ public sealed class SceneManager
 
     /// <summary>The instance of the last <see cref="SceneLoadMode.Single"/> load that switched in, or <c>default</c>.</summary>
     public SceneInstance Active { get; private set; }
+
+    /// <summary>
+    /// The path of the scene the game is in: <see cref="Active"/>'s, or in the editor the one being edited until the game loads
+    /// another. Null when there is none.
+    /// </summary>
+    public string? ActivePath
+    {
+        get
+        {
+            foreach (var loaded in _loaded)
+                if (loaded.Id == Active.Id) return loaded.Path;
+            return EditedPath;
+        }
+    }
+
+    /// <summary>The scene open in the editor, which it spawned itself.</summary>
+    internal string? EditedPath { get; set; }
+
+    /// <summary>
+    /// The number <paramref name="entity"/> has in its scene file, which stays the same from one run to the next: what a save can
+    /// call it by. 0 for one made by code, and for the content of a linked prefab.
+    /// </summary>
+    public int IdOf(Entity entity)
+    {
+        if (!entity.IsAlive) return 0;
+        if (entity.TryGet<Authored>(out var authored) && authored.Id > 0) return authored.Id;
+        foreach (var loaded in _loaded)
+        {
+            if (loaded.IdOf == null)
+            {
+                loaded.IdOf = new Dictionary<Entity, int>(loaded.Created.Length);
+                for (var i = 0; i < loaded.Created.Length; i++) loaded.IdOf[loaded.Created[i]] = loaded.Ids[i];
+                (loaded.Created, loaded.Ids) = ([], []);
+            }
+            if (loaded.IdOf.TryGetValue(entity, out var id)) return id;
+        }
+        return 0;
+    }
 
     /// <summary>True while a Single load or a load with a transition is fading, loading or switching.</summary>
     public bool IsTransitioning => _current != null;
@@ -537,9 +578,10 @@ public sealed class SceneManager
 
         if (_roots.Length < scene.RootCount) _roots = new Entity[Math.Max(scene.RootCount, _roots.Length * 2)];
         int count;
+        Entity[] created;
         try
         {
-            count = _scenes.SpawnAll(request.Handle, _world, _roots);
+            count = Scenes.SpawnAll(scene, _world, _roots, default, SpawnOptions.None, out created);
         }
         catch (InvalidOperationException e) // a scene that contains itself through linked scenes
         {
@@ -553,7 +595,7 @@ public sealed class SceneManager
             _roots[i] = default;
         }
 
-        _loaded.Add(new Loaded { Id = request.Id, Path = request.Path, Handle = request.Handle });
+        _loaded.Add(new Loaded { Id = request.Id, Path = request.Path, Handle = request.Handle, Created = created, Ids = [.. scene.Entities.Select(static e => e.LocalId)] });
         if (request.Mode == SceneLoadMode.Single) Active = new SceneInstance(request.Id);
         Raise(new SceneEvent(SceneEventKind.Loaded, new SceneInstance(request.Id), request.Path));
     }

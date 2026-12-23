@@ -646,6 +646,9 @@ public struct PointLight : IComponent
         Range = range;
         CastShadows = castShadows;
     }
+
+    /// <summary>A white light of intensity 1 that reaches 10 units.</summary>
+    public PointLight() : this(Color.White) { }
 }
 
 /// <summary>
@@ -692,6 +695,9 @@ public struct SpotLight : IComponent
         OuterAngle = outerAngle;
         CastShadows = castShadows;
     }
+
+    /// <summary>A white cone of intensity 1 that reaches 10 units.</summary>
+    public SpotLight() : this(Color.White) { }
 }
 
 /// <summary>Light that reaches every surface equally, so unlit sides aren't black.</summary>

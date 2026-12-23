@@ -252,8 +252,17 @@ public sealed class App
         }
     }
 
-    /// <summary>Asks the runner to stop after the current frame.</summary>
-    public void RequestExit() => IsRunning = false;
+    /// <summary>Asks the runner to stop after the current frame, unless <see cref="ExitRequested"/> says no.</summary>
+    public void RequestExit()
+    {
+        if (ExitRequested?.Invoke() != true) IsRunning = false;
+    }
+
+    /// <summary>
+    /// Asked at every <see cref="RequestExit"/>: return true to stay, and do something else instead (ask about unsaved work, go
+    /// back to a launcher). YetiEditor uses it so that a game's Quit button ends Play and not the editor. Null by default.
+    /// </summary>
+    public Func<bool>? ExitRequested { get; set; }
 
     /// <summary>Runs startup callbacks. Called by runners.</summary>
     public void Startup()

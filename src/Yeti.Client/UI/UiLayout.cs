@@ -57,6 +57,12 @@ internal sealed class UiFrame
         _nodes[Count++] = node;
     }
 
+    /// <summary>The part of the window canvases fill, in pixels: in an editor, what no panel covers. Null, or a null answer: all of it.</summary>
+    public Func<Rect?>? Area { get; set; }
+
+    /// <summary>Which hidden elements show anyway: in an editor, the ones being worked on.</summary>
+    public Func<Entity, bool>? ShowsHidden { get; set; }
+
     /// <summary>The index of <paramref name="entity"/>'s node, or -1.</summary>
     public int IndexOf(Entity entity)
     {
@@ -132,7 +138,7 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasur
             for (var i = 0; i < canvases.Length; i++)
             {
                 var e = entities[i];
-                if (e.HasTag<UiHidden>()) continue;
+                if (Hidden(e)) continue;
                 var parent = e.Parent;
                 if (parent.IsAlive && (parent.Has<UiRect>() || parent.Has<UiCanvas>())) continue; // nested: laid out as a child
                 if (count == _roots.Length)
@@ -153,20 +159,21 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasur
             }
         }
 
-        var screen = window.Size;
+        var area = frame.Area?.Invoke() ?? new Rect(0, 0, window.Size.X, window.Size.Y);
+        var screen = area.Size;
         for (var r = 0; r < count; r++)
         {
             var root = _roots[r];
             _canvas = r;
             frame.SetCanvasOrder(r, _rootOrder[r]);
             var scale = CanvasScale(root.Get<UiCanvas>(), screen);
-            var units = new Rect(0, 0, screen.X / scale, screen.Y / scale);
+            var units = new Rect(area.X / scale, area.Y / scale, screen.X / scale, screen.Y / scale);
             var disabled = root.HasTag<UiDisabled>();
             _alpha = 1f;
             _clamped = -1;
             _canvasScale = scale;
             Emit(root, units, scale, UiFrame.NoClip, disabled);
-            LayoutChildren(root, units, scale, root.Has<UiMask>() ? new Rect(0, 0, screen.X, screen.Y) : UiFrame.NoClip, disabled);
+            LayoutChildren(root, units, scale, root.Has<UiMask>() ? area : UiFrame.NoClip, disabled);
         }
         Array.Clear(_roots, 0, count);
     }
@@ -174,9 +181,10 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasur
     /// <summary>Window pixels per layout unit for <paramref name="canvas"/> on a window of <paramref name="screen"/> pixels.</summary>
     internal static float CanvasScale(in UiCanvas canvas, Vector2 screen)
     {
-        if (canvas.Mode != UiScaleMode.ScaleWithScreen || canvas.ReferenceResolution.X <= 0 || canvas.ReferenceResolution.Y <= 0
+        if (canvas.Mode == UiScaleMode.ConstantPixel || canvas.ReferenceResolution.X <= 0 || canvas.ReferenceResolution.Y <= 0
             || screen.X <= 0 || screen.Y <= 0)
             return 1f;
+        if (canvas.Mode == UiScaleMode.Fit) return MathF.Min(screen.X / canvas.ReferenceResolution.X, screen.Y / canvas.ReferenceResolution.Y);
         var logW = MathF.Log2(screen.X / canvas.ReferenceResolution.X);
         var logH = MathF.Log2(screen.Y / canvas.ReferenceResolution.Y);
         var match = Math.Clamp(canvas.Match, 0f, 1f);
@@ -191,13 +199,15 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasur
         return new Rect(min.X, min.Y, MathF.Max(0, max.X - min.X), MathF.Max(0, max.Y - min.Y));
     }
 
+    private bool Hidden(Entity e) => e.HasTag<UiHidden>() && frame.ShowsHidden?.Invoke(e) != true;
+
     /// <summary>
     /// A laid-out child: it has a <see cref="UiRect"/>, or is a nested <see cref="UiCanvas"/> (stretch-full without one),
     /// and its <see cref="UiAnchorPart"/> (if any) matches the nearest anchor's state.
     /// </summary>
     private bool Visible(Entity e)
     {
-        if (!(e.Has<UiRect>() || e.Has<UiCanvas>()) || e.HasTag<UiHidden>()) return false;
+        if (!(e.Has<UiRect>() || e.Has<UiCanvas>()) || Hidden(e)) return false;
         if (!e.TryGet<UiAnchorPart>(out var part)) return true;
         return part.Show == UiAnchorShow.OffScreen ? _clamped == 1 : _clamped != 1;
     }

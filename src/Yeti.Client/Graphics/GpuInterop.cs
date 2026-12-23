@@ -112,6 +112,9 @@ internal static class GpuInterop
     /// <summary>The default font's atlas on the attached device (null without one, or on a backend without a default font).</summary>
     public static GpuTexture DefaultFontTexture => _defaultFont;
 
+    /// <summary>Whether text without a font is in the built-in pixel font, whose letters need space between them.</summary>
+    public static bool PixelFontSpacing { get; set; } = true;
+
     /// <summary>
     /// What untextured 2D shapes sample on <paramref name="device"/>: on the attached device, the white rectangle in the
     /// default font's atlas raylib's <c>InitWindow</c> picked (so shapes and text batch together; its rectangle depends

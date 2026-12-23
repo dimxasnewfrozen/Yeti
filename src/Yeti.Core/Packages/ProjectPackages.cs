@@ -4,6 +4,12 @@ using Yeti.Scenes;
 namespace Yeti;
 
 /// <summary>
+/// A package's plugin that has to be there before the game's window: saved graphics settings, say. Registered with
+/// <see cref="ProjectPackages"/>, it is added when the client plugin is, instead of when the app starts.
+/// </summary>
+public interface IEarlyPlugin : IPlugin;
+
+/// <summary>
 /// The packages a project added in the editor's Packages panel: their plugins, and the settings made there. The generated
 /// <c>YetiPackages.g.cs</c> files register them when the game's assemblies load, and every <see cref="App"/> adds the
 /// plugins when it starts.
@@ -17,6 +23,23 @@ namespace Yeti;
 /// </remarks>
 public static class ProjectPackages
 {
+    /// <summary>
+    /// Adds the registered <see cref="IEarlyPlugin"/>s now. The client calls it before it opens its window; an app without a
+    /// client gets them with the others.
+    /// </summary>
+    internal static void BuildEarly(App app)
+    {
+        if (!app.Config.UseProjectPackages) return;
+        List<Entry> early;
+        lock (Gate) early = Plugins.FindAll(static p => typeof(IEarlyPlugin).IsAssignableFrom(p.Type) && p.Needs.Length == 0);
+        foreach (var entry in early)
+        {
+            if (app.HasPlugin(entry.Type)) continue;
+            app.PackagePlugins.Add(entry.Type);
+            app.AddPlugin(entry.Create());
+        }
+    }
+
     private static readonly Lock Gate = new();
     private static readonly List<Entry> Plugins = [];
     private static readonly Dictionary<Type, string> SettingsJson = [];

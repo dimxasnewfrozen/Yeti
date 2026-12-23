@@ -247,6 +247,29 @@ public class TimingAndSceneManagerTests
     private static string Level(int n) =>
         $$"""{ "version": 1, "entities": [ { "id": 1, "components": { "Yeti.Name": { "Value": "Level{{n}}" }, "m14.n": { "N": {{n}} } } } ] }""";
 
+    [Fact]
+    public void Objects_keep_their_numbers_from_the_file_and_the_scene_its_path()
+    {
+        var (test, manager, _) = Manager();
+        using var app = test;
+        Assert.Null(manager.ActivePath);
+        test.Files.Write("numbers.scene.json", """
+            { "version": 1, "entities": [
+              { "id": 7, "components": { "Yeti.Name": { "Value": "Seven" } } },
+              { "id": 3, "parent": 7, "components": { "Yeti.Name": { "Value": "Three" } } } ] }
+            """);
+        for (var round = 0; round < 2; round++)
+        {
+            manager.Load("numbers.scene.json");
+            Settle(test, manager);
+            Assert.Equal("numbers.scene.json", manager.ActivePath);
+            Assert.Equal(7, manager.IdOf(test.Find("Seven")));
+            Assert.Equal(3, manager.IdOf(test.Find("Three")));
+        }
+        Assert.Equal(0, manager.IdOf(test.World.CreateEntity()));
+        Assert.Equal(0, manager.IdOf(default));
+    }
+
     private static (TestApp Test, SceneManager Manager, List<SceneEvent> Events) Manager()
     {
         var events = new List<SceneEvent>();

@@ -78,6 +78,12 @@ public sealed record WindowConfig
     public bool ExitOnEscape { get; init; }
 
     /// <summary>
+    /// The font file for text that names no font (<see cref="Graphics.Fonts.Default"/>), relative to the asset root: used when
+    /// it exists. <c>default-font.ttf</c> by default; empty for none, which keeps the built-in pixel font.
+    /// </summary>
+    public string DefaultFont { get; init; } = "default-font.ttf";
+
+    /// <summary>
     /// The platform and graphics backend to run on; null (the default) is raylib with OpenGL 3.3, so most games leave it
     /// out. Backend packages provide the instances; naming one needs a direct reference to its package (for example
     /// <c>RaylibBackend.Create()</c> needs the <c>Yeti.Backend.Raylib</c> package: <c>Yeti.Client</c>'s own reference

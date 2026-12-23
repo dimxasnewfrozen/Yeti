@@ -150,8 +150,21 @@ public sealed class Fonts
         assets.Register(new FontLoader(window, GpuInterop.Importers));
     }
 
-    /// <summary>The built-in default font (a small pixel font). Same as <c>default(Font)</c>.</summary>
-    public Font Default => default;
+    /// <summary>
+    /// The font of text that names none (<c>default(Font)</c>). A small pixel font is built in; set another, or put a
+    /// <c>default-font.ttf</c> into the assets (<see cref="Client.WindowConfig.DefaultFont"/>), and all such text uses it.
+    /// </summary>
+    public Font Default
+    {
+        get => _chosen;
+        set
+        {
+            _chosen = value;
+            GpuInterop.PixelFontSpacing = value.IsDefault;
+        }
+    }
+
+    private Font _chosen;
 
     /// <summary>
     /// Loads a TTF/OTF font rasterized at <paramref name="baseSize"/> pixels (ASCII glyphs) now, or returns the handle
@@ -235,7 +248,8 @@ public sealed class Fonts
 
     /// <summary>The font's glyphs: the default font's for id 0 and for fonts that aren't loaded.</summary>
     internal FontGlyphs Glyphs(Font font) =>
-        font.Id > 0 && _assets.TryGet<FontAsset>(font.Id, out var asset) && asset.Glyphs != null ? asset.Glyphs : DefaultGlyphs();
+        font.Id > 0 && _assets.TryGet<FontAsset>(font.Id, out var asset) && asset.Glyphs != null ? asset.Glyphs
+            : _chosen.Id > 0 && _assets.TryGet<FontAsset>(_chosen.Id, out var usual) && usual.Glyphs != null ? usual.Glyphs : DefaultGlyphs();
 
     /// <summary>
     /// The built-in default font: the backend's (raylib's small pixel font, copied when the window opened), its atlas
@@ -251,9 +265,9 @@ public sealed class Fonts
         return _default;
     }
 
-    /// <summary>Letter spacing: what raylib's <c>DrawText</c> uses for the default font, none for loaded fonts.</summary>
+    /// <summary>Letter spacing: what raylib's <c>DrawText</c> uses for the built-in pixel font, none for loaded fonts.</summary>
     internal static float Spacing(Font font, float size) =>
-        font.IsDefault ? MathF.Floor(MathF.Max(size, 10f) / 10f) : 0f;
+        font.IsDefault && GpuInterop.PixelFontSpacing ? MathF.Floor(MathF.Max(size, 10f) / 10f) : 0f;
 
     /// <summary>Frees everything. Called at shutdown, before the window closes.</summary>
     internal void UnloadAll() => _assets.UnloadAll<FontAsset>();

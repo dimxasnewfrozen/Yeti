@@ -42,6 +42,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
     public void Build(App app)
     {
         var config = window ?? new WindowConfig();
+        ProjectPackages.BuildEarly(app);
         // The player's saved graphics settings (GraphicsSettingsPlugin, added first) shape the window and backend.
         app.Resources.TryGet<GraphicsSettingsState>(out var graphicsSettings);
         if (graphicsSettings != null) config = graphicsSettings.Prepare(config);
@@ -68,6 +69,13 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.AddSystem(Phase.First, new TextureStreamingSystem(streaming), SystemOrder.Late);
         app.AddSystem(Phase.First, new AnisotropySystem(quality, textures), SystemOrder.Late); // texture anisotropy follows the tier and the settings, live
         var fonts = app.Resources.Insert(new Fonts(win, assets));
+        if (config.DefaultFont.Length > 0)
+            app.OnStartup(a =>
+            {
+                if (!assets.Files.Exists(Path.Combine(assets.Root, config.DefaultFont))) return;
+                try { fonts.Default = fonts.Load(config.DefaultFont, new FontOptions { Size = 64, Glyphs = [UnicodeRanges.Ascii, UnicodeRanges.Latin1, UnicodeRanges.Punctuation] }); }
+                catch (Exception e) when (e is IOException or InvalidDataException) { a.Log.LogWarning("The default font {Path} can't be used: {Reason}", config.DefaultFont, e.Message); }
+            });
         var animations = app.Resources.Insert(new SpriteAnimations());
         var batch2D = app.Resources.Insert(new Batch2D()); // 2D drawing on the device (internal)
         var batch3D = app.Resources.Insert(new Batch3D(batch2D)); // billboards, ribbons, the sky and 3D debug shapes (internal)

@@ -118,8 +118,12 @@ public sealed class SaveGames
     /// <c>%APPDATA%</c> on Windows, <c>~/Library/Application Support</c> on macOS (Apple's convention; .NET's
     /// <c>ApplicationData</c> there is <c>~/.config</c>), and <c>$XDG_CONFIG_HOME</c> or <c>~/.config</c> on Linux.
     /// </summary>
+    /// <remarks>
+    /// The environment variable <c>YETI_DATA</c>, when set, is the root instead: for tests that run the real game without touching
+    /// a player's saves, or a game that runs from a USB stick.
+    /// </remarks>
     public static string GetDefaultDataDirectory(string appName) =>
-        Path.Combine(DataRoot(OperatingSystem.IsMacOS(),
+        Path.Combine(Environment.GetEnvironmentVariable("YETI_DATA") is { Length: > 0 } root ? root : DataRoot(OperatingSystem.IsMacOS(),
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify),
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify)),
             SanitizeFolderName(appName));

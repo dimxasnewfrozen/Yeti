@@ -15,6 +15,12 @@ public enum UiScaleMode
     /// matching the width and the height by <see cref="UiCanvas.Match"/>.
     /// </summary>
     ScaleWithScreen,
+
+    /// <summary>
+    /// Layout units are scaled so that all of <see cref="UiCanvas.ReferenceResolution"/> is always on the screen, whatever its
+    /// shape: for menus that need their whole size.
+    /// </summary>
+    Fit,
 }
 
 /// <summary>

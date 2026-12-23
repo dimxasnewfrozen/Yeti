@@ -124,6 +124,23 @@ public sealed class ProjectPackagesTests
         Assert.False(app.HasPlugin<Physics>());
     }
 
+    public sealed class Early : IEarlyPlugin
+    {
+        public void Build(App app) { }
+    }
+
+    [Fact]
+    public void An_early_plugin_can_be_there_before_the_window()
+    {
+        ProjectPackages.Add<Early>();
+        var app = new App().AddPlugin<Marker>();
+        ProjectPackages.BuildEarly(app);
+        Assert.True(app.HasPlugin<Early>());
+        Assert.False(app.HasPlugin<Physics>());
+        app.Startup();
+        Assert.True(app.HasPlugin<Physics>());
+    }
+
     [Fact]
     public void A_package_that_cant_start_names_itself()
     {

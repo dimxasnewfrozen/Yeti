@@ -125,6 +125,8 @@ public class ClientHostTests
     public void Canvas_scale_falls_back_to_one_for_degenerate_settings()
     {
         Assert.Equal(1f, UiLayoutSystem.CanvasScale(new UiCanvas { Mode = UiScaleMode.ConstantPixel }, new Vector2(4000, 3000)));
+        Assert.Equal(1f, UiLayoutSystem.CanvasScale(new UiCanvas { Mode = UiScaleMode.Fit }, new Vector2(1280, 1440))); // the smaller of both
+        Assert.Equal(2f, UiLayoutSystem.CanvasScale(new UiCanvas { Mode = UiScaleMode.Fit }, new Vector2(5000, 1440)));
         Assert.Equal(1f, UiLayoutSystem.CanvasScale(new UiCanvas { ReferenceResolution = Vector2.Zero }, new Vector2(800, 600)));
         Assert.Equal(1f, UiLayoutSystem.CanvasScale(new UiCanvas(), Vector2.Zero)); // minimized window
     }

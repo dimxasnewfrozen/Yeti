@@ -442,14 +442,18 @@ public sealed class Scenes
         SpawnAll(data, world, roots, parent, SpawnOptions.None);
 
     /// <summary><see cref="SpawnAll(Scene, World, Span{Entity}, Entity)"/> with <paramref name="options"/> (see <see cref="SpawnAll(SceneHandle, World, Span{Entity}, Entity, SpawnOptions)"/>).</summary>
-    public int SpawnAll(Scene data, World world, Span<Entity> roots, Entity parent, SpawnOptions options)
+    public int SpawnAll(Scene data, World world, Span<Entity> roots, Entity parent, SpawnOptions options) =>
+        SpawnAll(data, world, roots, parent, options, out _);
+
+    /// <summary>The same, with every entity made, by its place in <see cref="Scene.Entities"/>.</summary>
+    internal static int SpawnAll(Scene data, World world, Span<Entity> roots, Entity parent, SpawnOptions options, out Entity[] created)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(world);
         if (roots.Length < data.RootCount)
             throw new ArgumentException($"The scene has {data.RootCount} top-level entities but {nameof(roots)} holds only {roots.Length}.", nameof(roots));
         var entities = data.Entities;
-        var created = Instantiate(data, world, (options & SpawnOptions.Authored) != 0);
+        created = Instantiate(data, world, (options & SpawnOptions.Authored) != 0);
         var n = 0;
         for (var i = 0; i < entities.Length; i++)
         {
