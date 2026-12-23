@@ -25,8 +25,17 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - **YetiEditor loads its own `Yeti.AI*` and `Yeti.Dialogue*`**, as it does the other engine packages, so an
   `editorPlugins` project that references them uses the editor's copies.
 
+- **Pressing on an asset or an object no longer selects it at once** in the editor; letting go without dragging does. So you
+  can drag one onto a field of the object you are editing.
+
 ### Added
 
+- **Models straight into a scene:** drag a model file into the 3D view or onto the Hierarchy. See
+  [The editor](guides/editor.md).
+- **Import files from anywhere** with **Import...** in the Assets panel and in asset fields, or by dropping them on the window.
+  See [Importing files](guides/editor.md#importing-files).
+- **Asset fields list the files that fit them**, behind the folder button.
+- **Create, import and open scripts in YetiEditor.** See [Creating one](guides/scripts-and-data-assets.md#creating-one).
 - **The Packages panel** in YetiEditor adds, sets up and removes physics, navigation, AI, dialogue, networking and Tiled
   maps with no code. It edits the project, builds and reloads, and can undo a change that doesn't build. Settings are a form
   saved in `yeti.project.json`. Games that add packages in code work as before, and code wins. See

@@ -87,7 +87,7 @@ Entities shown greyed out were made by code, not by you. They're "runtime" entit
 Shows the selected entity's components. Every field is editable, and every edit can be undone with Ctrl+Z.
 
 - **Add Component** is a searchable list of every component and tag, including your own.
-- **Add Script** attaches a C# script. The template's `Bob` script is a good first try: add it to the ball and press Play.
+- **Add Script** attaches a C# script. The template's `Bob` script is a good first try: add it to the ball and press Play. **Create script...** at the top of the list writes a new one for you ([Scripts](scripts-and-data-assets.md#creating-one)).
 
 Try it now: select the **Ball**, find `Jumper`, and change `Speed` from 600 to 900.
 
@@ -97,8 +97,9 @@ The files in your project's `assets/` folder. The editor works on these source f
 
 - Double-click a folder to open it; the path above the tiles goes back.
 - Click a file to preview it: textures, models, sounds and scenes all have previews.
+- **Import...** copies models, images, sounds and other files from your computer into the folder shown. You can also drop them on the window.
 - Drag a texture onto a texture field in the Inspector.
-- Drag a `.scene.json` or `.prefab.json` into the view to place it.
+- Drag a scene, a prefab or a 3D model into the view, or onto the Hierarchy, to place it.
 - Right-click a file to **Rename** it. Every scene, prefab and data asset that refers to it is updated too.
 - The **+** button (**Create Data Asset**) makes a typed data file, such as the template's `GameSettings`.
 

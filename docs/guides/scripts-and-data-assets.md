@@ -9,6 +9,20 @@ Both live in your gameplay project (`<Game>.Shared`), show up in the editor auto
 
 ## Scripts
 
+### Creating one
+
+In YetiEditor, select an object and choose **Add Script > Create script...**. Type a name, such as `DoorOpener`. The editor:
+
+1. writes `<Game>.Shared/Scripts/DoorOpener.cs`, with your game's namespace, `OnStart`, `OnUpdate` and an example field;
+2. builds the game and reloads it, keeping the scene and what you have selected;
+3. attaches the script to the object, and offers to open the file in your code editor.
+
+If the game doesn't build, the file stays and the editor shows the error. The script is attached after the next build that succeeds (Ctrl+R).
+
+**Import...** beside it copies a C# file you already have into the same folder. A script is code that runs as part of your game, so only import ones you trust.
+
+**Open**, in the menu and header of a script's section, opens its file. (The in-game F2 editor doesn't have the source code, so it has none of these.)
+
 ### Writing one
 
 Derive from `Script` (in `Yeti.Scripting`) and override the callbacks you need:
