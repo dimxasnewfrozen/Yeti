@@ -10,7 +10,7 @@ namespace Yeti.EditorApp;
 /// The project's packages: applies what the <see cref="PackagesPanel"/> asks for to the project's files, builds every
 /// project it touched, and reloads. When the build fails nothing reloads, and the change can be undone.
 /// </summary>
-internal sealed partial class ProjectHost
+internal sealed partial class ProjectHost : ICreateHost
 {
     private const string GuideUrl = "https://dimxasnewfrozen.github.io/Yeti/guides/";
 
@@ -65,6 +65,38 @@ internal sealed partial class ProjectHost
 
     // ------------------------------------------------------------------ changes
 
+    private string? _createAfterReload;
+    private int _createWaited;
+
+    /// <inheritdoc />
+    public string? Missing(IReadOnlyList<string> packages)
+    {
+        var names = packages.Select(id => Packages.Find(id)!).Where(p => Packages.StateOf(p) == PackageState.NotAdded).Select(static p => p.Name).ToArray();
+        return names.Length switch { 0 => null, 1 => names[0], _ => string.Join(", ", names[..^1]) + " and " + names[^1] };
+    }
+
+    /// <inheritdoc />
+    public void AddThenCreate(IReadOnlyList<string> packages, string item)
+    {
+        var missing = packages.Select(id => Packages.Find(id)!).Where(p => Packages.StateOf(p) == PackageState.NotAdded).ToArray();
+        if (missing.Length == 0) return;
+        ChangePackages("add " + Missing(packages), () =>
+        {
+            _createAfterReload = item;
+            return Packages.Add(missing);
+        }, missing[0], reveal: false);
+    }
+
+    /// <summary>Creates what the last reload was for, once the view has drawn.</summary>
+    private void CreateAfterReload()
+    {
+        if (_session?.Create is not { } name || _state.Ui is not { } ui || ++_createWaited < 3) return;
+        _session.Create = null;
+        _session.Dirty = false; // restored by now
+        _session.Save(_project);
+        if (_app.Resources.Get<EditorExtensions>().CreateItems.Find(c => c.Name == name) is { } entry) ui.Create(entry);
+    }
+
     public void AddPackage(PackageInfo package) => ChangePackages("add " + package.Name, () => Packages.Add(package), package);
 
     public void RemovePackage(PackageInfo package) => ChangePackages("remove " + package.Name, () => Packages.Remove(package), package);
@@ -84,7 +116,7 @@ internal sealed partial class ProjectHost
         return PackageUsage.Find(_project, assemblies, package.Files);
     }
 
-    private void ChangePackages(string what, Func<ProjectChange> plan, PackageInfo package)
+    private void ChangePackages(string what, Func<ProjectChange> plan, PackageInfo package, bool reveal = true)
     {
         if (PackagesBusy)
         {
@@ -95,7 +127,8 @@ internal sealed partial class ProjectHost
         {
             PackageError = null;
             FailedChange = null;
-            _packagesPanel.Reveal(package);
+            _createAfterReload = null;
+            if (reveal) _packagesPanel.Reveal(package);
             ProjectChange change;
             try
             {
@@ -157,6 +190,7 @@ internal sealed partial class ProjectHost
         {
             var kept = failed.Change.Undo();
             FailedChange = null;
+            _createAfterReload = null;
             ReadPackages();
             if (kept.Count > 0) PackageError = $"Changed again since, so not undone: {string.Join(", ", kept.Select(f => Path.GetRelativePath(_project.Directory, f)))}.";
             _log.Add($"Packages: undid \"{failed.What}\".");

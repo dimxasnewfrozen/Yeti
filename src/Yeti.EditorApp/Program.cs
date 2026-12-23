@@ -33,6 +33,9 @@ using Yeti.EditorApp;
 //   --smoke-scripts                   (yeti-3d) import and place a model, create a script for it, with a mistake in the game
 //                                     that fails the first build, and check that it is attached after the reload
 //                                     (yeti-editor-create-script.png, yeti-editor-script.png); the project keeps it
+//   --smoke-starters                  (yeti-3d) make a small game with the Create menu, adding the packages it needs, and
+//                                     play it with a scripted gamepad (yeti-editor-create-missing.png,
+//                                     yeti-editor-starters*.png); the project keeps it
 //   --smoke-new <template>            in the hub: create SmokeNew<n> from yeti-2d/3d/net in the working folder, then open it
 try
 {
@@ -68,6 +71,8 @@ namespace Yeti.EditorApp
         public int SmokePackages;
         /// <summary>--smoke-scripts: which of its editor processes this is, from 1; 0 for none.</summary>
         public int SmokeScripts;
+        /// <summary>--smoke-starters: which of its editor processes this is, from 1; 0 for none.</summary>
+        public int SmokeStarters;
         public string? SmokePublish;
         /// <summary>Hub smoke: create a project from this template (in the working folder) instead of opening one.</summary>
         public string? SmokeNew;
@@ -116,6 +121,8 @@ namespace Yeti.EditorApp
                     case "--smoke-packages-stage": o.SmokePackages = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--smoke-scripts": o.SmokeScripts = 1; break;
                     case "--smoke-scripts-stage": o.SmokeScripts = int.Parse(Next(), CultureInfo.InvariantCulture); break;
+                    case "--smoke-starters": o.SmokeStarters = 1; break;
+                    case "--smoke-starters-stage": o.SmokeStarters = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--smoke-new": o.SmokeNew = Next(); break;
                     case "--smoke-gameplay": o.SmokeGameplay = true; break;
                     case "--smoke-gameplay-check": o.SmokeGameplayCheck = true; break;
@@ -148,6 +155,7 @@ namespace Yeti.EditorApp
             if (SmokeAuthoring) list.Add("--smoke-authoring");
             if (SmokePackages > 0) list.Add("--smoke-packages");
             if (SmokeScripts > 0) list.Add("--smoke-scripts");
+            if (SmokeStarters > 0) list.Add("--smoke-starters");
             if (SmokeMultiplayer > 0) list.AddRange(["--smoke-multiplayer", SmokeMultiplayer.ToString(CultureInfo.InvariantCulture)]);
             if (SmokePublish != null) list.AddRange(["--smoke-publish", SmokePublish]);
             return list;

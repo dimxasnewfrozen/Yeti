@@ -313,7 +313,7 @@ internal sealed class AssetBrowser
     /// <summary>A file's name without the endings its icon already tells: "campfire" for campfire.prefab.json.</summary>
     internal static string ShortNameOf(string name)
     {
-        foreach (var ending in (ReadOnlySpan<string>)[".prefab.json", ".scene.json", ".data.json", ".material.json"])
+        foreach (var ending in (ReadOnlySpan<string>)[".prefab.json", ".scene.json", ".data.json", ".material.json", ".input.json"])
             if (name.Length > ending.Length && name.EndsWith(ending, StringComparison.OrdinalIgnoreCase)) return name[..^ending.Length];
         return KindOf(name) is "Texture" or "Model" or "Audio" or "Font" ? Path.GetFileNameWithoutExtension(name) : name;
     }
@@ -413,6 +413,7 @@ internal sealed class AssetBrowser
                 : file.Kind is "Prefab" or "Model" ? $"{file.Path}  (drag into the view to place)" : file.Path);
             if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) && file.Kind == "Scene")
                 _state.ConfirmUnsaved("open " + file.Path, () => _openScene(file.Path));
+            else if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) && file.Kind == "Input") _state.ShowPanel(InputPanel.WindowTitle);
         }
         if (ImGui.BeginDragDropSource())
         {
@@ -774,6 +775,8 @@ internal sealed class AssetBrowser
         foreach (var sub in folder.Folders) SortFolders(sub);
     }
 
+    private const string InputMapEnding = Input.InputMap.Extension;
+
     /// <summary>A short kind label for a file name ("Scene", "Texture", "Data"...).</summary>
     internal static string KindOf(string fileName)
     {
@@ -782,6 +785,7 @@ internal sealed class AssetBrowser
         if (name.EndsWith(".scene.json", StringComparison.Ordinal) || name.EndsWith(".scene", StringComparison.Ordinal)) return "Scene";
         if (name.EndsWith(".data.json", StringComparison.Ordinal)) return "Data";
         if (name.EndsWith(".material.json", StringComparison.Ordinal)) return "Material";
+        if (name.EndsWith(InputMapEnding, StringComparison.Ordinal)) return "Input";
         return Path.GetExtension(name) switch
         {
             ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".qoi" => "Texture",

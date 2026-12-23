@@ -22,5 +22,5 @@ internal static class Icons
         Network = "\uf6ff", Streaming = "\uf0ac";
 
     /// <summary>The icons the title font has too, at <see cref="EditorTheme.LargeIconSize"/>: those of asset tiles and the hub.</summary>
-    public const string Large = Material + Folder + File + Scene + Prefab + Data + Image + Map + Entity + Music + Font + Code + Mountain + Route + Tree;
+    public const string Large = Material + Folder + File + Scene + Prefab + Data + Image + Map + Entity + Music + Font + Code + Mountain + Route + Tree + Gamepad;
 }

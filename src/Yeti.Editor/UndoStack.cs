@@ -83,6 +83,37 @@ internal sealed class UndoStack
     {
         command.Do(this);
         if (command.ChangesScene) ChangeCount++;
+        if (_group != null)
+        {
+            _group.Add(command);
+            return;
+        }
+        Record(command);
+    }
+
+    private List<EditorCommand>? _group;
+
+    /// <summary>Runs <paramref name="edits"/>, whose commands become one undo step.</summary>
+    public void AsOne(Action edits)
+    {
+        if (_group != null)
+        {
+            edits(); // part of the outer step
+            return;
+        }
+        CloseMerge();
+        var group = _group = [];
+        try { edits(); }
+        finally
+        {
+            _group = null;
+            if (group.Count > 0) Record(group.Count == 1 ? group[0] : new CompositeCommand(group));
+            CloseMerge();
+        }
+    }
+
+    private void Record(EditorCommand command)
+    {
         if (!Recording && !command.RecordWhilePlaying)
         {
             command.Discard();

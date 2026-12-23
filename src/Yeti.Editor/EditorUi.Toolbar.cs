@@ -459,6 +459,7 @@ internal sealed partial class EditorUi
             {
                 var enabled = e.Enabled == null || e.Enabled(_context);
                 if (ImGui.MenuItem(e.Path[depth], e.ShortcutText, false, enabled)) e.OnClick(_context);
+                if (e.Tooltip != null) Ui.Tooltip(e.Tooltip);
                 continue;
             }
             // A (sub)menu opens once, at its first item, and holds every item that shares its path.

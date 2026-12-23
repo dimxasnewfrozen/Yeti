@@ -279,3 +279,37 @@ public sealed class ScriptSourceTests : IDisposable
         ScriptSource.Import(_project, _dir["Fly.cs"], replace: true);
     }
 }
+
+/// <summary>Several edits as one undo step, which the Create menu uses (<see cref="UndoStack.AsOne"/>).</summary>
+public sealed class OneStepTests
+{
+    [Fact]
+    public void Edits_made_together_are_undone_and_redone_together_even_when_one_throws()
+    {
+        var world = new World();
+        var undo = new UndoStack();
+        var a = world.CreateEntity(new Name("a"));
+        var info = ComponentInfo.For(typeof(Name))!;
+        void Rename(string to) => undo.Execute(new SetComponentCommand(a, info, a.Get<Name>(), new Name(to), "same key"));
+        undo.AsOne(() =>
+        {
+            Rename("b");
+            undo.AsOne(() => Rename("c"));
+            undo.Execute(SubtreeCommand.Created(world.CreateEntity(new Name("new"))));
+        });
+        Assert.Equal((1, 2), (undo.Count, world.Count));
+        undo.Undo();
+        Assert.Equal(("a", 1), (a.Get<Name>().Value, world.Count));
+        undo.Redo();
+        Assert.Equal(("c", 2), (a.Get<Name>().Value, world.Count));
+
+        Assert.Throws<InvalidOperationException>(() => undo.AsOne(() =>
+        {
+            Rename("d");
+            throw new InvalidOperationException();
+        }));
+        Assert.Equal(2, undo.Count); // what was done can be undone
+        Rename("e"); // and the next edit is a step of its own
+        Assert.Equal(3, undo.Count);
+    }
+}

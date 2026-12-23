@@ -109,6 +109,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         extensions.AddPanel(new ProfilerPanel(app), EditorDock.Bottom, open: false); // Window > Profiler
         state.AnimationGraph = new AnimationGraphPanel(app);
         extensions.AddPanel(state.AnimationGraph, EditorDock.Floating, open: false);
+        extensions.AddPanel(Controls = new InputPanel(app), EditorDock.Right, open: false); // Window > Input
         if (state.Navigation is { } nav)
         {
             extensions.AddPanel(nav, EditorDock.Right, open: false);
@@ -117,6 +118,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         _assets = new AssetBrowser(app, state, OpenScene, _prefs);
         extensions.Importer = _importer = new AssetImporter(app, state, extensions) { Copied = _assets.MarkDirty };
         _hierarchy.PlaceAsset = PlaceAsset;
+        _hierarchy.CreateItems = DrawCreateItems;
         _platform = app.Resources.TryGet<Yeti.Backend.IPlatform>(out var platform) ? platform : null;
         _camera = new EditorCamera(app, config);
         _picking = new Picking(app);
@@ -126,6 +128,9 @@ internal sealed partial class EditorUi : IImGuiLayer
         _clipboard = new SceneClipboard(app, state, _undo, labels, _grid, _log);
         _aligner = new Aligner(state, labels, _gizmo, _picking);
     }
+
+    /// <summary>The game's controls (Window &gt; Input).</summary>
+    internal InputPanel Controls { get; }
 
     private readonly AssetImporter _importer;
     private readonly Yeti.Backend.IPlatform? _platform;
@@ -138,6 +143,75 @@ internal sealed partial class EditorUi : IImGuiLayer
         var middle = new Vector2(view.ViewportX, view.ViewportY) + new Vector2(view.ViewportWidth, view.ViewportHeight) * 0.5f;
         _placement.PlaceAt(path, is3D, _placement.PlacementPoint(in view, _camera.Is3D, middle, _grid.Snap), parent);
         if (_placement.LastError is { } error) _context.Status = error;
+    }
+
+    /// <summary>The Create menu's entries, for the Hierarchy's + button.</summary>
+    private void DrawCreateItems() => DrawExtensionItems("Create");
+
+    private const string MissingDialog = "Add Packages First?";
+    private EditorExtensions.CreateEntry? _askCreate;
+    private bool _openAskCreate;
+
+    /// <summary>
+    /// Creates a starting point in the middle of the view, on what is there; asks first when the project lacks packages it needs.
+    /// </summary>
+    internal void Create(EditorExtensions.CreateEntry entry)
+    {
+        if (entry.Packages?.Invoke(_camera.Is3D) is { } needed && _extensions.CreateHost?.Missing(needed) != null)
+        {
+            _askCreate = entry;
+            _openAskCreate = true;
+            return;
+        }
+        var view = _camera.View;
+        var middle = new Vector2(view.ViewportX, view.ViewportY) + new Vector2(view.ViewportWidth, view.ViewportHeight) * 0.5f;
+        CreateAt(entry, _placement.PlacementPoint(in view, _camera.Is3D, middle, _grid.Snap));
+    }
+
+    /// <summary>Creates a starting point at a place in the world, as one undo step, and selects it.</summary>
+    internal Entity CreateAt(EditorExtensions.CreateEntry entry, Vector3 at)
+    {
+        Entity created = default;
+        _undo.AsOne(() =>
+        {
+            _context.Status = "";
+            created = entry.Create(_context, at);
+            if (!created.IsAlive) return;
+            Authoring.MarkNew(created);
+            _undo.Execute(SubtreeCommand.Created(created));
+        });
+        if (!created.IsAlive) return default;
+        _state.Selected = created;
+        if (_context.Status.Length == 0) _context.Status = "Created " + _labels.Label(created);
+        return created;
+    }
+
+    private void DrawMissingPackages()
+    {
+        if (_openAskCreate)
+        {
+            _openAskCreate = false;
+            ImGui.OpenPopup(MissingDialog);
+        }
+        if (_askCreate is not { } entry || !ImGui.BeginPopupModal(MissingDialog, ImGuiWindowFlags.AlwaysAutoResize)) return;
+        var needed = entry.Packages!(_camera.Is3D);
+        var name = entry.Name[(entry.Name.LastIndexOf('/') + 1)..];
+        ImGui.TextUnformatted($"{name} needs {_extensions.CreateHost?.Missing(needed) ?? "nothing more"}, which this project doesn't have yet.");
+        Ui.Dim("Adding it changes the project's files, then builds and reloads the game. After that the object is created.");
+        var width = new Vector2(UiScaling.Px(140), 0);
+        if (ImGui.Button("Add and Create", width))
+        {
+            ImGui.CloseCurrentPopup();
+            _askCreate = null;
+            _extensions.CreateHost?.AddThenCreate(needed, entry.Name);
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel", width) || ImGui.IsKeyPressed(ImGuiKey.Escape))
+        {
+            ImGui.CloseCurrentPopup();
+            _askCreate = null;
+        }
+        ImGui.EndPopup();
     }
 
     /// <summary>Files dropped on the window from outside are copied into the folder the Assets panel shows.</summary>
@@ -208,6 +282,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         DrawSceneFileDialog();
         TakeDroppedFiles();
         _importer.Draw();
+        DrawMissingPackages();
         if (_placement.LastError is { } placeError && placeError != _shownPlaceError) _context.Status = _shownPlaceError = placeError;
 
         // While the game runs, its keys are its own unless an editor window has focus.

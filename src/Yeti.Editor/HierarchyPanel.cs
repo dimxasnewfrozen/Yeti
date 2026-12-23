@@ -219,7 +219,12 @@ internal sealed class HierarchyPanel
         ImGui.InputTextWithHint("##search", Icons.Search + "  Search", ref _filter, 64);
         Ui.Tooltip("Search names and components");
         ImGui.SameLine();
-        if (Ui.IconButton(Icons.Add + "##create", "Create an entity")) _state.Selected = Created(_world.CreateEntity(new Name("Entity"), new Authored()));
+        if (Ui.IconButton(Icons.Add + "##create", "Create: a ready-made starting point, or an empty entity")) ImGui.OpenPopup("##create-menu");
+        if (ImGui.BeginPopup("##create-menu"))
+        {
+            DrawCreateMenu();
+            ImGui.EndPopup();
+        }
         ImGui.SameLine(0, 0);
         ImGui.BeginDisabled(!selected.IsAlive || ReadOnly(selected));
         if (Ui.IconButton(Icons.AddChild + "##child", "Create a child of the selected entity")) _state.Selected = Created(CreateChild(selected));
@@ -229,6 +234,15 @@ internal sealed class HierarchyPanel
         if (Ui.IconButton(Icons.Delete + "##delete", _deleteTip)) DeleteSelected();
         ImGui.EndDisabled();
         if (_state.Selection.Count > 1) Ui.Dim($"{_state.Selection.Count} selected");
+    }
+
+    /// <summary>Draws the starting points (<see cref="EditorExtensions.AddCreateItem(string, Func{EditorContext, Vector3, Entity}, string?)"/>).</summary>
+    public Action? CreateItems { get; set; }
+
+    private void DrawCreateMenu()
+    {
+        if (ImGui.MenuItem("Empty Entity")) _state.Selected = Created(_world.CreateEntity(new Name("Entity"), new Authored()));
+        CreateItems?.Invoke();
     }
 
     private readonly List<Entity> _scratch = [];

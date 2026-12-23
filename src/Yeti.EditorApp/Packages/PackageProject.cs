@@ -121,10 +121,13 @@ internal sealed class PackageProject
     // ------------------------------------------------------------------ changes
 
     /// <summary>The edits that add a package, with what it requires and its bridges to the packages already there.</summary>
-    public ProjectChange Add(PackageInfo package)
+    public ProjectChange Add(PackageInfo package) => Add([package]);
+
+    /// <summary>The edits that add several packages at once.</summary>
+    public ProjectChange Add(IReadOnlyList<PackageInfo> packages)
     {
         var entries = Copy();
-        foreach (var added in AddedWith(package))
+        foreach (var added in packages.SelectMany(AddedWith).Distinct())
         {
             var entry = new PackageEntry { Id = added.Id };
             foreach (var (type, json) in added.Parts.SelectMany(static p => p.Initial))

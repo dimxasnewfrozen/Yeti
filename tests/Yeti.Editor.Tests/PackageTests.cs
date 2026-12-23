@@ -38,7 +38,7 @@ public sealed class PackageTests
 
     private const string Extra = """
         {
-          "id": "gameplay", "name": "Gameplay", "summary": "x", "requires": ["physics3d"],
+          "id": "extra", "name": "Extra", "summary": "x", "requires": ["physics3d"],
           "parts": [{ "package": "Yeti.Gameplay", "in": "shared", "plugin": "Yeti.Gameplay.GameplayPlugin" }]
         }
         """;
@@ -63,7 +63,7 @@ public sealed class PackageTests
     [Fact]
     public void Every_package_names_types_that_exist()
     {
-        Assert.Equal(["2D physics", "3D physics", "AI", "Dialogue", "Navigation", "Networking", "Tiled maps"], PackageCatalog.Yeti.Select(p => p.Name));
+        Assert.Equal(["2D physics", "3D physics", "AI", "Dialogue", "Gameplay", "Navigation", "Networking", "Tiled maps"], PackageCatalog.Yeti.Select(p => p.Name));
         foreach (var package in PackageCatalog.Yeti)
         {
             Assert.True(File.Exists(Path.Combine(Repo.Root, "docs", "guides", package.Guide + ".md")), package.Id);
@@ -163,17 +163,30 @@ public sealed class PackageTests
     }
 
     [Fact]
+    public void Several_packages_are_added_at_once_with_all_their_bridges()
+    {
+        using var dir = new TempDir();
+        Make(dir);
+        Open(dir).Add([Yeti("gameplay"), Yeti("physics3d"), Yeti("ai"), Yeti("navigation")]).Apply();
+        var csproj = File.ReadAllText(dir["Game.Shared/Game.Shared.csproj"]);
+        foreach (var name in (string[])["Yeti.Gameplay", "Yeti.Gameplay.Physics3D", "Yeti.Gameplay.AI", "Yeti.AI.Navigation", "Yeti.Navigation.Physics3D"]) Assert.Contains($"\"{name}\"", csproj);
+        Assert.DoesNotContain("Physics2D", csproj);
+        Assert.Contains("Yeti.Gameplay.Client", File.ReadAllText(dir["Game.Client/Game.Client.csproj"]));
+        Assert.Contains("Yeti.Gameplay.Client", Open(dir).PartsForEditor().Select(p => p.Package));
+    }
+
+    [Fact]
     public void Required_packages_come_along_and_cant_be_removed_first()
     {
         using var dir = new TempDir();
         Make(dir);
-        var gameplay = PackageCatalog.Parse(Extra);
-        Assert.Equal(["physics3d", "gameplay"], Open(dir, gameplay).AddedWith(gameplay).Select(p => p.Id));
-        Open(dir, gameplay).Add(gameplay).Apply();
-        var packages = Open(dir, gameplay);
+        var extra = PackageCatalog.Parse(Extra);
+        Assert.Equal(["physics3d", "extra"], Open(dir, extra).AddedWith(extra).Select(p => p.Id));
+        Open(dir, extra).Add(extra).Apply();
+        var packages = Open(dir, extra);
         Assert.Equal(PackageState.Added, packages.StateOf(Yeti("physics3d")));
-        Assert.Equal([gameplay], packages.Dependents(Yeti("physics3d")));
-        Assert.Equal(["gameplay"], Open(dir).Unknown.Select(e => e.Id)); // an editor without it keeps the entry
+        Assert.Equal([extra], packages.Dependents(Yeti("physics3d")));
+        Assert.Equal(["extra"], Open(dir).Unknown.Select(e => e.Id)); // an editor without it keeps the entry
     }
 
     [Fact]

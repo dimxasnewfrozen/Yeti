@@ -67,6 +67,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         extensions.AddPanel(new OutputPanel(log), EditorDock.Bottom);
         AddPackagesPanel(extensions);
         extensions.ScriptFiles = this;
+        extensions.CreateHost = this;
+        StartingPoints.Register(extensions);
+        extensions.AddGizmo(new GameplayGizmo());
         extensions.AddUpdate(ctx => _context = ctx);
         extensions.AddToolbarIcon(Icons.Refresh, "Rebuild & Reload", _ => StartReload(),
             "Rebuild the game code and reload it (Ctrl+R). The world, scene and camera are kept.", _ => _codeChanged || _reloadBuild != null);
@@ -241,6 +244,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 
         PollPackageBuild();
         CheckScenePackages();
+        CreateAfterReload();
 
         if (!io.WantTextInput && _state.Ui is { } ui)
         {
@@ -455,6 +459,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         if (_state.Ui is { } ui) session.SetCamera(ui.Camera.Capture());
         session.ReloadStartedUtc = _reloadStarted;
         session.BuildFinishedUtc = buildDone;
+        session.Create = _createAfterReload;
         session.Save(_project);
         _relaunchingForReload = true;
         _processes.StopAll();
@@ -465,6 +470,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         if (_smokeAuthoringReload) args.Add("--smoke-authoring-reload");
         if (_gameplaySmokeReload) args.Add("--smoke-gameplay-check");
         if (_options.SmokePackages > 0) args.AddRange(["--smoke-packages-stage", (_options.SmokePackages + 1).ToString(CultureInfo.InvariantCulture)]);
+        if (_options.SmokeStarters > 0) args.AddRange(["--smoke-starters-stage", (_options.SmokeStarters + 1).ToString(CultureInfo.InvariantCulture)]);
         if (_options.SmokeScripts > 0) args.AddRange(["--smoke-scripts-stage", (_options.SmokeScripts + 1).ToString(CultureInfo.InvariantCulture)]);
         Supervisor.RequestRelaunch(args);
         _app.RequestExit();
@@ -577,6 +583,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 else if (_options.SmokeGameplayCheck) _smokeStage = 20;
                 else if (_options.SmokePackages > 0) _smokeStage = 30;
                 else if (_options.SmokeScripts > 0) _smokeStage = 40;
+                else if (_options.SmokeStarters > 0) _smokeStage = 50;
                 else if (_options.SmokeGameplay) SmokeGameplayEdit();
                 else if (_options.SmokeAuthoringReload)
                 {
@@ -627,6 +634,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 break;
             case 40:
                 SmokeScriptsStep();
+                break;
+            case 50:
+                SmokeStartersStep();
                 break;
         }
     }

@@ -148,6 +148,14 @@ internal sealed class Picking(App app)
         return found;
     }
 
+    /// <summary>The entity whose mesh, model or terrain a ray first hits.</summary>
+    public bool SurfaceEntity(Vector3 origin, Vector3 direction, float maxDistance, out Entity entity)
+    {
+        var found = _raycast.Raycast(origin, direction, maxDistance, out var hit);
+        entity = hit.Entity;
+        return found;
+    }
+
     /// <summary>The bounding-sphere radius of an entity's mesh or model in world units (1 if it has none).</summary>
     public static float Radius3D(App app, Entity entity)
     {

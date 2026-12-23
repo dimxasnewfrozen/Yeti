@@ -37,6 +37,8 @@ internal sealed class SessionState
     /// <summary>When the reload started (UTC ticks), to report how long it took.</summary>
     public long ReloadStartedUtc { get; set; }
     public long BuildFinishedUtc { get; set; }
+    /// <summary>The Create menu's item that waited for its packages: it is created after the reload.</summary>
+    public string? Create { get; set; }
     /// <summary>--smoke-reload: the entity count before the reload, the type the edit added, and the file it added.</summary>
     public int SmokeEntities { get; set; }
     public string? SmokeType { get; set; }

@@ -146,6 +146,45 @@ public sealed class EditorExtensions
         MenuItems.Add(new MenuEntry(parts, onClick, shortcut, shortcut.ToString(), enabled));
     }
 
+    internal readonly List<CreateEntry> CreateItems = [];
+
+    /// <summary>Adds the packages a starting point needs; null when the host can't (the in-game editor). Set by YetiEditor.</summary>
+    internal ICreateHost? CreateHost { get; set; }
+
+    /// <summary>
+    /// Adds a starting point to the Create menu and the Hierarchy's + button: a ready object to build on, such as your game's own
+    /// enemy.
+    /// </summary>
+    /// <param name="name">Its name in the menu; <c>"Enemies/Archer"</c> makes a submenu.</param>
+    /// <param name="create">
+    /// Makes it at a point (the surface in the middle of the view) and returns its root, which the editor marks as part of the
+    /// scene, records as one undo step and selects. Other edits it makes through the context join that step.
+    /// </param>
+    /// <param name="tooltip">What it is for.</param>
+    /// <exception cref="ArgumentException">There is one with this name.</exception>
+    public void AddCreateItem(string name, Func<EditorContext, Vector3, Entity> create, string? tooltip = null)
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        AddCreateItem(name, create, tooltip, null);
+    }
+
+    internal void AddCreateItem(string name, Func<EditorContext, Vector3, Entity> create, string? tooltip, Func<bool, string[]>? packages)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (CreateItems.Exists(c => c.Name == name)) throw new ArgumentException($"There is a starting point called '{name}' already.", nameof(name));
+        var entry = new CreateEntry(name, create, tooltip, packages);
+        CreateItems.Add(entry);
+        AddMenuItem("Create/" + name, context => context.State.Ui?.Create(entry), default, static context => !context.IsNetworked);
+        MenuItems[^1] = MenuItems[^1] with { Tooltip = tooltip };
+    }
+
+    /// <summary>A starting point (<see cref="AddCreateItem(string, Func{EditorContext, Vector3, Entity}, string?)"/>).</summary>
+    /// <param name="Name">Its name in the menu.</param>
+    /// <param name="Create">Makes it at a point.</param>
+    /// <param name="Tooltip">What it is for.</param>
+    /// <param name="Packages">The ids of the packages it needs, in a 3D view or a 2D one.</param>
+    internal sealed record CreateEntry(string Name, Func<EditorContext, Vector3, Entity> Create, string? Tooltip, Func<bool, string[]>? Packages);
+
     /// <summary>
     /// Adds a toolbar button, left of the scene's. In a window too narrow for the whole toolbar it is an item of the folded menu.
     /// <paramref name="isOn"/>, if given, shows it pressed while it
@@ -210,7 +249,11 @@ public sealed class EditorExtensions
     }
 
     /// <summary>A registered menu item.</summary>
-    internal sealed record MenuEntry(string[] Path, Action<EditorContext> OnClick, EditorShortcut Shortcut, string ShortcutText, Func<EditorContext, bool>? Enabled);
+    internal sealed record MenuEntry(string[] Path, Action<EditorContext> OnClick, EditorShortcut Shortcut, string ShortcutText, Func<EditorContext, bool>? Enabled)
+    {
+        /// <summary>What the item does.</summary>
+        public string? Tooltip { get; init; }
+    }
 
     /// <summary>A registered toolbar button.</summary>
     internal sealed record ToolbarEntry(string Label, Action<EditorContext> OnClick, string? Tooltip, Func<EditorContext, bool>? IsOn)
@@ -399,6 +442,13 @@ public sealed class EditorContext
     }
 
     /// <summary>The undo history, for editor tools with their own commands (the scatter brush).</summary>
+    /// <summary>Runs <paramref name="edits"/>: what it changes through this context is undone and redone as one step.</summary>
+    public void AsOneStep(Action edits)
+    {
+        ArgumentNullException.ThrowIfNull(edits);
+        _undo.AsOne(edits);
+    }
+
     internal UndoStack UndoStack => _undo;
 
     /// <summary>Undoes the last edit; false if there was none.</summary>
@@ -457,4 +507,14 @@ public sealed class EditorViewport
 
     /// <summary>3D: the camera ray through a screen position (origin on the near plane, normalized direction).</summary>
     public (Vector3 Origin, Vector3 Direction) ScreenRay(Vector2 screen) => View.ScreenRay(screen);
+}
+
+/// <summary>What YetiEditor does for starting points whose packages the project doesn't have.</summary>
+internal interface ICreateHost
+{
+    /// <summary>The names of the packages of these ids that the project lacks: "Gameplay and 3D physics"; null for none.</summary>
+    string? Missing(IReadOnlyList<string> packages);
+
+    /// <summary>Adds the packages, rebuilds and reloads, then creates the starting point.</summary>
+    void AddThenCreate(IReadOnlyList<string> packages, string item);
 }

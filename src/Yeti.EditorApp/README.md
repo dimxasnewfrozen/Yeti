@@ -306,6 +306,10 @@ Code-made asset handles are saved empty, and `[Transient]` components are droppe
 - `--smoke-scripts` (with `yeti-3d`): imports the Forest sample's robot, places it, and creates a script for it while the game has
   a mistake in it; then repairs the game and checks after the reload that the script is attached
   (`yeti-editor-create-script.png`, `yeti-editor-script.png`). The project keeps all of it.
+- `--smoke-starters` (with `yeti-3d`): makes a small game with the Create menu, adding Gameplay, 3D physics, AI and Navigation
+  first, saves it, and plays it with a scripted gamepad: the player collects the coin, passes the door and defeats the enemy
+  (`yeti-editor-create-missing.png`, `yeti-editor-starters.png`, `yeti-editor-starters-door.png`,
+  `yeti-editor-starters-fight.png`). The project keeps it.
 - `--smoke-multiplayer N`: Run Server + N Clients. Waits until the server logs N connections (the clients get
   `--smoke 8`), screenshots `yeti-editor-multiplayer.png`, and stops everything.
 
