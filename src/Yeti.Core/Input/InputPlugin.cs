@@ -17,6 +17,7 @@ namespace Yeti.Input;
 /// captures every device; it gives the capture back in <see cref="Phase.PreUpdate"/> after the evaluation.</item>
 /// <item><see cref="Phase.FixedUpdate"/>: at the start of each step, latched press/release edges
 /// become <see cref="InputAction.WasPressedFixed"/>/<see cref="InputAction.WasReleasedFixed"/>.</item>
+/// <item>At startup: the project's input file (<see cref="InputMap"/>, <see cref="AppConfig.InputMap"/>) is applied, if there is one.</item>
 /// <item><see cref="Phase.Update"/>: on a frame that counted as paused (at its start or mid-frame) and ran
 /// no fixed step, pending fixed edges are discarded, so input given while paused (e.g. in a pause menu,
 /// including the press that unpauses it) never reaches FixedUpdate.</item>
@@ -38,6 +39,11 @@ public sealed class InputPlugin : IPlugin
         app.AddSystem(Phase.PreUpdate, new RebindReleaseSystem(rebinder), SystemOrder.Engine + 1);
         app.AddSystem(Phase.FixedUpdate, new LatchFixedSystem(actions), SystemOrder.Engine);
         app.AddSystem(Phase.Update, new DropPausedEdgesSystem(actions, app.Time), SystemOrder.Engine);
+        if (string.IsNullOrEmpty(app.Config.InputMap)) return;
+        // The first startup callback: what the game and its plugins do at startup finds the file's actions.
+        var map = new InputMapSystem(actions, app.Config.InputMap);
+        app.AddSystem(Phase.PreUpdate, map, SystemOrder.Engine - 1);
+        app.OnStartup(_ => map.Load());
     }
 
     /// <summary>Reads the devices at the start of the frame.</summary>

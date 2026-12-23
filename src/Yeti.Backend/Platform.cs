@@ -142,6 +142,9 @@ internal interface IWindowSurface
     /// <summary>Sets the title bar text.</summary>
     void SetTitle(string title);
 
+    /// <summary>Hides the cursor and reports only its movement, without an edge to stop at (relative mouse mode), or stops doing so.</summary>
+    void CaptureMouse(bool on) { }
+
     /// <summary>
     /// Starts a frame on the window (raylib: <c>BeginDrawing</c>, which times the frame for the cap). It draws nothing:
     /// the runner clears the window as the GPU device's first pass of the frame.

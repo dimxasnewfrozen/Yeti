@@ -87,4 +87,10 @@ public sealed record AppConfig
     /// when it starts. True by default; false for a tool or a test that wants only what its own code adds.
     /// </summary>
     public bool UseProjectPackages { get; init; } = true;
+
+    /// <summary>
+    /// The input file applied at startup when it exists (<see cref="Input.InputMap"/>, made in the editor's Input panel), relative to
+    /// the asset root. <c>controls.input.json</c> by default; empty for none.
+    /// </summary>
+    public string InputMap { get; init; } = Input.InputMap.DefaultPath;
 }
