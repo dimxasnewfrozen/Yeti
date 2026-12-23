@@ -1,0 +1,30 @@
+{
+  "id": "gameplay",
+  "name": "Gameplay",
+  "summary": "Ready-made behaviours to set up in the inspector: players that move, run and jump, a follow camera, health, attacks, pickups, doors, lifts and spawners. With 2D or 3D physics, characters move; with AI and Navigation, enemies patrol and chase.",
+  "guide": "gameplay",
+  "parts": [
+    { "package": "Yeti.Gameplay", "in": "shared", "plugin": "Yeti.Gameplay.GameplayPlugin", "settings": ["Yeti.Gameplay.GameplayConfig"] },
+    {
+      "package": "Yeti.Gameplay.Physics3D", "in": "shared", "with": ["physics3d"],
+      "plugin": "Yeti.Gameplay.GameplayPhysics3DPlugin",
+      "needs": ["Yeti.Gameplay.GameplayPlugin, Yeti.Gameplay", "Yeti.Physics3D.Physics3DPlugin, Yeti.Physics3D"]
+    },
+    {
+      "package": "Yeti.Gameplay.Physics2D", "in": "shared", "with": ["physics2d"],
+      "plugin": "Yeti.Gameplay.GameplayPhysics2DPlugin",
+      "needs": ["Yeti.Gameplay.GameplayPlugin, Yeti.Gameplay", "Yeti.Physics2D.Physics2DPlugin, Yeti.Physics2D"]
+    },
+    {
+      "package": "Yeti.Gameplay.AI", "in": "shared", "with": ["ai", "navigation"],
+      "plugin": "Yeti.Gameplay.GameplayAIPlugin",
+      "needs": ["Yeti.Gameplay.GameplayPlugin, Yeti.Gameplay", "Yeti.AI.AIPlugin, Yeti.AI", "Yeti.Navigation.NavigationPlugin, Yeti.Navigation"],
+      "settings": ["Yeti.Gameplay.GameplayAIConfig"]
+    },
+    {
+      "package": "Yeti.Gameplay.Client", "in": "client", "preview": true,
+      "plugin": "Yeti.Gameplay.GameplayClientPlugin",
+      "needs": ["Yeti.Gameplay.GameplayPlugin, Yeti.Gameplay"]
+    }
+  ]
+}

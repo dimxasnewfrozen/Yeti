@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Gameplay</PackageId>
+    <Description>Yeti ready-made behaviours: player input, health, damage, teams and respawn, melee and projectile attacks, pickups and item counts, doors, lifts and moving platforms, and spawners. Components tuned in the editor's inspector, each replaceable in code. Headless; runs on servers. The movers are in Yeti.Gameplay.Physics3D and Yeti.Gameplay.Physics2D.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Rule 1: headless. Only Core; physics, AI and the client come in through the bridge packages. -->
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+  </ItemGroup>
+</Project>

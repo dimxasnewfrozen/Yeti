@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Gameplay.Client</PackageId>
+    <Description>The client part of Yeti.Gameplay: a follow camera set up in the inspector (third person, first person, top-down, side view and 2D), and a look for projectiles without one.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Gameplay/Yeti.Gameplay.csproj" />
+    <ProjectReference Include="../Yeti.Client/Yeti.Client.csproj" />
+  </ItemGroup>
+</Project>

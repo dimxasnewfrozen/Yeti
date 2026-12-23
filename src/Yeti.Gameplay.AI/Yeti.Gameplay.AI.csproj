@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Gameplay.AI</PackageId>
+    <Description>The AI part of Yeti.Gameplay: characters that patrol a route, notice players by sight and hearing, chase, attack and give up, on Yeti.AI's perception and Yeti.Navigation's paths. Headless; runs on servers.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- A bridge between three packages, added when a game has them all. Uses only their public APIs. -->
+    <ProjectReference Include="../Yeti.Gameplay/Yeti.Gameplay.csproj" />
+    <ProjectReference Include="../Yeti.AI/Yeti.AI.csproj" />
+    <ProjectReference Include="../Yeti.Navigation/Yeti.Navigation.csproj" />
+  </ItemGroup>
+</Project>

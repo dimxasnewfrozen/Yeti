@@ -37,6 +37,10 @@ $headless = @(
     'src/Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj',
     'src/Yeti.AI/Yeti.AI.csproj',
     'src/Yeti.AI.Navigation/Yeti.AI.Navigation.csproj',
+    'src/Yeti.Gameplay/Yeti.Gameplay.csproj',
+    'src/Yeti.Gameplay.Physics2D/Yeti.Gameplay.Physics2D.csproj',
+    'src/Yeti.Gameplay.Physics3D/Yeti.Gameplay.Physics3D.csproj',
+    'src/Yeti.Gameplay.AI/Yeti.Gameplay.AI.csproj',
     'src/Yeti.Dialogue/Yeti.Dialogue.csproj',
     'src/Yeti.Testing/Yeti.Testing.csproj',
     # Steam is optional and runs on servers (Valve's library is loaded only by SteamPlugin, at run time);

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Gameplay/Yeti.Gameplay.csproj" />
+    <ProjectReference Include="../../src/Yeti.Gameplay.Physics2D/Yeti.Gameplay.Physics2D.csproj" />
+    <ProjectReference Include="../../src/Yeti.Gameplay.Physics3D/Yeti.Gameplay.Physics3D.csproj" />
+    <ProjectReference Include="../../src/Yeti.Gameplay.AI/Yeti.Gameplay.AI.csproj" />
+    <ProjectReference Include="../../src/Yeti.Gameplay.Client/Yeti.Gameplay.Client.csproj" />
+    <ProjectReference Include="../../src/Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj" />
+    <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
+    <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+    <AssemblyMetadata Include="RepoRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))" />
+  </ItemGroup>
+</Project>
