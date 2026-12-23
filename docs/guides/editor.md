@@ -13,7 +13,7 @@ Both edit the same runtime: the editor runs your real game code, not a separate 
 
 **The toolbar**, left to right:
 
-- **Menus.** In YetiEditor, **File** and **Game** come first; the in-game editor has its own **File**. **Edit** has Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, **Align** (align and distribute two or more selected entities) and **Align With View** (put the selected object, such as the game's camera, where you are looking from). **View** has the grid, the game's HUD and the UI zoom ([below](#shortcuts)). **Window** opens and closes panels.
+- **Menus.** In YetiEditor, **File** and **Game** come first; the in-game editor has its own **File**. **Edit** has Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, **Align** (align and distribute two or more selected entities), **Align With View** (put the selected object, such as the game's camera, where you are looking from), **Drop to Ground** (put the selected objects on what is under them) and **Make Solid** (give them colliders like their models, with the 3D physics package). **View** has the grid, the game's HUD and the UI zoom ([below](#shortcuts)). **Window** opens and closes panels.
 - **Move, Rotate, Scale**, then **World/Local** (the gizmo's axes) and **Centre/Active** (its pivot).
 - **Snap** (the magnet) and, next to it, the arrow with the snap steps. Hold Ctrl while dragging to invert it.
 - **3D/2D** switches the editor camera.
@@ -48,7 +48,8 @@ All of these are settings in `EditorConfig.Keys` (and `EditorConfig.Tiles` for t
 | **Ctrl+C / Ctrl+X / Ctrl+V** | Copy, cut, paste (as scene JSON, through the system clipboard) |
 | **Ctrl+Shift+V** | Paste at the cursor |
 | **Ctrl+= / Ctrl+- / Ctrl+0** | Editor UI zoom in / out / reset (saved between sessions) |
-| **Ctrl+S** | Save the scene (`EditorKeys.SaveScene`) |
+| **End** | Drop the selected objects to the ground |
+| **Ctrl+S** | Save the scene, and every open file with unsaved changes (`EditorKeys.SaveScene`) |
 | **Ctrl+R** | YetiEditor only: Rebuild & Reload (`EditorKeys.RebuildAndReload`) |
 | **B / E / U / G / I** | Tile tools: paint, erase, rectangle, fill, pick (while a tile map is selected in a 2D view; see [Tile maps](tile-maps.md)) |
 | **Esc** | Tile, terrain and scatter tools: back to Select ([Painting tools](painting-tools.md)) |
@@ -69,9 +70,9 @@ The Physics entries are there when the game uses `Yeti.Physics2D` or `Yeti.Physi
 
 ## Creating things
 
-The **Create** menu, and the **+** in the Hierarchy, make ready objects to build on: a player, an enemy, a pickup, a door, a lift and more ([Ready-made behaviours](gameplay.md)). They appear on the surface in the middle of the view, in the 2D or 3D kind by the view you are in, as one undo step. When one needs packages the project doesn't have, the editor offers to add them first.
+The **Create** menu, and the **+** in the Hierarchy, make ready objects to build on: a player, an enemy, a pickup, a door, a lift and more ([Ready-made behaviours](gameplay.md)). They appear on the surface in the middle of the view, between the panels, in the 2D or 3D kind by the view you are in, as one undo step. When one needs packages the project doesn't have, the editor offers to add them first.
 
-**Empty Entity** in the Hierarchy's **+** makes a plain one. A game adds its own with [`EditorExtensions.AddCreateItem`](#extending-the-editor).
+**Empty Entity** makes a plain one, with only a place. A game adds its own with [`EditorExtensions.AddCreateItem`](#extending-the-editor).
 
 ## Controls
 
@@ -186,7 +187,7 @@ The editor finds the optional packages at run time, so these tools appear only w
   - **Parameters:** the character's `AnimationParameters`, editable.
 - **Live:** while the character's graph runs, its current state is highlighted, with a bar for its normalized time and the transition in progress filling its arrow. **Play**, a double-click or the **Scrub** slider jump to a state with `Animators.PlayState`.
 
-The character is the selected entity with an `Animator`, or else the first entity playing the graph. Edits are undoable with Ctrl+Z like any other edit, and they're recorded during Play too, because Stop doesn't undo asset changes. They don't mark the scene unsaved: the panel has its own **Save** (`DataAssets.Save`) and **Revert**. Node positions are kept in a sidecar file next to the graph, `<name>.animgraph.layout.json`, so the graph itself stays clean. Commit both files.
+The character is the selected entity with an `Animator`, or else the first entity playing the graph. Edits are undoable with Ctrl+Z like any other edit, and they're recorded during Play too, because Stop doesn't undo asset changes. Saving the scene saves the graph too; the panel also has its own **Save** (`DataAssets.Save`) and **Revert**. Node positions are kept in a sidecar file next to the graph, `<name>.animgraph.layout.json`, so the graph itself stays clean. Commit both files.
 
 ### Character controller gizmos
 
@@ -349,7 +350,7 @@ Every colour and size of the panels is in one theme, so your panels match the ed
 
 ## Extending the editor
 
-Games can add their own panels, inspector drawers, menu items, toolbar buttons, viewport gizmos and per-frame hooks through the `EditorExtensions` resource. Extensions draw with `EditorGui`, a small widget API in Yeti types, and edit through `EditorContext`, so their changes are undoable. The editor's own Scene Settings panel is built this way.
+Games can add their own panels, inspector drawers, menu items, toolbar buttons, viewport gizmos and per-frame hooks through the `EditorExtensions` resource. Extensions draw with `EditorGui`, a small widget API in Yeti types, and edit through `EditorContext`, so their changes are undoable. One that edits files of its own writes them in `EditorExtensions.AddSaveHook`, so that Ctrl+S saves them, and calls `EditorContext.MarkUnsaved` when it has something to save. The editor's own Scene Settings panel is built this way.
 
 Editor code needs `Yeti.Editor`, which is a client-only Debug package. Put it in your client project behind `#if DEBUG`:
 

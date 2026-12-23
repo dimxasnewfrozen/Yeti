@@ -289,6 +289,9 @@ Scattered trees usually need to block the player, but thousands of static bodies
 the chunks within `Radius` (default 40 m) of any entity tagged `ScatterFocus` get one static body per instance, in the
 fixed step before physics.
 
+In the editor, **Make Solid** in the Scatter panel makes them from the models: a post for something tall that is thin at its foot,
+such as a tree's trunk, a ball for something round, else a box. It also tags the player. In code:
+
 ```csharp
 using Yeti.Physics3D;
 

@@ -207,7 +207,7 @@ With **Yeti.Navigation**, `NavigationPlugin` adds a `TerrainNavGeometrySource` t
 
 Select a terrain entity and open the **Terrain** panel.
 
-- **Brush.** Pick a tool, then drag on the terrain in the 3D view. The brush outline follows the surface, with an inner ring where the full effect ends. Each stroke is one undo step.
+- **Brush.** Pick a tool, then drag on the terrain in the 3D view. The brush outline follows the surface, with an inner ring where the full effect ends. Each stroke is one undo step, and what is scattered on the ground goes up and down with it.
 
   | Key | Tool |
   |---|---|
@@ -222,7 +222,7 @@ Select a terrain entity and open the **Terrain** panel.
 
   Size, strength and falloff are in the panel, and under them where the brush is, with the height and the slope there. Painting goes on with the way the brush makes: at strength 1 one pass covers.
 - **Limits, and Paint Everywhere.** The paint brush can be limited to a range of slopes and heights: rock only on slopes over 35 degrees, snow only above 60 meters. **Paint Everywhere** paints the selected layer on the whole terrain at once, wherever those limits allow, with soft edges.
-- **Layers.** Add up to 8 layers, and set each one's texture, normal map, tiling, tint and triplanar mapping. The folder button lists the project's images. Click a layer to paint with it. Height blend sets `BlendSharpness`.
+- **Layers.** Add up to 8 layers, and set each one's texture, normal map, tiling, tint, triplanar mapping and **Surface** (a number of your choice for what it is made of, for footsteps). The folder button lists the project's images. Click a layer to paint with it. Height blend sets `BlendSharpness`.
 - **Heightmap.** Choose a PNG and import it, or export one. Exports are 16-bit grayscale. Imports read 8- or 16-bit grayscale or color PNGs (the first channel), resampled to the terrain's size. Black is 0 and white is the height range. An import is one undo step.
 - **Saving.** Terrain files are saved when you save the scene, or with **Save terrain** (the button shows `*` when there are unsaved edits).
 

@@ -39,6 +39,12 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - **A new scatter set starts without a model** instead of a cube, and the Scatter panel is on the right.
 - **Follow cameras ignore the trees and rocks of a scatter set** (`FollowCamera.AvoidsWalls`).
 - Effects that are off start closed in the inspector.
+- **Ctrl+S saves everything that is open:** animation graphs, behaviour trees, conversations, materials and other data files with
+  unsaved changes, along with the scene, terrains and scatter sets. Edits of those now mark the scene as changed. Extensions join in
+  with `EditorExtensions.AddSaveHook` and `EditorContext.MarkUnsaved`.
+- **New objects appear in the middle of the part of the view that no panel covers.** **Empty Entity** has a transform, and is in the
+  **Create** menu.
+- **Trees and rocks follow the ground** when the terrain under them is sculpted, in the same undo step.
 
 ### Fixed
 
@@ -48,6 +54,9 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   scene as changed.
 - Right-clicking a state in the Animation Graph panel opens its menu.
 - The Hierarchy keeps its order when Play stops.
+- **Terrain layer edits can be undone:** adding, removing, texture, tiling, triplanar and the rest. Removing a layer moves the paint of
+  the layers after it along with them; they used to swap looks.
+- Selecting another file no longer drops the unsaved edits of the one before.
 - An animation graph on a model under a `Yeti.Gameplay` character gets its `AnimationParameters` by itself.
 
 ### Added
@@ -57,6 +66,9 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   scatter brush's rules, and **Keep off layer** for paths. `TerrainBrushes.Paint` takes height limits.
 - **Add Model...** in the Scatter panel, with levels of detail set up; file pickers for terrain layers and height maps; **Edit > Align
   With View**.
+- **Make Solid** in the Scatter panel gives every scattered model a collider made from its shape, and **Edit > Make Solid** does it for
+  the selected objects. **Edit > Drop to Ground** (End) puts objects on what is under them. Terrain layers have their **Surface** in
+  the Terrain panel.
 - **Ready-made behaviours** in the new optional package `Yeti.Gameplay`: player movement in 3D and 2D, a follow camera, health,
   teams and respawning, melee attacks and projectiles, pickups and inventories, doors, lifts and moving platforms, spawners, and
   enemies that patrol and chase. All set up in the inspector, headless but for the camera, and replaceable one rule at a time.

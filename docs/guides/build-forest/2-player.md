@@ -9,7 +9,7 @@
 ## 1. Make a player
 
 1. Click **Terrain** in the Hierarchy, move the mouse over the view and press **F**.
-2. Turn the wheel with the mouse on the crossing until the clearing fills the view. New objects appear in the middle of the window, so have the ground of the clearing there.
+2. Turn the wheel with the mouse on the crossing until the clearing fills the view. New objects appear in the middle of the view, so have the crossing there.
 3. Choose **Create > Player** in the menu bar.
 4. The editor says that a player needs two packages: **Gameplay**, with ready-made behaviours, and **3D physics**. Click **Add and Create**.
 
@@ -97,40 +97,27 @@ And back again, when it has landed:
 
 ![The finished graph: Entry leads to Move, and two arrows connect Move and Jump](../../images/build-forest/player-5-graph.jpg)
 
-9. Click **Save\*** at the top of the window. The graph is a file of its own, which **Ctrl+S** doesn't save.
-10. Close the window with its **×**, and press **Ctrl+S** for the scene.
-11. Press **Play**. The robot breathes when it stands, walks with Shift held, runs without, and jumps.
+9. Close the window with its **×**, and press **Ctrl+S**. That saves the scene and the graph, which is a file of its own.
+10. Press **Play**. The robot breathes when it stands, walks with Shift held, runs without, and jumps.
 
 ## 6. Trees you can't walk through
 
 The trees are only a picture so far. Give them something to bump into.
 
-1. Click **forest** in the Hierarchy.
-2. Click **Add Component** in the Inspector, type `ScatterColliders` and click it in the list.
-3. Click the folder button after its **Data** and choose **scatter/forest.scatter**, the same trees that are drawn.
-4. Open **Prototypes (0)** right below it. It needs one shape for each model, in the same order: fir, then rock.
-5. Click **+ Add**. For the fir, a post as thick as the trunk:
+1. Click **forest** in the Hierarchy, and choose **Window > Scatter** to bring its panel to the front.
+2. Under **Models**, click **Make Solid**.
 
-   | Field | Value |
-   |---|---|
-   | **Shape** | Capsule |
-   | **Radius** | 0.35 |
-   | **Height** | 7 |
-   | **Offset** | 0, 3.5, 0 |
+![The Models section of the Scatter panel with the Make Solid button](../../images/build-forest/player-6-solid.jpg)
 
-   ![The first shape: a capsule 7 meters high](../../images/build-forest/player-6-collider.jpg)
+The message in the toolbar says what it made from the models: a post as thick as the trunk for the fir, and a ball for the rock. They are in a new component on **forest**, **ScatterColliders**, where you can change them by hand.
 
-6. Click the **+ Add** below it. For the rock, set **Shape** to **Sphere** and **Radius** to `0.9`.
-
-A few thousand shapes are only needed near the player. Mark it as the one that needs them:
-
-7. Click **Player** in the Hierarchy. At the top of the Inspector, click the **+** after **Tags**, type `ScatterFocus` and click it.
+A few thousand shapes are only needed near the player. For that, the button also gave **Player** the tag **ScatterFocus**: click **Player**, and you see it at the top of the Inspector.
 
 ## 7. Trees that step aside
 
 When a tree is between the camera and the robot, you'd see nothing but branches. Let it fade.
 
-1. Click **forest**. In the Inspector, close **ScatterColliders** with its triangle, and open **Prototypes (2)** under **ScatterRenderer**.
+1. Click **forest**, and the **Inspector** tab. Close **ScatterColliders** with its triangle, and open **Prototypes (2)** under **ScatterRenderer**.
 2. The first one, **[0]**, is the fir. Close its **LOD** and **Material** sections.
 3. Tick **Fade as occluder**, and set **Occluder opacity** to `0`.
 
@@ -157,9 +144,8 @@ A gamepad works too: left stick, right stick, and the bottom button jumps. **Win
 | It never jumps, but the player does | The condition on the arrow to **Jump** must be named `jump`, with **True** |
 | It is stuck in the jump | The arrow back needs `grounded`, with **True** |
 | It twitches on every jump | **Loop** is still ticked on **Jump**, or **Exit time** isn't set on the arrow back |
-| Your graph is gone after a restart | It wasn't saved: **Save\*** in the Animation Graph window. The star means there are changes |
-| You walk through trees | The **ScatterFocus** tag belongs on **Player**. And the shapes must be in the order fir, rock |
-| It runs into nothing at all | The shapes are swapped, or **Offset** is `0`: then half of the post is under the ground |
+| Your graph is gone after a restart | It wasn't saved. Press **Ctrl+S** before you close the editor. A star after the scene's name, at the top right, means there are changes |
+| You walk through trees | Click **Make Solid** again: it needs the models and the player to be there. The **ScatterFocus** tag belongs on **Player** |
 
 You can always compare with the finished chapter: open `samples/Forest/guide/chapter-2` ([how](index.md#if-you-get-lost)).
 

@@ -26,7 +26,7 @@ You don't need the cube and the floor:
 
 1. In the **Assets** panel, click **Import...**. Your system's file dialog opens.
 2. Go to `samples/Forest/guide/starter-assets` in the Yeti repository.
-3. Select all the files in it (**Ctrl+A**) and open them.
+3. Select all the files in it, but not the folders: click **fir**, hold **Shift** and click **valley_height**. Then open them.
 
 The files are now tiles in Assets: `fir`, `rock`, `robot`, four `ground_` textures and more. They were copied into your project, so you can change them freely.
 
@@ -108,7 +108,7 @@ Now use a brush. You'll raise one hill beside the clearing, which is in the midd
 If you don't like it, press **Ctrl+Z** and try again. Every stroke is one step.
 
 > [!TIP]
-> Do your sculpting before you plant trees. Trees stay at the height where they were put when the ground under them moves.
+> You can come back to this at any time. Trees that you plant later go up and down with the ground when you sculpt it.
 
 ## 6. Paths
 
@@ -238,7 +238,7 @@ To see it in a window of its own, choose **Game > Build & Run**.
 | No ring under the mouse | The brushes work on the selected object. Click **Terrain** (or **forest**, for trees) in the Hierarchy |
 | **Fill the Terrain** is grey | No model is ticked under **Models** |
 | Trees on the paths | **Keep off layer** was **None**. Press **Ctrl+Z**, choose the dirt layer, and fill again |
-| Trees hang in the air, or are buried | The ground was changed after they were planted. Tick both models, erase around the spot, then set **Tool** to **Paint** and paint there with the firs' rules |
+| Trees hang in the air, or are buried | **Offset** has another value than in step 7. Press **Ctrl+Z**, set it, and fill again |
 | No shadows | **Cast shadows** on the **Sun**, and **Shadow distance** in **Lighting** |
 | **Play** shows only sky or ground | The camera is somewhere else. Set its **Position** and **Rotation** as in step 10 |
 | Everything is one flat colour | The camera is under the ground: the clearing is at height 14 |
