@@ -476,6 +476,14 @@ A developer should be able to build most of a game by configuring it in the edit
 - [x] **Models straight into a scene (the human hit this, 2026-12-22):** drag a `.glb` from Assets into the 3D view to place it, as prefabs do; drop files from Windows Explorer onto Assets to copy them into the project. Today it takes an empty entity, a `ModelRenderer` and a drag onto its field.
 - [x] **3a (df88d90..1c7372c). Packages panel (the human, 2026-12-22):** add, set up and remove Yeti's optional packages from the editor (physics, navigation, AI, dialogue, networking, Tiled, `Yeti.Gameplay`). Adding one references it in the right projects, registers its plugin and reloads; its settings are a form saved with the project. Today that takes a `YetiReference` line and an `AddPlugin` call. A game that adds plugins in code keeps working, and code wins over the panel.
 - [x] **3b (952dd9e..c208a67). Ready-made behaviours,** in a new optional package, `Yeti.Gameplay` (rule 10: Core stays neutral): player mover, follow camera, health and damage, pickups, doors, spawners, patrol and chase. An input panel for actions and bindings, saved as an asset.
+- **New order (the human, 2026-12-22): the Forest guide comes first.** Steps 6 and 7 are done together, chapter by chapter: write how to build the chapter in the editor, build Forest that way, then hand the chapter to the human to try. Steps 4 and 5 are no longer steps of their own: build event lists, paths or anything else only when a chapter needs it and a short script would be worse. Some scripts are fine.
+  1. The world: terrain, trees and rocks, sky, light, fog.
+  2. The player: model, movement, camera, animations.
+  3. The camp: hut, campfire, sounds, day and night.
+  4. Enemies: patrol, chase, fight, health.
+  5. The quest: R-7, dialogue, the golden gear.
+  6. Menus, HUD and saving.
+  7. Override it in code, and publish.
 - [ ] Loose ends of 3b: state components such as `DoorState` show in Add Component; the new components have generic icons.
 - [ ] **4. Event lists:** "when this happens, do that" on an object (triggers, UI, health, pickups), picked from menus; scripts can add their own events and actions. No node-graph visual scripting.
 - [ ] **5. Paths and curves** drawn in the viewport and the inspector: patrol routes, doors and platforms, fades.
