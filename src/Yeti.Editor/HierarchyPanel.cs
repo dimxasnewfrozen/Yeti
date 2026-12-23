@@ -239,11 +239,7 @@ internal sealed class HierarchyPanel
     /// <summary>Draws the starting points (<see cref="EditorExtensions.AddCreateItem(string, Func{EditorContext, Vector3, Entity}, string?)"/>).</summary>
     public Action? CreateItems { get; set; }
 
-    private void DrawCreateMenu()
-    {
-        if (ImGui.MenuItem("Empty Entity")) _state.Selected = Created(_world.CreateEntity(new Name("Entity"), new Authored()));
-        CreateItems?.Invoke();
-    }
+    private void DrawCreateMenu() => CreateItems?.Invoke();
 
     private readonly List<Entity> _scratch = [];
 

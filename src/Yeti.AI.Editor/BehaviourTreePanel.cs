@@ -86,7 +86,17 @@ internal sealed class BehaviourTreePanel : IEditorPanel
     private float S => _gui.UiScale;
     private float Z => _zoom * S;
 
-    private void Record(Action apply, Action revert, object? mergeKey) => _ctx.RecordAssetEdit(apply, revert, mergeKey);
+    private void Record(Action apply, Action revert, object? mergeKey)
+    {
+        _ctx.RecordAssetEdit(apply, revert, mergeKey);
+        _ctx.MarkUnsaved();
+    }
+
+    /// <summary>Writes the open tree with the scene, when it was edited.</summary>
+    internal void SaveWithScene(EditorContext context)
+    {
+        if (_doc is { IsDirty: true } doc) Try(doc.Save);
+    }
 
     private void Edit(Action<BehaviourTree, BehaviourTreeLayout> change, object? mergeKey = null) => _doc?.Edit(Record, change, mergeKey);
 

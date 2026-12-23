@@ -109,6 +109,13 @@ internal sealed partial class EditorUi : IImGuiLayer
         extensions.AddPanel(new ProfilerPanel(app), EditorDock.Bottom, open: false); // Window > Profiler
         state.AnimationGraph = new AnimationGraphPanel(app);
         extensions.AddPanel(state.AnimationGraph, EditorDock.Floating, open: false);
+        state.AnimationGraph.Changed = state.MarkDirty;
+        extensions.AddSaveHook(state.AnimationGraph.SaveAll);
+        extensions.AddSaveHook(_ => _inspector.SaveAssets());
+        state.SceneSaving += _ =>
+        {
+            foreach (var save in extensions.SaveHooks) save(_context);
+        };
         extensions.AddPanel(Controls = new InputPanel(app), EditorDock.Right, open: false); // Window > Input
         if (state.Navigation is { } nav)
         {
@@ -116,6 +123,11 @@ internal sealed partial class EditorUi : IImGuiLayer
             extensions.AddUpdate(nav.Update);
         }
         _assets = new AssetBrowser(app, state, OpenScene, _prefs);
+        extensions.AddMenuItem("Edit/Drop to Ground", _ => DropToGround(), _keys.DropToGround, static c => c.Viewport.Is3D && c.State.Selected.IsAlive,
+            "Puts each selected object on what is under it: terrain, a floor, a model. One that is under the ground comes up.");
+        extensions.AddCreateItem("Empty Entity", static (c, at) => c.Viewport.Is3D ? c.App.World.CreateEntity(new Name("Entity"), new Transform3D(at))
+            : c.App.World.CreateEntity(new Name("Entity"), new Transform2D(new Vector2(at.X, at.Y))),
+            "An object with only a place: to put others under, or components on.");
         extensions.Importer = _importer = new AssetImporter(app, state, extensions) { Copied = _assets.MarkDirty };
         _hierarchy.PlaceAsset = PlaceAsset;
         _hierarchy.CreateItems = DrawCreateItems;
@@ -139,9 +151,7 @@ internal sealed partial class EditorUi : IImGuiLayer
     private void PlaceAsset(string path, Entity parent)
     {
         var is3D = parent.IsAlive && parent.Has<Transform2D>() ? false : parent.IsAlive && parent.Has<Transform3D>() || _camera.Is3D;
-        var view = _camera.View;
-        var middle = new Vector2(view.ViewportX, view.ViewportY) + new Vector2(view.ViewportWidth, view.ViewportHeight) * 0.5f;
-        _placement.PlaceAt(path, is3D, _placement.PlacementPoint(in view, _camera.Is3D, middle, _grid.Snap), parent);
+        _placement.PlaceAt(path, is3D, MiddleOfView(), parent);
         if (_placement.LastError is { } error) _context.Status = error;
     }
 
@@ -163,9 +173,16 @@ internal sealed partial class EditorUi : IImGuiLayer
             _openAskCreate = true;
             return;
         }
+        CreateAt(entry, MiddleOfView());
+    }
+
+    /// <summary>What is in the middle of the part of the view that no panel covers: where new objects go.</summary>
+    internal Vector3 MiddleOfView()
+    {
         var view = _camera.View;
         var middle = new Vector2(view.ViewportX, view.ViewportY) + new Vector2(view.ViewportWidth, view.ViewportHeight) * 0.5f;
-        CreateAt(entry, _placement.PlacementPoint(in view, _camera.Is3D, middle, _grid.Snap));
+        if (DockBuilder.CentralRect(_dockSpace) is { } free) middle = free.Min + free.Size * 0.5f;
+        return _placement.PlacementPoint(in view, _camera.Is3D, middle, _grid.Snap);
     }
 
     /// <summary>Creates a starting point at a place in the world, as one undo step, and selects it.</summary>
@@ -622,10 +639,12 @@ internal sealed partial class EditorUi : IImGuiLayer
         }
     }
 
+    private uint _dockSpace;
+
     private void DrawDockSpace()
     {
         var viewport = ImGui.GetMainViewport();
-        var id = ImGui.GetID("YetiEditorDockSpace");
+        var id = _dockSpace = ImGui.GetID("YetiEditorDockSpace");
         if (!_layoutChecked)
         {
             _layoutChecked = true;

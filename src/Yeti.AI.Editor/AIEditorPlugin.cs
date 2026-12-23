@@ -20,7 +20,9 @@ public sealed class AIEditorPlugin : IPlugin
     public void Build(App app)
     {
         var extensions = app.Resources.Require<EditorExtensions>(nameof(AIEditorPlugin), "add EditorPlugin before AIEditorPlugin");
-        extensions.AddPanel(new BehaviourTreePanel(app), Dock, OpenPanel);
+        var trees = new BehaviourTreePanel(app);
+        extensions.AddPanel(trees, Dock, OpenPanel);
+        extensions.AddSaveHook(trees.SaveWithScene);
         var gizmo = new PerceptionGizmo(app);
         extensions.AddGizmo(gizmo);
         extensions.AddMenuItem("View/Perception (selected)", _ => gizmo.Show = !gizmo.Show);

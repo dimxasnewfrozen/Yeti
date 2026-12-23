@@ -591,6 +591,9 @@ internal sealed class CompositeCommand(List<EditorCommand> commands, object? mer
         return true;
     }
 
+    /// <summary>A step made of asset edits only (sculpted ground and the trees on it) is one itself.</summary>
+    public override bool RecordWhilePlaying => commands.TrueForAll(static c => c.RecordWhilePlaying);
+
     public override void AddTouched(UndoStack stack, HashSet<Entity> into)
     {
         foreach (var command in commands) command.AddTouched(stack, into);

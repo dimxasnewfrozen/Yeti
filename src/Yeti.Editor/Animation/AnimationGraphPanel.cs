@@ -142,7 +142,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         {
             if (!_docs.TryGetValue(path, out var doc))
             {
-                doc = new AnimationGraphDocument(_data, _assets, path);
+                doc = new AnimationGraphDocument(_data, _assets, path) { Changed = () => Changed?.Invoke() };
                 if (doc.Graph == null)
                 {
                     doc.Dispose();
@@ -164,6 +164,20 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         {
             _error = $"Couldn't open {path}: {e.Message}";
             return null;
+        }
+    }
+
+    /// <summary>Called when a graph was edited: the editor shows that there is something to save.</summary>
+    internal Action? Changed { get; set; }
+
+    /// <summary>Writes every open graph that has unsaved changes, with the scene.</summary>
+    internal void SaveAll(EditorContext context)
+    {
+        foreach (var doc in _docs.Values)
+        {
+            if (!doc.IsDirty) continue;
+            try { doc.Save(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { context.SetStatus(_error = $"Saving {doc.Path} failed: {e.Message}"); }
         }
     }
 

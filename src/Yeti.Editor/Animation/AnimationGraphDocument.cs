@@ -115,7 +115,11 @@ internal sealed class AnimationGraphDocument : IDisposable
         _lastSeen = graph;
         Layout = layout;
         Version++;
+        Changed?.Invoke();
     }
+
+    /// <summary>Called after every edit, undo and redo.</summary>
+    public Action? Changed { get; init; }
 
     /// <summary>Writes the graph (<see cref="DataAssets.Save{T}"/>) and its layout sidecar, without orphaned positions.</summary>
     public void Save()

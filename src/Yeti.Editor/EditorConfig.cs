@@ -215,6 +215,9 @@ public sealed class EditorKeys
     /// <summary>Centres the editor camera on the active entity. Default F.</summary>
     public EditorShortcut FrameSelection { get; init; } = new(Key.F);
 
+    /// <summary>Puts the selected objects on the ground under them (Edit &gt; Drop to Ground). Default End.</summary>
+    public EditorShortcut DropToGround { get; init; } = new(Key.End);
+
     /// <summary>Undo. Default Ctrl+Z.</summary>
     public EditorShortcut Undo { get; init; } = EditorShortcut.WithCtrl(Key.Z);
 

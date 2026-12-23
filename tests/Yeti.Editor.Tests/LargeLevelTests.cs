@@ -268,4 +268,165 @@ public sealed class LargeLevelTests : IDisposable
         Click((state.Min + state.Max) * 0.5f, 1, Draw);
         At("Add Transition");
     }
+
+    [Fact]
+    public void Layer_edits_can_be_undone_and_a_removed_layer_takes_its_paint_along()
+    {
+        var (entity, data) = Ground();
+        data.Layers = [new TerrainLayer("grass.png"), new TerrainLayer("dirt.png"), new TerrainLayer("rock.png")];
+        void Paint(int x, int layer) => (data.Splat[data.SplatIndex(x, 5, 0)], data.Splat[data.SplatIndex(x, 5, layer)]) = (0, 255);
+        Paint(10, 1);
+        Paint(20, 2);
+        _state.Selected = entity;
+        var editor = (TerrainEditor)_app.Get<EditorExtensions>().Panels.Single(p => p.Panel is TerrainEditor).Panel;
+        void Draw()
+        {
+            ImGui.SetNextWindowPos(Vector2.Zero);
+            ImGui.SetNextWindowSize(new Vector2(600, 800));
+            if (ImGui.Begin("Terrain")) ((IEditorPanel)editor).Draw(_ui.Context);
+            ImGui.End();
+        }
+        for (var i = 0; i < 3; i++) Frame(Draw);
+        var steps = _ui.History.Count;
+        Click(At("2: rock.png"), 0, Draw);
+        Click(At("Triplanar"), 0, Draw);
+        Assert.True(data.Layers[2].Triplanar);
+        Assert.Equal(steps + 1, _ui.History.Count);
+        _ui.History.CloseMerge();
+        Assert.True(_ui.History.Undo());
+        Assert.False(data.Layers[2].Triplanar);
+        _ui.History.Redo();
+        Assert.True(data.Layers[2].Triplanar);
+
+        _app.Step();
+        editor.RemoveLayer(_ui.Context, data, entity.Get<Terrain>().Data.Id, 1);
+        Assert.Equal(["grass.png", "rock.png"], data.Layers.Select(static l => l.Texture));
+        Assert.Equal(255, data.GetWeight(20, 5, 1)); // the rock is still rock
+        Assert.Equal(255, data.GetWeight(10, 5, 0)); // and grass where the dirt was
+        _ui.History.Undo();
+        Assert.Equal(3, data.Layers.Length);
+        Assert.Equal((255, 255), (data.GetWeight(10, 5, 1), data.GetWeight(20, 5, 2)));
+
+        Click(At("+ Add layer"), 0, Draw);
+        Assert.Equal(4, data.Layers.Length);
+        _ui.History.Undo();
+        Assert.Equal(3, data.Layers.Length);
+    }
+
+    [Fact]
+    public void What_is_scattered_goes_up_and_down_with_the_ground_in_the_same_step()
+    {
+        var (entity, data) = Ground();
+        new ScatterData(16f).Save(_dir["trees.scatter"]);
+        var set = ScatterAsset.LoadNow(_app.Assets, "trees.scatter");
+        Assert.True(set.TryGet(_app.Assets, out var trees));
+        // The set is moved, and the trees stand a little in the ground.
+        _app.World.CreateEntity(new Transform3D(new Vector3(4, 1, 0)), new ScatterRenderer(set, new ScatterPrototype()));
+        trees.Add(new ScatterInstance(new Vector3(6, 8.75f, 10), Quaternion.Identity, 1f, 0)); // at x 10
+        trees.Add(new ScatterInstance(new Vector3(26, 8.75f, 10), Quaternion.Identity, 1f, 0)); // at x 30
+        _state.Selected = entity;
+        _app.Step();
+        var tools = _app.Get<ScatterTools>();
+        var before = tools.CaptureGround(entity, data);
+        Assert.NotNull(before);
+        for (var z = 5; z < 16; z++)
+            for (var x = 5; x < 16; x++) data.SetHeight(x, z, 13f);
+        data.MarkHeightsChanged();
+        var steps = _ui.History.Count;
+        tools.FollowGround(_ui.Context, before, data);
+        float Height(float x)
+        {
+            foreach (var chunk in trees.Chunks)
+                foreach (ref readonly var tree in chunk.Instances)
+                    if (tree.Position.X == x) return tree.Position.Y;
+            return float.NaN;
+        }
+        Assert.Equal(11.75f, Height(6), 3);
+        Assert.Equal(8.75f, Height(26), 3);
+        Assert.Equal(steps + 1, _ui.History.Count);
+        _ui.History.Undo();
+        Assert.Equal(8.75f, Height(6), 3);
+    }
+
+    [Fact]
+    public void Colliders_are_made_from_the_shape_of_a_model()
+    {
+        // A tree: a trunk of 0.3 m under a cone of branches; both as rings of corners.
+        List<Vector3> points = [];
+        List<int> indices = [];
+        void Cone(float bottom, float top, float radius, float tip)
+        {
+            var first = points.Count;
+            for (var i = 0; i < 12; i++)
+            {
+                var (sin, cos) = MathF.SinCos(MathF.Tau * i / 12);
+                points.Add(new Vector3(cos * radius, bottom, sin * radius));
+                points.Add(new Vector3(cos * tip, top, sin * tip));
+                int a = first + i * 2, b = first + (i + 1) % 12 * 2;
+                indices.AddRange([a, a + 1, b, b, a + 1, b + 1]);
+            }
+        }
+        Cone(0, 7, 0.3f, 0.1f);
+        Cone(1.6f, 9, 2.6f, 0.01f);
+        var tree = SolidShapes.Fit(points.ToArray(), indices.ToArray());
+        Assert.Equal(Yeti.Physics3D.Shape3D.Capsule, tree.Shape);
+        Assert.InRange(tree.Radius, 0.25f, 0.31f);
+        Assert.InRange(tree.Height, 6f, 8f);
+        Assert.Equal(tree.Height * 0.5f, tree.Offset.Y, 0.02f); // it stands on the ground
+
+        points.Clear();
+        indices.Clear();
+        Cone(-0.7f, 0, 0.6f, 1.2f);
+        Cone(0, 0.7f, 1.2f, 0.6f);
+        var rock = SolidShapes.Fit(points.ToArray(), indices.ToArray());
+        Assert.Equal(Yeti.Physics3D.Shape3D.Sphere, rock.Shape);
+        Assert.InRange(rock.Radius, 0.8f, 1.2f);
+        Cone(0, 0.1f, 5f, 5f);
+        Assert.Equal(Yeti.Physics3D.Shape3D.Box, SolidShapes.Fit(points.ToArray(), indices.ToArray()).Shape);
+    }
+
+    [Fact]
+    public void Saving_the_scene_saves_the_graphs_and_data_files_that_were_edited()
+    {
+        var data = _app.Get<Yeti.Assets.DataAssets>();
+        data.Create(typeof(AnimationGraph), "robot.animgraph.data.json", new AnimationGraph { Layers = [new AnimationLayer { Name = "Base", States = [], Transitions = [] }] });
+        data.Create(typeof(Yeti.Atmosphere.DayCycleProfile), "day.data.json", new Yeti.Atmosphere.DayCycleProfile());
+        _state.ScenePath = "level.scene.json";
+        _state.SaveScene("level.scene.json");
+        Assert.False(_state.IsDirty);
+        var graph = _state.AnimationGraph!.Open("robot.animgraph.data.json")!;
+        graph.Edit(_ui.History, static (g, _) => g.Layers![0].Name = "Body");
+        Assert.True(graph.IsDirty && _state.IsDirty);
+        _state.SaveScene("level.scene.json");
+        Assert.False(graph.IsDirty || _state.IsDirty);
+        Assert.Contains("Body", File.ReadAllText(_dir["robot.animgraph.data.json"]), StringComparison.Ordinal);
+        graph.Edit(_ui.History, static (g, _) => g.Layers![0].Name = "Feet");
+        _state.Play();
+        _state.Stop();
+        Assert.True(_state.IsDirty); // the graph still has to be saved
+    }
+
+    [Fact]
+    public void New_objects_go_to_the_middle_of_what_no_panel_covers_and_drop_onto_the_ground()
+    {
+        Ground();
+        _ui.Camera.Follow(default);
+        _ui.Camera.Restore(_ui.Camera.Capture() with { Is3D = true, Manual = true, Init3D = true, Pivot = new Vector3(20, 10, 30), Yaw = 0, Pitch = -1.5f, Distance = 30f });
+        _app.Step();
+        _ui.Camera.Apply();
+        _ui.Context.Viewport.View = _ui.Camera.View;
+        var free = DockBuilder.CentralRect(12345u);
+        Assert.Null(free);
+        var entry = _app.Get<EditorExtensions>().CreateItems.Single(static c => c.Name == "Empty Entity");
+        _ui.Create(entry);
+        var made = _state.Selected;
+        Assert.True(made.Has<Transform3D>());
+        Assert.Equal(10f, made.WorldPosition().Y, 0.01f);
+
+        made.Get<Transform3D>().Position = new Vector3(42, 3, 20); // under the slope, which is 20 m high there
+        _ui.DropToGround();
+        Assert.Equal(new Vector3(42, 20, 20), made.Get<Transform3D>().Position, (a, b) => Vector3.Distance(a, b) < 0.01f);
+        _ui.History.Undo();
+        Assert.Equal(3f, made.Get<Transform3D>().Position.Y);
+    }
 }

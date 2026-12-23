@@ -69,6 +69,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         extensions.ScriptFiles = this;
         extensions.CreateHost = this;
         StartingPoints.Register(extensions);
+        SolidShapes.Register(app, extensions);
         extensions.AddGizmo(new GameplayGizmo());
         extensions.AddUpdate(ctx => _context = ctx);
         extensions.AddToolbarIcon(Icons.Refresh, "Rebuild & Reload", _ => StartReload(),

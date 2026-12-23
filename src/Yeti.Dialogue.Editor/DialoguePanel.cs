@@ -28,6 +28,7 @@ public sealed class DialogueEditorPlugin(bool open = false, string? asset = null
         if (!a.Resources.TryGet<Yeti.Editor.EditorExtensions>(out var editor)) return;
         var panel = new DialoguePanel(a);
         editor.AddPanel(panel, Yeti.Editor.EditorDock.Floating, open);
+        editor.AddSaveHook(panel.SaveWithScene);
         if (asset != null) panel.Open(asset);
     });
 }
@@ -98,7 +99,17 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
 
     public string Title => WindowTitle;
 
-    void IDialogueHistory.Execute(Action apply, Action revert, object? mergeKey) => _ctx.RecordAssetEdit(apply, revert, mergeKey);
+    void IDialogueHistory.Execute(Action apply, Action revert, object? mergeKey)
+    {
+        _ctx.RecordAssetEdit(apply, revert, mergeKey);
+        _ctx.MarkUnsaved();
+    }
+
+    /// <summary>Writes the open conversation with the scene, when it was edited.</summary>
+    internal void SaveWithScene(Yeti.Editor.EditorContext context)
+    {
+        if (_doc is { IsDirty: true }) Save();
+    }
 
     private float S => _gui.UiScale;
     private float Z => S * _zoom;

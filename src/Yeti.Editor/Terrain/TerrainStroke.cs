@@ -142,3 +142,41 @@ internal sealed class TerrainEditCommand(AssetServer assets, int assetId, List<T
         Changed?.Invoke(assetId);
     }
 }
+
+/// <summary>
+/// One undoable change of a terrain's layers: their textures and settings, which there are, and how they blend. Like
+/// <see cref="TerrainEditCommand"/>, an edit of the asset.
+/// </summary>
+internal sealed class TerrainLayersCommand(AssetServer assets, int assetId, (TerrainLayer[] Layers, float Sharpness) before, (TerrainLayer[] Layers, float Sharpness) after, object? mergeKey)
+    : EditorCommand
+{
+    private (TerrainLayer[] Layers, float Sharpness) _after = after;
+
+    /// <summary>Raised after every do and undo with the asset id, so the editor marks the terrain unsaved.</summary>
+    public Action<int>? Changed { get; init; }
+
+    public override object? MergeKey => mergeKey;
+
+    public override bool ChangesScene => false;
+
+    public override bool RecordWhilePlaying => true;
+
+    public override void Do(UndoStack stack) => Apply(_after);
+
+    public override void Undo(UndoStack stack) => Apply(before);
+
+    public override bool TryMerge(EditorCommand next, UndoStack stack)
+    {
+        if (next is not TerrainLayersCommand other || !Equals(other.MergeKey, MergeKey)) return false;
+        _after = other._after;
+        return true;
+    }
+
+    private void Apply((TerrainLayer[] Layers, float Sharpness) value)
+    {
+        if (!assets.TryGet<TerrainData>(assetId, out var data)) return;
+        data.BlendSharpness = value.Sharpness;
+        data.Layers = [.. value.Layers]; // the panel edits the terrain's own array in place
+        Changed?.Invoke(assetId);
+    }
+}

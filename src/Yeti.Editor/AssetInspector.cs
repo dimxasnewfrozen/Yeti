@@ -183,7 +183,9 @@ internal sealed class AssetInspector
         if (_path == null) return;
         if (_voice != default && _app.Resources.TryGet<AudioPlayer>(out var audio)) audio.Stop(_voice);
         _voice = default;
-        if (_dataId > 0) _assets.Release(_dataId);
+        // Unsaved edits stay loaded until the scene is saved, or the file selected again.
+        if (_dataDirty && _dataId > 0) _unsaved[_path] = _dataId;
+        else if (_dataId > 0) _assets.Release(_dataId);
         if (_texture.IsValid && _app.Resources.TryGet<Textures>(out var textures)) textures.Release(_texture);
         if (_model.IsValid && _app.Resources.TryGet<Models>(out var models)) models.Release(_model);
         if (_sound.IsValid && _app.Resources.TryGet<Sounds>(out var sounds)) sounds.Release(_sound);
@@ -204,7 +206,6 @@ internal sealed class AssetInspector
 
     private void Select(string path)
     {
-        if (_dataDirty && _path != null) _log.LogWarning("Editor: unsaved changes to {Path} were left in memory (not saved)", _path);
         Release();
         _path = path;
         _columns = _rows = 1;
@@ -249,6 +250,32 @@ internal sealed class AssetInspector
         _dataType = value.DataType;
         _dataBox = _dataType.IsValueType ? value.GetData() : null;
         _dataHeader = $"Data asset: {_dataType.FullName}";
+        if (!_unsaved.Remove(path, out var held)) return;
+        _assets.Release(held); // this one has its own reference
+        _dataDirty = true;
+    }
+
+    private readonly Dictionary<string, int> _unsaved = new(StringComparer.Ordinal); // edited, then another file was selected
+
+    /// <summary>Writes the selected file and those selected before it, where they have unsaved edits.</summary>
+    internal void SaveAll()
+    {
+        if (_dataDirty) SaveData();
+        foreach (var (path, id) in _unsaved.ToArray())
+        {
+            try
+            {
+                _data!.Save(id);
+                _state.AfterFileSaved(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                _log.LogWarning("Editor: saving {Path} failed: {Message}", path, e.Message);
+                continue;
+            }
+            _unsaved.Remove(path);
+            _assets.Release(id);
+        }
     }
 
     private void DrawDataAsset()
@@ -283,6 +310,7 @@ internal sealed class AssetInspector
             if (_dataBox != null) _data.SetData(_dataId, _dataBox);
             AfterEdit(target);
             _dataDirty = true;
+            _state.MarkDirty(); // saving the scene saves it
         }
         if (_fields.Error is { } error) Ui.Error(error, wrap: 0f);
     }

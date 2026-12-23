@@ -61,6 +61,7 @@ internal static class StartingPoints
         entity.Add(new Health { AfterDeath = AfterDeath.Respawn });
         entity.Add(new Team(Players));
         entity.Add(new Inventory());
+        if (is3D) entity.AddTag<ScatterFocus>(); // trees and rocks are solid near it
         entity.Add(is3D ? new MeleeAttack() : new MeleeAttack { Shape = CombatShape.Sphere(28f, new Vector3(36, 0, 0)), Push = 250f });
         FollowWithCamera(context, is3D, at);
         return entity;
@@ -242,7 +243,7 @@ internal static class StartingPoints
         context.RecordCreated(entity);
     }
 
-    private static List<Entity> Find<T>(World world) where T : struct, IComponent
+    internal static List<Entity> Find<T>(World world) where T : struct, IComponent
     {
         var found = new List<Entity>();
         foreach (var chunk in world.Query<T>().Chunks)

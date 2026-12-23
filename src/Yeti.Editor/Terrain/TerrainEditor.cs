@@ -2,6 +2,7 @@ using System.Numerics;
 using ImGuiNET;
 using Microsoft.Extensions.Logging;
 using Yeti.Assets;
+using Yeti.Editor.Scatter;
 using Yeti.Terrains;
 using Yeti.Transforms;
 
@@ -42,6 +43,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
     // The stroke in progress.
     private TerrainStroke? _stroke;
     private Entity _strokeEntity;
+    private ScatterGround? _planted; // what stood on the ground when it began
     private float _flattenHeight;
     private Vector2? _strokeAt; // where the stroke was the last frame
 
@@ -151,6 +153,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         {
             _stroke = new TerrainStroke(target.Get<Terrain>().Data.Id);
             _strokeEntity = target;
+            _planted = Tool == TerrainTool.Paint ? null : Scatter?.CaptureGround(target, data);
             _flattenHeight = data.SampleHeight(center.X, center.Y);
             _strokeAt = null;
         }
@@ -251,14 +254,23 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         var stroke = _stroke!;
         _stroke = null;
         if (stroke.IsEmpty || !Assets.TryGet<TerrainData>(stroke.AssetId, out var data)) return;
-        Record(ctx, stroke.Finish(Assets, data, MarkUnsaved));
+        Record(ctx, stroke.Finish(Assets, data, MarkUnsaved), _planted, data);
+        _planted = null;
     }
 
-    private void Record(EditorContext ctx, TerrainEditCommand command)
+    /// <summary>Records an edit that is done already. What was scattered on ground that moved goes with it, in the same undo step.</summary>
+    private void Record(EditorContext ctx, TerrainEditCommand command, ScatterGround? planted, TerrainData data)
     {
-        ctx.State.Undo.Execute(command);
+        ctx.State.Undo.AsOne(() =>
+        {
+            ctx.State.Undo.Execute(command);
+            if (planted != null) Scatter?.FollowGround(ctx, planted, data);
+        });
         MarkUnsaved(command.AssetId);
     }
+
+    /// <summary>The scatter tools, which know what stands on the terrain; null without client rendering.</summary>
+    private ScatterTools? Scatter => _app.Resources.TryGet<ScatterTools>(out var tools) ? tools : null;
 
     private static void DrawCircle(EditorContext ctx, TerrainData data, Vector3 corner, Vector2 center, float radius, Color color)
     {
@@ -332,7 +344,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
                     var all = new TerrainStroke(id);
                     all.TouchAll(data);
                     Fill(data, PaintLayer, MinSlope, MaxSlope, MinHeight, MaxHeight, _config);
-                    Record(ctx, all.Finish(Assets, data, MarkUnsaved));
+                    Record(ctx, all.Finish(Assets, data, MarkUnsaved), null, data);
                     ctx.SetStatus("Painted the terrain where the slope and height fit");
                 }
                 gui.EndDisabled();
@@ -342,62 +354,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
 
         if (gui.CollapsingHeader("Layers"))
         {
-            var layers = data.Layers;
-            var changed = false;
-            for (var i = 0; i < layers.Length; i++)
-            {
-                gui.PushId(i);
-                ref var l = ref layers[i];
-                if (gui.Selectable($"{i}: {(l.Texture.Length > 0 ? Path.GetFileName(l.Texture) : "(no texture)")}", PaintLayer == i))
-                {
-                    PaintLayer = i;
-                    Tool = TerrainTool.Paint;
-                }
-                if (PaintLayer == i)
-                {
-                    gui.Indent();
-                    changed |= gui.FileField("Texture", ref l.Texture, ImageEndings);
-                    changed |= gui.FileField("Normal map", ref l.NormalMap, ImageEndings);
-                    l.Material ??= "";
-                    changed |= gui.FileField("Material", ref l.Material, ".material.json");
-                    gui.Tooltip("A material file to take the texture, normal map and colour from, where the layer has none of its own.");
-                    changed |= gui.FloatField("Tiling (m)", ref l.Tiling, 0.05f, 0.1f, 1000f);
-                    changed |= gui.ColorField("Tint", ref l.Tint);
-                    changed |= gui.Checkbox("Triplanar", ref l.Triplanar);
-                    if (gui.SmallButton("Remove layer"))
-                    {
-                        var list = layers.ToList();
-                        list.RemoveAt(i);
-                        data.Layers = [.. list];
-                        PaintLayer = Math.Max(0, PaintLayer - 1);
-                        MarkUnsaved(id);
-                        gui.Unindent();
-                        gui.PopId();
-                        break;
-                    }
-                    gui.Unindent();
-                }
-                gui.PopId();
-            }
-            gui.BeginDisabled(data.Layers.Length >= TerrainData.MaxLayers);
-            if (gui.Button("+ Add layer"))
-            {
-                data.Layers = [.. data.Layers, new TerrainLayer()];
-                PaintLayer = data.Layers.Length - 1;
-                MarkUnsaved(id);
-            }
-            gui.EndDisabled();
-            var sharp = data.BlendSharpness;
-            if (gui.FloatField("Height blend", ref sharp, 0.005f, 0f, 1f))
-            {
-                data.BlendSharpness = sharp;
-                changed = true;
-            }
-            if (changed)
-            {
-                data.MarkLayersChanged();
-                MarkUnsaved(id);
-            }
+            DrawLayers(ctx, data, id);
         }
 
         if (gui.CollapsingHeader("Heightmap", defaultOpen: false))
@@ -409,6 +366,111 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             if (gui.Button("Export")) Export(data);
             if (_status.Length > 0) gui.LabelDim(_status);
         }
+    }
+
+    private TerrainLayer[] _layersBefore = [];
+
+    /// <summary>The list of layers, and the selected one's settings. Each change is an undo step; a drag is one.</summary>
+    private void DrawLayers(EditorContext ctx, TerrainData data, int id)
+    {
+        var gui = ctx.Gui;
+        var layers = data.Layers;
+        if (_layersBefore.Length != layers.Length) _layersBefore = new TerrainLayer[layers.Length];
+        layers.CopyTo(_layersBefore, 0);
+        var sharp = data.BlendSharpness;
+        string? changed = null; // which field
+        for (var i = 0; i < layers.Length; i++)
+        {
+            gui.PushId(i);
+            ref var l = ref layers[i];
+            if (gui.Selectable($"{i}: {(l.Texture.Length > 0 ? Path.GetFileName(l.Texture) : "(no texture)")}", PaintLayer == i))
+            {
+                PaintLayer = i;
+                Tool = TerrainTool.Paint;
+            }
+            if (PaintLayer == i)
+            {
+                gui.Indent();
+                if (gui.FileField("Texture", ref l.Texture, ImageEndings)) changed = "texture";
+                if (gui.FileField("Normal map", ref l.NormalMap, ImageEndings)) changed = "normal map";
+                l.Material ??= "";
+                if (gui.FileField("Material", ref l.Material, ".material.json")) changed = "material";
+                gui.Tooltip("A material file to take the texture, normal map and colour from, where the layer has none of its own.");
+                if (gui.FloatField("Tiling (m)", ref l.Tiling, 0.05f, 0.1f, 1000f)) changed = "tiling";
+                if (gui.ColorField("Tint", ref l.Tint)) changed = "tint";
+                if (gui.Checkbox("Triplanar", ref l.Triplanar)) changed = "triplanar";
+                var surface = (int)l.Surface.Id;
+                if (gui.IntField("Surface", ref surface, 0.05f, 0, ushort.MaxValue)) (l.Surface, changed) = (new((ushort)surface), "surface");
+                gui.Tooltip("What this ground is made of, as a number of your choice: 1 for grass, 2 for dirt, say. Footsteps plays the sound you gave the same number.");
+                var remove = gui.SmallButton("Remove layer");
+                gui.Unindent();
+                if (remove)
+                {
+                    gui.PopId();
+                    RemoveLayer(ctx, data, id, i);
+                    return;
+                }
+            }
+            gui.PopId();
+        }
+        gui.BeginDisabled(layers.Length >= TerrainData.MaxLayers);
+        var add = gui.Button("+ Add layer");
+        gui.EndDisabled();
+        if (gui.FloatField("Height blend", ref sharp, 0.005f, 0f, 1f)) changed = "height blend";
+        if (changed != null) SetLayers(ctx, data, id, [.. layers], sharp, (id, PaintLayer, changed));
+        if (!add) return;
+        SetLayers(ctx, data, id, [.. layers, new TerrainLayer()], sharp, null);
+        PaintLayer = data.Layers.Length - 1;
+    }
+
+    /// <summary>Changes the layers from what they were at the start of the frame, as an undo step.</summary>
+    private void SetLayers(EditorContext ctx, TerrainData data, int id, TerrainLayer[] layers, float sharpness, object? mergeKey)
+    {
+        ctx.State.Undo.Execute(new TerrainLayersCommand(Assets, id, ([.. _layersBefore], data.BlendSharpness), (layers, sharpness), mergeKey) { Changed = MarkUnsaved });
+    }
+
+    /// <summary>Takes a layer away with its paint: the layers after it move up with theirs, and where only it was, the first shows.</summary>
+    internal void RemoveLayer(EditorContext ctx, TerrainData data, int id, int layer)
+    {
+        _layersBefore = [.. data.Layers];
+        var left = data.Layers.ToList();
+        left.RemoveAt(layer);
+        ctx.State.Undo.AsOne(() =>
+        {
+            var stroke = new TerrainStroke(id);
+            stroke.TouchAll(data);
+            RemovePaint(data, layer);
+            ctx.State.Undo.Execute(stroke.Finish(Assets, data, MarkUnsaved));
+            SetLayers(ctx, data, id, [.. left], data.BlendSharpness, null);
+        });
+        PaintLayer = Math.Max(0, PaintLayer - 1);
+    }
+
+    private static void RemovePaint(TerrainData data, int layer)
+    {
+        var splat = data.Splat;
+        Span<int> w = stackalloc int[TerrainData.MaxLayers];
+        for (var z = 0; z < data.SplatDepth; z++)
+            for (var x = 0; x < data.SplatWidth; x++)
+            {
+                var total = 0;
+                for (var i = 0; i < TerrainData.MaxLayers; i++) total += w[i] = i < layer ? splat[data.SplatIndex(x, z, i)] : i + 1 < TerrainData.MaxLayers ? splat[data.SplatIndex(x, z, i + 1)] : 0;
+                var rest = 255;
+                for (var i = 1; i < TerrainData.MaxLayers; i++)
+                {
+                    var b = total > 0 ? Math.Min(rest, (w[i] * 255 + total / 2) / total) : 0;
+                    splat[data.SplatIndex(x, z, i)] = (byte)b;
+                    rest -= b;
+                }
+                splat[data.SplatIndex(x, z, 0)] = (byte)(total > 0 && w[0] == 0 ? 0 : rest);
+                if (total > 0 && w[0] == 0 && rest > 0) // rounding: to the strongest, not to a layer that isn't there
+                {
+                    var most = 1;
+                    for (var i = 2; i < TerrainData.MaxLayers; i++) if (w[i] > w[most]) most = i;
+                    splat[data.SplatIndex(x, z, most)] += (byte)rest;
+                }
+            }
+        data.MarkSplatChanged();
     }
 
     private void DrawCreate(EditorContext ctx)
@@ -458,8 +520,9 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             using var file = File.OpenRead(Path.GetFullPath(_pngPath, Assets.Root));
             var stroke = new TerrainStroke(id);
             stroke.TouchAll(data);
+            var planted = Scatter?.CaptureGround(ctx.State.Selected, data);
             TerrainHeightmap.ImportPng(data, file);
-            Record(ctx, stroke.Finish(Assets, data, MarkUnsaved));
+            Record(ctx, stroke.Finish(Assets, data, MarkUnsaved), planted, data);
             _status = $"Imported {_pngPath}";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)

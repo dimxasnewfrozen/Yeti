@@ -43,6 +43,22 @@ internal static partial class DockBuilder
     [LibraryImport(Lib, EntryPoint = "igDockBuilderFinish")]
     public static partial void Finish(uint nodeId);
 
+    [LibraryImport(Lib, EntryPoint = "igDockBuilderGetCentralNode")]
+    private static partial IntPtr GetCentralNode(uint nodeId);
+
+    /// <summary>
+    /// The rectangle in the middle of a dock space that no docked window covers, in screen pixels, or null when there is none.
+    /// Reads ImGuiDockNode's Pos and Size: after six 4-byte fields, three node pointers, the window list (16 bytes) and the
+    /// tab bar pointer, at byte 72 (imgui 1.91 docking).
+    /// </summary>
+    public static (Vector2 Min, Vector2 Size)? CentralRect(uint dockSpace)
+    {
+        if (GetNode(dockSpace) == IntPtr.Zero || GetCentralNode(dockSpace) is var node && node == IntPtr.Zero) return null;
+        var rect = Marshal.PtrToStructure<Vector4>(node + 72);
+        var (min, size) = (new Vector2(rect.X, rect.Y), new Vector2(rect.Z, rect.W));
+        return size.X >= 1f && size.Y >= 1f && float.IsFinite(min.X + min.Y + size.X + size.Y) ? (min, size) : null;
+    }
+
     [LibraryImport(Lib, EntryPoint = "igImHashStr", StringMarshalling = StringMarshalling.Utf8)]
     private static partial uint HashStr(string data, nuint dataSize, uint seed);
 

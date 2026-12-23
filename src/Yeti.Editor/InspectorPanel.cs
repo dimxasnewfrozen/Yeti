@@ -46,6 +46,9 @@ internal sealed class InspectorPanel
     private readonly Action<Entity> _makeLocal;
     private readonly TypePicker _componentPicker, _tagPicker, _scriptPicker;
     private readonly AssetInspector _assetInspector;
+
+    /// <summary>Writes every file edited here that isn't saved.</summary>
+    internal void SaveAssets() => _assetInspector.SaveAll();
     private readonly SelectionEdit _edit;
     private readonly ValueClipboard _values;
     private readonly Dictionary<Type, object> _scratch = [];

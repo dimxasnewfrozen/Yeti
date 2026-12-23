@@ -21,6 +21,7 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
 
     private readonly App _app;
     private readonly ScatterEditorConfig _config;
+    private readonly EditorExtensions _extensions;
     private readonly EditorSurfaces _surfaces;
     private readonly AssetServer _assets;
     internal readonly ScatterBrush Brush = new();
@@ -39,8 +40,9 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
     private float _probeTop;
     private readonly ScatterSurfaceProbe _probe;
 
-    private ScatterTools(App app, ScatterEditorConfig config, EditorSurfaces surfaces)
+    private ScatterTools(App app, ScatterEditorConfig config, EditorSurfaces surfaces, EditorExtensions extensions)
     {
+        _extensions = extensions;
         _app = app;
         _config = config;
         _surfaces = surfaces;
@@ -56,10 +58,11 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
         app.OnStartup(a =>
         {
             var surfaces = a.Resources.GetOrInsert(() => new EditorSurfaces(a));
-            var tools = new ScatterTools(a, config, surfaces);
+            var tools = new ScatterTools(a, config, surfaces, extensions);
             extensions.AddPanel(tools, EditorDock.Right, open: false);
             extensions.AddGizmo(tools);
             extensions.AddUpdate(tools.Update);
+            a.Resources.Insert(tools); // the terrain tools move what stands on the ground through it
         });
     }
 
@@ -202,6 +205,52 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
         EndStroke(ctx);
     }
 
+    /// <summary>Notes how high the ground is under everything that is scattered on <paramref name="terrain"/>, before it changes; null when nothing is.</summary>
+    internal ScatterGround? CaptureGround(Entity terrain, TerrainData ground)
+    {
+        var captured = new ScatterGround { Corner = Terrain.GetOrigin(terrain) };
+        foreach (var chunk in _app.World.Query<ScatterRenderer>().Chunks)
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var set = chunk.Span1[i].Data;
+                if (!set.TryGet(_assets, out var data) || data.Count == 0 || captured.Sets.Exists(s => s.Asset == set.Id)) continue;
+                var field = chunk.Entities[i].ComputeWorldMatrix();
+                if (!Matrix4x4.Invert(field, out _)) continue;
+                var items = new List<(ScatterInstance, float)>();
+                foreach (var part in data.Chunks)
+                    foreach (ref readonly var item in part.Instances)
+                    {
+                        var at = Vector3.Transform(item.Position, field) - captured.Corner;
+                        if (at.X >= 0f && at.Z >= 0f && at.X <= ground.Size.X && at.Z <= ground.Size.Y) items.Add((item, ground.SampleHeight(at.X, at.Z)));
+                    }
+                if (items.Count > 0) captured.Sets.Add((set.Id, field, items));
+            }
+        return captured.Sets.Count > 0 ? captured : null;
+    }
+
+    /// <summary>Raises or lowers what was captured with the ground under it, as undoable edits.</summary>
+    internal void FollowGround(EditorContext ctx, ScatterGround before, TerrainData ground)
+    {
+        Attach(ctx);
+        foreach (var (asset, field, items) in before.Sets)
+        {
+            if (!_assets.TryGet<ScatterData>(asset, out var data) || data == null || !Matrix4x4.Invert(field, out var inverse)) continue;
+            List<ScatterInstance> added = [], removed = [];
+            foreach (var (item, height) in items)
+            {
+                var world = Vector3.Transform(item.Position, field);
+                var moved = ground.SampleHeight(world.X - before.Corner.X, world.Z - before.Corner.Z) - height;
+                if (MathF.Abs(moved) < 1e-3f || !data.Remove(item)) continue;
+                removed.Add(item);
+                added.Add(item with { Position = Vector3.Transform(world + new Vector3(0, moved, 0), inverse) });
+            }
+            if (added.Count == 0) continue;
+            data.AddRange(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(added));
+            ctx.State.Undo.Execute(new ScatterStrokeCommand(_assets, asset, [.. added], [.. removed], MarkUnsaved));
+            MarkUnsaved(asset);
+        }
+    }
+
     private void MarkUnsaved(int id)
     {
         _unsaved.Add(id);
@@ -270,6 +319,11 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
             if (gui.FileButton(Icons.Add + " Add Model...", [.. _assets.ExtensionsOf(typeof(ModelAsset))]) is { } model) AddModel(ctx, target, model);
             gui.Tooltip("Adds a model from the project (or drop one here). Its levels of detail are set up when its parts are named _LOD0, _LOD1 and so on.\nThe rest of its settings are in the Inspector, under Scatter Renderer.");
             gui.Checkbox("Erase checked only", ref Brush.EraseCheckedOnly);
+            if (_extensions.MakeScatterSolid is { } solidify && prototypes.Length > 0)
+            {
+                if (gui.Button("Make Solid")) solidify(ctx, target);
+                gui.Tooltip("Gives every model a shape to bump into, made from the model: a post for a tree's trunk, a ball or a box for the rest.\nThey are the Scatter Colliders in the Inspector, to change by hand. Click again after adding a model.");
+            }
         }
         if (gui.CollapsingHeader("Brush"))
         {
@@ -387,4 +441,11 @@ internal sealed class ScatterTools : IEditorGizmo, IEditorPanel
             ctx.SetStatus("Create Scatter Set failed: " + ex.Message);
         }
     }
+}
+
+/// <summary>What stood on a terrain before it was sculpted: each scatter set's instances with the height of the ground under them.</summary>
+internal sealed class ScatterGround
+{
+    public Vector3 Corner { get; init; }
+    public List<(int Asset, Matrix4x4 Field, List<(ScatterInstance Item, float Height)> Items)> Sets { get; } = [];
 }

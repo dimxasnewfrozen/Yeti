@@ -52,6 +52,8 @@ internal sealed class UiDriver : GameSystem
     {
         if (Environment.GetEnvironmentVariable(Variable) is not { Length: > 0 } folder || !Directory.Exists(folder)) return;
         app.AddSystem(Phase.First, new UiDriver(folder, app), SystemOrder.Engine + 90); // after the devices are read, before the actions
+        // Nobody may be watching: a covered window or a sleeping monitor would hold every frame back.
+        app.OnStartup(static a => (a.Resources.Get<Window>().VSync, a.Resources.Get<Window>().TargetFps) = (false, 60));
     }
 
     protected override void OnUpdate()

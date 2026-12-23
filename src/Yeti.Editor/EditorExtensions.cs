@@ -136,20 +136,23 @@ public sealed class EditorExtensions
     /// <c>/</c> ("Tools/Bake/Lighting"); a top-level menu is created the first time it is named,
     /// and items under Edit, View or Window (and File, where the editor has one) join the editor's own menu. A
     /// <paramref name="shortcut"/> also runs the item from the keyboard in edit mode (and is shown next to it).
-    /// <paramref name="enabled"/>, if given, greys the item out while it returns false.
+    /// <paramref name="enabled"/>, if given, greys the item out while it returns false. <paramref name="tooltip"/> says what it does.
     /// </summary>
-    public void AddMenuItem(string path, Action<EditorContext> onClick, EditorShortcut shortcut = default, Func<EditorContext, bool>? enabled = null)
+    public void AddMenuItem(string path, Action<EditorContext> onClick, EditorShortcut shortcut = default, Func<EditorContext, bool>? enabled = null, string? tooltip = null)
     {
         ArgumentNullException.ThrowIfNull(onClick);
         var parts = (path ?? throw new ArgumentNullException(nameof(path))).Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length < 2) throw new ArgumentException("A menu item path needs a menu and an item: \"Menu/Item\".", nameof(path));
-        MenuItems.Add(new MenuEntry(parts, onClick, shortcut, shortcut.ToString(), enabled));
+        MenuItems.Add(new MenuEntry(parts, onClick, shortcut, shortcut.ToString(), enabled) { Tooltip = tooltip });
     }
 
     internal readonly List<CreateEntry> CreateItems = [];
 
     /// <summary>Adds the packages a starting point needs; null when the host can't (the in-game editor). Set by YetiEditor.</summary>
     internal ICreateHost? CreateHost { get; set; }
+
+    /// <summary>Gives the models of a scatter set shapes to bump into; null without 3D physics. Set by YetiEditor.</summary>
+    internal Action<EditorContext, Entity>? MakeScatterSolid { get; set; }
 
     /// <summary>
     /// Adds a starting point to the Create menu and the Hierarchy's + button: a ready object to build on, such as your game's own
@@ -174,8 +177,7 @@ public sealed class EditorExtensions
         if (CreateItems.Exists(c => c.Name == name)) throw new ArgumentException($"There is a starting point called '{name}' already.", nameof(name));
         var entry = new CreateEntry(name, create, tooltip, packages);
         CreateItems.Add(entry);
-        AddMenuItem("Create/" + name, context => context.State.Ui?.Create(entry), default, static context => !context.IsNetworked);
-        MenuItems[^1] = MenuItems[^1] with { Tooltip = tooltip };
+        AddMenuItem("Create/" + name, context => context.State.Ui?.Create(entry), default, static context => !context.IsNetworked, tooltip);
     }
 
     /// <summary>A starting point (<see cref="AddCreateItem(string, Func{EditorContext, Vector3, Entity}, string?)"/>).</summary>
@@ -203,6 +205,14 @@ public sealed class EditorExtensions
     /// <see cref="EditorContext.State"/>).
     /// </summary>
     public void AddUpdate(Action<EditorContext> update) => Updates.Add(update ?? throw new ArgumentNullException(nameof(update)));
+
+    /// <summary>
+    /// Runs <paramref name="save"/> whenever the scene is saved (Ctrl+S), before its file is written: for a tool that edits files
+    /// of its own, so that one key saves everything. Call <see cref="EditorContext.MarkUnsaved"/> when it has something to save.
+    /// </summary>
+    public void AddSaveHook(Action<EditorContext> save) => SaveHooks.Add(save ?? throw new ArgumentNullException(nameof(save)));
+
+    internal readonly List<Action<EditorContext>> SaveHooks = [];
 
     /// <summary>
     /// Draws components of type <typeparamref name="T"/> in the inspector with <paramref name="drawer"/> instead of their
@@ -408,7 +418,7 @@ public sealed class EditorContext
     /// <summary>
     /// Records an edit of something outside the scene (an asset an extension edits) as one undoable step: runs
     /// <paramref name="apply"/> now, <paramref name="revert"/> on undo and <paramref name="apply"/> again on redo. It
-    /// doesn't mark the scene unsaved (track the asset's own unsaved state) and is recorded while playing (Stop keeps
+    /// doesn't mark the scene unsaved (see <see cref="MarkUnsaved"/>) and is recorded while playing (Stop keeps
     /// asset edits). With a <paramref name="mergeKey"/>, consecutive edits with an equal key while a widget is held (a
     /// drag) merge into one step: the first edit's revert, the last edit's apply.
     /// </summary>
@@ -441,7 +451,9 @@ public sealed class EditorContext
         }
     }
 
-    /// <summary>The undo history, for editor tools with their own commands (the scatter brush).</summary>
+    /// <summary>Shows that there is something to save, for a tool whose edits <see cref="EditorExtensions.AddSaveHook"/> writes with the scene.</summary>
+    public void MarkUnsaved() => State.MarkDirty();
+
     /// <summary>Runs <paramref name="edits"/>: what it changes through this context is undone and redone as one step.</summary>
     public void AsOneStep(Action edits)
     {
@@ -449,6 +461,7 @@ public sealed class EditorContext
         _undo.AsOne(edits);
     }
 
+    /// <summary>The undo history, for editor tools with their own commands (the scatter brush).</summary>
     internal UndoStack UndoStack => _undo;
 
     /// <summary>Undoes the last edit; false if there was none.</summary>

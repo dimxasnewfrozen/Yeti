@@ -337,7 +337,11 @@ public sealed class EditorState
     internal event Action<string>? SceneSaving;
 
     /// <summary>Marks the scene as having unsaved changes (e.g. a reload carried unsaved changes across).</summary>
-    internal void MarkDirty() => _savedChange = -1;
+    internal void MarkDirty()
+    {
+        _savedChange = -1;
+        if (IsPlaying) _dirtyAtPlay = true; // an asset's edit, which Stop keeps
+    }
 
     /// <summary>What the unsaved-changes prompt is asking about ("open another scene"), while it is up; else null.</summary>
     internal string? PendingUnsavedAction { get; private set; }

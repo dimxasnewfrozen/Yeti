@@ -186,7 +186,7 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
     }
 
     /// <summary>How far to raise a model so that it stands on the surface: 0 when its origin is at its foot already (or its roots reach a little below).</summary>
-    private float LiftOf(Model model)
+    internal float LiftOf(Model model)
     {
         if (!app.Resources.Get<Models>().TryGet(model.Id, out var asset)) return 0f;
         var (bottom, top) = (asset.Native.BoundsMin.Y, asset.Native.BoundsMax.Y);
