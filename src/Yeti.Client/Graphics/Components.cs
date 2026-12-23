@@ -22,6 +22,7 @@ public struct Camera2D : IComponent
     /// The point, in pixels from the viewport's top-left corner, that the camera's position maps to.
     /// Null (the default) means the viewport center.
     /// </summary>
+    [Unit(FieldUnit.Pixels)]
     public Vector2? Offset;
 
     /// <summary>Draw order between cameras: higher draws later (on top).</summary>
@@ -115,6 +116,7 @@ public struct RectShape : IComponent
 public struct DrawOrder : IComponent
 {
     /// <summary>The layer, 0..31 (clamped). It is also the bit tested against <see cref="Camera2D.LayerMask"/>.</summary>
+    [Range(0, 31)]
     public int Layer;
 
     /// <summary>Order within the layer. Equal keys draw in a consistent, unspecified order.</summary>

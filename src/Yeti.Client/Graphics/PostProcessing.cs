@@ -104,15 +104,19 @@ public struct Bloom
     public bool Enabled;
 
     /// <summary>Brightness (largest color channel, linear) above which pixels glow. Defaults to 1; lower it for LDR scenes.</summary>
+    [Range(0)]
     public float Threshold;
 
     /// <summary>How much the glow adds to the image. Defaults to 0.6.</summary>
+    [Range(0), Step(0.01)]
     public float Intensity;
 
     /// <summary>How far the glow spreads, as a multiplier of the blur's tap spacing (about 0.5..3). Defaults to 1.</summary>
+    [Range(0), Step(0.05)]
     public float Radius;
 
     /// <summary>How gradually pixels start to glow below the threshold, 0 (hard cut) .. 1. Defaults to 0.5.</summary>
+    [Range(0, 1)]
     public float SoftKnee;
 
     /// <summary>
@@ -130,6 +134,7 @@ public struct Bloom
     public Texture LensDirt;
 
     /// <summary>How brightly <see cref="LensDirt"/> lights up, as a multiple of the glow. Defaults to 1.</summary>
+    [Range(0)]
     public float LensDirtIntensity;
 
     /// <summary>Creates disabled bloom with the defaults: threshold 1, intensity 0.6, radius 1, soft knee 0.5, additive, no lens dirt (dirt intensity 1).</summary>
@@ -157,6 +162,7 @@ public struct ToneMapping
     public ToneMapper Mode;
 
     /// <summary>Linear multiplier applied before the curve. Values &lt;= 0 are treated as 1. Defaults to 1.</summary>
+    [Range(0), Step(0.05)]
     public float Exposure;
 
     /// <summary>Creates tone mapping off, at exposure 1.</summary>
@@ -175,21 +181,26 @@ public struct ColorGrading
     public bool Enabled;
 
     /// <summary>Contrast around mid gray: 1 unchanged, above 1 punchier, below 1 flatter.</summary>
+    [Range(0), Step(0.01)]
     public float Contrast;
 
     /// <summary>Saturation: 1 unchanged, 0 grayscale, above 1 more vivid.</summary>
+    [Range(0), Step(0.01)]
     public float Saturation;
 
     /// <summary>Brightness multiplier: 1 unchanged.</summary>
+    [Range(0), Step(0.01)]
     public float Brightness;
 
     /// <summary>Multiplied with the image; <see cref="Color.White"/> leaves it unchanged.</summary>
     public Color Tint;
 
     /// <summary>Darkening towards the corners: 0 none .. 1 strong.</summary>
+    [Range(0, 1)]
     public float Vignette;
 
     /// <summary>How soft the vignette's edge is, 0..1. Defaults to 0.5.</summary>
+    [Range(0, 1)]
     public float VignetteSmoothness;
 
     /// <summary>Creates disabled, neutral grading.</summary>
@@ -279,6 +290,8 @@ public struct Ssao
 /// <para>Costs nothing while nothing is enabled: the camera then draws straight to its output as before. With any
 /// effect on, the camera's viewport becomes opaque: it starts from the scene's clear color when the camera has no
 /// <see cref="Camera3D.ClearColor"/>, instead of showing cameras drawn before it.</para>
+/// <para>A scene can have a default for cameras without one: put it on the entity with the scene's <see cref="SceneLook"/>.
+/// A camera's own always wins, also when it is not <see cref="Enabled"/>.</para>
 /// <para>Create it with <c>new PostProcess()</c> (everything off but ready to enable) or an object initializer.
 /// Everything is saved in scenes, <see cref="Effects"/> included (each effect's shader path and uniform values).</para>
 /// </remarks>

@@ -2,11 +2,35 @@
 
 **You'll have:** an enemy that walks between random points, notices the player inside its view cone, chases, and searches where it last saw them. Walls block its view.
 
-You need [the third-person character](third-person-character.md).
+## Without code
+
+You need the player from [Without code](third-person-character.md#without-code) in the third-person guide.
+
+1. Choose **Create > Enemy with a Patrol Route**. The first time, the editor adds **AI** and **Navigation**.
+2. Move the points of the **Route** to where the enemy should walk. The view draws the way between them.
+3. Put some **Create > Solid > Box** objects in the way, and press **Play**.
+
+The enemy walks its route until it sees or hears the player. Then it chases and attacks, searches where it lost them, and goes back.
+
+| To change | Look at, on the enemy |
+|---|---|
+| How far and how wide it sees, how well it hears | **Perception** |
+| When it attacks, how long it searches, how far it follows | **Patrol Chase** |
+| How fast it walks and runs | **Character Mover 3D** |
+| How hard it hits | **Melee Attack** |
+| How much it takes | **Health** |
+
+Without a **Route** it stands guard. To change whom it goes for, see [Replace one rule](../gameplay.md#replace-one-rule).
+
+## With your own code
+
+The rest of this guide builds an enemy on a behaviour tree, which you can extend with decisions of your own. You need [the third-person character](third-person-character.md#with-your-own-code) made with code.
 
 ## 1. Add navigation and AI
 
-In `MyGame.Shared.csproj`:
+In YetiEditor, open **Packages** and add **Navigation**, then **AI** ([Packages](../editor.md#packages)). They connect to each other and to 3D physics by themselves.
+
+Without the editor, add these to `MyGame.Shared.csproj`:
 
 ```xml
 <YetiReference Include="Yeti.Navigation" />
@@ -148,6 +172,8 @@ public sealed class EnemyPlugin : IPlugin
     }
 }
 ```
+
+The plugin adds navigation and AI itself because it needs them right away, and it passes the enemy's size. Settings in code win over the Packages panel, and nothing is added twice.
 
 In `MyGamePlugin.Build`, after `PlayerPlugin`:
 

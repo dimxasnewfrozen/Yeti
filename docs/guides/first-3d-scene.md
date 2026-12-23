@@ -38,9 +38,9 @@ Add more lights by creating an entity with a `Transform3D` and one of these:
 
 **Spot and point lights cast shadows too.** Tick their `CastShadows`. A spot light renders one shadow map; a point light renders six (one per cube face), so it's the most expensive. By default each camera gives shadows to the best 2 spot lights and 1 point light that ask for them; the others still light, without shadows.
 
-The renderer uses up to 4 directional, 8 point and 4 spot lights per camera by default, choosing the strongest visible ones. **Window > Lighting** shows those limits, the ambient light and the default light.
+The renderer uses up to 4 directional, 8 point and 4 spot lights per camera by default, choosing the strongest visible ones. **Window > Lighting** shows those limits under **Light limits**.
 
-Ambient light and fog belong to the scene. Open the **Scene Settings** tab next to the Inspector, click **Create Scene Settings**, then tick and set `AmbientColor`, `AmbientIntensity`, `FogColor`, `FogStart` and `FogEnd`. Scene settings also set `ShadowDistance` and `ShadowStrength`. The rest of the shadow settings are on the `Lighting` resource in code.
+Ambient light, fog and the rest of the look belong to the scene. Open **Window > Lighting** and click **Create Scene Look**, then tick a field to set it: `AmbientColor`, `FogStart` and `FogEnd`, `ShadowDistance`, `ShadowCascades`, `ContactShadows` and more. Hover a name to see what it does. It's all saved with the scene; [A scene's look](rendering-and-shadows.md#a-scenes-look) has the details.
 
 Each `MeshRenderer` and `ModelRenderer` has `CastShadows` and `ReceiveShadows`, both on by default.
 
@@ -81,6 +81,8 @@ Type one into the `Mesh` field. Missing parameters take their defaults.
 - `Emissive`: 0 to 1, how much it glows regardless of light (it blooms if the camera has bloom on).
 - `Unlit`: skip lighting entirely.
 - `Shader` and `Uniforms`: a custom surface shader (below).
+
+To use one material on many objects, press **Save as File...** and drop the file on the others: see [Material files](rendering-and-shadows.md#material-files).
 
 ### Models
 
@@ -158,15 +160,15 @@ In the editor, type the shader's path into a material's `Shader` field, and fill
 
 ## Physics
 
-3D physics is in the `Yeti.Physics3D` package (BepuPhysics underneath). Add the plugin in your shared plugin's `Build`, and add the package to the shared project if it isn't there:
+3D physics is a package (`Yeti.Physics3D`, BepuPhysics underneath). In YetiEditor, open the **Packages** tab beside the Inspector, find **3D physics** and click **Add**. The editor adds it to your project, rebuilds and reloads. Gravity is in its settings there: -9.81 m/s², with +Y up.
+
+To do the same in code, put `<YetiReference Include="Yeti.Physics3D" />` next to the other references in `<Game>.Shared.csproj`, add the plugin in your shared plugin's `Build`, and press **Ctrl+R**:
 
 ```csharp
-app.AddPlugin<Physics3DPlugin>();   // meters, +Y up, gravity -9.81
+app.AddPlugin<Physics3DPlugin>();
 ```
 
-In the project's `<Game>.Shared.csproj` that's one line next to the existing references: `<YetiReference Include="Yeti.Physics3D" />`.
-
-Press **Ctrl+R**, then give things bodies in the editor:
+Then give things bodies in the editor:
 
 1. **Ground:** add a `RigidBody3D` with Type `Static`, and a `Collider3D` with Shape `Box` and Size 20 × 0.1 × 20.
 2. **Cube:** add a `RigidBody3D` (Type `Dynamic`) and a `Collider3D` (Shape `Box`, Size 1.5 × 1.5 × 1.5). Move it up a few meters.

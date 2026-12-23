@@ -67,6 +67,43 @@ Ambient light and fog are on `Lighting` too (`Ambient`, `Fog`), and a scene can 
 
 With **clustered lighting** (below; native Vulkan and SDL3), the point and spot limits no longer apply: every surface takes the lights of its own part of the view, up to about a thousand in the scene.
 
+## A scene's look
+
+The settings above belong to the whole app. A level can carry its own: open **Window > Lighting** in the editor, click **Create Scene Look**, and set what this level needs. What you don't set keeps the engine's or your game's value, which the panel shows greyed out. The look is saved with the scene, applied when the scene becomes active, and taken back when it unloads.
+
+It is three components on one entity:
+
+| Component | Holds |
+|---|---|
+| `SceneSettings` (Core) | Ambient light, distance fog, how far and how dark the sun's shadows are, plus gravity, clear colour and the default camera |
+| `SceneLook` (client) | Ground ambient, lighting model, light from the sky, the rest of the shadow settings, contact shadows, volumetric fog, cut-out anti-aliasing, wind, ray tracing and variable-rate shading |
+| `PostProcess` (client) | [Post-processing](post-processing.md) for every camera that has none of its own |
+
+A headless server reads `SceneSettings` and skips the other two.
+
+### Which setting wins
+
+From weakest to strongest:
+
+1. **The engine's defaults,** and what your game sets on the resources (`Lighting`, `Wind`, `RayTracing`...).
+2. **The active scene.** Each value is written to the resource when the scene becomes active, and again only when that value changes. Fields that aren't set are never touched.
+3. **Your code, afterwards.** Set the resource while the scene runs and your value stays, until the scene's own value changes or the scene unloads. Unloading gives back what was there before the scene, so set it again for the next level if you still want it.
+4. **`TimeOfDay` and a `Sky` with `AmbientFromSky`,** for the ambient light: they write it every frame.
+5. **The quality tier and the player's settings.** They are limits, applied while drawing. A scene can ask for ray tracing, volumetric fog or variable-rate shading, and the tier, the GPU and the player decide whether it runs. That's why these are plain on and off switches in a scene: on means `Auto`.
+
+A camera's own `PostProcess` always wins over the scene's, also when its `Enabled` is off.
+
+```csharp
+// The same look from code: an entity in the level.
+app.World.CreateEntity(new Name("Look"),
+    new SceneSettings { ShadowDistance = 90 },
+    new SceneLook { ShadowCascades = 4, ContactShadows = new ContactShadows(), WindStrength = 1.5f },
+    new PostProcess { ToneMapping = new ToneMapping { Mode = ToneMapper.AgX } });
+
+// A storm rolls in: change the resource, and the scene's own value waits.
+app.Resources.Get<Wind>().Strength = 3f;
+```
+
 ## Materials and the lighting model
 
 The built-in 3D shaders are **physically based** (PBR): metallic-roughness materials, GGX specular and an energy-conserving diffuse, lit in linear light. That is `Lighting.Model = LightingModel.Pbr`, the default. `LightingModel.Classic` is a simpler look (Lambert plus a little Blinn-Phong, in display values) that ignores the PBR inputs. You can switch at any time:
@@ -99,7 +136,40 @@ var lantern = new Material(new Color(40, 30, 20)) { EmissiveColor = new Color(25
 
 Use the constructors (`new Material(...)`): they set the roughness, normal scale, occlusion strength and emissive intensity defaults. `default(Material)` has roughness 0, a mirror.
 
-**Models.** glTF materials bring all of it: the metallic and roughness factors, the normal, occlusion and emissive maps (with `KHR_materials_emissive_strength`), on every backend.
+### Material files
+
+Save a material as a file and any number of objects can share it. Change the file, and all of them change at once: in the editor, and in a running game with hot reload.
+
+**In the editor:**
+
+1. On an object that looks right, press **Save as File...** under **Material** in the Inspector. Or right-click in Assets and choose **Create Material**.
+2. Drag the `.material.json` from Assets onto objects in the view, or onto a **Material file** field. On a model, the part you drop it on gets it.
+3. Click the file in Assets to edit it. The Inspector shows it on a ball, a box or a sheet, and the scene follows as you change values. **Save** writes the file.
+
+Under a material file, each value has a checkbox. Tick one to give this object its own value; the rest still follows the file. **Make Unique** copies all of them into the object. **Find Uses**, on the file, lists what uses it. **Duplicate**, in the file's right-click menu, starts a variation.
+
+**In code:**
+
+```csharp
+var materials = app.Resources.Get<Materials>();
+var bark = materials.Load("materials/bark.material.json");
+trunk.Add(new MeshRenderer(mesh, new Material(bark)));
+stump.Add(new MeshRenderer(mesh, new Material(bark) { Albedo = Color.Gray, Overrides = MaterialFields.Albedo })); // its own colour
+```
+
+`Materials.Set` changes a loaded material for everything that uses it, `Save` writes it, `Create` makes a new file, and `Resolve` tells what an object draws with. Objects that share a material draw together ([instancing](#instancing)) like those with equal materials of their own.
+
+| Where | How |
+|---|---|
+| `MeshRenderer`, scatter and foliage prototypes, mesh particles, `MeshInstances` | `Material.Shared` |
+| `ModelRenderer` | `Materials`: a `MaterialSlot` for each of the file's materials to replace, by index. `Tint` still multiplies them. |
+| Terrain layers | `TerrainLayer.Material`, a path: its texture, normal map and colour |
+
+A material file is a [data asset](scripts-and-data-assets.md#data-assets) with every field of `Material`, including the surface shader and its uniforms, translucency and wind. Files don't build on each other: a material file can't name another as its base.
+
+### Materials of models
+
+glTF materials bring all of it: the metallic and roughness factors, the normal, occlusion and emissive maps (with `KHR_materials_emissive_strength`), on every backend.
 
 - **glTF colours are linear.** glTF stores `baseColorFactor` and vertex colours as linear light, and Yeti converts them to display colours once, when the model loads. They then match other tools under both PBR and `Classic`.
 - **A glTF material without `pbrMetallicRoughness`** gets glTF's own defaults, metallic 1 and roughness 1: a rough metal, as the specification says (and, as raylib does, its texture maps aren't read). If a model comes out dark and metallic, its exporter left the block out; fix the file or override the material.
@@ -222,7 +292,7 @@ lighting.Shadows = shadows;
 | `LocalResolution` | 512 | Size of each spot-light map and each point-light cube face, 128..4096. |
 | `LocalNear` | 0.1 | The near plane of spot and point shadow cameras, in meters. |
 
-A scene's `SceneSettings` can override `Distance` and `Strength` while it's loaded.
+A scene can set all of these for itself while it's loaded ([A scene's look](#a-scenes-look)): `Distance` and `Strength` in its `SceneSettings`, the rest in its `SceneLook`.
 
 ### Cascades and the debug view
 
@@ -258,6 +328,8 @@ The quality tier may turn them off (`RenderQuality.ContactShadows`, `QualityTier
 **Where it runs.** Native Vulkan, on 3D cameras that draw into a sampled, single-sampled depth target: a camera with a `PostProcess` stack or a render target, not the multisampled window directly. The built-in lit and terrain shaders, GPU foliage and surface shaders that light through `yeti_lighting.glsl` (`yetiDirectionalShadow`) all get them. SDL3 and raylib draw without them. The first frame of a camera, and the frame after it changes size, has none.
 
 **Cost** in Wildwood at noon (1600×900, RTX 4060 Laptop, defaults): the camera pass went from 5.7 to 7.1 ms, and to 6.7 ms with `Steps = 8`. Pixels in full shadow, facing away from the sun or beyond `Distance` skip the rays.
+
+To turn them on for one level only, set `ContactShadows` in its [look](#a-scenes-look).
 
 ### Budgets and limits
 

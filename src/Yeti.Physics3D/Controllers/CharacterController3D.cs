@@ -61,36 +61,45 @@ public struct CharacterController3D : IComponent
     public ControllerShape3D Shape;
 
     /// <summary>The capsule's radius in meters. 0.5 by default.</summary>
+    [ShowIf(nameof(Shape), ControllerShape3D.Capsule), Range(0), Unit(FieldUnit.Meters)]
     public float Radius;
 
     /// <summary>The capsule's total height in meters, caps included (at least twice the radius). 2 by default.</summary>
+    [ShowIf(nameof(Shape), ControllerShape3D.Capsule), Range(0), Unit(FieldUnit.Meters)]
     public float Height;
 
     /// <summary>The box's full size in meters, Y along <see cref="Up"/>. 1 x 2 x 1 by default.</summary>
+    [ShowIf(nameof(Shape), ControllerShape3D.Box), Unit(FieldUnit.Meters)]
     public Vector3 Size;
 
     /// <summary>The shape's center relative to the entity position, in world axes (e.g. half the height for an origin at the feet). Zero by default.</summary>
+    [Unit(FieldUnit.Meters)]
     public Vector3 Offset;
 
     /// <summary>Which way is up: walkable ground faces this way, and steps and snapping go along it. +Y by default.</summary>
     public Vector3 Up;
 
     /// <summary>The steepest walkable slope in degrees (0 to 90). Steeper surfaces are walls: the controller slides down them. 45 by default.</summary>
+    [Range(0, 90), Unit(FieldUnit.Degrees)]
     public float SlopeLimit;
 
     /// <summary>The highest ledge, in meters, the controller climbs while grounded. 0 turns stepping off. 0.3 by default.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float StepHeight;
 
     /// <summary>
     /// The gap, in meters, the controller keeps from surfaces so its casts never start inside them. Small, but above
     /// the backend's tolerance (values below 0.002 m are raised to it). 0.01 by default.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(0.005)]
     public float SkinWidth;
 
     /// <summary>How far down, in meters, a grounded controller that isn't moving up looks for ground to stick to. 0 turns snapping off. 0.3 by default.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float SnapToGround;
 
     /// <summary>The most casts per move phase (up, sideways, down): how many surfaces one move can slide along. At least 1. 5 by default.</summary>
+    [Range(1)]
     public int MaxIterations;
 
     /// <summary>The collision categories the controller's body belongs to (bit flags). 1 by default.</summary>
@@ -106,6 +115,7 @@ public struct CharacterController3D : IComponent
     /// How hard it pushes, in kilograms: a blocked push hits like a body of this mass moving at the controller's speed.
     /// 1 by default (a 1 kg body is pushed at about walking speed).
     /// </summary>
+    [Range(0), Unit(FieldUnit.Kilograms)]
     public float PushStrength;
 
     /// <summary>Whether standing on a moving body (kinematic or dynamic) carries the controller with it. True by default.</summary>
@@ -124,6 +134,7 @@ public struct CharacterController3D : IComponent
     /// platform can't push the controller through a wall. Not positive (or NaN): <see cref="DefaultMaxPlatformCarry"/>;
     /// <see cref="float.PositiveInfinity"/> never lets go.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float MaxPlatformCarry;
 
     /// <summary>A capsule controller with the documented defaults.</summary>
@@ -262,9 +273,11 @@ public readonly struct ControllerHit3D
 public struct JumpAssist3D : IComponent
 {
     /// <summary>Seconds after leaving the ground during which a jump still counts. 0.1 by default.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float CoyoteTime;
 
     /// <summary>Seconds a jump press is remembered while it can't jump yet. 0.1 by default.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float BufferTime;
 
     /// <summary>Coyote time left, in seconds (runtime state).</summary>

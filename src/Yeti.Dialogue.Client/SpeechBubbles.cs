@@ -15,6 +15,7 @@ public sealed class SpeechBubbleStyle
     public Vector3 Offset { get; set; } = new(0, 2.2f, 0);
 
     /// <summary>The widest a bubble gets before its text wraps, in layout units. Defaults to 280.</summary>
+    [Range(1), Step(1)]
     public float MaxWidth { get; set; } = 280;
 
     /// <summary>Inner padding. Defaults to 10.</summary>
@@ -27,18 +28,22 @@ public sealed class SpeechBubbleStyle
     public Color TextColor { get; set; } = new(25, 25, 30);
 
     /// <summary>The text size. Defaults to 18.</summary>
+    [Range(1), Step(1)]
     public float TextSize { get; set; } = 18;
 
     /// <summary>The font; default is the built-in font.</summary>
     public Font Font { get; set; }
 
     /// <summary>How long a bubble stays: at least this many seconds. Defaults to 1.5.</summary>
+    [Header("Time"), Range(0), Unit(FieldUnit.Seconds)]
     public float MinSeconds { get; set; } = 1.5f;
 
     /// <summary>How long a bubble stays: this many seconds per visible character. Defaults to 0.06.</summary>
+    [Range(0), Unit(FieldUnit.Seconds), Step(0.01)]
     public float SecondsPerCharacter { get; set; } = 0.06f;
 
     /// <summary>Full size at this camera distance, as <see cref="UiWorldAnchor.ReferenceDistance"/>. Defaults to 12.</summary>
+    [Header("Distance"), Range(0.01), Unit(FieldUnit.Meters)]
     public float ReferenceDistance { get; set; } = 12;
 
     /// <summary>The smallest scale with distance. Defaults to 0.5.</summary>
@@ -48,9 +53,11 @@ public sealed class SpeechBubbleStyle
     public float MaxScale { get; set; } = 1.1f;
 
     /// <summary>Bubbles fade out from this distance... Defaults to 25.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float FadeStart { get; set; } = 25;
 
     /// <summary>...and are hidden past this one. Defaults to 35.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float FadeEnd { get; set; } = 35;
 
     /// <summary>Whether bubble time runs on unscaled time. Defaults to false (barks pause with the game).</summary>
@@ -279,15 +286,21 @@ public sealed class SpeechBubbles
 /// resources and the system that updates them in <see cref="Phase.Update"/>. Optional: needs <see cref="DialoguePlugin"/>
 /// and the client's game UI; leave it out to present dialogue your own way.
 /// </summary>
+/// <param name="box">The dialogue box's look; null for the project's settings (<see cref="ProjectPackages"/>), else the defaults.</param>
+/// <param name="bubbles">The speech bubbles' look; null for the project's settings, else the defaults.</param>
 public sealed class DialogueUiPlugin(DialogueBoxStyle? box = null, SpeechBubbleStyle? bubbles = null) : IPlugin
 {
+    /// <summary>Creates the plugin with the project's looks (<see cref="ProjectPackages"/>), else the defaults.</summary>
+    public DialogueUiPlugin() : this(null) { }
+
     /// <inheritdoc />
     public void Build(App app)
     {
         if (app.Resources.Contains<DialogueBox>()) throw new InvalidOperationException("DialogueUiPlugin was already added.");
         app.Resources.Require<DialogueRunner>("DialogueUiPlugin", "Add DialoguePlugin before DialogueUiPlugin.");
-        var dialogueBox = app.Resources.Insert(new DialogueBox(app.World, app.Resources, box));
-        var speech = app.Resources.Insert(new SpeechBubbles(app.World, app.Resources, bubbles));
+        var dialogueBox = app.Resources.Insert(new DialogueBox(app.World, app.Resources, ProjectPackages.Settings(app, box, static () => new DialogueBoxStyle())));
+        var speech = app.Resources.Insert(new SpeechBubbles(app.World, app.Resources, ProjectPackages.Settings(app, bubbles, static () => new SpeechBubbleStyle())));
+        app.Resources.Get<DialogueRunner>().Presenter ??= dialogueBox.Show;
         app.AddSystem(Phase.Update, new DialogueUiSystem(dialogueBox, speech), SystemOrder.Default - 50);
     }
 

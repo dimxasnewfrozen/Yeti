@@ -36,6 +36,20 @@ internal sealed class ParticlePool
 
     // Copied from the entity each simulated frame, so the render kinds don't touch the ECS.
     public ParticleEmitter Config;
+
+    private Material _material;
+    private bool _shared;
+
+    /// <summary>What mesh particles draw with: the emitter's own material, or what its shared one says this frame.</summary>
+    public ref readonly Material MeshMaterial => ref _shared ? ref _material : ref Config.MeshMaterial;
+
+    /// <summary>Reads the emitter's shared material, if it has one, for this frame.</summary>
+    public void ResolveMaterial(Materials? materials)
+    {
+        _shared = materials != null && Config.MeshMaterial.Shared.IsValid;
+        if (_shared) _material = materials!.Resolve(Config.MeshMaterial);
+    }
+
     public Matrix4x4 Matrix = Matrix4x4.Identity;
     public bool Is3D;
     public DrawOrder Order;
@@ -74,6 +88,7 @@ internal sealed class ParticlePool
         Array.Clear(Fired);
         Rng = 1;
         Config = default;
+        _shared = false;
         Matrix = Matrix4x4.Identity;
         Is3D = false;
         Order = default;
@@ -208,6 +223,9 @@ internal sealed class ParticlePool
 /// </remarks>
 public sealed class Particles
 {
+    /// <summary>Whether particles go on while the game is paused, by real time. For an editor, which shows effects at work in its edit mode. False by default.</summary>
+    public bool MovesWhilePaused { get; set; }
+
     /// <summary>The default for <see cref="MaxParticlesPerEmitter"/>: 100 000.</summary>
     public const int DefaultMaxParticlesPerEmitter = 100_000;
 
@@ -781,7 +799,10 @@ internal sealed class ParticleSystem(Particles particles) : QuerySystem<Particle
 
     protected override void OnUpdate()
     {
-        particles.Simulate(Query, Delta, _deletes);
-        if (_deletes.Count > 0) _deletes.Playback();
+        // An editor shows effects moving in a scene that stands still.
+        particles.Simulate(Query, particles.MovesWhilePaused && App.Time.Paused ? MathF.Min((float)App.Time.RealDelta, 0.1f) : Delta, _deletes);
+        if (_deletes.Count == 0) return;
+        if (App.Time.Paused) _deletes.Clear(); // a scene being edited keeps its finished bursts
+        else _deletes.Playback();
     }
 }

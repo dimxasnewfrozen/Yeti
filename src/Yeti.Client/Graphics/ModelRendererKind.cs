@@ -29,6 +29,8 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         public bool Moving;
         /// <summary>How the model moves in the wind (<see cref="ModelRenderer.Wind"/>).</summary>
         public WindResponse Wind;
+        /// <summary>The materials that replace the file's (<see cref="ModelRenderer.Materials"/>).</summary>
+        public MaterialSlot[]? Slots;
     }
 
     private Models _models = null!;
@@ -84,7 +86,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         {
             Transform = Matrix4x4.Transpose(world), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
             Shader = r.Shader, Uniforms = r.Uniforms, Cutoff = r.AlphaCutoff, TwoSided = r.TwoSided, Fade = fade,
-            FadeViewers = viewers, HideShadow = !castShadows, PreviousSlot = slot, Moving = slot >= 0, Wind = r.Wind,
+            FadeViewers = viewers, HideShadow = !castShadows, PreviousSlot = slot, Moving = slot >= 0, Wind = r.Wind, Slots = r.Materials,
         });
         queue.Add(Id, payload, layer, ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)r.Shader.Id & 0xFF) << 48)
             | ((ulong)((uint)id & 0xFFFFF) << 16), r.IsTransparent,
@@ -98,6 +100,16 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         if (!_models.TryGet(p.Model, out var asset)) return;
         streaming.ReportModel(asset, 0, pixelsPerUnit * Scale(asset, p.Transform));
         streaming.ReportUniforms(p.Uniforms, pixelsPerUnit > 0f ? 0.5f / (MathF.Max(asset.Bounds.Radius, 1e-6f) * pixelsPerUnit) : 0f);
+        ReportSlots(_shader.Materials, p.Slots, asset, streaming, pixelsPerUnit * Scale(asset, p.Transform));
+    }
+
+    /// <summary>Reports the textures of the materials that replace a model's own.</summary>
+    internal static void ReportSlots(Materials? materials, MaterialSlot[]? slots, ModelAsset asset, TextureStreaming streaming, float pixelsPerUnit)
+    {
+        if (slots == null) return;
+        Material scratch = default;
+        foreach (ref readonly var slot in slots.AsSpan())
+            streaming.ReportMaterial(Materials.Resolve(materials, slot.Material, ref scratch), null, asset.Bounds.Radius, pixelsPerUnit);
     }
 
     /// <summary>How much an entity scales its model, from its <paramref name="world"/> (the model's own transform included).</summary>
@@ -113,7 +125,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     {
         ref readonly var p = ref Payload(payload);
         if (_models.TryGet(p.Model, out var asset))
-            scene.AddModel(asset, 0, Matrix4x4.Transpose(p.Transform), p.Tint, p.Cutoff, p.TwoSided, p.Tint.A < 255 && !(p.Cutoff > 0), Id);
+            scene.AddModel(asset, 0, Matrix4x4.Transpose(p.Transform), p.Tint, p.Cutoff, p.TwoSided, p.Tint.A < 255 && !(p.Cutoff > 0), Id, p.Slots, _shader);
     }
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
@@ -125,7 +137,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             if (p.Moving) _shader.MeshDraw.BeginMotion(p.PreviousSlot);
             var windy = _shader.MeshDraw.BeginWind(p.Wind, WindMath.BoundsHeight(asset.Bounds));
             DrawModel(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms,
-                info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided, occluderFade: ViewFade(p) / 255f);
+                info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided, occluderFade: ViewFade(p) / 255f, slots: p.Slots);
             if (windy) _shader.MeshDraw.WindResponse = Vector4.Zero;
             if (p.Moving) _shader.MeshDraw.EndMotion();
         }
@@ -145,8 +157,9 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     internal static void DrawModel(LitShader shader, ModelData model, MeshData[] meshes, in Matrix4x4 transform,
         Color tint, bool receiveShadows, Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1,
         ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0, float occluderFade = 0f,
-        GpuTexture bones = default)
+        GpuTexture bones = default, MaterialSlot[]? slots = null)
     {
+        Material scratch = default;
         var draws = shader.MeshDraw;
         if (!draws.Active) return;
         Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps + 1]; // + the bone texture
@@ -155,10 +168,30 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             if (info != null && !info.InLod(i, lod)) continue;
             var skinned = Skinned(skin, boneOffset, i);
             if (meshes[i].Gpu is not { } gpu || (skinned && (gpu.Bones.IsNull || bones.IsNull))) continue;
+            var index = MaterialIndex(model, i);
+            if (MaterialSlot.Find(slots, index) is >= 0 and var at)
+            {
+                ref readonly var own = ref Materials.Resolve(shader.Materials, slots![at].Material, ref scratch);
+                var ownProgram = LitProgramFor(shader, own.Shader, skinned);
+                if (boneOffset >= 0) ownProgram.SetBoneOffset(boneOffset);
+                var surface = SlotMaterial(shader, ownProgram, own, receiveShadows);
+                ref var colour = ref surface.Maps[DrawMaterial.Albedo].Color;
+                colour = Multiply(colour, tint);
+                if (occluderFade > 0f) ownProgram.SetOccluderFade(occluderFade);
+                var n = MeshDraw.MaterialBindings(surface, MeshDraw.MaterialMaps, textures);
+                if (skinned) textures[n++] = new TextureBinding(GpuSkinning.BoneSlot, bones);
+                var outer = draws.WindResponse;
+                draws.WindResponse = Vector4.Zero;
+                draws.BeginWind(own.Wind, info != null ? WindMath.BoundsHeight(info.Bounds) : 0f);
+                draws.Draw(gpu, ownProgram.Program, transform, colour, textures[..n], own.TwoSided, skinned);
+                draws.WindResponse = outer;
+                if (occluderFade > 0f) ownProgram.SetOccluderFade(0f);
+                shader.Stats.MeshDraws++;
+                continue;
+            }
             var material = MeshMaterial(model, i);
             var program = LitProgramFor(shader, custom, skinned);
             if (boneOffset >= 0) program.SetBoneOffset(boneOffset);
-            var index = MaterialIndex(model, i);
             var meshCutoff = cutoff > 0 ? cutoff : info?.Cutoff(index) ?? 0f;
             var meshTwoSided = twoSided || (info?.TwoSided(index) ?? false);
             program.SetSurface(0f, false, receiveShadows, PbrSurface.Of(material, White), meshCutoff); // the file's PBR inputs
@@ -174,6 +207,21 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             shader.Stats.MeshDraws++;
         }
     }
+
+    /// <summary>The draw material of a <see cref="Material"/> that replaces a model's own, and its surface values on <paramref name="program"/>.</summary>
+    internal static DrawMaterial SlotMaterial(LitShader shader, LitProgram program, in Material own, bool receiveShadows)
+    {
+        var material = shader.Material(program, own, own.Albedo, shader.TextureOf(own.Texture), out var pbr);
+        program.SetSurface(own.Emissive, own.Unlit, receiveShadows, pbr, own.AlphaCutoff);
+        shader.ApplyUniforms(program, own.Uniforms, ref material);
+        return material;
+    }
+
+    /// <summary>The depth-pass counterpart of <see cref="SlotMaterial"/>; picks the cut-out program for a cut-out material.</summary>
+    internal static DrawMaterial SlotDepthMaterial(LitShader shader, ref DepthProgram program, in Material own) =>
+        own.AlphaCutoff > 0
+            ? shader.Depth.CutoutMaterial(ref program, own.AlphaCutoff, shader.TextureOf(own.Texture).Handle, own.Albedo.A)
+            : shader.Depth.Material(program, own.Uniforms);
 
     /// <summary>The device's white texture (a model map that holds it has no texture of its own), or null without a device.</summary>
     internal static GpuTexture White => GpuInterop.HasDevice ? GpuInterop.Device.White : default;
@@ -222,7 +270,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             if (!_models.TryGet(p.Model, out var asset) || (p.HideShadow && ViewFade(p) != 0)) continue;
             var windy = _shader.MeshDraw.BeginWind(p.Wind, WindMath.BoundsHeight(asset.Bounds)); // shadows move with the model
             DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Shader, p.Uniforms,
-                info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided);
+                info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided, slots: p.Slots);
             if (windy) _shader.MeshDraw.WindResponse = Vector4.Zero;
         }
     }
@@ -236,8 +284,9 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     internal static void DrawModelDepth(LitShader shader, ModelData model, MeshData[] meshes, in Matrix4x4 transform,
         Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1,
-        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0, GpuTexture bones = default)
+        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0, GpuTexture bones = default, MaterialSlot[]? slots = null)
     {
+        Material scratch = default;
         var depth = shader.Depth;
         if (!shader.MeshDraw.Active) return;
         Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps + 1]; // + the bone texture
@@ -246,11 +295,27 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             if (info != null && !info.InLod(i, lod)) continue;
             var skinned = Skinned(skin, boneOffset, i);
             if (meshes[i].Gpu is not { } gpu || (skinned && (gpu.Bones.IsNull || bones.IsNull))) continue;
+            var index = MaterialIndex(model, i);
+            if (MaterialSlot.Find(slots, index) is >= 0 and var at)
+            {
+                ref readonly var own = ref Materials.Resolve(shader.Materials, slots![at].Material, ref scratch);
+                var ownProgram = DepthProgramFor(shader, own.Shader, skinned);
+                var surface = SlotDepthMaterial(shader, ref ownProgram, own);
+                if (boneOffset >= 0) ownProgram.SetBoneOffset(boneOffset);
+                var n = MeshDraw.MaterialBindings(surface, MeshDraw.MaterialMaps, textures);
+                if (skinned) textures[n++] = new TextureBinding(GpuSkinning.BoneSlot, bones);
+                var outer = shader.MeshDraw.WindResponse;
+                shader.MeshDraw.WindResponse = Vector4.Zero;
+                shader.MeshDraw.BeginWind(own.Wind, info != null ? WindMath.BoundsHeight(info.Bounds) : 0f);
+                shader.MeshDraw.Draw(gpu, ownProgram.Program, transform, surface.AlbedoColor, textures[..n], own.TwoSided, skinned);
+                shader.MeshDraw.WindResponse = outer;
+                shader.Stats.MeshDraws++;
+                continue;
+            }
             var meshMaterial = MeshMaterial(model, i);
             var program = DepthProgramFor(shader, custom, skinned);
             if (boneOffset >= 0) program.SetBoneOffset(boneOffset);
             var material = depth.Material(program, uniforms);
-            var index = MaterialIndex(model, i);
             var meshCutoff = cutoff > 0 ? cutoff : info?.Cutoff(index) ?? 0f;
             var meshTwoSided = twoSided || (info?.TwoSided(index) ?? false);
             if (meshCutoff > 0)

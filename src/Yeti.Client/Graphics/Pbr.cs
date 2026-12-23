@@ -45,12 +45,15 @@ public struct ImageBasedLighting
     public bool Specular;
 
     /// <summary>Multiplies the diffuse light from the sky. Defaults to 1.</summary>
+    [Range(0)]
     public float Intensity;
 
     /// <summary>Multiplies the reflections of the sky and the probes. Defaults to 1.</summary>
+    [Range(0)]
     public float SpecularIntensity;
 
     /// <summary>The fewest frames between two sky bakes while the sky keeps changing, 1..600. Defaults to 2.</summary>
+    [Range(1, 600)]
     public int MinFramesBetweenBakes;
 
     /// <summary>
@@ -94,12 +97,15 @@ public struct ReflectionProbe : IComponent
     public bool Enabled;
 
     /// <summary>The box's size in meters, centred on the entity (world axes; rotation is ignored). Defaults to 10 × 5 × 10.</summary>
+    [Unit(FieldUnit.Meters)]
     public Vector3 Size;
 
     /// <summary>How far inside the box, in meters, its light fades in from the sky's. Defaults to 1.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float BlendDistance;
 
     /// <summary>Multiplies the captured light. Defaults to 1.</summary>
+    [Range(0)]
     public float Intensity;
 
     /// <summary>The capture point relative to the entity (inside the box). Defaults to zero, the box's centre.</summary>

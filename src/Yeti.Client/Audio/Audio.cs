@@ -142,6 +142,28 @@ public sealed class AudioPlayer
         return PlayVoice(asset, volume, pitch, pan, busId, loop: false, 1f, 0f);
     }
 
+    /// <summary>
+    /// Plays a sound once at a place in the world: quieter with distance from the listener and panned to its side, as a spatial
+    /// <see cref="AudioSource"/> there would be when it starts. The place stays where it was: for something that moves with its
+    /// sound, use a source.
+    /// </summary>
+    /// <param name="sound">The sound.</param>
+    /// <param name="position">Where, in world space.</param>
+    /// <param name="volume">0..1, before the distance and the bus.</param>
+    /// <param name="pitch">1 is normal, 2 an octave up.</param>
+    /// <param name="minDistance">Full volume up to here.</param>
+    /// <param name="maxDistance">Silent from here on (<see cref="Attenuation"/>).</param>
+    /// <param name="bus">The bus; <c>default</c> is <see cref="AudioBus.Sfx"/>.</param>
+    /// <returns>The voice; invalid when nothing plays, also when it is too far away to be heard.</returns>
+    public Voice PlayAt(Sound sound, Vector3 position, float volume = 1f, float pitch = 1f, float minDistance = 1f, float maxDistance = 30f, AudioBus bus = default)
+    {
+        var busId = BusIndex(bus, AudioBus.Sfx);
+        if (!_assets.TryGet<SoundAsset>(sound.Id, out var asset) || !asset.HasBase) return default;
+        var (gain, pan) = (1f, 0f);
+        if (TryGetListener(out _, out _)) Spatialize(position, minDistance, maxDistance, out gain, out pan);
+        return gain > 0f ? PlayVoice(asset, volume, pitch, 0f, busId, loop: false, gain, pan, positioned: true, position) : default;
+    }
+
     /// <summary>Stops the voice. Does nothing for stale or invalid voices.</summary>
     public void Stop(Voice voice)
     {

@@ -33,12 +33,15 @@ public struct CombatShape
     public Quaternion Rotation;
 
     /// <summary>Sphere and capsule radius.</summary>
+    [ShowIf(nameof(Kind), CombatShapeKind.Sphere, CombatShapeKind.Capsule), Range(0)]
     public float Radius;
 
     /// <summary>Capsule total height along its local Y, caps included; below twice the radius it is a sphere.</summary>
+    [ShowIf(nameof(Kind), CombatShapeKind.Capsule), Range(0)]
     public float Height;
 
     /// <summary>Box full size.</summary>
+    [ShowIf(nameof(Kind), CombatShapeKind.Box)]
     public Vector3 Size;
 
     /// <summary>A sphere of <paramref name="radius"/> around <paramref name="center"/>.</summary>

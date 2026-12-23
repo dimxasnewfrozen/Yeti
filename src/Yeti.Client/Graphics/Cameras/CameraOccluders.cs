@@ -29,9 +29,11 @@ public struct CameraOccluder : IComponent
     /// The fraction of its pixels kept while it blocks the view, 0..1: 0.3 leaves a see-through ghost, 0 cuts it away
     /// completely. Default 0.3.
     /// </summary>
+    [Range(0, 1)]
     public float BlockingOpacity;
 
     /// <summary>Seconds to fade out or back in. Default 0.25; 0 switches at once.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float FadeTime;
 
     /// <summary>
@@ -39,6 +41,7 @@ public struct CameraOccluder : IComponent
     /// of this group, or the game hides the group (<see cref="CameraOccluders.SetGroupHidden"/>, e.g. from a physics
     /// trigger), the object is cut away completely.
     /// </summary>
+    [Range(0, 64)]
     public int Group;
 
     /// <summary>Whether it still casts shadows while faded or cut away. Default true.</summary>
@@ -46,8 +49,8 @@ public struct CameraOccluder : IComponent
 
     /// <summary>
     /// A box in the entity's local space used to test whether it blocks the view: <see cref="BoundsCenter"/> and this full
-    /// size. Zero (the default) uses the renderer's bounding sphere, which is fine for round things (tree crowns) but
-    /// too fat for long walls: give those their box.
+    /// size. Zero (the default) uses a model's own box, and a mesh's bounding sphere, which is fine for round things but too fat
+    /// for long walls: give those their box.
     /// </summary>
     public Vector3 BoundsSize;
 
@@ -76,6 +79,7 @@ public struct CameraOccluder : IComponent
 public struct OccluderVolume : IComponent
 {
     /// <summary>The group it hides, 1..64.</summary>
+    [Range(0, 64)]
     public int Group;
 
     /// <summary>The box's full size in local units. Default 1 m.</summary>
@@ -490,7 +494,10 @@ internal sealed class CameraOccluderSystem(CameraOccluders occluders, Meshes? me
         var radius = occluders.Radius;
         var margin = MathF.Max(occluders.TargetMargin, 0f);
         var cutaway = MathF.Max(occluders.CutawayDistance, 0f);
-        var hasBox = o.BoundsSize != Vector3.Zero;
+        var (size, middle) = (o.BoundsSize, o.BoundsCenter);
+        if (size == Vector3.Zero && models != null && !entity.Has<LodGroup>() && entity.TryGet<ModelRenderer>(out var renderer) && models.TryGet(renderer.Model.Id, out var file))
+            (size, middle) = (file.Native.BoundsMax - file.Native.BoundsMin, (file.Native.BoundsMin + file.Native.BoundsMax) * 0.5f);
+        var hasBox = size != Vector3.Zero;
         Matrix4x4 inverse = default;
         var center = Vector3.Zero;
         var sphere = 0f;
@@ -517,11 +524,11 @@ internal sealed class CameraOccluderSystem(CameraOccluders occluders, Meshes? me
                 // Into local space; the thickness becomes a margin on the box (exact for uniform scale).
                 var localRadius = scale > 1e-6f ? radius / scale : radius;
                 var localCamera = Vector3.Transform(a, inverse);
-                var half = Vector3.Abs(o.BoundsSize) * 0.5f;
-                hit = OccluderMath.SegmentHitsBox(localCamera, Vector3.Transform(b, inverse), o.BoundsCenter, half + new Vector3(localRadius));
+                var half = Vector3.Abs(size) * 0.5f;
+                hit = OccluderMath.SegmentHitsBox(localCamera, Vector3.Transform(b, inverse), middle, half + new Vector3(localRadius));
                 // The box's point closest to the camera, back in world space: exact under any scale.
                 if (hit && cutaway > 0f
-                    && Vector3.Distance(a, Vector3.Transform(Vector3.Clamp(localCamera, o.BoundsCenter - half, o.BoundsCenter + half), m)) <= cutaway)
+                    && Vector3.Distance(a, Vector3.Transform(Vector3.Clamp(localCamera, middle - half, middle + half), m)) <= cutaway)
                     near = true;
             }
             else

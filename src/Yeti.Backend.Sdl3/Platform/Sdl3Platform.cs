@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using SDL3;
@@ -185,6 +186,7 @@ internal sealed class Sdl3Platform : IPlatform
     public void PumpEvents()
     {
         CloseRequested = false;
+        _dropped.Clear();
         if (!_initialized) return;
         _input.BeginEvents();
         while (SDL.PollEvent(out var e))
@@ -204,6 +206,9 @@ internal sealed class Sdl3Platform : IPlatform
                 case >= SDL.EventType.DisplayFirst and <= SDL.EventType.DisplayLast:
                     _window.DisplaysChanged();
                     break;
+                case SDL.EventType.DropFile:
+                    if (Marshal.PtrToStringUTF8(e.Drop.Data) is { Length: > 0 } file) _dropped.Add(new DroppedFile(file, new Vector2(e.Drop.X, e.Drop.Y)));
+                    break;
                 case SDL.EventType.KeymapChanged:
                     _keyNames.Clear(); // the player switched keyboard layout
                     _input.Handle(e);
@@ -213,6 +218,56 @@ internal sealed class Sdl3Platform : IPlatform
                     break;
             }
         }
+        AnswerDialog();
+    }
+
+    private readonly List<DroppedFile> _dropped = [];
+
+    /// <inheritdoc />
+    /// <remarks>SDL's drop events, whose position is where the mouse let go.</remarks>
+    public IReadOnlyList<DroppedFile> DroppedFiles => _dropped;
+
+    private readonly Lock _dialogGate = new();
+    private (string[] Files, string? Error)? _dialogAnswer; // SDL may answer on another thread; handed over in PumpEvents
+    private FileDialogRequest? _dialog;
+    private SDL.DialogFileFilter[] _dialogFilters = []; // SDL reads them until the dialog closes
+    private SDL.DialogFileCallback? _dialogCallback;
+
+    /// <inheritdoc />
+    /// <remarks><c>SDL_ShowOpenFileDialog</c>. One dialog at a time: asking again while one is open is refused.</remarks>
+    public bool ShowOpenFileDialog(FileDialogRequest request)
+    {
+        if (!_initialized || _dialog != null) return false;
+        _dialog = request;
+        _dialogFilters = GC.AllocateArray<SDL.DialogFileFilter>(request.Filters.Count, pinned: true);
+        for (var i = 0; i < _dialogFilters.Length; i++) _dialogFilters[i] = new SDL.DialogFileFilter(request.Filters[i].Name, string.Join(';', request.Filters[i].Extensions));
+        _dialogCallback ??= OnDialog;
+        SDL.ShowOpenFileDialog(_dialogCallback, 0, _window.Handle, _dialogFilters, _dialogFilters.Length, null, request.Many);
+        return true;
+    }
+
+    private void OnDialog(nint userData, nint files, int filter)
+    {
+        var chosen = new List<string>();
+        if (files != 0)
+            for (var i = 0; Marshal.ReadIntPtr(files, i * nint.Size) is var at and not 0; i++)
+                if (Marshal.PtrToStringUTF8(at) is { Length: > 0 } file) chosen.Add(file);
+        lock (_dialogGate) _dialogAnswer = ([.. chosen], files == 0 ? SDL.GetError() : null);
+    }
+
+    private void AnswerDialog()
+    {
+        (string[] Files, string? Error) answer;
+        lock (_dialogGate)
+        {
+            if (_dialogAnswer is not { } found) return;
+            (answer, _dialogAnswer) = (found, null);
+        }
+        var request = _dialog;
+        _dialog = null;
+        foreach (var filter in _dialogFilters) filter.Dispose();
+        _dialogFilters = [];
+        request?.Done(answer.Files, answer.Error);
     }
 
     /// <summary>Initializes SDL (video and gamepads), its hints and its log. Called by <see cref="Sdl3WindowSurface.Create"/>.</summary>

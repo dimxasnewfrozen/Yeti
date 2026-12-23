@@ -16,6 +16,8 @@ Add a `PostProcess` component to a camera entity (2D or 3D). The camera then ren
 | `ColorGrading` | any | all | Contrast, saturation, brightness, tint and vignette. |
 | `Effects` | any | all | Your own screen shaders, in order, after the built-in ones. |
 
+**One look for every camera.** Instead of repeating the component on each camera, give the scene one: **Window > Lighting > Post-processing > Add Post-processing**. Every 3D camera without a `PostProcess` of its own uses it, and so does the editor's view, so you see it while you work. A camera opts out with its own `PostProcess`, `Enabled` off. 2D cameras join in only with `SceneLook.PostProcess2DCameras`, because post-processing makes a camera's viewport opaque.
+
 Each part has an `Enabled` flag (the tone mapper's is its `Mode`), and with nothing enabled it costs nothing. Every part starts disabled. Everything, effects included, is saved in scenes and edited in the Inspector.
 
 **Linear light.** For 3D cameras with PBR lighting, the post stack works on linear HDR light: the scene is decoded at the start and encoded for the display after the tone curve. With Classic lighting and on 2D cameras the curve is applied to display values.

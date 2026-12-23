@@ -18,6 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+    <Compile Include="../Shared/Jpegs.cs" Link="Shared/Jpegs.cs" />
     <Compile Include="../Shared/MeshletTestMeshes.cs" Link="Shared/MeshletTestMeshes.cs" />
   </ItemGroup>
 </Project>

@@ -442,14 +442,18 @@ public sealed class Scenes
         SpawnAll(data, world, roots, parent, SpawnOptions.None);
 
     /// <summary><see cref="SpawnAll(Scene, World, Span{Entity}, Entity)"/> with <paramref name="options"/> (see <see cref="SpawnAll(SceneHandle, World, Span{Entity}, Entity, SpawnOptions)"/>).</summary>
-    public int SpawnAll(Scene data, World world, Span<Entity> roots, Entity parent, SpawnOptions options)
+    public int SpawnAll(Scene data, World world, Span<Entity> roots, Entity parent, SpawnOptions options) =>
+        SpawnAll(data, world, roots, parent, options, out _);
+
+    /// <summary>The same, with every entity made, by its place in <see cref="Scene.Entities"/>.</summary>
+    internal static int SpawnAll(Scene data, World world, Span<Entity> roots, Entity parent, SpawnOptions options, out Entity[] created)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(world);
         if (roots.Length < data.RootCount)
             throw new ArgumentException($"The scene has {data.RootCount} top-level entities but {nameof(roots)} holds only {roots.Length}.", nameof(roots));
         var entities = data.Entities;
-        var created = Instantiate(data, world, (options & SpawnOptions.Authored) != 0);
+        created = Instantiate(data, world, (options & SpawnOptions.Authored) != 0);
         var n = 0;
         for (var i = 0; i < entities.Length; i++)
         {
@@ -488,7 +492,11 @@ public sealed class Scenes
             var types = entities[i].Types;
             var tags = entities[i].Tags;
             if (authored) types.Add(SceneLinks.AuthoredType);
-            if (content) tags.Add(SceneLinks.ContentTag);
+            if (content)
+            {
+                types.Add(SceneLinks.PartType);
+                tags.Add(SceneLinks.ContentTag);
+            }
             var archetype = world.Store.GetArchetype(in types, in tags);
             created[i] = new Entity(archetype.CreateEntity());
         }
@@ -552,9 +560,11 @@ public sealed class Scenes
     {
         if (!instance.IsAlive || !instance.Has<SceneLink>())
             throw new ArgumentException($"{instance} is not the root of a linked scene instance (it has no SceneLink).", nameof(instance));
+        LinkOverrides.HandDown(instance);
+        var content = SceneLinks.ContentChildren(instance);
         instance.Remove<SceneLink>();
         var authored = instance.Has<Authored>(); // local content of an authored root is saved with it
-        foreach (var child in SceneLinks.ContentChildren(instance))
+        foreach (var child in content)
             SceneLinks.Unmark(child, authored);
         return instance;
     }
@@ -641,9 +651,109 @@ public sealed class Scenes
             _log.LogError("Linked scene instance {Entity} was not refreshed: {Reason}", root.Id, e.Message);
             return;
         }
+        var owner = LinkOverrides.OwnerOf(root);
+        var before = LinkRefreshed != null && owner.IsAlive ? LinkOverrides.Index(owner) : null;
         foreach (var child in existing)
             if (child.IsAlive) child.DeleteTree();
         SceneLinks.Expand(root, link.Scene, _assets, root.Has<Authored>());
+        // The instances around this one may differ inside it: put those differences back, the outermost last.
+        for (var outer = LinkOverrides.OuterLink(root); outer.IsAlive; outer = LinkOverrides.OuterLink(outer))
+            if (outer.Has<SceneOverrides>() && LinkOverrides.PathOf(root, outer) is { } path) Overrides.Apply(outer, path + "/");
+        if (before == null) return;
+        var map = new Dictionary<Entity, Entity>();
+        var now = LinkOverrides.Index(owner);
+        foreach (var (target, old) in before)
+            if (now.TryGetValue(target, out var fresh) && fresh != old) map[old] = fresh;
+        if (map.Count > 0) LinkRefreshed?.Invoke(map);
+    }
+
+    /// <summary>
+    /// Raised after an instance's content was spawned again: each old content entity with the one that took its place (the
+    /// editor's selection and history follow them).
+    /// </summary>
+    internal event Action<IReadOnlyDictionary<Entity, Entity>>? LinkRefreshed;
+
+    // ---------------------------------------------------------------- overrides
+
+    private LinkOverrides Overrides => LinkOverrides.For(_assets);
+
+    /// <summary>
+    /// Records how a linked instance differs from its source, as <see cref="SceneOverrides"/> on its root, so the
+    /// differences survive reloads and are saved with it. The editor calls it after every edit; game code that changes an
+    /// instance's entities calls it to keep the changes.
+    /// </summary>
+    /// <param name="instance">The instance's root or any entity of its content. The outermost instance is the one compared.</param>
+    /// <returns>Whether the list changed. False too while the source isn't loaded or was reloaded since the content was spawned.</returns>
+    /// <remarks>
+    /// Compares every saved component, tag and script with a clean copy of the source, so call it on demand, not every frame.
+    /// Values of live scripts count once they are written back (<see cref="Scripting.ScriptRunner.Flush(Entity)"/>).
+    /// A structural change: don't call it while iterating a query.
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="instance"/> isn't part of a linked instance.</exception>
+    public bool CaptureOverrides(Entity instance) => Overrides.Capture(RequireOwner(instance), null);
+
+    /// <summary><see cref="CaptureOverrides(Entity)"/> comparing only <paramref name="touched"/>; what was recorded for the rest stays.</summary>
+    internal bool CaptureOverrides(Entity root, IReadOnlySet<Entity> touched) => Overrides.Capture(root, touched);
+
+    /// <summary>
+    /// Each override of a linked instance and whether it is in effect, in the order of <see cref="SceneOverrides.Items"/>. One
+    /// whose entity, component or field no longer exists in the source is kept in the list but does nothing.
+    /// </summary>
+    /// <param name="instance">The instance's root or any entity of its content.</param>
+    /// <exception cref="ArgumentException"><paramref name="instance"/> isn't part of a linked instance.</exception>
+    public IReadOnlyList<(SceneOverride Override, SceneOverrideState State)> CheckOverrides(Entity instance) => Overrides.Check(RequireOwner(instance));
+
+    /// <summary>
+    /// Sets overridden values, components, tags and scripts of a linked instance back to its source's, and drops them from
+    /// <see cref="SceneOverrides"/>.
+    /// </summary>
+    /// <param name="instance">The instance's root or any entity of its content.</param>
+    /// <param name="which">Which overrides to revert; null for all of them.</param>
+    /// <returns>How many were reverted.</returns>
+    /// <exception cref="ArgumentException"><paramref name="instance"/> isn't part of a linked instance.</exception>
+    public int RevertOverrides(Entity instance, Func<SceneOverride, bool>? which = null) => Overrides.Revert(RequireOwner(instance), which ?? (static _ => true));
+
+    /// <summary>Applies a linked instance's recorded overrides to its content again (an editor's undo of a revert).</summary>
+    internal void ReapplyOverrides(Entity root) => Overrides.Apply(root);
+
+    /// <summary>
+    /// Moves overrides of a linked instance into its source: writes them to the source's file on disk, reloads it, so every
+    /// instance follows, and drops them from this instance. One inside a nested instance becomes an override in the source's
+    /// file. Those that refer to entities outside the instance, or whose target is gone, stay.
+    /// </summary>
+    /// <param name="instance">The instance's root or any entity of its content.</param>
+    /// <param name="which">Which overrides to apply; null for all of them.</param>
+    /// <returns>How many were moved.</returns>
+    /// <exception cref="ArgumentException"><paramref name="instance"/> isn't part of a linked instance.</exception>
+    /// <exception cref="InvalidOperationException">The source isn't loaded from a file on disk.</exception>
+    public int ApplyOverridesToSource(Entity instance, Func<SceneOverride, bool>? which = null)
+    {
+        var root = RequireOwner(instance);
+        var bytes = BuildSource(root, which ?? (static _ => true), out var file, out var rest);
+        var moved = (root.TryGet<SceneOverrides>(out var o) ? o.Items?.Length ?? 0 : 0) - rest.Length;
+        if (moved > 0) ReplaceSource(root, file, bytes, rest);
+        return moved;
+    }
+
+    /// <summary>What <see cref="ApplyOverridesToSource"/> would write: the source's new file and the overrides that would stay.</summary>
+    internal byte[] BuildSource(Entity root, Func<SceneOverride, bool> which, out string file, out SceneOverride[] rest) =>
+        Overrides.BuildSource(root, which, out file, out rest);
+
+    /// <summary>Writes an instance's source file, gives the instance these overrides, and refreshes every instance of the source.</summary>
+    internal void ReplaceSource(Entity root, string file, byte[] bytes, SceneOverride[] overrides)
+    {
+        File.WriteAllBytes(file, bytes);
+        if (root.Has<SceneOverrides>()) root.Get<SceneOverrides>().Items = overrides;
+        else if (overrides.Length > 0) root.Add(new SceneOverrides { Items = overrides });
+        var scene = root.Get<SceneLink>().Scene;
+        _assets.ReloadNow(scene.Id);
+        RefreshLinks(root.World, scene);
+    }
+
+    private static Entity RequireOwner(Entity instance)
+    {
+        var owner = LinkOverrides.OwnerOf(instance);
+        return owner.IsAlive ? owner : throw new ArgumentException($"{instance} isn't part of a linked scene instance.", nameof(instance));
     }
 
     /// <summary>
@@ -668,7 +778,7 @@ public sealed class Scenes
         return false;
     }
 
-    private static void ResetInterpolation(Entity entity)
+    internal static void ResetInterpolation(Entity entity)
     {
         if (entity.Has<PreviousTransform2D>() && entity.TryGet<Transform2D>(out var t2))
             entity.Get<PreviousTransform2D>().Value = t2;
@@ -809,7 +919,8 @@ public sealed class ScenesPlugin : IPlugin
                     var links = chunk.Span1;
                     var entities = chunk.Entities;
                     for (var i = 0; i < links.Length; i++)
-                        if (links[i].Scene.Id == e.Id) _roots.Add(entities[i]);
+                        if (links[i].Scene.Id == e.Id && (e.Kind == AssetEventKind.Loaded || links[i].Revision != assets.GetRevision(e.Id)))
+                            _roots.Add(entities[i]); // not one that was refreshed already
                 }
                 foreach (var root in _roots)
                     scenes.RefreshLink(root, onlyIfEmpty: e.Kind == AssetEventKind.Loaded);

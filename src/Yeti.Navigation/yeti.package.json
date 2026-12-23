@@ -1,0 +1,15 @@
+{
+  "id": "navigation",
+  "name": "Navigation",
+  "summary": "Characters that find their way around: navmeshes in 3D, grids in 2D, and agents that avoid each other. With 3D physics, it bakes from your colliders.",
+  "guide": "navigation",
+  "files": [".navmesh"],
+  "parts": [
+    { "package": "Yeti.Navigation", "in": "shared", "plugin": "Yeti.Navigation.NavigationPlugin", "settings": ["Yeti.Navigation.NavigationConfig"] },
+    {
+      "package": "Yeti.Navigation.Physics3D", "in": "shared", "with": ["physics3d"],
+      "plugin": "Yeti.Navigation.Physics3D.NavigationPhysics3DPlugin",
+      "needs": ["Yeti.Navigation.NavigationPlugin, Yeti.Navigation", "Yeti.Physics3D.Physics3DPlugin, Yeti.Physics3D"]
+    }
+  ]
+}

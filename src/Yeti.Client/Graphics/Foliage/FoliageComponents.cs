@@ -45,18 +45,21 @@ public struct FoliagePrototype
     public ScatterPrototype Prototype;
 
     /// <summary>The relative chance of picking it among the layer's prototypes (0 never). Default 1.</summary>
+    [Range(0)]
     public float Weight;
 
     /// <summary>
     /// How hard the wind and interactors bend it: displacements are divided by it. 1 (the default) for grass; trees take
     /// about 8 to 20. Must be positive; 0 or less doesn't move at all.
     /// </summary>
+    [Range(0)]
     public float Stiffness;
 
     /// <summary>
     /// The object-space height (meters, before the instance's scale) over which the bend grows from nothing at the root
     /// to full. 0 (the default) uses the top of the level-0 mesh's bounds.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float BendHeight;
 
     /// <summary>
@@ -65,6 +68,7 @@ public struct FoliagePrototype
     /// pixels, the instance widens across and dithers to keep its coverage. 0 (the default) turns it off for this
     /// prototype. For grass, about the blade's width at its middle.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(0.001)]
     public float BladeWidth;
 
     /// <summary>
@@ -73,6 +77,7 @@ public struct FoliagePrototype
     /// roughness (specular occlusion), so dense grass loses the open sky's sheen low down. Native Vulkan backend only.
     /// 0 (the default) none.
     /// </summary>
+    [Range(0, 1)]
     public float RootOcclusion;
 
     /// <summary>
@@ -143,15 +148,18 @@ public struct FoliageLayer : IComponent
     /// when one has none. Scaled by the quality tier (<see cref="RenderQuality.FoliageDistance"/>) and
     /// <see cref="FoliageSettings.DistanceScale"/>, like the prototypes' draw distances.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Distance;
 
     /// <summary>The tile size (meters). Default 8. Smaller tiles follow the ring more closely; larger ones are fewer.</summary>
+    [Unit(FieldUnit.Meters)]
     public float TileSize;
 
     /// <summary>
     /// A terrain texture layer (0..7) whose splat weight multiplies the density (grass only where the terrain is grassy),
     /// or -1 (the default) for none.
     /// </summary>
+    [Range(-1, 7)]
     public int TerrainLayer;
 
     /// <summary>A density map (0..1 over a world rectangle) that multiplies the density, or null (the default) for none.</summary>
@@ -164,9 +172,11 @@ public struct FoliageLayer : IComponent
     public bool CastShadows;
 
     /// <summary>The draw layer (0..31) tested against <see cref="Camera3D.LayerMask"/>. 0 by default.</summary>
+    [Range(0, 31)]
     public int Layer;
 
     /// <summary>Which bit (0..31) of a <see cref="FoliageExclusion.Mask"/> applies to this layer. 0 by default.</summary>
+    [Range(0, 31)]
     public int ExclusionGroup;
 
     /// <summary>A layer with the defaults (no prototypes yet).</summary>
@@ -195,9 +205,11 @@ public struct FoliageLayer : IComponent
 public struct FoliageInteractor : IComponent
 {
     /// <summary>The reach on XZ (meters). Default 1.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Radius;
 
     /// <summary>How far it pushes the top of a stiffness-1 plant at its center (meters). Default 0.6.</summary>
+    [Unit(FieldUnit.Meters)]
     public float Strength;
 
     /// <summary>The defaults: a 1 m reach pushing 0.6 m.</summary>
@@ -215,6 +227,7 @@ public struct FoliageInteractor : IComponent
 public struct FoliageExclusion : IComponent
 {
     /// <summary>The radius (meters). Default 2.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Radius;
 
     /// <summary>The layers it clears: bit <see cref="FoliageLayer.ExclusionGroup"/> of each. All by default.</summary>

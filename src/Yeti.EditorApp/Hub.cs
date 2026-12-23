@@ -28,6 +28,7 @@ internal static class Hub
         var hub = new HubLayer(app, options, log);
         var layers = app.Resources.Get<ImGuiLayers>();
         app.OnStartup(_ => layers.List.Add(hub));
+        UiDriver.Install(app);
         app.Run();
         return Environment.ExitCode;
     }
@@ -420,6 +421,7 @@ internal sealed partial class HubLayer : IImGuiLayer
     {
         _status = $"Building {project.Name}...";
         _log.ResetErrorCount();
+        ProjectHost.SyncPackages(project.FilePath, _log);
         if (await Dotnet.BuildAsync(project.BuildProjectPath, _log) != 0)
         {
             _status = "";

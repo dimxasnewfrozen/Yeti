@@ -10,15 +10,19 @@ namespace Yeti.Audio;
 public struct ReverbSettings
 {
     /// <summary>How long the tail rings, 0 (a closet) to 1 (a cathedral). Default 0.6.</summary>
+    [Range(0, 1)]
     public float RoomSize;
 
     /// <summary>How much the walls soak up highs, 0 (bright tile) to 1 (dull carpet). Default 0.4.</summary>
+    [Range(0, 1)]
     public float Damping;
 
     /// <summary>How loud the reverb is next to the dry sound, 0..1. Default 0.3.</summary>
+    [Range(0, 1)]
     public float Wet;
 
     /// <summary>Stereo width of the tail, 0 (mono) to 1. Default 1.</summary>
+    [Range(0, 1)]
     public float Width;
 
     /// <summary>A medium room.</summary>
@@ -43,12 +47,15 @@ public struct ReverbZone : IComponent
     public AudioZoneShape Shape;
 
     /// <summary>The box's full size, local space. Default 10 × 10 × 10 m.</summary>
+    [ShowIf(nameof(Shape), AudioZoneShape.Box), Unit(FieldUnit.Meters)]
     public Vector3 Size;
 
     /// <summary>The sphere's radius in meters. Default 5.</summary>
+    [ShowIf(nameof(Shape), AudioZoneShape.Sphere), Range(0), Unit(FieldUnit.Meters)]
     public float Radius;
 
     /// <summary>How far outside the zone its reverb fades out, in meters. Default 3.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float BlendDistance;
 
     /// <summary>The reverb inside.</summary>

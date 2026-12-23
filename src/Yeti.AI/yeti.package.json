@@ -1,0 +1,15 @@
+{
+  "id": "ai",
+  "name": "AI",
+  "summary": "Characters that decide what to do: behaviour trees, utility brains, sight and hearing. With Navigation, they can walk to a place.",
+  "guide": "ai",
+  "parts": [
+    { "package": "Yeti.AI", "in": "shared", "plugin": "Yeti.AI.AIPlugin", "settings": ["Yeti.AI.AIConfig"] },
+    {
+      "package": "Yeti.AI.Navigation", "in": "shared", "with": ["navigation"],
+      "plugin": "Yeti.AI.Navigation.AINavigationPlugin",
+      "needs": ["Yeti.AI.AIPlugin, Yeti.AI", "Yeti.Navigation.NavigationPlugin, Yeti.Navigation"]
+    },
+    { "package": "Yeti.AI.Editor", "in": "editor", "plugin": "Yeti.AI.Editor.AIEditorPlugin", "needs": ["Yeti.Editor.EditorPlugin, Yeti.Editor"] }
+  ]
+}

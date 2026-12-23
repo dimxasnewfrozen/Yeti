@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Gameplay.Physics2D</PackageId>
+    <Description>The 2D part of Yeti.Gameplay: a character mover that walks, runs and jumps on Yeti.Physics2D's character controller, and walls that stop projectiles and sight. Headless; runs on servers.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Neither package knows the other; games that want both add this bridge. Uses only their public APIs. -->
+    <ProjectReference Include="../Yeti.Gameplay/Yeti.Gameplay.csproj" />
+    <ProjectReference Include="../Yeti.Physics2D/Yeti.Physics2D.csproj" />
+  </ItemGroup>
+</Project>

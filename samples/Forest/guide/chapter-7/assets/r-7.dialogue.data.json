@@ -1,0 +1,23 @@
+{
+  "type": "yeti.dialogue",
+  "version": 1,
+  "data": {
+    "Start": "start",
+    "Variables": [
+      { "Name": "quest", "Scope": "Global", "Default": "0" }
+    ],
+    "Nodes": [
+      { "Id": "hello", "Kind": "Line", "Speaker": "R-7", "Text": "Beep! A visitor. I'm <b>R-7</b>.", "Animation": "wave", "Next": "ask" },
+      { "Id": "ask", "Kind": "Choice", "Speaker": "R-7", "Text": "I lost my <color=gold>golden gear</color> in the forest, at the end of the path to the north-east. Could you find it?", "Options": [{ "Text": "Sure, I'll look for it.", "Set": "quest = 1", "Target": "thanks" }, { "Text": "Is it dangerous out there?", "Target": "danger" }, { "Text": "Not now." }] },
+      { "Id": "thanks", "Kind": "Line", "Speaker": "R-7", "Text": "Wonderful! Follow the path, and come back when you have it.", "Animation": "wave" },
+      { "Id": "danger", "Kind": "Line", "Speaker": "R-7", "Text": "Red robots patrol the woods. They <i>hear</i> you run.", "Next": "ask" },
+      { "Id": "start", "Kind": "Branch", "Cases": [{ "Condition": "quest == 2", "Target": "after" }, { "Condition": "has(\"golden gear\")", "Target": "bring" }, { "Condition": "quest == 1", "Target": "waiting" }], "Next": "hello" },
+      { "Id": "after", "Kind": "Line", "Speaker": "R-7", "Text": "My gears have never turned so smoothly. Beep!" },
+      { "Id": "waiting", "Kind": "Line", "Speaker": "R-7", "Text": "Any luck with my gear? It's <i>very</i> shiny." },
+      { "Id": "bring", "Kind": "Choice", "Speaker": "R-7", "Text": "Is that... my <color=gold>golden gear</color>?", "Options": [{ "Text": "Here you go.", "Set": "quest = 2", "Target": "take" }] },
+      { "Id": "take", "Kind": "Event", "Event": "take", "Parameters": ["\"golden gear\""], "Next": "give" },
+      { "Id": "give", "Kind": "Event", "Event": "give", "Parameters": ["\"gold bolt\"", "3"], "Next": "reward" },
+      { "Id": "reward", "Kind": "Line", "Speaker": "R-7", "Text": "Thank you, friend! Take these bolts. They make a punch count.", "Animation": "wave" }
+    ]
+  }
+}

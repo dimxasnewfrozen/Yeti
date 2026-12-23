@@ -20,6 +20,7 @@ public struct Transform2D : IComponent
     public Vector2 Position;
 
     /// <summary>Rotation in radians about +Z (clockwise on screen with +Y down).</summary>
+    [Unit(FieldUnit.Radians)]
     public float Rotation;
 
     /// <summary>Scale along local X and Y.</summary>

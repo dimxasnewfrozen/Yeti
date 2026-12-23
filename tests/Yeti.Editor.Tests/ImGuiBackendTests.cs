@@ -10,6 +10,7 @@ namespace Yeti.Editor.Tests;
 /// The editor's own ImGui backend: the renderer's translation of draw lists into device commands on the
 /// recording device, and the platform's key mapping and input events.
 /// </summary>
+[Collection("imgui")] // one ImGui context at a time
 public class ImGuiBackendTests
 {
     // ---------------------------------------------------------------- renderer
@@ -243,6 +244,7 @@ public class ImGuiBackendTests
             unsafe { io.NativePtr->IniFilename = null; }
             io.DisplaySize = new Vector2(400, 300);
             io.DeltaTime = 1 / 60f;
+            io.ConfigMacOSXBehaviors = false; // on a Mac, ImGui swaps Ctrl and Cmd
             var value = start;
             bool changed = false, typing = false;
             var at = Vector2.Zero;
@@ -283,6 +285,136 @@ public class ImGuiBackendTests
         {
             UiScaling.Shutdown();
             ImGui.DestroyContext(context);
+        }
+    }
+
+    /// <summary>Over a mixed selection, typing the value the shown object already has still counts as an edit of the others.</summary>
+    [Fact]
+    public void TypingIntoAMixedFieldIsAnEditEvenWithTheSameValue()
+    {
+        var context = ImGui.CreateContext();
+        try
+        {
+            UiScaling.Setup(null);
+            var io = ImGui.GetIO();
+            unsafe { io.NativePtr->IniFilename = null; }
+            io.DisplaySize = new Vector2(400, 300);
+            io.DeltaTime = 1 / 60f;
+            io.ConfigMacOSXBehaviors = false; // on a Mac, ImGui swaps Ctrl and Cmd
+            var value = 5f;
+            bool changed = false, typing = false;
+            var at = Vector2.Zero;
+            void Frame()
+            {
+                ImGui.NewFrame();
+                ImGui.SetNextWindowPos(Vector2.Zero);
+                ImGui.SetNextWindowSize(new Vector2(400, 300));
+                ImGui.Begin("w");
+                changed |= Ui.Number("##n", ref value, 0.1f, unit: "m", mixed: !changed);
+                at = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2;
+                ImGui.End();
+                ImGui.Render();
+                typing |= io.WantTextInput;
+            }
+            Frame();
+            Frame();
+            io.AddMousePosEvent(at.X, at.Y);
+            io.AddKeyEvent(ImGuiKey.ModCtrl, true);
+            Frame();
+            io.AddMouseButtonEvent(0, true);
+            Frame();
+            io.AddMouseButtonEvent(0, false);
+            io.AddKeyEvent(ImGuiKey.ModCtrl, false);
+            for (var i = 0; i < 4; i++) Frame();
+            Assert.True(typing, "Ctrl+click didn't open the field for typing");
+            Assert.False(changed); // opening it isn't an edit
+            Assert.Equal(5f, value);
+            io.AddInputCharacter('5');
+            for (var i = 0; i < 3; i++) Frame();
+            Assert.True(changed);
+            Assert.Equal(5f, value);
+        }
+        finally
+        {
+            UiScaling.Shutdown();
+            ImGui.DestroyContext(context);
+        }
+    }
+
+    /// <summary>A right click on a field's label offers its default, also for a field inside a nested struct.</summary>
+    [Theory]
+    [InlineData(1)] // Intensity
+    [InlineData(5)] // Inner.Range: under the tree node
+    public void AFieldsMenuResetsItToItsDefault(int row)
+    {
+        using var dir = new TempDir();
+        using var assets = new Assets.AssetServer(new Assets.AssetConfig { Root = dir.Path, HotReload = false });
+        var context = ImGui.CreateContext();
+        try
+        {
+            UiScaling.Setup(null);
+            var io = ImGui.GetIO();
+            unsafe { io.NativePtr->IniFilename = null; }
+            io.DisplaySize = new Vector2(500, 500);
+            io.DeltaTime = 1 / 60f;
+            var gui = new EditorGui(assets, new World(), new EntityLabels(new ObjectIcons()), new EditorExtensions());
+            var value = new MenuSample { Intensity = 8, Inner = new Graphics.PointLight { Intensity = 8, Range = 80 } };
+            var edits = 0;
+            void Frame()
+            {
+                ImGui.NewFrame();
+                ImGui.SetNextWindowPos(Vector2.Zero);
+                ImGui.SetNextWindowSize(new Vector2(500, 500));
+                ImGui.Begin("w", ImGuiWindowFlags.NoTitleBar);
+                if (gui.Fields(ref value)) edits++;
+                ImGui.End();
+                ImGui.Render();
+            }
+            void Click(Vector2 at, int button)
+            {
+                io.AddMousePosEvent(at.X, at.Y);
+                Frame();
+                io.AddMouseButtonEvent(button, true);
+                Frame();
+                io.AddMouseButtonEvent(button, false);
+                Frame();
+                Frame();
+            }
+            Frame();
+            Frame();
+            var style = ImGui.GetStyle();
+            var line = 0f;
+            ImGui.NewFrame();
+            line = ImGui.GetFrameHeightWithSpacing();
+            var text = ImGui.GetTextLineHeightWithSpacing();
+            ImGui.EndFrame();
+            // The tree node's row is a line of text, the others have a frame.
+            var y = style.WindowPadding.Y + (row <= 2 ? row * line : 2 * line + text + (row - 3) * line) + line * 0.4f;
+            var at = new Vector2(style.WindowPadding.X + 40, y);
+            Click(at, 1);
+            Assert.Equal(0, edits);
+            Click(at + new Vector2(20, style.WindowPadding.Y + text * 1.5f), 0);
+            Assert.Equal(1, edits);
+            Assert.Equal(row == 1 ? (3f, 80f) : (8f, new Graphics.PointLight().Range), (value.Intensity, value.Inner.Range));
+        }
+        finally
+        {
+            UiScaling.Shutdown();
+            ImGui.DestroyContext(context);
+        }
+    }
+
+    /// <summary>Rows: 0 On, 1 Intensity, 2 the Inner node, 3 its Color, 4 its Intensity, 5 its Range.</summary>
+    public struct MenuSample
+    {
+        public bool On;
+        public float Intensity;
+        public Graphics.PointLight Inner;
+
+        public MenuSample()
+        {
+            Intensity = 3;
+            Inner = new Graphics.PointLight();
         }
     }
 

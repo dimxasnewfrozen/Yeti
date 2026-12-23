@@ -51,6 +51,12 @@ public sealed class TerrainEditorConfig
     /// <summary>How fast smooth, flatten, set height and paint converge at full strength (per second; higher is faster). Default 4.</summary>
     public float BlendRate { get; init; } = 4f;
 
+    /// <summary>How soft the edge of "Paint Everywhere" is at a slope limit, in degrees. Default 5.</summary>
+    public float FillSlopeBlend { get; init; } = 5f;
+
+    /// <summary>How soft the edge of "Paint Everywhere" is at a height limit, in meters; the edge also wavers by half of it. Default 8.</summary>
+    public float FillHeightBlend { get; init; } = 8f;
+
     /// <summary>The size of a new terrain made by "Create Terrain", in meters. Default 256.</summary>
     public float DefaultSize { get; init; } = 256f;
 

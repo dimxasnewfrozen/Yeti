@@ -28,10 +28,33 @@
     <ProjectReference Include="../Yeti.Tiled/Yeti.Tiled.csproj" />
     <ProjectReference Include="../Yeti.Navigation/Yeti.Navigation.csproj" />
     <ProjectReference Include="../Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj" />
+    <ProjectReference Include="../Yeti.AI/Yeti.AI.csproj" />
+    <ProjectReference Include="../Yeti.AI.Navigation/Yeti.AI.Navigation.csproj" />
+    <ProjectReference Include="../Yeti.AI.Editor/Yeti.AI.Editor.csproj" />
+    <ProjectReference Include="../Yeti.Gameplay/Yeti.Gameplay.csproj" />
+    <ProjectReference Include="../Yeti.Gameplay.Physics2D/Yeti.Gameplay.Physics2D.csproj" />
+    <ProjectReference Include="../Yeti.Gameplay.Physics3D/Yeti.Gameplay.Physics3D.csproj" />
+    <ProjectReference Include="../Yeti.Gameplay.AI/Yeti.Gameplay.AI.csproj" />
+    <ProjectReference Include="../Yeti.Gameplay.Dialogue/Yeti.Gameplay.Dialogue.csproj" />
+    <ProjectReference Include="../Yeti.Gameplay.Client/Yeti.Gameplay.Client.csproj" />
+    <ProjectReference Include="../Yeti.Menus/Yeti.Menus.csproj" />
+    <ProjectReference Include="../Yeti.Dialogue/Yeti.Dialogue.csproj" />
+    <ProjectReference Include="../Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
+    <ProjectReference Include="../Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj" />
     <!-- The hub and the app chrome are drawn with Dear ImGui, like Yeti.Editor (a tool, so allowed; never in a public API). -->
     <PackageReference Include="ImGui.NET" />
   </ItemGroup>
   <ItemGroup>
+    <!-- What the Packages panel lists: each feature describes itself (docs/design/packages.md). -->
+    <EmbeddedResource Include="../Yeti.Physics2D/yeti.package.json" LogicalName="yeti.package/physics2d" />
+    <EmbeddedResource Include="../Yeti.Physics3D/yeti.package.json" LogicalName="yeti.package/physics3d" />
+    <EmbeddedResource Include="../Yeti.Navigation/yeti.package.json" LogicalName="yeti.package/navigation" />
+    <EmbeddedResource Include="../Yeti.AI/yeti.package.json" LogicalName="yeti.package/ai" />
+    <EmbeddedResource Include="../Yeti.Dialogue/yeti.package.json" LogicalName="yeti.package/dialogue" />
+    <EmbeddedResource Include="../Yeti.Gameplay/yeti.package.json" LogicalName="yeti.package/gameplay" />
+    <EmbeddedResource Include="../Yeti.Menus/yeti.package.json" LogicalName="yeti.package/menus" />
+    <EmbeddedResource Include="../Yeti.Net/yeti.package.json" LogicalName="yeti.package/networking" />
+    <EmbeddedResource Include="../Yeti.Tiled/yeti.package.json" LogicalName="yeti.package/tiled" />
     <!-- The mascot in the hub's header: 96x96 RGBA, gzipped. -->
     <EmbeddedResource Include="yeti-96.rgba.gz" LogicalName="Yeti.EditorApp.yeti-96.rgba.gz" />
   </ItemGroup>

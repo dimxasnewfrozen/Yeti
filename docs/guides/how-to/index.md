@@ -1,6 +1,6 @@
 # How-to guides
 
-Each guide solves one task, from a new project to something that runs, with the full code to paste. If you haven't made a project yet, start with [Getting started](../getting-started.md).
+Each guide solves one task, from a new project to something that runs. The first four start with the way that needs no code, using [ready-made behaviours](../gameplay.md), and then show the same thing with your own code to paste. If you haven't made a project yet, start with [Getting started](../getting-started.md).
 
 | Guide | What you'll have at the end |
 |---|---|
@@ -27,6 +27,7 @@ dotnet new yeti-3d -n MyGame --YetiSource /path/to/Yeti/src
 
 In all of them:
 
+- **With your own code** in one guide builds on **With your own code** in the earlier ones, and so do the guides after the fourth.
 - Files for `MyGame.Shared` are gameplay: they also run in the editor's Play mode and on a server. Files for `MyGame.Client` are what a player sees and hears.
 - Shared code ends in a plugin you add in `MyGamePlugin.Build`. In the 3D template that method is one line; give it a body:
 

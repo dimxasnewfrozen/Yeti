@@ -244,6 +244,9 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>The quality caps: shadow resolution, cascades and distance, and the cull distance scale.</summary>
     public RenderQuality? Quality { get; init; }
 
+    /// <summary>The scene's look, whose post-processing is the default of cameras without their own.</summary>
+    public ActiveSceneLook? Look { get; set; }
+
     private float CullScale => Quality?.CullScale ?? 1f;
 
     private readonly ShadowMap _shadows = new();
@@ -777,7 +780,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
         var temporal = default(TemporalAntiAliasing);
         var taa = false;
-        if (view.Entity.IsAlive && view.Entity.TryGet<PostProcess>(out var post) && post.Enabled && post.TemporalAntiAliasing.Enabled && (Quality?.Taa ?? true))
+        if (Look != null && Look.TryGetPostProcess(view, out var post) && post.Enabled && post.TemporalAntiAliasing.Enabled && (Quality?.Taa ?? true))
         {
             taa = true;
             temporal = post.TemporalAntiAliasing;
@@ -1074,7 +1077,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var hasSky = false;
         foreach (ref readonly var v in views)
         {
-            if (!v.Is3D || !v.Entity.IsAlive || !v.Entity.TryGet(out sky) || !sky.Enabled) continue;
+            if (!v.Is3D || !v.LookSource.IsAlive || !v.LookSource.TryGet(out sky) || !sky.Enabled) continue;
             skyView = v;
             hasSky = true;
             break;
@@ -1329,7 +1332,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>Draws the camera entity's <see cref="Graphics.Sky"/>, its sun from the shadow-casting (else first) directional light.</summary>
     private void DrawSky(in CameraView view, in Matrix4x4 viewMatrix, in Matrix4x4 projection)
     {
-        if (Sky == null || Batch3D == null || !view.Entity.IsAlive || !view.Entity.TryGet<Graphics.Sky>(out var sky) || !sky.Enabled) return;
+        if (Sky == null || Batch3D == null || !view.LookSource.IsAlive || !view.LookSource.TryGet<Graphics.Sky>(out var sky) || !sky.Enabled) return;
         var sun = _shadowLight >= 0 ? _shadowLight : _dirCount > 0 ? 0 : -1;
         Sky.Draw(sky, viewMatrix, projection, sun >= 0, sun >= 0 ? _dirDirection[sun] : default, sun >= 0 ? _dirColor[sun] : default,
             Batch3D, shader.MeshDraw, lighting.Fog);

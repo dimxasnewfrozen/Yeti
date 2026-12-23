@@ -9,6 +9,20 @@ Both live in your gameplay project (`<Game>.Shared`), show up in the editor auto
 
 ## Scripts
 
+### Creating one
+
+In YetiEditor, select an object and choose **Add Script > Create script...**. Type a name, such as `DoorOpener`. The editor:
+
+1. writes `<Game>.Shared/Scripts/DoorOpener.cs`, with your game's namespace, `OnStart`, `OnUpdate` and an example field;
+2. builds the game and reloads it, keeping the scene and what you have selected;
+3. attaches the script to the object, and offers to open the file in your code editor.
+
+If the game doesn't build, the file stays and the editor shows the error. The script is attached after the next build that succeeds (Ctrl+R).
+
+**Import...** beside it copies a C# file you already have into the same folder. A script is code that runs as part of your game, so only import ones you trust.
+
+**Open**, in the menu and header of a script's section, opens its file. (The in-game F2 editor doesn't have the source code, so it has none of these.)
+
 ### Writing one
 
 Derive from `Script` (in `Yeti.Scripting`) and override the callbacks you need:
@@ -72,6 +86,53 @@ Not saved:
 Field initializers are the defaults when you add the script. A script needs a public parameterless constructor.
 
 Fields can be numbers, strings, enums, vectors, colours, asset handles (`Texture`, `Sound`, `DataAsset<T>`...), `Entity` references, arrays and lists. Asset fields (a `DataAsset<T>`, a texture) are loaded together with the scene, so when the scene is loaded synchronously (`Scenes.Load` then `Spawn`), they are ready in `OnStart`. An `Entity` field takes a drop from the Hierarchy; an asset field takes a drop from Assets. For a `string` that holds an asset path, add `[AssetPath]` so that renaming the asset updates it.
+
+### How fields look in the Inspector
+
+A few attributes from the `Yeti` namespace say how a field is edited. They work on scripts, components, data assets and the structs inside them, and change nothing at run time.
+
+```csharp
+using Yeti;
+using Yeti.Scripting;
+
+public sealed class Guard : Script
+{
+    /// <summary>How fast the guard walks its route.</summary>
+    [Header("Movement"), Range(0, 20, SoftMax = 5), Unit(FieldUnit.MetersPerSecond)]
+    public float WalkSpeed = 2;
+
+    /// <summary>Whether it runs when it sees someone.</summary>
+    public bool Chases = true;
+
+    /// <summary>How fast it runs then.</summary>
+    [ShowIf(nameof(Chases)), Range(0), Unit(FieldUnit.MetersPerSecond)]
+    public float RunSpeed = 5;
+
+    /// <summary>How wide it sees. The code gets radians; the Inspector shows 0 to 180 degrees.</summary>
+    [Header("Senses"), Unit(FieldUnit.Radians), Range(0, 180)]
+    public float ViewAngle = 1.5f;
+}
+```
+
+| Attribute | Does |
+|---|---|
+| `[Range(min, max)]` | Limits what can be entered, with a slider. `[Range(0)]` has no upper limit and no slider. `SoftMin` and `SoftMax` shorten the slider; you can still type up to the real limit |
+| `[Unit(FieldUnit.Seconds)]` | Shows the unit after the number. `Radians`, `RadiansPerSecond` and `Percent` also convert: you edit degrees or 0 to 100. `[Unit("km", 0.001)]` makes your own |
+| `[Step(0.25)]` | Dragging moves in these steps. Typing isn't rounded |
+| `[Header("Senses")]` | Starts a titled group |
+| `[ShowIf(nameof(Field), values)]` | Shows the field only while another one has one of these values, or without values, while it is on or not zero |
+| `[Tooltip("...")]` | The help text, when it should differ from the summary |
+
+Ranges and steps are in the unit you see, so an angle's range is in degrees.
+
+**Help comes from your comments.** The `<summary>` above a field, component, script or enum value is its help in the Inspector. The compiler has to write it to a file: projects from Yeti's templates do. In an older project, add this to `Directory.Build.props`:
+
+```xml
+<GenerateDocumentationFile>true</GenerateDocumentationFile>
+<NoWarn>$(NoWarn);CS1591</NoWarn>
+```
+
+The range guides editing only. A value set in code or already in a file is left as it is.
 
 ### Events: collisions, triggers and your own
 

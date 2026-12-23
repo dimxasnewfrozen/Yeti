@@ -36,13 +36,16 @@ internal sealed class MeshParticleKind3D : RenderableKind3D<MeshParticleKind3D.I
         foreach (var pool in _particles.Pools)
         {
             ref readonly var config = ref pool.Config;
-            if (!pool.Is3D || pool.Count == 0 || !config.Mesh.IsValid || config.MeshMaterial.Albedo.A == 0) continue;
+            if (!pool.Is3D || pool.Count == 0 || !config.Mesh.IsValid) continue;
+            pool.ResolveMaterial(_shader?.Materials);
+            ref readonly var material = ref pool.MeshMaterial;
+            if (material.Albedo.A == 0) continue;
             if (!_meshes.TryGet(config.Mesh.Id, out _, out var bounds)) continue;
             var (center, radius) = Bounds(pool, bounds.Radius + bounds.Center.Length());
             var payload = AddPayload(new Item { Pool = pool });
-            var batch = ((ulong)((uint)config.MeshMaterial.Shader.Id & 0xFF) << 48) | ((ulong)((uint)config.MeshMaterial.Texture.Id & 0xFFF) << 36)
+            var batch = ((ulong)((uint)material.Shader.Id & 0xFF) << 48) | ((ulong)((uint)material.Texture.Id & 0xFFF) << 36)
                         | ((ulong)((uint)config.Mesh.Id & 0xFFFFF) << 16);
-            queue.Add(Id, payload, pool.Order.Layer, batch, config.MeshMaterial.IsTransparent, center, radius, config.MeshCastShadows);
+            queue.Add(Id, payload, pool.Order.Layer, batch, material.IsTransparent, center, radius, config.MeshCastShadows);
         }
     }
 
@@ -72,7 +75,7 @@ internal sealed class MeshParticleKind3D : RenderableKind3D<MeshParticleKind3D.I
     {
         ref readonly var config = ref pool.Config;
         var local = config.Space == ParticleSpace.Local;
-        var albedo = config.MeshMaterial.Albedo;
+        var albedo = pool.MeshMaterial.Albedo;
         var tint = new Vector4(config.Tint.R * albedo.R, config.Tint.G * albedo.G, config.Tint.B * albedo.B, config.Tint.A * albedo.A) * (1f / (255f * 255f));
         var n = 0;
         for (var i = 0; i < pool.Count && n < output.Length; i++)
@@ -114,7 +117,7 @@ internal sealed class MeshParticleKind3D : RenderableKind3D<MeshParticleKind3D.I
             if (!_meshes.TryGet(config.Mesh.Id, out var mesh, out _)) continue;
             var n = Build(pool);
             if (n == 0) continue;
-            ref readonly var m = ref config.MeshMaterial;
+            ref readonly var m = ref pool.MeshMaterial;
             var texture = m.Texture.IsValid ? _textures.Resolve(m.Texture.Id) : default;
             var program = _shader.Resolve(m.Shader);
             var material = _shader.Material(program, m, Color.White, texture, out var pbr);
@@ -133,7 +136,7 @@ internal sealed class MeshParticleKind3D : RenderableKind3D<MeshParticleKind3D.I
             if (!_meshes.TryGet(config.Mesh.Id, out var mesh, out _)) continue;
             var n = Build(pool);
             if (n == 0) continue;
-            ref readonly var m = ref config.MeshMaterial;
+            ref readonly var m = ref pool.MeshMaterial;
             var program = _shader.Depth.Resolve(m.Shader);
             var material = _shader.Depth.Material(program, m.Uniforms);
             if (m.AlphaCutoff > 0)

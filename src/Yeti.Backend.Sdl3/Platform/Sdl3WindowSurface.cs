@@ -211,6 +211,10 @@ internal sealed class Sdl3WindowSurface(Sdl3Platform platform) : IWindowSurface
     public void SetTitle(string title) => SDL.SetWindowTitle(Handle, title);
 
     /// <inheritdoc />
+    /// <remarks><c>SDL_SetWindowRelativeMouseMode</c>: SDL hides the cursor and gives it back while the window has no focus.</remarks>
+    public void CaptureMouse(bool on) => SDL.SetWindowRelativeMouseMode(Handle, on);
+
+    /// <inheritdoc />
     /// <remarks>Nothing to do: events were pumped by <see cref="Sdl3Platform.PumpEvents"/>, and the frame is timed from one <see cref="Present"/> to the next.</remarks>
     public void BeginFrame() { }
 

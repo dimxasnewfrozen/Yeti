@@ -1,5 +1,6 @@
 using System.Numerics;
 using ImGuiNET;
+using Yeti.Transforms;
 
 namespace Yeti.Editor;
 
@@ -343,8 +344,23 @@ internal sealed partial class EditorUi
         if (ImGui.MenuItem("Delete", _editKeys.Delete, false, any)) _hierarchy.DeleteSelected();
         ImGui.Separator();
         DrawAlignMenu();
+        if (ImGui.MenuItem("Align With View", "", false, CanAlignWithView)) AlignWithView();
+        Ui.Tooltip("Moves and turns the selected object, such as the game's camera, to look where you are looking now");
         DrawExtensionItems(EditMenu);
         ImGui.EndMenu();
+    }
+
+    private bool CanAlignWithView => _camera.Is3D && _state.Selected is { IsAlive: true } entity && entity.Has<Transform3D>() && !_context.IsReadOnly(entity);
+
+    /// <summary>Puts the selected object where the 3D view is, looking the same way; it keeps its scale. One undo step.</summary>
+    internal void AlignWithView()
+    {
+        if (!CanAlignWithView) return;
+        var entity = _state.Selected;
+        var transform = entity.Get<Transform3D>();
+        var parent = entity.Parent.IsAlive ? entity.Parent.ComputeWorldMatrix() : Matrix4x4.Identity;
+        if (!Matrix4x4.Invert(parent, out var inverse) || !Matrix4x4.Decompose(_camera.Placement3D * inverse, out _, out transform.Rotation, out transform.Position)) return;
+        _context.SetComponent(entity, transform);
     }
 
     /// <summary>What the view shows, the game view, and the editor UI zoom.</summary>
@@ -353,6 +369,10 @@ internal sealed partial class EditorUi
         ImGui.MenuItem("Grid", "", ref _grid.Show);
         ImGui.MenuItem("Hide HUD", "", ref _hideScreenDraw);
         Ui.Tooltip("Hide the game's Draw.Screen drawing in the edit view.\nGame UI canvases stay visible: click them to select, drag to move, handles to resize.");
+        if (ImGui.MenuItem("Camera's Look", "", _camera.ShowsGameLook)) _camera.ShowsGameLook = !_camera.ShowsGameLook;
+        Ui.Tooltip("Shows the sky and post-processing of the game's camera in the 3D view");
+        ImGui.MenuItem("Moving Effects", "", ref _playEffects);
+        Ui.Tooltip("Lets particles such as fire and smoke move while you edit");
         if ((_state.Joints != null || _state.Controllers != null) && ImGui.BeginMenu("Physics"))
         {
             var joints = _state.ShowJoints;
@@ -459,6 +479,7 @@ internal sealed partial class EditorUi
             {
                 var enabled = e.Enabled == null || e.Enabled(_context);
                 if (ImGui.MenuItem(e.Path[depth], e.ShortcutText, false, enabled)) e.OnClick(_context);
+                if (e.Tooltip != null) Ui.Tooltip(e.Tooltip);
                 continue;
             }
             // A (sub)menu opens once, at its first item, and holds every item that shares its path.

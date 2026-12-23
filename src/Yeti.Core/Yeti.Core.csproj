@@ -21,6 +21,7 @@
     <InternalsVisibleTo Include="Yeti.AI" />
     <InternalsVisibleTo Include="Yeti.Tests" />
     <InternalsVisibleTo Include="Yeti.Client.Tests" />
+    <InternalsVisibleTo Include="Yeti.Editor.Tests" />
     <InternalsVisibleTo Include="Yeti.Benchmarks" />
   </ItemGroup>
 </Project>

@@ -48,5 +48,5 @@ and `Yeti.Build` is imported from that `src` folder.
 - Data assets: `GameSettings` (in `Bob.cs`) is a `[DataAsset]` type. In the Assets panel, **Create Data Asset... >
   GameSettings** makes a `.data.json` file to edit in the inspector.
 - Select the cube in the editor and change `Spin.Speed` or `Spin.Axis`; press Play to see it.
-- For physics add `<YetiReference Include="Yeti.Physics3D" />` to `YetiGame.Shared` and `app.AddPlugin<Yeti.Physics3D.Physics3DPlugin>()`
-  to `YetiGamePlugin`, then give entities `RigidBody3D` and `Collider3D`.
+- For physics, open **Packages** in the Yeti editor and add **3D physics**, then give entities `RigidBody3D` and
+  `Collider3D`. Navigation, AI, dialogue and networking are there too.

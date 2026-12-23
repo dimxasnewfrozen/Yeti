@@ -96,6 +96,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         var labels = _labels = new EntityLabels(extensions.EntityIcons);
         var assetServer = app.Resources.Require<AssetServer>("The editor",
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
+        if (app.Resources.Contains<Yeti.Graphics.Materials>()) extensions.MaterialTools = new MaterialTools(app, state, _undo, labels);
         var gui = new EditorGui(assetServer, app.World, labels, extensions);
         _context = new EditorContext(app, state, config, gui, _undo, labels);
         _hierarchy = new HierarchyPanel(app, state, _undo, labels, OpenScene);
@@ -103,24 +104,157 @@ internal sealed partial class EditorUi : IImGuiLayer
         // Scene Settings is built on the public extension API, like a game's panel; built-in panels come first.
         _sceneSettings = new SceneSettingsPanel(app);
         extensions.Panels.Insert(0, new EditorExtensions.PanelEntry(_sceneSettings, EditorDock.Right) { Open = true });
-        RenderingInspectors.Register(extensions); // MaterialUniforms drawer, surface shader fields, Lighting panel
+        RenderingInspectors.Register(extensions, app, _sceneSettings); // MaterialUniforms drawer, surface shader fields, Lighting panel
+        extensions.AddFieldDrawer<Surfaces.SurfaceMaterial>(static (EditorGui gui, string label, ref Surfaces.SurfaceMaterial surface) =>
+        {
+            var number = (int)surface.Id;
+            if (!gui.IntField(label, ref number, 0.05f, 0, ushort.MaxValue)) return false;
+            surface.Id = (ushort)number;
+            return true;
+        });
         AnimationParametersUi.Register(extensions); // AnimationParameters as a compact list
         extensions.AddPanel(new ProfilerPanel(app), EditorDock.Bottom, open: false); // Window > Profiler
         state.AnimationGraph = new AnimationGraphPanel(app);
         extensions.AddPanel(state.AnimationGraph, EditorDock.Floating, open: false);
+        extensions.AddSaveHook(state.AnimationGraph.SaveAll);
+        extensions.AddSaveHook(_ => _inspector.SaveAssets());
+        state.SceneSaving += _ =>
+        {
+            foreach (var save in extensions.SaveHooks) save(_context);
+        };
+        extensions.AddPanel(Controls = new InputPanel(app), EditorDock.Right, open: false); // Window > Input
         if (state.Navigation is { } nav)
         {
             extensions.AddPanel(nav, EditorDock.Right, open: false);
             extensions.AddUpdate(nav.Update);
         }
         _assets = new AssetBrowser(app, state, OpenScene, _prefs);
+        extensions.AddMenuItem("Edit/Drop to Ground", _ => DropToGround(), _keys.DropToGround, static c => c.Viewport.Is3D && c.State.Selected.IsAlive,
+            "Puts each selected object on what is under it: terrain, a floor, a model. One that is under the ground comes up.");
+        extensions.AddCreateItem("Empty Entity", static (c, at) => c.Viewport.Is3D ? c.App.World.CreateEntity(new Name("Entity"), new Transform3D(at))
+            : c.App.World.CreateEntity(new Name("Entity"), new Transform2D(new Vector2(at.X, at.Y))),
+            "An object with only a place: to put others under, or components on.");
+        extensions.Importer = _importer = new AssetImporter(app, state, extensions) { Copied = _assets.MarkDirty };
+        _hierarchy.PlaceAsset = PlaceAsset;
+        _hierarchy.CreateItems = DrawCreateItems;
+        _platform = app.Resources.TryGet<Yeti.Backend.IPlatform>(out var platform) ? platform : null;
         _camera = new EditorCamera(app, config);
         _picking = new Picking(app);
         _gizmo = new Gizmo(_grid, _undo, config);
         _placement = new Placement(app, state, _undo, _grid, _picking, _log);
         _uiTool = new UiLayoutTool(app, state, _undo, _grid, labels);
+        // The game's UI keeps to what the panels leave free, or its corners would be under them.
+        if (app.Resources.TryGet<Yeti.UI.UiFrame>(out var uiFrame))
+            uiFrame.Area = () => _state.EditMode && DockBuilder.CentralRect(_dockSpace) is { } free ? new Rect(free.Min.X, free.Min.Y, free.Size.X, free.Size.Y) : null;
         _clipboard = new SceneClipboard(app, state, _undo, labels, _grid, _log);
         _aligner = new Aligner(state, labels, _gizmo, _picking);
+    }
+
+    /// <summary>The game's controls (Window &gt; Input).</summary>
+    internal InputPanel Controls { get; }
+
+    private readonly AssetImporter _importer;
+    private readonly Yeti.Backend.IPlatform? _platform;
+
+    /// <summary>Places a file dropped on the hierarchy: under <paramref name="parent"/>, or in the middle of the view.</summary>
+    private void PlaceAsset(string path, Entity parent)
+    {
+        var is3D = parent.IsAlive && parent.Has<Transform2D>() ? false : parent.IsAlive && parent.Has<Transform3D>() || _camera.Is3D;
+        _placement.PlaceAt(path, is3D, MiddleOfView(), parent);
+        if (_placement.LastError is { } error) _context.Status = error;
+    }
+
+    /// <summary>The Create menu's entries, for the Hierarchy's + button.</summary>
+    private void DrawCreateItems() => DrawExtensionItems("Create");
+
+    private const string MissingDialog = "Add Packages First?";
+    private EditorExtensions.CreateEntry? _askCreate;
+    private bool _openAskCreate;
+
+    /// <summary>
+    /// Creates a starting point in the middle of the view, on what is there; asks first when the project lacks packages it needs.
+    /// </summary>
+    internal void Create(EditorExtensions.CreateEntry entry)
+    {
+        if (entry.Packages?.Invoke(_camera.Is3D) is { } needed && _extensions.CreateHost?.Missing(needed) != null)
+        {
+            _askCreate = entry;
+            _openAskCreate = true;
+            return;
+        }
+        CreateAt(entry, MiddleOfView());
+    }
+
+    /// <summary>What is in the middle of the part of the view that no panel covers: where new objects go.</summary>
+    internal Vector3 MiddleOfView()
+    {
+        var view = _camera.View;
+        var middle = WindowMiddle(view) + FreeCentre(view);
+        var at = _placement.PlacementPoint(in view, _camera.Is3D, middle, _grid.Snap);
+        // Looking over the ground, the middle of the view is far away: then on the ground under what the view is about.
+        if (!_camera.Is3D || Vector3.Distance(view.Position, at) < _camera.Distance3D * 3f) return at;
+        var about = _camera.Pivot3D;
+        return _picking.Surface(about + new Vector3(0, 0.5f, 0), -Vector3.UnitY, 1000f, default, out var ground)
+            || _picking.Surface(about with { Y = about.Y + 1000f }, -Vector3.UnitY, 2000f, default, out ground) ? ground : at;
+    }
+
+    private static Vector2 WindowMiddle(in Yeti.Graphics.CameraView view) =>
+        new Vector2(view.ViewportX, view.ViewportY) + new Vector2(view.ViewportWidth, view.ViewportHeight) * 0.5f;
+
+    /// <summary>How far the middle of what no panel covers is from the window's.</summary>
+    private Vector2 FreeCentre(in Yeti.Graphics.CameraView view) =>
+        DockBuilder.CentralRect(_dockSpace) is { } free && view.ViewportWidth > 0 ? free.Min + free.Size * 0.5f - WindowMiddle(view) : Vector2.Zero;
+
+    /// <summary>Creates a starting point at a place in the world, as one undo step, and selects it.</summary>
+    internal Entity CreateAt(EditorExtensions.CreateEntry entry, Vector3 at)
+    {
+        Entity created = default;
+        _undo.AsOne(() =>
+        {
+            _context.Status = "";
+            created = entry.Create(_context, at);
+            if (!created.IsAlive) return;
+            Authoring.MarkNew(created);
+            _undo.Execute(SubtreeCommand.Created(created));
+        });
+        if (!created.IsAlive) return default;
+        _state.Selected = created;
+        if (_context.Status.Length == 0) _context.Status = "Created " + _labels.Label(created);
+        return created;
+    }
+
+    private void DrawMissingPackages()
+    {
+        if (_openAskCreate)
+        {
+            _openAskCreate = false;
+            ImGui.OpenPopup(MissingDialog);
+        }
+        if (_askCreate is not { } entry || !ImGui.BeginPopupModal(MissingDialog, ImGuiWindowFlags.AlwaysAutoResize)) return;
+        var needed = entry.Packages!(_camera.Is3D);
+        var name = entry.Name[(entry.Name.LastIndexOf('/') + 1)..];
+        ImGui.TextUnformatted($"{name} needs {_extensions.CreateHost?.Missing(needed) ?? "nothing more"}, which this project doesn't have yet.");
+        Ui.Dim("Adding it changes the project's files, then builds and reloads the game. After that the object is created.");
+        var width = new Vector2(UiScaling.Px(140), 0);
+        if (ImGui.Button("Add and Create", width))
+        {
+            ImGui.CloseCurrentPopup();
+            _askCreate = null;
+            _extensions.CreateHost?.AddThenCreate(needed, entry.Name);
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel", width) || ImGui.IsKeyPressed(ImGuiKey.Escape))
+        {
+            ImGui.CloseCurrentPopup();
+            _askCreate = null;
+        }
+        ImGui.EndPopup();
+    }
+
+    /// <summary>Files dropped on the window from outside are copied into the folder the Assets panel shows.</summary>
+    private void TakeDroppedFiles()
+    {
+        if (_platform is { DroppedFiles.Count: > 0 } platform) _assets.Import([.. platform.DroppedFiles.Select(static f => f.Path)]);
     }
 
     // For test support (InternalsVisibleTo: tests/Yeti.Editor.Checks), which drives the tools directly.
@@ -148,7 +282,7 @@ internal sealed partial class EditorUi : IImGuiLayer
 
         if (!io.WantTextInput && Pressed(_keys.ToggleEditMode, repeat: false))
             _state.EditMode = !_state.EditMode;
-        _context.IsEditView = _state.EditMode && (!_state.IsPlaying || _app.Time.Paused);
+        _context.IsEditView = _state.ShowsEditView;
         _context.CaptureViewport = false; // a viewport tool claims it again in its update this frame
         var updates = _extensions.Updates;
         for (var i = 0; i < updates.Count; i++) updates[i](_context);
@@ -165,14 +299,16 @@ internal sealed partial class EditorUi : IImGuiLayer
 
         DrawToolbar();
         // After the toolbar, so Play/Stop/Pause clicked this frame take effect this frame (no stale edit view).
-        var editView = _state.EditMode && (!_state.IsPlaying || _app.Time.Paused);
+        var editView = _state.ShowsEditView;
         _context.IsEditView = editView;
+        if (_app.Resources.TryGet<Yeti.Graphics.Particles>(out var particles)) particles.MovesWhilePaused = !_state.IsPlaying && _playEffects;
         _layers.CaptureInput = editView; // clicks, keys and pads in the scene drive the editor, not the game
         // Client hook (internal): the game's immediate Draw.Screen isn't replayed in the edit view; UI canvases stay.
         _draw.SuppressScreen = editView && _hideScreenDraw;
         DrawDockSpace();
         Ui.KeepTabs = _drawnFrames < 3; // the first frames after the editor opens
         _drawnFrames++;
+        Ui.Front = _drawnFrames == SettlesAt ? _front : null;
         _hierarchy.Draw();
         _inspector.Draw();
         _assets.Draw();
@@ -180,9 +316,13 @@ internal sealed partial class EditorUi : IImGuiLayer
         ImGui.End();
         DrawPanels();
         FocusDefaultTabs();
+        KeepFrontTabs();
         DockNewWindows();
         DrawUnsavedPrompt();
         DrawSceneFileDialog();
+        TakeDroppedFiles();
+        _importer.Draw();
+        DrawMissingPackages();
         if (_placement.LastError is { } placeError && placeError != _shownPlaceError) _context.Status = _shownPlaceError = placeError;
 
         // While the game runs, its keys are its own unless an editor window has focus.
@@ -204,6 +344,7 @@ internal sealed partial class EditorUi : IImGuiLayer
     {
         var selected = _state.Selected;
         _camera.Follow(selected);
+        _camera.FreeCentre = FreeCentre(_camera.View);
         _camera.Apply();
         var view = _camera.View;
         var is3D = _camera.Is3D;
@@ -229,7 +370,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         // An asset dragged from the browser: over the view means no editor window under the cursor (the mouse is held
         // by the drag, so WantCaptureMouse stays set).
         var overView = !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
-        _placement.Update(in view, is3D, overView);
+        if (_extensions.MaterialTools?.UpdateDrop(in view, is3D, overView, _picking) != true) _placement.Update(in view, is3D, overView);
 
         DrawSelection(in view, is3D);
         var gizmos = _extensions.Gizmos;
@@ -255,7 +396,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         {
             var ui = _uiTool.Pick(io.MousePos);
             var hit = ui.IsAlive ? ui : is3D ? _picking.Pick3D(in view, io.MousePos) : _picking.Pick2D(in view, io.MousePos);
-            hit = Authoring.Selectable(hit); // linked content is read-only: a click selects its instance root
+            hit = Authoring.Selectable(hit, _state.Selected); // the whole prefab instance first, then the part clicked
             if (hit.IsAlive)
             {
                 if (io.KeyCtrl) _state.ToggleSelection(hit);
@@ -287,13 +428,15 @@ internal sealed partial class EditorUi : IImGuiLayer
             if (!add) _state.Selected = default;
             _picking.InBox(in view, lo, hi, is3D, _boxHits);
             foreach (var e in _boxHits)
-                if (!_state.IsReadOnly(e, _labels)) _state.AddToSelection(e);
+                if (!_state.IsFixed(e, _labels)) _state.AddToSelection(e);
         }
         else if (!add) _state.Selected = default;
         _boxPressed = _boxDragging = false;
     }
 
     private readonly List<Entity> _boxHits = [];
+
+    private bool _playEffects = true; // View > Moving Effects
 
     /// <summary>Outlines every selected entity (2D bounds; 3D origin markers), the active one brighter.</summary>
     private void DrawSelection(in Yeti.Graphics.CameraView view, bool is3D)
@@ -444,7 +587,12 @@ internal sealed partial class EditorUi : IImGuiLayer
         {
             var p = panels[i];
             if (!p.Open) continue;
-            if (p.Dock == EditorDock.Floating) ImGui.SetNextWindowSize(new Vector2(960, 560) * UiScaling.Current, ImGuiCond.FirstUseEver);
+            if (p.Dock == EditorDock.Floating)
+            {
+                ImGui.SetNextWindowSize(new Vector2(960, 560) * UiScaling.Current, ImGuiCond.FirstUseEver);
+                // Over the view: the hierarchy beside it stays in reach.
+                ImGui.SetNextWindowPos(ImGui.GetMainViewport().WorkPos + ImGui.GetMainViewport().WorkSize * new Vector2(0.21f, 0.06f), ImGuiCond.FirstUseEver);
+            }
             _context.Gui.LeftLabels = p.LeftLabels;
             if (Ui.BeginWindow(p.Panel.Title, ref p.Open)) p.Panel.Draw(_context);
             ImGui.End();
@@ -517,10 +665,12 @@ internal sealed partial class EditorUi : IImGuiLayer
         }
     }
 
+    private uint _dockSpace;
+
     private void DrawDockSpace()
     {
         var viewport = ImGui.GetMainViewport();
-        var id = ImGui.GetID("YetiEditorDockSpace");
+        var id = _dockSpace = ImGui.GetID("YetiEditorDockSpace");
         if (!_layoutChecked)
         {
             _layoutChecked = true;
@@ -575,6 +725,24 @@ internal sealed partial class EditorUi : IImGuiLayer
             if (node != 0) DockBuilder.DockWindow(window, node);
             _toDock.RemoveAt(i); // one try: a partner that is itself floating leaves the window as it is
         }
+    }
+
+    private const int SettlesAt = 8; // frames: a fresh layout has chosen its tabs by then
+    private readonly List<string> _front = [];
+
+    /// <summary>Whether the panels are in place. Dialogs that open by themselves wait for it.</summary>
+    internal bool Settled => _drawnFrames > SettlesAt && _front.Count == 0;
+
+    /// <summary>
+    /// Once after opening, focuses the panels that show, one a frame. The UI library gives the focus back to the last focused window
+    /// when a dialog or menu closes; without this it would be the last panel ever made, whose tab then covers the one in use.
+    /// </summary>
+    private void KeepFrontTabs()
+    {
+        if (_drawnFrames <= SettlesAt || _front.Count == 0) return;
+        ImGui.SetWindowFocus(_front[^1]);
+        _front.RemoveAt(_front.Count - 1);
+        if (_front.Count == 0) ImGui.SetWindowFocus(null);
     }
 
     private int _focusDefaults;

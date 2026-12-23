@@ -218,12 +218,7 @@ An ordinary `dotnet build` would copy the natives of every platform the packages
 | `YetiVulkanPruneNatives` | `true` | the same for the Vulkan memory allocator |
 | `YetiVulkanNativeRids` | `win-x64;linux-x64` | the RIDs to keep |
 
-**Building against the engine's source** (a template game with `YetiSource` set, too): a project reference doesn't run a package's build target, so `bin/` gets every platform's natives. To prune them, import the target yourself in the client project:
-
-```xml
-<Import Project="path/to/Yeti/src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
-<Import Project="path/to/Yeti/src/Yeti.Backend.Vulkan/buildTransitive/Yeti.Backend.Vulkan.targets" />
-```
+**Building against the engine's source** (a template game with `YetiSource` set, too) prunes the same way: `Yeti.Build`'s targets, which such a project imports, bring the two backends' targets with them. The pruning covers the backends' own libraries; Dear ImGui's and raylib's natives still come for every platform they ship.
 
 Dedicated servers never reference a client backend.
 

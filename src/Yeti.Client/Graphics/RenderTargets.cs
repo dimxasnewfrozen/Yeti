@@ -364,9 +364,11 @@ public sealed class RenderTargetSettings
     public const int MaxSize = 16384;
 
     /// <summary>Width in pixels, 1..<see cref="MaxSize"/>. Default 256.</summary>
+    [Range(1, RenderTargetSettings.MaxSize), Unit(FieldUnit.Pixels)]
     public int Width = 256;
 
     /// <summary>Height in pixels, 1..<see cref="MaxSize"/>. Default 256.</summary>
+    [Range(1, RenderTargetSettings.MaxSize), Unit(FieldUnit.Pixels)]
     public int Height = 256;
 
     /// <summary>How the image is sampled when drawn scaled. Default <see cref="TextureFilter.Bilinear"/>.</summary>

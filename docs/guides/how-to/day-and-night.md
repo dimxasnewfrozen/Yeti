@@ -108,6 +108,8 @@ In `Program.cs`:
 .AddPlugin<NightLightPlugin>()
 ```
 
+The first line of the plugin turns the default light off in every level. For one level, set `UseDefaultLight` to **Off** in **Window > Lighting** instead.
+
 Add an entity with a `PointLight` (a warm colour, Range 12) a few meters above the ground, start the clock at 18, and **Build & Run**.
 
 ## 3. Your own colours
@@ -116,7 +118,7 @@ The built-in day is a temperate one. To change it, make a `.data.json` from `Day
 
 ## Common mistakes
 
-- **Night is as bright as day.** With no light left, the engine's default light comes on. Turn off `Lighting.UseDefaultLight`, as the plugin does.
+- **Night is as bright as day.** With no light left, the engine's default light comes on. Turn off `UseDefaultLight`, as the plugin or the Lighting panel does.
 - **The sun doesn't move.** Something else sets its rotation, or there are two directional lights. Set `TimeOfDay.Sun` to the right one.
 - **The sky stays blue.** Only the procedural sky follows the clock. A panorama image doesn't change.
 - **Time runs in the pause menu.** It doesn't here, because `FixedUpdate` stops while the game is paused. A clock in `Update` should use `Delta`, which is 0 then.

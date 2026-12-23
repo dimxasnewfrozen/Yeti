@@ -8,9 +8,9 @@ internal static class Icons
         Move = "\uf047", Rotate = "\uf2f1", Scale = "\uf424", Snap = "\uf076",
         Search = "\uf002", Add = "\uf067", Remove = "\uf00d", Delete = "\uf1f8", Copy = "\uf24d", AddChild = "\uf0fe",
         Up = "\uf077", Down = "\uf078", Right = "\uf054",
-        Refresh = "\uf021", Save = "\uf0c7", Menu = "\uf0c9", Tiles = "\uf00a", List = "\uf03a",
+        Refresh = "\uf021", Revert = "\uf0e2", Material = "\uf53f", Differs = "\uf040", Save = "\uf0c7", Menu = "\uf0c9", Tiles = "\uf00a", List = "\uf03a",
         Link = "\uf0c1", Runtime = "\uf121", Lock = "\uf023", Error = "\uf06a", Warning = "\uf071", Keep = "\uf08d",
-        Gamepad = "\uf11b", Server = "\uf233", More = "\uf141",
+        Gamepad = "\uf11b", Server = "\uf233", More = "\uf141", Import = "\uf56f", Open = "\uf08e",
         // kinds of objects and files
         Entity = "\uf1b2", Component = "\uf12e", Prefab = "\uf466", Scene = "\uf5fd", Folder = "\uf07b", File = "\uf15b",
         Sun = "\uf185", Light = "\uf0eb", Fire = "\uf06d", Clock = "\uf017", Cloud = "\uf0c2", Settings = "\uf1de",
@@ -22,5 +22,5 @@ internal static class Icons
         Network = "\uf6ff", Streaming = "\uf0ac";
 
     /// <summary>The icons the title font has too, at <see cref="EditorTheme.LargeIconSize"/>: those of asset tiles and the hub.</summary>
-    public const string Large = Folder + File + Scene + Prefab + Data + Image + Map + Entity + Music + Font + Code + Mountain + Route + Tree;
+    public const string Large = Material + Folder + File + Scene + Prefab + Data + Image + Map + Entity + Music + Font + Code + Mountain + Route + Tree + Gamepad;
 }

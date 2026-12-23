@@ -119,48 +119,60 @@ public sealed class NavMeshSettings
     private ushort[] _areaFlags = CreateAreaFlags();
 
     /// <summary>How far the navmesh stays from walls, in meters. Defaults to 0.5.</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(0.05)]
     public float AgentRadius { get; set; } = 0.5f;
 
     /// <summary>The headroom an agent needs, in meters. Defaults to 2.</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(0.05)]
     public float AgentHeight { get; set; } = 2f;
 
     /// <summary>The highest step an agent walks up or down, in meters. Defaults to 0.4.</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(0.05)]
     public float AgentMaxClimb { get; set; } = 0.4f;
 
     /// <summary>The steepest walkable slope, in degrees (0..90). Defaults to 45.</summary>
+    [Range(0, 90), Unit(FieldUnit.Degrees)]
     public float AgentMaxSlope { get; set; } = 45f;
 
     /// <summary>The horizontal voxel size, in meters. Defaults to 0.25.</summary>
+    [Header("Bake"), Range(0.001), Unit(FieldUnit.Meters), Step(0.01)]
     public float CellSize { get; set; } = 0.25f;
 
     /// <summary>The vertical voxel size, in meters. Defaults to 0.1.</summary>
+    [Range(0.001), Unit(FieldUnit.Meters), Step(0.01)]
     public float CellHeight { get; set; } = 0.1f;
 
     /// <summary>
     /// The side of a navmesh tile, in cells (16..1024). Tiles bake in parallel, and dynamic obstacles rebuild only the
     /// tiles they touch. Defaults to 64 (16 m with the default cell size).
     /// </summary>
+    [Range(16, 1024)]
     public int TileSize { get; set; } = 64;
 
     /// <summary>
     /// The most tiles a navmesh may have (bounds / tile size, rounded up, per axis, multiplied). Larger levels fail to
     /// bake with a message. Defaults to 65,536.
     /// </summary>
+    [Range(1)]
     public int MaxTiles { get; set; } = 1 << 16;
 
     /// <summary>Regions smaller than this (cells per side) are removed. Defaults to 8.</summary>
+    [Range(0)]
     public int RegionMinSize { get; set; } = 8;
 
     /// <summary>Regions smaller than this (cells per side) merge into neighbours. Defaults to 20.</summary>
+    [Range(0)]
     public int RegionMergeSize { get; set; } = 20;
 
     /// <summary>The longest polygon edge along walls, in meters (0 for no limit). Defaults to 12.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float EdgeMaxLength { get; set; } = 12f;
 
     /// <summary>How far simplified wall edges may stray from the voxel outline, in cells. Defaults to 1.3.</summary>
     public float EdgeMaxError { get; set; } = 1.3f;
 
     /// <summary>The most vertices per navmesh polygon (3..6). Defaults to 6.</summary>
+    [Range(3, 6)]
     public int VertsPerPoly { get; set; } = 6;
 
     /// <summary>The height-detail sampling distance, in cells (below 0.9 turns detail sampling off). Defaults to 6.</summary>

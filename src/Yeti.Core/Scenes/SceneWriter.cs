@@ -161,7 +161,8 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log, SceneSaveOpti
             var meta = SceneSchema.ForType(type.Type);
             if (meta == null || meta.Transient) continue;
             if (_options.AuthoredOnly && meta.Type == typeof(Authored)) continue; // implied by the file
-            if (!LinksAsReferences && meta.Type == typeof(SceneLink)) continue;  // flattened: the content is written instead
+            if (!LinksAsReferences && (meta.Type == typeof(SceneLink) || meta.Type == typeof(SceneOverrides))) continue; // flattened: the content is written instead
+            if (meta.Type == typeof(SceneOverrides) && entity.Get<SceneOverrides>().Items is not { Length: > 0 }) continue;
             if (_options.ComponentFilter is { } filter && !filter(entity, meta.Type)) continue;
             _components.Add((meta, meta.Marker ? null : meta.Get!(entity.Handle)));
         }
@@ -177,7 +178,7 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log, SceneSaveOpti
                 continue;
             }
             _where = $"scene entity {id}, {meta.Name}";
-            main.WriteRawValue(OneLine(() => WriteStruct(meta.Struct, box)));
+            main.WriteRawValue(JsonLayout.Component(meta.Name, OneLine(() => WriteStruct(meta.Struct, box))));
         }
         main.WriteEndObject();
 
@@ -232,12 +233,22 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log, SceneSaveOpti
         foreach (var field in meta.Fields)
         {
             var value = field.Field.GetValue(box);
-            if (field.OmitDefault && IsDefault(value)) continue;
+            if (IsLeftOut(field, box, value)) continue;
             main.WritePropertyName(field.Name);
             main.WriteRawValue(OneLine(() => WriteValue(field.Value, value, field.Name)));
         }
         main.WriteEndObject();
     }
+
+    /// <summary>A struct's saved fields as one canonical JSON line (see <see cref="ValueToJson"/>).</summary>
+    public string StructToJson(StructMeta meta, object box, string where)
+    {
+        _where = where;
+        return OneLine(() => WriteStruct(meta, box));
+    }
+
+    /// <summary>Writes entities as this JSON instead of as file ids (overrides of a linked instance).</summary>
+    public Func<Entity, string>? EntityText { get; init; }
 
     // ---------------------------------------------------------------- values
 
@@ -247,17 +258,20 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log, SceneSaveOpti
         foreach (var field in meta.Fields)
         {
             var value = field.Field.GetValue(box);
-            if (field.OmitDefault && IsDefault(value)) continue;
+            if (IsLeftOut(field, box, value)) continue;
             _json.WritePropertyName(field.Name);
             WriteValue(field.Value, value, field.Name);
         }
         _json.WriteEndObject();
     }
 
-    private static bool IsDefault(object? value) =>
+    private static bool IsLeftOut(FieldMeta field, object box, object? value) =>
+        (field.OmitDefault && IsDefault(field, value)) || (box is ISelectiveFields some && !some.Saves(field.Name));
+
+    private static bool IsDefault(FieldMeta field, object? value) =>
         value == null
-        || value is Array { Length: 0 }
-        || value is ValueType && value.Equals(Activator.CreateInstance(value.GetType()));
+        || field.Value.Kind != ValueKind.Nullable // a nullable's 0 or false was set, and only its null is the default
+        && (value is Array { Length: 0 } || value is ValueType && value.Equals(Activator.CreateInstance(value.GetType())));
 
     private void WriteValue(ValueMeta meta, object? value, string field)
     {
@@ -290,7 +304,10 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log, SceneSaveOpti
             case ValueKind.Vector4: { var v = (Vector4)value!; _json.WriteRawValue($"[{F(v.X)}, {F(v.Y)}, {F(v.Z)}, {F(v.W)}]"); break; }
             case ValueKind.Quaternion: { var v = (Quaternion)value!; _json.WriteRawValue($"[{F(v.X)}, {F(v.Y)}, {F(v.Z)}, {F(v.W)}]"); break; }
             case ValueKind.Color: _json.WriteStringValue("#" + ((Color)value!).ToRgba().ToString("X8", CultureInfo.InvariantCulture)); break;
-            case ValueKind.Entity: _json.WriteNumberValue(EntityId((Entity)value!, field)); break;
+            case ValueKind.Entity:
+                if (EntityText != null) _json.WriteRawValue(EntityText((Entity)value!));
+                else _json.WriteNumberValue(EntityId((Entity)value!, field));
+                break;
             case ValueKind.AssetHandle:
                 if (AssetPath(meta, value!, field) is { } path) _json.WriteStringValue(path);
                 else _json.WriteNullValue();

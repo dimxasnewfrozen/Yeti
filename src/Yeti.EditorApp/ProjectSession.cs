@@ -37,6 +37,8 @@ internal sealed class SessionState
     /// <summary>When the reload started (UTC ticks), to report how long it took.</summary>
     public long ReloadStartedUtc { get; set; }
     public long BuildFinishedUtc { get; set; }
+    /// <summary>The Create menu's item that waited for its packages: it is created after the reload.</summary>
+    public string? Create { get; set; }
     /// <summary>--smoke-reload: the entity count before the reload, the type the edit added, and the file it added.</summary>
     public int SmokeEntities { get; set; }
     public string? SmokeType { get; set; }
@@ -136,6 +138,7 @@ internal static class ProjectSession
             }));
             // After EditorPlugin, so EditorExtensions exists when they build.
             foreach (var editorPlugin in editorPlugins) app.AddPlugin(editorPlugin);
+            RegisterEditorPackages(project);
             host = new ProjectHost(app, project, options, log, session, game, dll, editorDll);
         }
         catch (Exception e)
@@ -145,14 +148,33 @@ internal static class ProjectSession
             Supervisor.RequestRelaunch(["--error", "Could not open the project: " + message]);
             return Environment.ExitCode;
         }
+        UiDriver.Install(app);
         using (host)
             app.Run();
         return Environment.ExitCode;
     }
 
+    /// <summary>
+    /// The packages' editor panels, and the client parts Play should show: the game's own code registers its shared ones
+    /// when its assembly loads, but its client isn't loaded here. The app adds them when it starts.
+    /// </summary>
+    private static void RegisterEditorPackages(YetiProject project)
+    {
+        var packages = new PackageProject(project, PackageCatalog.Yeti);
+        foreach (var part in packages.PartsForEditor())
+        {
+            foreach (var name in part.Settings)
+                if (part.Find(name) is { } type && project.Packages!.Select(p => p.Settings?.GetValueOrDefault(name)).FirstOrDefault(static s => s != null) is { } json)
+                    PackageHost.RegisterSettings(type, json.ToJsonString());
+            if (part.Plugin != null && part.Find(part.Plugin) is { } plugin)
+                PackageHost.Register(plugin, [.. part.Needs.Select(static n => Type.GetType(n, throwOnError: true)!)]);
+        }
+    }
+
     /// <summary>Started on the command line without a built DLL: build it first (output to the console).</summary>
     private static string BuildNow(YetiProject project, OutputLog log)
     {
+        ProjectHost.SyncPackages(project.FilePath, log);
         if (Dotnet.BuildAsync(project.BuildProjectPath, log).GetAwaiter().GetResult() != 0)
             throw new InvalidOperationException($"{Path.GetFileName(project.BuildProjectPath)} doesn't build; see the output.");
         return Dotnet.TargetPathAsync(project.GameplayProjectPath).GetAwaiter().GetResult()

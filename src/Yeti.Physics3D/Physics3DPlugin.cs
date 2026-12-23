@@ -45,19 +45,26 @@ namespace Yeti.Physics3D;
 /// </remarks>
 public sealed class Physics3DPlugin : IPlugin
 {
-    private readonly Physics3DConfig _config;
+    private readonly Physics3DConfig? _config; // null: the project's
 
-    /// <summary>Creates the plugin with default settings.</summary>
+    /// <summary>Creates the plugin with the project's settings (<see cref="ProjectPackages"/>), else the defaults.</summary>
     public Physics3DPlugin() : this(null) { }
 
     /// <summary>Creates the plugin.</summary>
-    /// <param name="config">Settings; null for defaults.</param>
+    /// <param name="config">Settings; null for the project's, else the defaults.</param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// A setting is out of its documented range (SubSteps, WorkerCount or SolverIterations below 1, Gravity not finite, ...).
     /// </exception>
     public Physics3DPlugin(Physics3DConfig? config)
     {
-        config ??= new Physics3DConfig();
+        if (config == null) return;
+        Validate(config);
+        // Copy so later edits to the caller's config don't half-apply.
+        _config = config.Copy();
+    }
+
+    private static void Validate(Physics3DConfig config)
+    {
         if (config.SubSteps < 1)
             throw new ArgumentOutOfRangeException(nameof(config), "SubSteps must be at least 1.");
         if (config.WorkerCount < 1)
@@ -76,8 +83,6 @@ public sealed class Physics3DPlugin : IPlugin
             throw new ArgumentOutOfRangeException(nameof(config), "CollisionMeshMaxVertices, CollisionMeshMaxTriangles and CollisionMeshMaxNodeVisits must be at least 1.");
         if (config.ScatterSpawnBudget < 0)
             throw new ArgumentOutOfRangeException(nameof(config), "ScatterSpawnBudget must be non-negative.");
-        // Copy so later edits to the caller's config don't half-apply.
-        _config = config.Copy();
     }
 
     private static bool Positive(float v) => v > 0 && float.IsFinite(v);
@@ -89,15 +94,17 @@ public sealed class Physics3DPlugin : IPlugin
     {
         if (app.Resources.Contains<PhysicsWorld3D>())
             throw new InvalidOperationException("Physics3DPlugin was already added.");
+        var config = ProjectPackages.Settings(app, _config, static () => new Physics3DConfig());
+        Validate(config);
         var events = app.Resources.Insert(new CollisionEvents3D());
-        var physics = app.Resources.Insert(new PhysicsWorld3D(app.World, app.Time, _config, events));
+        var physics = app.Resources.Insert(new PhysicsWorld3D(app.World, app.Time, config, events));
         physics.ConfigureResources(app.Resources);
         // ConvexHull and Mesh colliders read CollisionMeshData through the asset server; a game's own loader, registered
         // before this plugin, is kept (or replace this one afterwards).
         if (app.Resources.TryGet<Assets.AssetServer>(out var assets))
         {
             if (!assets.HasLoader<CollisionMeshData>())
-                assets.Register(new CollisionMeshLoader(new CollisionMeshLimits(_config.CollisionMeshMaxVertices, _config.CollisionMeshMaxTriangles, _config.CollisionMeshMaxNodeVisits)));
+                assets.Register(new CollisionMeshLoader(new CollisionMeshLimits(config.CollisionMeshMaxVertices, config.CollisionMeshMaxTriangles, config.CollisionMeshMaxNodeVisits)));
             physics.ConfigureAssets(assets);
         }
         app.AddSystem(Phase.FixedUpdate, new Physics3DSystem(physics, events, app.Resources), SystemOrder.Physics);
@@ -107,14 +114,14 @@ public sealed class Physics3DPlugin : IPlugin
         app.AddSystem(Phase.FixedUpdate, new RagdollSystem(ragdolls), SystemOrder.Physics + 10);
         app.AddSystem(Phase.FixedUpdate, new RootMotionControllerSystem(physics), SystemOrder.Default);
         if (app.Resources.TryGet<AssetServer>(out var scatterAssets)) // colliders for scattered instances near a ScatterFocus
-            app.AddSystem(Phase.FixedUpdate, new ScatterColliderSystem(scatterAssets, _config.ScatterSpawnBudget), SystemOrder.BeforePhysics);
+            app.AddSystem(Phase.FixedUpdate, new ScatterColliderSystem(scatterAssets, config.ScatterSpawnBudget), SystemOrder.BeforePhysics);
         app.WorldRestored += _ =>
         {
             physics.SyncBodies(); // bodies match a restored world before the next step
             events.Clear(); // events from before the restore name entities that may be gone
         };
         if (app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var settings))
-            app.AddSystem(Phase.First, new SceneGravity3DSystem(physics, settings, _config.Gravity), SystemOrder.Engine + 200);
+            app.AddSystem(Phase.First, new SceneGravity3DSystem(physics, settings, config.Gravity), SystemOrder.Engine + 200);
         app.OnShutdown(_ => physics.Dispose());
     }
 }

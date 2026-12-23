@@ -131,6 +131,24 @@ public sealed class Window
         _pendingSize = (width, height);
     }
 
+    private bool _mouseCaptured;
+
+    /// <summary>
+    /// Whether the mouse is captured: the cursor is hidden and stays in the window, and <c>InputDevices.Mouse.Delta</c> keeps
+    /// reporting movement without end, for looking around. False by default. The system gives the mouse back while another window
+    /// has the focus. Let players free it (Escape, a menu). The raylib backend ignores it.
+    /// </summary>
+    public bool MouseCaptured
+    {
+        get => _mouseCaptured;
+        set
+        {
+            if (value == _mouseCaptured) return;
+            _mouseCaptured = value;
+            if (_open) _surface!.CaptureMouse(value);
+        }
+    }
+
     /// <summary>
     /// Whether the window is fullscreen, in <see cref="FullscreenMode"/>. Setting it takes effect at the start of the
     /// next frame; the getter returns the requested state.
@@ -245,6 +263,7 @@ public sealed class Window
         ContentScale = surface.Show(_pendingMonitor);
         _pendingMonitor = null;
         ApplyPending();
+        if (_mouseCaptured) surface.CaptureMouse(true);
         Refresh();
     }
 

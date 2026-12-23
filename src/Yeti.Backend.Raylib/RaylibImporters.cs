@@ -7,7 +7,7 @@ using RlModel = Raylib_cs.Model;
 namespace Yeti.Backend.Raylib;
 
 /// <summary>
-/// raylib's CPU asset importers: stb_image through <c>LoadImageFromMemory</c>, stb_truetype through
+/// raylib's CPU asset importers: stb_image through <c>LoadImageFromMemory</c> (JPEG through <see cref="JpegDecoder"/>), stb_truetype through
 /// <c>LoadFontData</c>/<c>GenImageFontAtlas</c>, cgltf/tinyobj through <c>LoadModel</c> and <c>LoadModelAnimations</c>.
 /// Results are copied into managed memory and raylib's copies freed. The default font and primitive meshes are the C#
 /// ports shared with the SDL3 backend (<see cref="Backend.DefaultFont"/>, <see cref="MeshGen"/>).
@@ -34,6 +34,7 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
     {
         image = null;
         error = null;
+        if (JpegDecoder.IsJpeg(data)) return JpegDecoder.TryDecode(data, out image, out error); // off in raylib's build
         var native = Raylib_cs.Raylib.LoadImageFromMemory(extension, data.ToArray());
         if (!Raylib_cs.Raylib.IsImageValid(native))
         {

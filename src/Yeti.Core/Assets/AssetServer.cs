@@ -206,6 +206,21 @@ public sealed class AssetServer : IDisposable
     /// <summary>Whether a loader for <paramref name="assetType"/> is registered (or a provider registers one now).</summary>
     public bool HasLoader(Type assetType) => _loaders.ContainsKey(assetType) || TryProvideLoader(assetType);
 
+    /// <summary>The file extensions the loader of <paramref name="assetType"/> reads, with their dots; empty without one. For the editor's pickers.</summary>
+    internal IReadOnlyList<string> ExtensionsOf(Type assetType) =>
+        HasLoader(assetType) && _loaders.TryGetValue(assetType, out var loader)
+            ? (IReadOnlyList<string>?)typeof(IAssetLoader<>).MakeGenericType(assetType).GetProperty(nameof(IAssetLoader<object>.Extensions))!.GetValue(loader) ?? []
+            : [];
+
+    /// <summary>Whether some loader reads files with <paramref name="extension"/> (with its dot).</summary>
+    internal bool ReadsExtension(string extension)
+    {
+        foreach (var type in _loaders.Keys)
+            foreach (var known in ExtensionsOf(type))
+                if (known.Equals(extension, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
     private readonly List<Func<AssetServer, Type, bool>> _providers = [];
 
     /// <summary>

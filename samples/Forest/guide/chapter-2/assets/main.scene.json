@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.Camera3D": { "FieldOfView": 60, "Near": 0.1, "Far": 1000, "Projection": "Perspective", "OrthoSize": 10, "Order": 0, "LayerMask": 4294967295, "Viewport": { "X": 0, "Y": 0, "Width": 1, "Height": 1 }, "ClearColor": null, "Target": null, "Shadows": "Auto", "LayerCullDistances": null, "IgnoreOccluderFades": false },
+        "Yeti.Graphics.Sky": { "Enabled": true, "Mode": "Procedural", "Zenith": "#4682DCFF", "Horizon": "#B9D2EBFF", "Ground": "#605C54FF", "HorizonCurve": 0.5, "SunDisk": true, "SunSize": 2, "SunGlow": 0.4, "SunFromLight": true, "SunDirection": [-0.32444286, -0.81110716, -0.4866643], "SunColor": "#FFF6E6FF", "Panorama": null, "Faces": { "PositiveX": null, "NegativeX": null, "PositiveY": null, "NegativeY": null, "PositiveZ": null, "NegativeZ": null }, "Rotation": 0, "Exposure": 1, "Tint": "#FFFFFFFF", "FogFromSky": true, "FogBelowHorizon": true, "AmbientFromSky": false, "AmbientIntensity": 0.4, "FollowTimeOfDay": true },
+        "Yeti.Name": { "Value": "Camera" },
+        "Yeti.Transforms.Transform3D": { "Position": [-16, 18, 17], "Rotation": [-0.040299058, -0.38231924, -0.016692419, 0.92300016], "Scale": [1, 1, 1] },
+        "yeti.gameplay.follow-camera": { "Enabled": true, "Target": 0, "View": "ThirdPerson", "Height": 1.5, "Distance": null, "Pitch": null, "Smoothing": 0.1, "AvoidsWalls": true, "Mouse": "RightButton", "MouseSpeed": 0.2, "StickSpeed": 160, "InvertUpDown": false, "LowestPitch": -20, "HighestPitch": 70, "LookAction": "look", "Zooms": true, "Nearest": 2, "Farthest": 20, "ZoomAction": "zoom", "ShakesWhenHurt": 0.4 }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.DirectionalLight": { "Color": "#FFF4E0FF", "Intensity": 1, "CastShadows": true },
+        "Yeti.Name": { "Value": "Sun" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 5, 0], "Rotation": [-0.3148312, -0.36716715, -0.1336379, 0.8649916], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Terrain" },
+        "Yeti.Transforms.Transform3D": { "Position": [-256, 0, -256], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.terrain": { "Data": "terrains/valley.terrain", "CastShadows": true, "ReceiveShadows": true, "RenderLayer": 0, "Collision": true, "Category": 1, "Mask": 4294967295, "Friction": 0.6, "Navigation": true }
+      }
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.ScatterRenderer": { "Data": "scatter/forest.scatter", "Prototypes": [{ "Name": "fir", "Lod": { "Level0": { "Mesh": null, "Model": "fir.glb", "Threshold": 0.24 }, "Level1": { "Mesh": null, "Model": "fir.glb", "Threshold": 0.12 }, "Level2": { "Mesh": null, "Model": "fir.glb", "Threshold": 0.06 }, "Level3": { "Mesh": null, "Model": null, "Threshold": 0 }, "Metric": "ScreenSize", "Impostor": true, "ImpostorThreshold": 0, "ImpostorShadows": "Billboard", "Hysteresis": 0.1, "FadeBand": 0.15, "Shadows": "OneCoarser" }, "Material": { "Albedo": "#FFFFFFFF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Metallic": 0, "Roughness": 0.8, "NormalMap": null, "NormalScale": 1, "MetallicRoughnessMap": null, "OcclusionMap": null, "OcclusionStrength": 1, "EmissiveMap": null, "EmissiveColor": "#00000000", "EmissiveIntensity": 1, "Translucency": 0, "TranslucencyColor": "#FFFFFFFF", "Thickness": 0, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } }, "DrawDistance": 0, "FadeDistance": 0, "CastShadows": true, "ShadowDistance": 0, "ReceiveShadows": true, "FadeAsOccluder": true, "OccluderOpacity": 0 }, { "Name": "rock", "Lod": { "Level0": { "Mesh": null, "Model": "rock.glb", "Threshold": 0.24 }, "Level1": { "Mesh": null, "Model": "rock.glb", "Threshold": 0.12 }, "Level2": { "Mesh": null, "Model": null, "Threshold": 0 }, "Level3": { "Mesh": null, "Model": null, "Threshold": 0 }, "Metric": "ScreenSize", "Impostor": true, "ImpostorThreshold": 0, "ImpostorShadows": "Billboard", "Hysteresis": 0.1, "FadeBand": 0.15, "Shadows": "OneCoarser" }, "Material": { "Albedo": "#FFFFFFFF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Metallic": 0, "Roughness": 0.8, "NormalMap": null, "NormalScale": 1, "MetallicRoughnessMap": null, "OcclusionMap": null, "OcclusionStrength": 1, "EmissiveMap": null, "EmissiveColor": "#00000000", "EmissiveIntensity": 1, "Translucency": 0, "TranslucencyColor": "#FFFFFFFF", "Thickness": 0, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } }, "DrawDistance": 0, "FadeDistance": 0, "CastShadows": true, "ShadowDistance": 0, "ReceiveShadows": true, "FadeAsOccluder": false, "OccluderOpacity": 0.3 }], "Layer": 0 },
+        "Yeti.Name": { "Value": "forest" },
+        "Yeti.Physics3D.ScatterColliders": { "Data": "scatter/forest.scatter", "Prototypes": [{ "Shape": "Capsule", "Size": [0.54, 7.2, 0.54], "Radius": 0.27, "Height": 7.2, "Mesh": null, "Offset": [0, 3.6, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295, "Group": 0 }, { "Shape": "Sphere", "Size": [2.12, 2.12, 2.12], "Radius": 1.06, "Height": 1, "Mesh": null, "Offset": [-0.11, 0.05, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295, "Group": 0 }], "Radius": 40, "UnloadRadius": 50 },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.PostProcess": { "Enabled": true, "Bloom": { "Enabled": true, "Threshold": 1, "Intensity": 0.3, "Radius": 1, "SoftKnee": 0.5, "EnergyConserving": false, "LensDirt": null, "LensDirtIntensity": 1 }, "Ssao": { "Enabled": false, "Radius": 0.5, "Intensity": 1, "Samples": 16, "Bias": 0.025, "HalfResolution": true, "Blur": true, "BlurSharpness": 40 }, "AmbientOcclusion": { "Enabled": true, "Method": "Gtao", "Radius": 0.7, "Intensity": 1, "HalfResolution": true, "Blur": true, "BlurSharpness": 40, "Slices": 2, "Steps": 4, "FalloffStart": 0.4, "MaxScreenRadius": 0.1, "Samples": 16, "Bias": 0.025, "TemporalFrames": 8 }, "AutoExposure": { "Enabled": false, "MinEv": -2, "MaxEv": 6, "SpeedUp": 3, "SpeedDown": 1, "Compensation": 0, "Metering": "Average", "MeterMinEv": -10, "MeterMaxEv": 14, "LowPercent": 0.4, "HighPercent": 0.95 }, "DepthOfField": { "Enabled": false, "FocusDistance": 10, "FocusRange": 1, "Aperture": 0.1, "AutoFocus": false, "MaxBlur": 0.012 }, "TemporalAntiAliasing": { "Enabled": false, "JitterScale": 1, "JitterSamples": 8, "FeedbackMin": 0.82, "FeedbackMax": 0.95, "VarianceClip": 1, "MotionRejection": 16, "Sharpness": 0.75, "MipBias": -1, "RenderScale": 0, "CutDistance": 10, "CutAngle": 45 }, "ScreenSpaceReflections": { "Enabled": false, "Resolution": "Auto", "MaxDistance": 60, "MaxSteps": 64, "Thickness": 0.5, "MaxRoughness": 0.6, "EdgeFade": 0.1, "Intensity": 1, "HiZLevels": 7, "Scatter": 0.35, "MaxBrightness": 4 }, "ToneMapping": { "Mode": "AgX", "Exposure": 1 }, "ColorGrading": { "Enabled": true, "Contrast": 1.05, "Saturation": 1.15, "Brightness": 1, "Tint": "#FFFFFFFF", "Vignette": 0.2, "VignetteSmoothness": 0.5 }, "Effects": null },
+        "Yeti.Graphics.SceneLook": { "ShadowCascades": 4 },
+        "Yeti.Name": { "Value": "Scene Settings" },
+        "Yeti.Scenes.SceneSettings": { "Gravity2D": null, "Gravity3D": null, "ClearColor": null, "AmbientColor": null, "AmbientIntensity": 0.45, "FogColor": null, "FogStart": 150, "FogEnd": 2000, "ShadowDistance": 90, "ShadowStrength": null, "DefaultCamera": 0 }
+      }
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Player" },
+        "Yeti.Physics3D.CharacterController3D": { "Shape": "Capsule", "Radius": 0.4, "Height": 1.8, "Size": [1, 2, 1], "Offset": [0, 0.9, 0], "Up": [0, 1, 0], "SlopeLimit": 45, "StepHeight": 0.3, "SkinWidth": 0.01, "SnapToGround": 0.3, "MaxIterations": 5, "Category": 1, "Mask": 4294967295, "PushDynamicBodies": true, "PushStrength": 1, "RidePlatforms": true, "RotateWithPlatform": true, "MaxPlatformCarry": 1 },
+        "Yeti.Transforms.PreviousTransform3D": {},
+        "Yeti.Transforms.Transform3D": { "Position": [0, 14.020306, -0.35476685], "Rotation": [0, 1, 0, -4.371139E-08], "Scale": [1, 1, 1] },
+        "yeti.gameplay.character-mover-3d": { "Enabled": true, "WalkSpeed": 2, "RunSpeed": 5, "Runs": "NotHeld", "Acceleration": 40, "AirControl": 0.3, "Faces": "Movement", "TurnSpeed": 720, "JumpHeight": 1.2, "Gravity": 20, "MaxFallSpeed": 30, "LateJump": 0.1, "EarlyJump": 0.1 },
+        "yeti.gameplay.health": { "Enabled": true, "Max": 100, "Current": 100, "InvulnerableTime": 0.5, "AfterDeath": "Respawn", "Delay": 2 },
+        "yeti.gameplay.inventory": { "Items": null },
+        "yeti.gameplay.melee-attack": { "Enabled": true, "Button": "First", "Damage": 20, "Push": 4, "Shape": { "Kind": "Sphere", "Center": [0, 1, 0.9], "Rotation": [0, 0, 0, 1], "Radius": 0.7, "Height": 0, "Size": [0, 0, 0] }, "HitboxName": null, "Timing": "Times", "WindUp": 0.15, "Active": 0.15, "Duration": 0.5, "CanMove": false, "AnimationTrigger": "attack", "HitStop": 0 },
+        "yeti.gameplay.player-control": { "Enabled": true, "RelativeTo": "Camera", "Directions": "All", "MoveAction": "move", "JumpAction": "jump", "RunAction": "run", "AttackAction": "attack", "Attack2Action": "attack2", "InteractAction": "interact" },
+        "yeti.gameplay.team": { "Id": 1 }
+      },
+      "tags": ["Yeti.Physics3D.ScatterFocus"]
+    },
+    {
+      "id": 9,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.Animator": { "Animations": "robot.glb", "Clip": "Robot_Idle", "Time": 0, "Speed": 1, "Loop": true, "Playing": true, "Finished": false, "CrossFade": 0.2 },
+        "Yeti.Graphics.ModelRenderer": { "Model": "robot.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "robot" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.5, 0.5, 0.5] },
+        "yeti.animation-graph-player": { "Graph": "robot.animgraph.data.json" }
+      }
+    }
+  ]
+}

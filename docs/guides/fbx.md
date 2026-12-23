@@ -34,7 +34,7 @@ Reference `Yeti.Import.Fbx` with `PrivateAssets="all"`, like `Yeti.Import`. Or c
 | Skinning | the 4 strongest weights per vertex, renormalized (Yeti's GPU skinning limit); inverse bind matrices from the skin clusters |
 | Animation stacks | one glTF animation each, sampled at the frame rate, linear; channels that never leave the rest pose are dropped |
 | Lambert, Phong and PBR materials | metallic-roughness: base colour, metallic, roughness, emissive, normal map, alpha mode |
-| Textures | external files by relative path (absolute paths and `..` are reduced to the file name, with a warning); embedded PNG or JPEG are copied into the GLB (Yeti can't decode JPEG: use PNG) |
+| Textures | external files by relative path (absolute paths and `..` are reduced to the file name, with a warning); embedded PNG or JPEG are copied into the GLB |
 | Blend shapes | dropped with a warning (Yeti has no morph targets yet) |
 | Cameras, lights | ignored |
 

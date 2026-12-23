@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Menus</PackageId>
+    <Description>Menus for a Yeti game, set up in the inspector: a main menu, a pause menu, a settings screen with graphics, sound and controls, and buttons that start, continue, save and quit. On the game UI and Yeti.Gameplay's saves.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Gameplay/Yeti.Gameplay.csproj" />
+    <ProjectReference Include="../Yeti.Client/Yeti.Client.csproj" />
+  </ItemGroup>
+</Project>

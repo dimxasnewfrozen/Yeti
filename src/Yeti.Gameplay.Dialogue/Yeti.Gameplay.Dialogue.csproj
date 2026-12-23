@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Gameplay.Dialogue</PackageId>
+    <Description>The dialogue part of Yeti.Gameplay: characters to talk to, conversations that give and take items, and their variables as conditions for objects, screens and saves. Headless; runs on servers.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- A bridge between two packages, added when a game has both. Uses only their public APIs. -->
+    <ProjectReference Include="../Yeti.Gameplay/Yeti.Gameplay.csproj" />
+    <ProjectReference Include="../Yeti.Dialogue/Yeti.Dialogue.csproj" />
+  </ItemGroup>
+</Project>

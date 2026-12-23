@@ -78,7 +78,7 @@ The editor opens `main.scene.json` in **edit mode**: the game is paused and you 
 
 ### Hierarchy (left)
 
-Every entity in the world, as a tree, with an icon for what it is. The **+** button adds an entity, and the boxed **+** adds one under the selection. Drag an entity onto another to reparent it; hold Alt to keep its local transform instead of its world position. Right-click an entity for Duplicate, Delete and more.
+Every entity in the world, as a tree, with an icon for what it is. The **+** button creates something: a ready-made [starting point](gameplay.md) such as a player, or an empty entity. The boxed **+** adds one under the selection. Drag an entity onto another to reparent it; hold Alt to keep its local transform instead of its world position. Right-click an entity for Duplicate, Delete and more.
 
 Entities shown greyed out were made by code, not by you. They're "runtime" entities, and Save leaves them out ([Scenes and prefabs](scenes-and-prefabs.md) explains why).
 
@@ -87,7 +87,7 @@ Entities shown greyed out were made by code, not by you. They're "runtime" entit
 Shows the selected entity's components. Every field is editable, and every edit can be undone with Ctrl+Z.
 
 - **Add Component** is a searchable list of every component and tag, including your own.
-- **Add Script** attaches a C# script. The template's `Bob` script is a good first try: add it to the ball and press Play.
+- **Add Script** attaches a C# script. The template's `Bob` script is a good first try: add it to the ball and press Play. **Create script...** at the top of the list writes a new one for you ([Scripts](scripts-and-data-assets.md#creating-one)).
 
 Try it now: select the **Ball**, find `Jumper`, and change `Speed` from 600 to 900.
 
@@ -97,8 +97,9 @@ The files in your project's `assets/` folder. The editor works on these source f
 
 - Double-click a folder to open it; the path above the tiles goes back.
 - Click a file to preview it: textures, models, sounds and scenes all have previews.
+- **Import...** copies models, images, sounds and other files from your computer into the folder shown. You can also drop them on the window.
 - Drag a texture onto a texture field in the Inspector.
-- Drag a `.scene.json` or `.prefab.json` into the view to place it.
+- Drag a scene, a prefab or a 3D model into the view, or onto the Hierarchy, to place it.
 - Right-click a file to **Rename** it. Every scene, prefab and data asset that refers to it is updated too.
 - The **+** button (**Create Data Asset**) makes a typed data file, such as the template's `GameSettings`.
 
@@ -160,6 +161,7 @@ To open a command-line project in YetiEditor, use **Open project** in the hub an
 
 ## Next steps
 
+- [Build Forest, step by step](build-forest/index.md): a 3D game made in the editor, click by click, starting with an empty project.
 - [Your first 2D game](first-2d-game.md): build a tiny platformer.
 - [Your first 3D scene](first-3d-scene.md): lights, shadows, models and 3D physics.
 - [ECS basics](ecs-basics.md): how entities, components and systems fit together.

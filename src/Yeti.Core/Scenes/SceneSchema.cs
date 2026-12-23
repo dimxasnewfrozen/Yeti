@@ -55,11 +55,11 @@ internal readonly record struct PathStep(FieldInfo? Field, int Index)
     }
 }
 
-/// <summary>One serialized field.</summary>
-internal sealed class FieldMeta(FieldInfo field, ValueMeta value)
+/// <summary>One serialized field. <paramref name="name"/> is its name in files when that isn't the field's (a property's backing field).</summary>
+internal sealed class FieldMeta(FieldInfo field, ValueMeta value, string? name = null)
 {
     public readonly FieldInfo Field = field;
-    public readonly string Name = field.Name;
+    public readonly string Name = name ?? field.Name;
     public readonly ValueMeta Value = value;
     /// <summary>Left out of files while it holds its default (<see cref="OmitDefaultAttribute"/>).</summary>
     public readonly bool OmitDefault = field.IsDefined(typeof(OmitDefaultAttribute), false);
@@ -105,6 +105,12 @@ internal sealed class ComponentMeta
     public Func<FEntity, object>? Get;
     /// <summary>Component: overwrites the value of an entity from a box.</summary>
     public Action<FEntity, object>? Set;
+    /// <summary>Whether an entity has the component or tag.</summary>
+    public Func<Entity, bool> Has = null!;
+    /// <summary>Adds the component with a value, or the tag (the value is ignored).</summary>
+    public Action<Entity, object?> Add = null!;
+    /// <summary>Removes the component or tag.</summary>
+    public Action<Entity> Remove = null!;
 
     /// <summary>The serialized fields. Built on first use; throws for unsupported field types.</summary>
     public StructMeta Struct => _struct ??= SceneSchema.GetStruct(Type);
@@ -227,9 +233,18 @@ internal static class SceneSchema
         meta.ComponentTypes = FComponentTypes.Get<T>();
         meta.Get = static e => e.GetComponent<T>();
         meta.Set = static (e, value) => e.GetComponent<T>() = (T)value;
+        meta.Has = static e => e.Has<T>();
+        meta.Add = static (e, value) => e.Add((T)value!);
+        meta.Remove = static e => e.Remove<T>();
     }
 
-    private static void InitTag<T>(ComponentMeta meta) where T : struct, ITag => meta.Tags = FTags.Get<T>();
+    private static void InitTag<T>(ComponentMeta meta) where T : struct, ITag
+    {
+        meta.Tags = FTags.Get<T>();
+        meta.Has = static e => e.HasTag<T>();
+        meta.Add = static (e, _) => e.AddTag<T>();
+        meta.Remove = static e => e.RemoveTag<T>();
+    }
 
     /// <summary>The serialized fields of <paramref name="type"/>: public instance fields without <see cref="TransientAttribute"/>.</summary>
     /// <exception cref="NotSupportedException">A field has a type scenes can't store; the message names it.</exception>
@@ -325,6 +340,7 @@ internal static class SceneSchema
     /// </summary>
     internal static void Forget(Assembly assembly)
     {
+        LinkOverrides.ForgetSources();
         lock (Lock)
         {
             lock (BuildLock)

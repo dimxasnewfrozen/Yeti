@@ -50,15 +50,19 @@ public struct Trail : IComponent
     public bool Emitting;
 
     /// <summary>Seconds each point lives. Default 0.4.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float Lifetime;
 
     /// <summary>How far the head moves before a new point is added, in meters. Default 0.05.</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(0.01)]
     public float MinVertexDistance;
 
     /// <summary>The most points kept (oldest dropped first), 2..1024. Default 64.</summary>
+    [Range(2, 1024)]
     public int MaxPoints;
 
     /// <summary>The ribbon's width in meters, for <see cref="TrailAlignment.View"/>. Default 0.2.</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(0.01)]
     public float Width;
 
     /// <summary>Width multiplier from head (0) to tail (1). No keys: 1. E.g. <c>ParticleCurve.Linear(1, 0)</c> for a point at the tail.</summary>
@@ -77,6 +81,7 @@ public struct Trail : IComponent
     public TrailTextureMode TextureMode;
 
     /// <summary>Meters per texture repeat for <see cref="TrailTextureMode.Tile"/>. Default 1.</summary>
+    [Unit(FieldUnit.Meters)]
     public float TileLength;
 
     /// <summary>How it blends. Default <see cref="ParticleBlend.Additive"/> (order-independent glow).</summary>

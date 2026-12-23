@@ -27,9 +27,11 @@ public enum ProjectionMode
 public struct Camera3D : IComponent
 {
     /// <summary>Vertical field of view in degrees, for <see cref="ProjectionMode.Perspective"/>. Clamped to 1..179.</summary>
+    [ShowIf(nameof(Projection), ProjectionMode.Perspective), Range(1, 179), Unit(FieldUnit.Degrees)]
     public float FieldOfView;
 
     /// <summary>Distance to the near clip plane in meters. Values &lt;= 0 are treated as 0.1.</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(0.01)]
     public float Near;
 
     /// <summary>
@@ -38,12 +40,14 @@ public struct Camera3D : IComponent
     /// backend a perspective camera's depth has an infinite far plane (reverse-Z), so an object that reaches past it is
     /// drawn whole rather than cut off. Values &lt;= <see cref="Near"/> are treated as <c>Near + 1000</c>.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(1)]
     public float Far;
 
     /// <summary>Perspective (the default) or orthographic.</summary>
     public ProjectionMode Projection;
 
     /// <summary>The visible height in meters, for <see cref="ProjectionMode.Orthographic"/>. Values &lt;= 0 are treated as 10.</summary>
+    [ShowIf(nameof(Projection), ProjectionMode.Orthographic), Range(0), Unit(FieldUnit.Meters)]
     public float OrthoSize;
 
     /// <summary>Draw order between cameras (2D and 3D together): higher draws later (on top).</summary>
@@ -148,9 +152,20 @@ public enum CameraShadows
 /// vertex animation casts matching shadows; otherwise the engine's depth shader.</para>
 /// <para>Many <see cref="MeshRenderer"/>s with the same mesh and an equal material (everything but <see cref="Albedo"/>,
 /// which becomes a per-instance tint) are drawn as one instanced draw call; see <see cref="Instancing"/>.</para>
+/// <para>To use one material on many objects, save it as a file and set <see cref="Shared"/> (see <see cref="Materials"/>).</para>
 /// </remarks>
-public struct Material
+[Assets.DataAsset, Scenes.SceneName("yeti.material")]
+public struct Material : Scenes.ISelectiveFields
 {
+    /// <summary>
+    /// A material file to draw with instead of the values below, shared with everything else that uses it. Only the fields named
+    /// in <see cref="Overrides"/> are then this object's own. <c>default</c> (none) uses the values below.
+    /// </summary>
+    [Scenes.OmitDefault] public SharedMaterial Shared;
+
+    /// <summary>With <see cref="Shared"/>, the fields that keep this object's own value.</summary>
+    [Scenes.OmitDefault] public MaterialFields Overrides;
+
     /// <summary>Base color, multiplied with <see cref="Texture"/> if one is set.</summary>
     public Color Albedo;
 
@@ -158,6 +173,7 @@ public struct Material
     public Texture Texture;
 
     /// <summary>How much the surface glows: 0 is fully lit, 1 shows <see cref="Albedo"/> at full brightness regardless of light.</summary>
+    [Range(0)]
     public float Emissive;
 
     /// <summary>Ignore lighting and draw the plain albedo (fog still applies).</summary>
@@ -180,6 +196,7 @@ public struct Material
     /// </summary>
     /// <remarks>The built-in shaders honour it. A custom surface shader reads it as <c>uniform float alphaCutoff</c> and
     /// discards itself; its shadow variant (own <c>.vert</c>) casts without the cutout.</remarks>
+    [Range(0, 1)]
     public float AlphaCutoff;
 
     /// <summary>
@@ -193,12 +210,14 @@ public struct Material
     /// stone), 1 a metal, whose <see cref="Albedo"/> tints its reflections. Multiplies <see cref="MetallicRoughnessMap"/>'s
     /// blue channel. <see cref="LightingModel.Classic"/> ignores it.
     /// </summary>
+    [Range(0, 1)]
     public float Metallic;
 
     /// <summary>
     /// Perceptual roughness under <see cref="LightingModel.Pbr"/>, 0 (a mirror) .. 1 (fully matte). The constructors set
     /// <see cref="DefaultRoughness"/>. Multiplies <see cref="MetallicRoughnessMap"/>'s green channel.
     /// </summary>
+    [Range(0, 1)]
     public float Roughness;
 
     /// <summary>
@@ -217,6 +236,7 @@ public struct Material
     public Texture OcclusionMap;
 
     /// <summary>How strongly <see cref="OcclusionMap"/> applies, 0..1. The constructors set 1.</summary>
+    [Range(0, 1)]
     public float OcclusionStrength;
 
     /// <summary>Optional emission map, multiplied by <see cref="EmissiveColor"/> (set a colour, or nothing glows).</summary>
@@ -230,6 +250,7 @@ public struct Material
     public Color EmissiveColor;
 
     /// <summary>Multiplies <see cref="EmissiveColor"/> (HDR). The constructors set 1.</summary>
+    [Range(0)]
     public float EmissiveIntensity;
 
     /// <summary>
@@ -245,6 +266,7 @@ public struct Material
     /// by view angle and roughness (specular occlusion), not only its ambient light. Pair it with <see cref="TwoSided"/>
     /// for single-sheet geometry, so both faces draw and each is lit with the normal facing the viewer.
     /// </remarks>
+    [Range(0, Material.MaxTranslucency)]
     public float Translucency;
 
     /// <summary>
@@ -259,6 +281,7 @@ public struct Material
     /// nothing through. The forward glow towards a viewer looking into the light fades twice as fast as the soft back
     /// light.
     /// </summary>
+    [Range(0, 1)]
     public float Thickness;
 
     /// <summary>
@@ -279,6 +302,13 @@ public struct Material
 
     /// <summary>Creates an opaque white material.</summary>
     public Material() : this(Color.White) { }
+
+    /// <summary>Creates a material that draws with a material file.</summary>
+    public Material(SharedMaterial shared) : this(Color.White) => Shared = shared;
+
+    /// <summary>Files hold what is used: without a shared material every field, with one only the overridden ones.</summary>
+    readonly bool Scenes.ISelectiveFields.Saves(string field) =>
+        !Shared.IsValid || field is nameof(Shared) or nameof(Overrides) || (Overrides & Materials.FieldOf(field)) != 0;
 
     /// <summary>Creates a lit material with a color and an optional texture: a dielectric of <see cref="DefaultRoughness"/>.</summary>
     public Material(Color albedo, Texture texture = default)
@@ -507,6 +537,7 @@ public struct ModelRenderer : IComponent
     /// Alpha cutout for every mesh of the model (see <see cref="Material.AlphaCutoff"/>). 0 (the default) uses the
     /// file's: glTF materials with <c>"alphaMode": "MASK"</c> cut out at their <c>alphaCutoff</c> (0.5 if unset).
     /// </summary>
+    [Range(0, 1)]
     public float AlphaCutoff;
 
     /// <summary>
@@ -521,6 +552,15 @@ public struct ModelRenderer : IComponent
     /// its vertex colours. Off (the default). Native Vulkan backend only; animated models and LOD groups ignore it.
     /// </summary>
     public WindResponse Wind;
+
+    /// <summary>
+    /// Materials to draw parts of the model with instead of the file's own, by the index of the file's material
+    /// (<see cref="Models.MaterialCount"/>). Null (the default) keeps them all. <see cref="Tint"/> still multiplies them;
+    /// <see cref="Shader"/>, <see cref="Uniforms"/>, <see cref="AlphaCutoff"/>, <see cref="TwoSided"/> and <see cref="Wind"/>
+    /// are the material's own there. Whether the model is transparent still goes by <see cref="Tint"/>.
+    /// </summary>
+    /// <remarks>An array, so copies of the component share it; assign a new array to change one object.</remarks>
+    [Scenes.OmitDefault] public MaterialSlot[]? Materials;
 
     /// <summary>
     /// Whether the model draws in the transparent pass: tint alpha below 255 and no <see cref="AlphaCutoff"/>, the same
@@ -554,6 +594,7 @@ public struct DirectionalLight : IComponent
     public Color Color;
 
     /// <summary>Brightness multiplier; 1 is full strength.</summary>
+    [Range(0)]
     public float Intensity;
 
     /// <summary>
@@ -582,9 +623,11 @@ public struct PointLight : IComponent
     public Color Color;
 
     /// <summary>Brightness multiplier at the light's center.</summary>
+    [Range(0)]
     public float Intensity;
 
     /// <summary>Distance in meters at which the light reaches zero.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Range;
 
     /// <summary>
@@ -603,6 +646,9 @@ public struct PointLight : IComponent
         Range = range;
         CastShadows = castShadows;
     }
+
+    /// <summary>A white light of intensity 1 that reaches 10 units.</summary>
+    public PointLight() : this(Color.White) { }
 }
 
 /// <summary>
@@ -617,15 +663,19 @@ public struct SpotLight : IComponent
     public Color Color;
 
     /// <summary>Brightness multiplier at the light's center.</summary>
+    [Range(0)]
     public float Intensity;
 
     /// <summary>Distance in meters at which the light reaches zero.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Range;
 
     /// <summary>Angle in degrees between the axis and the edge of the fully lit core, 0..<see cref="OuterAngle"/>.</summary>
+    [Range(0, 89), Unit(FieldUnit.Degrees)]
     public float InnerAngle;
 
     /// <summary>Angle in degrees between the axis and the edge of the cone, where the light reaches zero; up to 89.</summary>
+    [Range(0, 89), Unit(FieldUnit.Degrees)]
     public float OuterAngle;
 
     /// <summary>
@@ -645,6 +695,9 @@ public struct SpotLight : IComponent
         OuterAngle = outerAngle;
         CastShadows = castShadows;
     }
+
+    /// <summary>A white cone of intensity 1 that reaches 10 units.</summary>
+    public SpotLight() : this(Color.White) { }
 }
 
 /// <summary>Light that reaches every surface equally, so unlit sides aren't black.</summary>
@@ -654,6 +707,7 @@ public struct AmbientLight
     public Color Color;
 
     /// <summary>Brightness multiplier.</summary>
+    [Range(0)]
     public float Intensity;
 
     /// <summary>Creates an ambient light.</summary>
@@ -671,9 +725,11 @@ public struct Fog
     public Color Color;
 
     /// <summary>Distance where fog begins.</summary>
+    [Unit(FieldUnit.Meters)]
     public float Start;
 
     /// <summary>Distance where surfaces are fully fogged.</summary>
+    [Unit(FieldUnit.Meters)]
     public float End;
 
     /// <summary>Creates a fog setting.</summary>
@@ -983,26 +1039,32 @@ public struct ShadowSettings
     /// How far from the camera shadows reach, in meters (clamped to the camera's far plane). Shorter is sharper, since
     /// the shadow map covers less ground. Shadows fade out over the last 10%. Defaults to 40.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Distance;
 
     /// <summary>The width and height in pixels of each directional cascade's shadow map, 256..8192. Defaults to 2048.</summary>
+    [Range(256, 8192), Unit(FieldUnit.Pixels), Step(256)]
     public int Resolution;
 
     /// <summary>How dark shadows are: 0 invisible, 1 removes all of the light's contribution. Defaults to 1.</summary>
+    [Range(0, 1)]
     public float Strength;
 
     /// <summary>
     /// Depth offset against self-shadowing ("acne"), in shadow-map texels, grown on surfaces at a grazing angle to the
     /// light. Too high detaches shadows from their casters ("peter-panning"). Defaults to 1.
     /// </summary>
+    [Range(0)]
     public float DepthBias;
 
     /// <summary>How far surfaces are pushed along their normal before the lookup, in shadow-map texels. Defaults to 1.5.</summary>
+    [Range(0)]
     public float NormalBias;
 
     /// <summary>
     /// Percentage-closer filtering radius in texels: 0 is hard (1 sample), 1 is a 3x3 kernel, 2 a 5x5 kernel. Defaults to 1.
     /// </summary>
+    [Range(0, 2)]
     public int Softness;
 
     /// <summary>
@@ -1013,18 +1075,21 @@ public struct ShadowSettings
     /// shadow distances (and a smaller <see cref="Resolution"/> to keep the memory: 4 cascades of 1024 cost what one 2048
     /// map does). Values outside the range are clamped.
     /// </summary>
+    [Range(1, ShadowSettings.MaxCascades)]
     public int Cascades;
 
     /// <summary>
     /// How the cascade splits are spread, 0..1 (the "practical" split scheme): 0 spaces them evenly, 1 logarithmically
     /// (much more detail up close). Defaults to 0.75.
     /// </summary>
+    [Range(0, 1)]
     public float CascadeSplitLambda;
 
     /// <summary>
     /// The fraction (0..0.5) of each cascade's depth range, at its far end, over which it blends into the next one, so
     /// the change in sharpness doesn't show as a line. Costs a second lookup in that band. Defaults to 0.1.
     /// </summary>
+    [Range(0, 0.5)]
     public float CascadeBlend;
 
     /// <summary>Tints each cascade (red, green, blue, yellow) to show where the splits fall. Off by default.</summary>
@@ -1035,9 +1100,11 @@ public struct ShadowSettings
     /// shared atlas holds <see cref="Lighting.MaxShadowedSpotLights"/> + 6 × <see cref="Lighting.MaxShadowedPointLights"/>
     /// tiles (shrunk if it would pass 8192 pixels a side). Defaults to 512.
     /// </summary>
+    [Range(128, 4096), Unit(FieldUnit.Pixels), Step(128)]
     public int LocalResolution;
 
     /// <summary>The near plane of spot and point light shadow cameras, in meters: casters closer to the light than this cast nothing. Defaults to 0.1.</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(0.01)]
     public float LocalNear;
 
     /// <summary>The most cascades <see cref="Cascades"/> accepts: 4.</summary>

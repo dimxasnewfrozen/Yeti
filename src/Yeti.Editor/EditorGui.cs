@@ -42,14 +42,16 @@ public sealed class EditorGui
     internal bool LeftLabels { get; set; }
 
     private bool _hasWidth; // SetNextWidth sized the next field
-    private float _sameLineAt = float.NaN; // the line SameLine last continued
+    private (float Y, int Frame, nint Window) _sameLineAt; // the line SameLine last continued: another window's or an older frame's isn't this one
+
+    private static unsafe (float, int, nint) Line() => (ImGui.GetCursorPosY(), ImGui.GetFrameCount(), (nint)ImGui.GetWindowDrawList().NativePtr);
 
     /// <summary>Begins a field row if this field takes one: then draw the widget as <c>##v</c> and call <see cref="Ui.EndField"/>.</summary>
     private bool Row(string label)
     {
         var sized = _hasWidth;
         _hasWidth = false;
-        if (!LeftLabels || sized || label.StartsWith("##", StringComparison.Ordinal) || ImGui.GetCursorPosY() == _sameLineAt) return false;
+        if (!LeftLabels || sized || label.StartsWith("##", StringComparison.Ordinal) || Line() == _sameLineAt) return false;
         Ui.BeginField(label);
         return true;
     }
@@ -84,7 +86,7 @@ public sealed class EditorGui
     public void SameLine()
     {
         ImGui.SameLine();
-        _sameLineAt = ImGui.GetCursorPosY();
+        _sameLineAt = Line();
     }
 
     /// <summary>A little vertical space.</summary>
@@ -281,6 +283,31 @@ public sealed class EditorGui
         return changed;
     }
 
+    /// <summary>A path to one of the project's files, relative to the asset root: typed, dropped from Assets, or chosen from the list behind its button.</summary>
+    internal bool FileField(string label, ref string path, params string[] endings)
+    {
+        path ??= "";
+        var row = Row(label);
+        if (!row)
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(label);
+            ImGui.SameLine();
+        }
+        ImGui.PushID(label);
+        var changed = _fields.DrawPath("##v", ref path, endings);
+        ImGui.PopID();
+        if (row) Ui.EndField();
+        return changed;
+    }
+
+    /// <summary>A button that opens the list of the project's files with these endings, and takes one dropped on it. Returns the file, once it is chosen.</summary>
+    internal string? FileButton(string label, params string[] endings)
+    {
+        var picked = _fields.PickFile(ImGui.GetID(label), label, endings, "");
+        return picked ?? FieldEditor.AcceptFile(endings);
+    }
+
     /// <summary>A drop-down of <paramref name="items"/>; <paramref name="index"/> is the selected one (-1: none).</summary>
     public bool Combo(string label, ref int index, string[] items)
     {
@@ -332,7 +359,10 @@ public sealed class EditorGui
     /// <see cref="EditorContext.SetComponent{T}"/> for undo. <paramref name="id"/> keeps per-value widget state apart,
     /// e.g. the entity id. A type with a field scenes can't store shows why instead.
     /// </summary>
-    public bool Fields<T>(ref T value, int id = 0) where T : struct
+    public bool Fields<T>(ref T value, int id = 0) where T : struct => FieldsWhere(ref value, id, null);
+
+    /// <summary><see cref="Fields{T}"/> without the fields <paramref name="only"/> refuses.</summary>
+    internal bool FieldsWhere<T>(ref T value, int id, Func<FieldMeta, bool>? only) where T : struct
     {
         var meta = StructCache<T>.Meta;
         if (meta == null)
@@ -354,7 +384,7 @@ public sealed class EditorGui
             }
             var box = boxes[level];
             Unsafe.Unbox<T>(box) = value;
-            if (!_fields.DrawStruct(meta, box, id)) return false;
+            if (!_fields.DrawStruct(meta, box, id, only: only)) return false;
             value = Unsafe.Unbox<T>(box);
             return true;
         }
@@ -362,6 +392,21 @@ public sealed class EditorGui
         {
             StructCache<T>.Depth--;
         }
+    }
+
+    /// <summary>The form of a settings object, which is edited in place, with a titled group per settings object inside it. True when a value changed.</summary>
+    internal bool SettingsFields(SettingsSchema schema, object settings)
+    {
+        ImGui.PushID(schema.Type.FullName);
+        var changed = schema.Meta.Fields.Length > 0 && _fields.DrawStruct(schema.Meta, settings, 0);
+        foreach (var child in schema.Children)
+        {
+            if (child.Field.GetValue(settings) is not { } inner || !ImGui.TreeNodeEx(FieldNames.Readable(child.Name))) continue;
+            changed |= SettingsFields(child.Schema, inner);
+            ImGui.TreePop();
+        }
+        ImGui.PopID();
+        return changed;
     }
 
     /// <summary>The last asset path that failed to load in <see cref="Fields{T}"/> or <see cref="AssetField{T}"/>, or null.</summary>

@@ -120,6 +120,7 @@ public struct LodGroup : IComponent
     public ImpostorShadows ImpostorShadows;
 
     /// <summary>The fraction past a threshold the metric must move before the level changes back, 0..0.5. Default 0.1. Ignored with a <see cref="FadeBand"/>.</summary>
+    [Range(0, 0.5)]
     public float Hysteresis;
 
     /// <summary>
@@ -127,6 +128,7 @@ public struct LodGroup : IComponent
     /// both drawn, dithered. 0 (the default) switches at once. Fading costs a second draw of the objects in the band;
     /// only the built-in shaders fade (custom surface shaders switch at once).
     /// </summary>
+    [Range(0, 1)]
     public float FadeBand;
 
     /// <summary>Which level casts shadows. The same as the camera sees by default.</summary>

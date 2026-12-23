@@ -461,18 +461,33 @@ Close the technical gap to an AAA forest shot (the human's reference: a sunlit f
 - [ ] **A panorama sky ignores the time of day,** so Wildwood at night keeps a bright sky unless the look overrides it.
 - [x] Docs, goldens for the demo's fixed shots, a review, and a PR merged on green CI with the human's look.
 
-## Editor restyle: Graphite (in progress, branch `editor-graphite`; D-079)
+## Editor restyle: Graphite ✅ (D-079; PR #15, merged 2026-12-22, with the docs and code passes)
 - [x] One theme, Inter, a regrouped toolbar, icons in the hierarchy, a sectioned inspector, asset tiles (0b07e97).
-- [ ] The human tries it. Known rough edges: letter spacing at 100 %, labels and help text that overflow in the animation graph.
+- [x] The human tried it and liked it.
+- [ ] Rough edges: letter spacing at 100 %, labels and help text that overflow in the animation graph.
 - [ ] Asset thumbnails.
-- [ ] Decide on an Avalonia spike after using it (not approved as a dependency).
+- Avalonia is on hold (the human, 2026-12-22).
 
 ## M25: Build it in the editor (approved by the human, 2026-12-22; D-080)
-A developer should be able to build most of a game by configuring it in the editor, with little code and no hard maths, and override any part in code. Starts after the docs and code passes. Evidence: Forest writes about 200 lines for player movement and 170 for its camera.
-- [ ] **1. Settings that stick:** lighting, wind, post effects and quality saved with the scene (today the Lighting panel's edits are lost on restart). Ranges, units and tooltips on component and script fields (today three fields have a range, hard-coded in `FieldEditor.DegreeFields`). Edit several selected objects at once.
-- [ ] **2. Reusable pieces:** material assets shared by many objects; per-instance overrides on linked prefabs, with revert and apply to the prefab.
-- [ ] **3a. Packages panel (the human, 2026-12-22):** add, set up and remove Yeti's optional packages from the editor (physics, navigation, AI, dialogue, networking, Tiled, `Yeti.Gameplay`). Adding one references it in the right projects, registers its plugin and reloads; its settings are a form saved with the project. Today that takes a `YetiReference` line and an `AddPlugin` call. A game that adds plugins in code keeps working, and code wins over the panel.
-- [ ] **3b. Ready-made behaviours,** in a new optional package, `Yeti.Gameplay` (rule 10: Core stays neutral): player mover, follow camera, health and damage, pickups, doors, spawners, patrol and chase. An input panel for actions and bindings, saved as an asset.
+A developer should be able to build most of a game by configuring it in the editor, with little code and no hard maths, and override any part in code. In progress on `m25-editor`. Evidence: Forest writes about 200 lines for player movement and 170 for its camera.
+- [x] **1. Settings that stick (b9c8556..8dd1e6d):** lighting, wind, post effects and quality saved with the scene (today the Lighting panel's edits are lost on restart). Ranges, units and tooltips on component and script fields (today three fields have a range, hard-coded in `FieldEditor.DegreeFields`). Edit several selected objects at once.
+- [x] **2. Reusable pieces (4fa0cd1..3dd65dc; left out: adding, deleting or moving a prefab's child objects per instance, and undo for material edits):** material assets shared by many objects; per-instance overrides on linked prefabs, with revert and apply to the prefab.
+- [x] **Editor fixes from the human's first real use (4a4fc1c..321d88c):** dragging an asset onto a field (pressing on it switches the inspector away); "Import..." wherever an asset or script is chosen, copying the file into the project; "Create script..." in Add Script, writing a starter file into `Scripts/` and attaching it.
+- [x] **Models straight into a scene (the human hit this, 2026-12-22):** drag a `.glb` from Assets into the 3D view to place it, as prefabs do; drop files from Windows Explorer onto Assets to copy them into the project. Today it takes an empty entity, a `ModelRenderer` and a drag onto its field.
+- [x] **3a (df88d90..1c7372c). Packages panel (the human, 2026-12-22):** add, set up and remove Yeti's optional packages from the editor (physics, navigation, AI, dialogue, networking, Tiled, `Yeti.Gameplay`). Adding one references it in the right projects, registers its plugin and reloads; its settings are a form saved with the project. Today that takes a `YetiReference` line and an `AddPlugin` call. A game that adds plugins in code keeps working, and code wins over the panel.
+- [x] **3b (952dd9e..c208a67). Ready-made behaviours,** in a new optional package, `Yeti.Gameplay` (rule 10: Core stays neutral): player mover, follow camera, health and damage, pickups, doors, spawners, patrol and chase. An input panel for actions and bindings, saved as an asset.
+- **New order (the human, 2026-12-22): the Forest guide comes first.** Steps 6 and 7 are done together, chapter by chapter: write how to build the chapter in the editor, build Forest that way, then hand the chapter to the human to try. Steps 4 and 5 are no longer steps of their own: build event lists, paths or anything else only when a chapter needs it and a short script would be worse. Some scripts are fine.
+  1. ✅ The world: terrain, trees and rocks, sky, light, fog (72e3737; the human tries it next).
+  2. ✅ The player: model, movement, camera, animations.
+  - Gaps left: enemies fall with an animation, not as ragdolls; surfaces are numbers, not names; animation events have no timeline to edit them; the navigation map is baked at each Play.
+  3. ✅ The camp (d4b5ec0): hut, campfire, sounds, day and night.
+  4. ✅ Enemies: patrol, chase, fight, health.
+  5. ✅ The quest (c881d18): R-7, dialogue, the golden gear.
+  6. ✅ Menus, HUD and saving.
+  7. ✅ Override it in code, and publish.
+  - Left: the dialogue box covers part of the health bar and item slots; patrol routes draw over menus in the edit view; the navmesh is baked again on New Game and Continue unless baked in the panel.
+  - **Open, the human decides:** when the guide's game (409 lines of C#) replaces the old Forest sample (3,682). Only the old one has the 13-step smoke flow, ragdolls and foot IK, German, the top-down switch, an inventory screen and the golden and bench flags.
+- [ ] Loose ends of 3b: state components such as `DoorState` show in Add Component; the new components have generic icons.
 - [ ] **4. Event lists:** "when this happens, do that" on an object (triggers, UI, health, pickups), picked from menus; scripts can add their own events and actions. No node-graph visual scripting.
 - [ ] **5. Paths and curves** drawn in the viewport and the inspector: patrol routes, doors and platforms, fades.
 - [ ] **6. The proof: Forest, rebuilt mostly without code (the human, 2026-12-22).** The Forest sample becomes the demo project for this milestone instead of a new sample. Its level, player, camera, enemies, combat, pickups, quest, dialogue, menus, HUD, day cycle, look and saves are configured in the editor with the tools above. Code stays only where a real game would want it, each piece small and explained. Whatever else forces code is the next gap to close.

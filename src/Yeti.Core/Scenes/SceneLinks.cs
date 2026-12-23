@@ -35,7 +35,8 @@ public struct Authored : IComponent
 /// <summary>
 /// Makes an entity the root of a <b>linked</b> instance of another scene (Godot-style nesting): the scene's
 /// entities are spawned as its children, and they follow the source file: when it is reloaded (hot reload, an editor
-/// save, <see cref="Assets.AssetServer.Reload(int)"/>), they are deleted and spawned again. There are no per-instance overrides.
+/// save, <see cref="Assets.AssetServer.Reload(int)"/>), they are deleted and spawned again. An instance can still differ from
+/// its source: see <see cref="SceneOverrides"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -47,7 +48,7 @@ public struct Authored : IComponent
 /// <para>
 /// <b>Reloads</b> keep the root entity, so its transform, parent, sibling position, name and the references other
 /// entities hold to it survive; the content's entities are new (references into them become dead). Runtime changes to
-/// the content are lost on reload, by design.
+/// the content are lost on reload unless they are recorded as overrides (<see cref="Scenes.CaptureOverrides(Entity)"/>).
 /// </para>
 /// <para>
 /// <b>Making one:</b> <see cref="Scenes.Spawn(SceneHandle, World, Entity, SpawnOptions)"/> with

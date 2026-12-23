@@ -2,6 +2,157 @@
 
 Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each removal or deprecation is listed here.
 
+## Unreleased (M25)
+
+### Behaviour changes
+
+- **The Lighting panel edits the scene** instead of the running app, so its changes are saved, undoable and restored by
+  Stop. Scenes saved before look the same. See [A scene's look](guides/rendering-and-shadows.md#a-scenes-look).
+- **Angles stored in radians show in degrees** in the inspector (`Transform2D.Rotation`, `NavAgent.AngularSpeed`, joint
+  angles), and fields with known limits have sliders. Files and code keep their units.
+- **Several selected objects are edited together** in the inspector; it used to edit only the active one.
+- **TGA, HDR, PSD, PIC and PNM files** fail to load with a message that says so, and the editor no longer offers `.tga`
+  as a texture. None of them ever decoded.
+- **The parts of a linked prefab can be edited** in the editor: the instance keeps the difference. They used to be
+  read-only, so `EditorContext.IsReadOnly` is now false for them (it still says so for replicated entities). Clicking a
+  prefab in the view selects the instance first, then the part.
+- **Field names read as words** in the inspector and the Lighting panel ("Ambient intensity"), with the code name in the
+  tooltip. A field drawer (`EditorExtensions.AddFieldDrawer`) gets that label.
+- A shadow distance or strength changed in place on an active `SceneSettings` now applies at once. It used to wait for
+  another field to change.
+- **Games built against the engine's source** (`YetiSource`) no longer copy the graphics backends' native libraries for
+  platforms they don't support into `bin/`. A project that imported the two pruning targets itself can drop those lines.
+- **YetiEditor loads its own `Yeti.AI*` and `Yeti.Dialogue*`**, as it does the other engine packages, so an
+  `editorPlugins` project that references them uses the editor's copies.
+
+- **Pressing on an asset or an object no longer selects it at once** in the editor; letting go without dragging does. So you
+  can drag one onto a field of the object you are editing.
+
+- **The Hierarchy's + button opens a menu**; **Empty Entity** in it does what the button did.
+
+- **The 3D edit view shows the game camera's sky and post-processing**, so a level looks as it will in the game. **View > Camera's
+  Look** switches it off (`EditorConfig.ShowCameraLook`).
+- **The wheel zooms the 3D edit view towards the surface under the cursor**, and the view stays above terrains
+  (`EditorConfig.Camera3DZoomsToCursor`, `Camera3DStaysAboveTerrain`). **F** on a terrain frames all of it.
+- **The terrain paint brush covers with the way it makes**, not with time: at strength 1 one pass is enough. Quick strokes no
+  longer leave gaps.
+- **A new scatter set starts without a model** instead of a cube, and the Scatter panel is on the right.
+- **Follow cameras ignore the trees and rocks of a scatter set** (`FollowCamera.AvoidsWalls`).
+- Effects that are off start closed in the inspector.
+- **Ctrl+S saves everything that is open:** animation graphs, behaviour trees, conversations, materials and other data files with
+  unsaved changes, along with the scene, terrains and scatter sets. Edits of those now mark the scene as changed. Extensions join in
+  with `EditorExtensions.AddSaveHook` and `EditorContext.MarkUnsaved`.
+- **New objects appear in the middle of the part of the view that no panel covers.** **Empty Entity** has a transform, and is in the
+  **Create** menu.
+- **F frames an object with everything under it, between the panels**, and the 3D view turns around what is there.
+- **Particles move in the edit view** (**View > Moving Effects**; `Particles.MovesWhilePaused`).
+- **The Inspector** shows the transform first, scrolls to what you add, and keeps **Add Component** and **Add Script** in reach below.
+- **A model with a `CameraOccluder` and no bounds of its own** is tested by its box instead of its bounding sphere.
+- **Follow cameras look through what fades** (`CameraOccluder`) instead of moving in front of it
+  (`GameplaySpace.CameraSeesThrough`).
+- **Trees and rocks follow the ground** when the terrain under them is sculpted, in the same undo step.
+
+### Fixed
+
+- **Create Scene Look** and **Create Scene Settings** made an object that wasn't saved with the scene.
+- Objects made or dropped in the 3D view land on terrains; they used to land at height 0, under them.
+- **Rebuild & Reload** and adding a package no longer lose terrain and scatter strokes that weren't saved, and painting marks the
+  scene as changed.
+- Right-clicking a state in the Animation Graph panel opens its menu.
+- The Hierarchy keeps its order when Play stops.
+- **Terrain layer edits can be undone:** adding, removing, texture, tiling, triplanar and the rest. Removing a layer moves the paint of
+  the layers after it along with them; they used to swap looks.
+- **Create > Player** or **Enemy** on top of a character no longer gives that character's model a collider, which threw it about.
+- New objects are listed in the Hierarchy in the order they were made.
+- A dialog that opens after a reload no longer brings another panel to the front.
+- Selecting another file no longer drops the unsaved edits of the one before.
+- The game's UI keeps to the part of the view that no panel covers, so its corners can be seen and edited.
+- A game that pauses itself for its menu still shows through its own camera in the editor, and its buttons work. A game's Quit
+  ends Play, and no longer the editor.
+- Right-clicking a node or an output in the Dialogue panel opens its menu.
+- A `PointLight` or `SpotLight` added in the Inspector is white and shines; it used to be black.
+- An animation graph on a model under a `Yeti.Gameplay` character gets its `AnimationParameters` by itself.
+
+### Added
+
+- **A guide that builds a game in the editor**, [Build Forest, step by step](guides/build-forest/index.md): seven chapters, from an empty project to a published game.
+- **Quests without code:** `Talk` makes somebody to talk to (**Create > Character to Talk To**), conversations give and take items and
+  ask what the player has, and their variables decide what can be used (`UsableWhen`) and what the screen says (`ConditionalText`).
+  `InteractPrompt` shows the key and what it does. In code, `DialogueRunner.Holds` asks a condition outside a conversation.
+- **A HUD from the Create menu:** **Create > UI** has a health bar, item slots, a quest line, and text, panels, pictures and buttons.
+  A script on a button gets `ButtonPressed`.
+- **Menus and settings** in the new optional package `Yeti.Menus`: a main menu, a pause menu and a settings screen, made with one
+  click each, with buttons that start, continue, save and quit. See [Menus and saved games](guides/menus.md).
+- **Saved games:** `GameSaves` in `Yeti.Gameplay` saves where characters are, their health and items, who was defeated, what was
+  taken, doors, the hour, checkpoints and dialogue variables, and brings them back on top of a fresh level.
+- **Game > Add Tests** makes a test project with a first test, and **Game > Run Tests** runs it.
+- **A default font:** `default-font.ttf` in the assets is used for all text that names no font (`WindowConfig.DefaultFont`,
+  `Fonts.Default`).
+- **The Dialogue panel follows the selection**, makes a conversation for the selected character, and keeps its tabs in sight.
+- `App.ExitRequested`, `SceneManager.ActivePath` and `IdOf`, `UiScaleMode.Fit`, `PlayerHold`, `IEarlyPlugin`, and the environment
+  variable `YETI_DATA` for a data folder of your own.
+- **Paint and scatter over a whole terrain**: **Paint Everywhere** within slope and height limits, **Fill the Terrain** with the
+  scatter brush's rules, and **Keep off layer** for paths. `TerrainBrushes.Paint` takes height limits.
+- **Add Model...** in the Scatter panel, with levels of detail set up; file pickers for terrain layers and height maps; **Edit > Align
+  With View**.
+- **Make Solid** in the Scatter panel gives every scattered model a collider made from its shape, and **Edit > Make Solid** does it for
+  the selected objects. **Edit > Drop to Ground** (End) puts objects on what is under them. Terrain layers have their **Surface** in
+  the Terrain panel.
+- **Effects and time in `Yeti.Gameplay`:** `DayClock`, and on clients `CombatEffects` (flash, sounds, sparks, damage numbers),
+  `HealthBar`, `Footsteps` by surface and `LightFlicker`. **Create > Day and Night** and **Create > Effects > Fire**.
+- **`AudioPlayer.PlayAt`** plays a sound once at a place in the world.
+- **Ready-made behaviours** in the new optional package `Yeti.Gameplay`: player movement in 3D and 2D, a follow camera, health,
+  teams and respawning, melee attacks and projectiles, pickups and inventories, doors, lifts and moving platforms, spawners, and
+  enemies that patrol and chase. All set up in the inspector, headless but for the camera, and replaceable one rule at a time.
+  See [Ready-made behaviours](guides/gameplay.md).
+- **The Create menu** makes a working player, enemy, pickup, door and more, and adds the packages they need first. Games add
+  their own with `EditorExtensions.AddCreateItem`; `EditorContext.AsOneStep` groups edits into one undo step.
+- **The Input panel** (Window > Input) edits actions, controls and dead zones, saved as `controls.input.json` (`InputMap`,
+  `AppConfig.InputMap`), which every app applies when it starts. See [Controls](guides/gameplay.md#controls).
+- **`Window.MouseCaptured`** hides the cursor and reports the mouse's movement without end, for looking around. The raylib
+  backend ignores it.
+- **Models straight into a scene:** drag a model file into the 3D view or onto the Hierarchy. See
+  [The editor](guides/editor.md).
+- **Import files from anywhere** with **Import...** in the Assets panel and in asset fields, or by dropping them on the window.
+  See [Importing files](guides/editor.md#importing-files).
+- **Asset fields list the files that fit them**, behind the folder button.
+- **Create, import and open scripts in YetiEditor.** See [Creating one](guides/scripts-and-data-assets.md#creating-one).
+- **The Packages panel** in YetiEditor adds, sets up and removes physics, navigation, AI, dialogue, networking and Tiled
+  maps with no code. It edits the project, builds and reloads, and can undo a change that doesn't build. Settings are a form
+  saved in `yeti.project.json`. Games that add packages in code work as before, and code wins. See
+  [Packages](guides/editor.md#packages).
+- **A component whose package is missing says so** in the inspector and in Add Component, with a button that adds it. It
+  used to look like any other component and do nothing.
+- **`ProjectPackages`** (Core), which the generated code calls, and `AppConfig.UseProjectPackages` to leave those packages
+  out of an app. A plugin created without settings (`AddPlugin<Physics3DPlugin>()`) now uses the project's. Your own plugins
+  can do the same with `ProjectPackages.Settings`.
+- **Parameterless constructors** for `NetServerPlugin`, `NetClientPlugin`, `AINavigationPlugin`, `DialogueUiPlugin` and
+  `DialogueEditorPlugin`.
+- **`[Range]`, `[Unit]` and the other inspector attributes** can also be put on properties, for settings classes.
+- **`SceneLook`**, a client component beside `SceneSettings`: ground ambient, lighting model, light from the sky, shadow
+  settings, contact shadows, volumetric fog, cut-out anti-aliasing, wind, ray tracing and variable-rate shading, saved
+  with the scene, applied while it is active and given back after. A `PostProcess` on the same entity is the default of
+  cameras without their own. Quality tiers and the player's settings still win.
+- **Material files:** one `.material.json` shared by many objects, with `Materials`, `SharedMaterial`, `Material.Shared` and
+  `Material.Overrides`. Every user follows a change at once. Also per material of a model (`ModelRenderer.Materials`), on
+  scatter, foliage and mesh particles, and by path on terrain layers (`TerrainLayer.Material`; such terrains are saved as
+  format 4). The editor creates, previews, duplicates and drops them, and finds their uses. See
+  [Material files](guides/rendering-and-shadows.md#material-files).
+- **Prefab overrides:** an instance of a linked prefab can have its own values, components, tags and scripts and stay
+  linked, with revert and apply to the prefab. In code: `SceneOverrides`, `Scenes.CaptureOverrides`, `CheckOverrides`,
+  `RevertOverrides` and `ApplyOverridesToSource`. Scenes saved before load unchanged. See
+  [Change one instance of a prefab](guides/scenes-and-prefabs.md#change-one-instance-of-a-prefab).
+- **`AssetReferences.Find`** lists the files that refer to an asset.
+- **`GraphicsSettings.RayTracing`**, **`QualityTier.RayTracing`** and **`RenderQuality.RayTracing`**: a limit on ray
+  tracing that wins over the game and its scenes.
+- **Inspector attributes** for components, scripts and data assets: `[Range]`, `[Unit]`, `[Step]`, `[Header]`,
+  `[ShowIf]` and `[Tooltip]`. Help comes from XML documentation comments. See
+  [How fields look in the Inspector](guides/scripts-and-data-assets.md#how-fields-look-in-the-inspector). New projects
+  write the documentation file; in an older one, set `GenerateDocumentationFile`.
+- **Copy, paste and reset** component and script values, and reset one field, from right-click menus. See
+  [The Inspector](guides/editor.md#the-inspector).
+- **JPG textures** on every backend, in glTF models and in `yeti-import`.
+
 ## Unreleased (M24)
 
 ### Samples

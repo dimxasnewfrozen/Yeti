@@ -252,13 +252,4 @@ public class GameplayToolsTests
         Assert.True(FieldEditor.IsNullableString(typeof(TwoBoneIK).GetField(nameof(TwoBoneIK.RootBone))));
         Assert.False(FieldEditor.IsNullableString(typeof(TwoBoneIK).GetField(nameof(TwoBoneIK.Weight))));
     }
-
-    [Fact]
-    public void Degree_fields_are_listed_by_declaring_type_and_name()
-    {
-        Assert.Equal((0f, 90f), FieldEditor.DegreeRange(typeof(CharacterController3D).GetField(nameof(CharacterController3D.SlopeLimit))));
-        Assert.Equal((0f, 90f), FieldEditor.DegreeRange(typeof(CharacterController2D).GetField(nameof(CharacterController2D.SlopeLimit))));
-        Assert.Equal((0f, 180f), FieldEditor.DegreeRange(typeof(LookAtIK).GetField(nameof(LookAtIK.MaxAngle))));
-        Assert.Null(FieldEditor.DegreeRange(typeof(CharacterController3D).GetField(nameof(CharacterController3D.StepHeight))));
-    }
 }

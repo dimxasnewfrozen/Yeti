@@ -27,6 +27,15 @@ using Yeti.EditorApp;
 //   --smoke-gameplay                  after the project screenshot: make the project use Physics3D and Yeti.Navigation,
 //                                     Rebuild & Reload, bake the navmesh, show it and the Animation Graph panel
 //                                     (yeti-editor-navmesh.png, yeti-editor-animgraph.png), restore the project files
+//   --smoke-packages                  after the project screenshot: add 3D physics as the Packages panel does, reload, change
+//                                     its gravity in the settings form, reload, check it (yeti-editor-package-needed.png,
+//                                     yeti-editor-packages.png, yeti-editor-package-settings.png); the project keeps it
+//   --smoke-scripts                   (yeti-3d) import and place a model, create a script for it, with a mistake in the game
+//                                     that fails the first build, and check that it is attached after the reload
+//                                     (yeti-editor-create-script.png, yeti-editor-script.png); the project keeps it
+//   --smoke-starters                  (yeti-3d) make a small game with the Create menu, adding the packages it needs, and
+//                                     play it with a scripted gamepad (yeti-editor-create-missing.png,
+//                                     yeti-editor-starters*.png); the project keeps it
 //   --smoke-new <template>            in the hub: create SmokeNew<n> from yeti-2d/3d/net in the working folder, then open it
 try
 {
@@ -58,6 +67,12 @@ namespace Yeti.EditorApp
         public double? Smoke;
         public bool SmokeReload, SmokeReloadCheck, SmokeReloadFail, SmokeAuthoring, SmokeAuthoringReload, SmokeClose, SmokeGameplay, SmokeGameplayCheck;
         public int SmokeMultiplayer;
+        /// <summary>--smoke-packages: which of its editor processes this is, from 1; 0 for none.</summary>
+        public int SmokePackages;
+        /// <summary>--smoke-scripts: which of its editor processes this is, from 1; 0 for none.</summary>
+        public int SmokeScripts;
+        /// <summary>--smoke-starters: which of its editor processes this is, from 1; 0 for none.</summary>
+        public int SmokeStarters;
         public string? SmokePublish;
         /// <summary>Hub smoke: create a project from this template (in the working folder) instead of opening one.</summary>
         public string? SmokeNew;
@@ -102,6 +117,12 @@ namespace Yeti.EditorApp
                     case "--smoke-authoring-reload": o.SmokeAuthoringReload = true; break;
                     case "--smoke-multiplayer": o.SmokeMultiplayer = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--smoke-publish": o.SmokePublish = Next(); break;
+                    case "--smoke-packages": o.SmokePackages = 1; break;
+                    case "--smoke-packages-stage": o.SmokePackages = int.Parse(Next(), CultureInfo.InvariantCulture); break;
+                    case "--smoke-scripts": o.SmokeScripts = 1; break;
+                    case "--smoke-scripts-stage": o.SmokeScripts = int.Parse(Next(), CultureInfo.InvariantCulture); break;
+                    case "--smoke-starters": o.SmokeStarters = 1; break;
+                    case "--smoke-starters-stage": o.SmokeStarters = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--smoke-new": o.SmokeNew = Next(); break;
                     case "--smoke-gameplay": o.SmokeGameplay = true; break;
                     case "--smoke-gameplay-check": o.SmokeGameplayCheck = true; break;
@@ -132,6 +153,9 @@ namespace Yeti.EditorApp
             if (SmokeClose) list.Add("--smoke-close");
             if (SmokeGameplay) list.Add("--smoke-gameplay");
             if (SmokeAuthoring) list.Add("--smoke-authoring");
+            if (SmokePackages > 0) list.Add("--smoke-packages");
+            if (SmokeScripts > 0) list.Add("--smoke-scripts");
+            if (SmokeStarters > 0) list.Add("--smoke-starters");
             if (SmokeMultiplayer > 0) list.AddRange(["--smoke-multiplayer", SmokeMultiplayer.ToString(CultureInfo.InvariantCulture)]);
             if (SmokePublish != null) list.AddRange(["--smoke-publish", SmokePublish]);
             return list;

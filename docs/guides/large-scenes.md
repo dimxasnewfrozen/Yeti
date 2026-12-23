@@ -249,7 +249,8 @@ against the file before anything is allocated.
 ### The scatter brush
 
 In the editor, select an entity with a `ScatterRenderer` and open **Window > Scatter** (or create one there: it makes a
-new `.scatter` file and an entity drawing it). Set the prototypes in the Inspector, then:
+new `.scatter` file and an entity drawing it). **Add Model...** adds a model of the project as a prototype; one whose parts are
+named `_LOD0`, `_LOD1` and so on gets those levels and an impostor beyond the last. The rest of a prototype is in the Inspector. Then:
 
 | Key | Default | What |
 |---|---|---|
@@ -258,7 +259,9 @@ new `.scatter` file and an entity drawing it). Set the prototypes in the Inspect
 | Select | Escape | Back to selection and gizmos. |
 | Smaller, Larger | `[`, `]` | Scale the brush radius by 1.25. |
 
-The panel shows the prototypes (tick to paint, with weights), the brush rules above, and **Save**, which writes the file.
+The panel shows the prototypes (tick to paint, with weights) and the brush rules above. **Keep off layer** leaves the ground free
+where a terrain layer is painted, such as a path. **Fill the Terrain** scatters over every terrain at once with these rules.
+**Save set** writes the file; saving the scene does too.
 Each stroke is one undo step (Ctrl+Z), recorded even while the game runs, since it edits the asset, not the scene. Every
 key, colour and the stroke spacing are on `EditorConfig.Scatter`.
 
@@ -285,6 +288,9 @@ Scattered trees usually need to block the player, but thousands of static bodies
 `ScatterColliders` (in `Yeti.Physics3D`) gives the instances near what matters static colliders and removes them again:
 the chunks within `Radius` (default 40 m) of any entity tagged `ScatterFocus` get one static body per instance, in the
 fixed step before physics.
+
+In the editor, **Make Solid** in the Scatter panel makes them from the models: a post for something tall that is thin at its foot,
+such as a tree's trunk, a ball for something round, else a box. It also tags the player. In code:
 
 ```csharp
 using Yeti.Physics3D;

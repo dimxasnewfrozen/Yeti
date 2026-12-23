@@ -108,7 +108,7 @@ The model is a child, so its scale doesn't touch the character's collider. Press
 - **The feet slide.** The thresholds in the tree should match how fast each clip really walks. Change them, or the character's `WalkSpeed` and `RunSpeed`.
 - **The model is huge, tiny or sunk.** Set the scale and position on the Body child, never on the character.
 - **It walks backwards.** The model faces -Z. Turn the Body child by 180°.
-- **No textures.** Yeti loads PNG textures. JPEG textures inside a model don't load: convert them.
+- **No textures.** Yeti loads PNG and JPG textures. A model that uses TGA or PSD files needs them converted.
 
 ## Next
 

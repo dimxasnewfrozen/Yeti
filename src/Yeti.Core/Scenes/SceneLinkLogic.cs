@@ -11,6 +11,7 @@ internal static class SceneLinks
     public const int MaxDepth = 32;
 
     public static readonly FComponentTypes AuthoredType = FComponentTypes.Get<Authored>();
+    public static readonly FComponentTypes PartType = FComponentTypes.Get<SceneLinkPart>();
     public static readonly FTags ContentTag = FTags.Get<SceneLinkContent>();
 
     /// <summary>
@@ -25,15 +26,22 @@ internal static class SceneLinks
         var created = Scenes.Instantiate(nested, root.World, authored, content: true, depth);
         for (var i = 0; i < created.Length; i++)
             if (nested.Entities[i].ParentIndex < 0) root.AddChild(created[i]);
+        for (var i = 0; i < created.Length; i++)
+            created[i].Get<SceneLinkPart>() = new SceneLinkPart { Id = nested.Entities[i].LocalId, Scene = scene.Id };
         if (root.Has<SceneLink>()) root.Get<SceneLink>().Revision = server.GetRevision(scene.Id);
+        if (root.Has<SceneOverrides>()) LinkOverrides.For(server).Apply(root);
     }
 
-    /// <summary>The direct children of <paramref name="root"/> that are its link content.</summary>
+    /// <summary>
+    /// The direct children of <paramref name="root"/> that are its link content. A linked root nested in another instance can
+    /// also have children from that instance's source; they aren't included.
+    /// </summary>
     public static List<Entity> ContentChildren(Entity root)
     {
         var list = new List<Entity>();
+        var source = root.TryGet<SceneLink>(out var link) ? link.Scene.Id : 0;
         foreach (var child in root.Children)
-            if (child.HasTag<SceneLinkContent>()) list.Add(child);
+            if (child.HasTag<SceneLinkContent>() && (!child.TryGet<SceneLinkPart>(out var part) || source == 0 || part.Scene == source)) list.Add(child);
         return list;
     }
 
@@ -45,6 +53,7 @@ internal static class SceneLinks
     public static void Unmark(Entity entity, bool authored)
     {
         entity.RemoveTag<SceneLinkContent>();
+        entity.Remove<SceneLinkPart>();
         if (entity.Has<Authored>()) entity.Get<Authored>().Id = 0; // a fresh id in the parent file
         else if (authored) entity.Add(new Authored());
         if (entity.Has<SceneLink>())

@@ -200,8 +200,11 @@ public sealed class RayTracing
     /// <summary>Whether <see cref="DebugViewVariable"/> was set to 1 when the process first asked.</summary>
     internal static bool DebugView { get; } = Environment.GetEnvironmentVariable(DebugViewVariable) == "1";
 
-    /// <summary>Whether the scene is wanted (<see cref="Mode"/>, or the debug view).</summary>
-    internal bool Enabled => Mode != RayTracingMode.Off || DebugView;
+    /// <summary>The quality caps and the player's choice, which win over <see cref="Mode"/>.</summary>
+    internal RenderQuality? Quality { get; set; }
+
+    /// <summary>Whether the scene is wanted (<see cref="Mode"/> where <see cref="RenderQuality.RayTracing"/> allows it, or the debug view).</summary>
+    internal bool Enabled => Mode != RayTracingMode.Off && (Quality?.RayTracing ?? true) || DebugView;
 }
 
 /// <summary>What the ray-tracing scene holds and cost (<see cref="RayTracing.Stats"/>), updated each frame it is on.</summary>

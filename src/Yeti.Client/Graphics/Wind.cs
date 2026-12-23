@@ -107,12 +107,15 @@ public sealed class Wind
 public struct WindResponse
 {
     /// <summary>How far the top of the trunk moves (meters at <see cref="Wind.Strength"/> 1). Trees about 0.1 to 0.4.</summary>
+    [Range(0, 4, SoftMax = 1), Unit(FieldUnit.Meters)]
     public float Trunk;
 
     /// <summary>How far a branch tip bends (meters at strength 1). Trees about 0.05 to 0.2.</summary>
+    [Range(0, 4, SoftMax = 1), Unit(FieldUnit.Meters)]
     public float Branch;
 
     /// <summary>How far a leaf flutters (meters at strength 1). Leaves about 0.01 to 0.05.</summary>
+    [Range(0, 4, SoftMax = 0.2), Unit(FieldUnit.Meters)]
     public float Flutter;
 
     /// <summary>
@@ -120,6 +123,7 @@ public struct WindResponse
     /// object's origin to full there. 0 (the default) uses the top of the mesh's bounds where the renderer knows them,
     /// else <see cref="Wind.DefaultHeight"/>; foliage uses <see cref="FoliagePrototype.BendHeight"/>.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Height;
 
     /// <summary>Whether the weights come from the vertex colours (the convention in the remarks); false (the default) from the height.</summary>

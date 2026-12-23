@@ -6,6 +6,8 @@ The engine's own tests use it too.
 
 ## Set up a test project
 
+In YetiEditor, **Game > Add Tests** makes one, with a first test that runs the first scene, and **Game > Run Tests** runs them. The rest of this section does it by hand.
+
 Add a test project next to your gameplay library (`<Game>.Shared`), for example `MyGame.Tests/MyGame.Tests.csproj`. In a game made from a Yeti template, `YetiReference` picks the package or the engine source the same way the other projects do:
 
 ```xml
@@ -138,6 +140,7 @@ To test your real content, point `TestAppOptions.AssetDirectory` at the game's `
 
 - **Hot reload is deterministic.** Writing a file in `test.Files` reloads every asset built from it at the next frame. Background loads run on the thread pool; `test.WaitForAssets()` runs zero-length frames until they are done, without moving game time.
 - **Saving scenes.** `test.SaveScene(path, options)` writes the world into the in-memory files, and `test.SceneJson(options)` returns it as a string. The engine's own `Scenes.Save(world, path)` and `DataAssets.Save` always write to disk.
+- **The real game, somewhere else.** With the environment variable `YETI_DATA` set to a folder, a game keeps its saves, settings and crash reports there instead of in the player's data folder.
 - **Saves and settings.** `SaveGames` and `Settings<T>` write to `test.Saves`, a `MemorySaveStorage`, never to the player's data folder. Set `FailWrites` on it to test a full disk.
 
 ## Networked gameplay

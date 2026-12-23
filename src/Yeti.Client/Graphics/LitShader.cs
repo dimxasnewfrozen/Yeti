@@ -232,6 +232,12 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     /// </summary>
     public const int ShadowSlot = TextureUnits.ShadowMap;
 
+    /// <summary>The material files shared materials are read from; null in tests without them.</summary>
+    public Materials? Materials { get; init; }
+
+    /// <summary>A texture ready to bind (its placeholder while it loads), or none.</summary>
+    public TextureView TextureOf(Texture texture) => texture.IsValid ? textures.Resolve(texture.Id) : default;
+
     /// <summary>The texture unit the spot/point shadow atlas is bound to.</summary>
     public const int LocalShadowSlot = TextureUnits.LocalShadowMap;
 

@@ -10,6 +10,24 @@
     href: first-3d-scene.md
   - name: Coming from Unity, Godot or Unreal
     href: coming-from-unity-godot-unreal.md
+- name: Build Forest, step by step
+  items:
+  - name: Overview
+    href: build-forest/index.md
+  - name: 1. The world
+    href: build-forest/1-world.md
+  - name: 2. The player
+    href: build-forest/2-player.md
+  - name: 3. The camp
+    href: build-forest/3-camp.md
+  - name: 4. Enemies
+    href: build-forest/4-enemies.md
+  - name: "5. The quest"
+    href: build-forest/5-quest.md
+  - name: "6. Menus and saving"
+    href: build-forest/6-menus.md
+  - name: "7. Make it yours, and share it"
+    href: build-forest/7-yours.md
 - name: How-to guides
   items:
   - name: Overview
@@ -52,6 +70,8 @@
     href: painting-tools.md
 - name: Features
   items:
+  - name: Ready-made behaviours
+    href: gameplay.md
   - name: Rendering and shadows
     href: rendering-and-shadows.md
   - name: Post-processing
@@ -96,6 +116,8 @@
     href: settings-and-rebinding.md
   - name: Dialogue
     href: dialogue.md
+  - name: Menus and saved games
+    href: menus.md
 - name: Going further
   items:
   - name: Multiplayer

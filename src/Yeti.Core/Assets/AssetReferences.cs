@@ -80,6 +80,39 @@ public static class AssetReferences
         return Rewrite(assets.Root, oldPath, newPath, files);
     }
 
+    /// <summary>
+    /// The files of <paramref name="files"/> that refer to <paramref name="path"/> (a file or folder), each with how often: scenes,
+    /// prefabs and data assets, understood as <see cref="Rewrite(string, string, string, IEnumerable{string})"/> does. Changes
+    /// nothing.
+    /// </summary>
+    /// <param name="assetRoot">The asset root that relative paths resolve against.</param>
+    /// <param name="path">The asset, relative to <paramref name="assetRoot"/> or absolute.</param>
+    /// <param name="files">The files to look in, e.g. <see cref="FindFiles"/>.</param>
+    public static IReadOnlyList<(string File, int Count)> Find(string assetRoot, string path, IEnumerable<string> files)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(assetRoot);
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(files);
+        var root = Path.GetFullPath(assetRoot);
+        var job = new Job(root, Key(root, path), Key(root, path)) { CountOnly = true };
+        var found = new List<(string, int)>();
+        foreach (var file in files)
+        {
+            var full = Path.GetFullPath(file, root);
+            var before = job.Count;
+            try
+            {
+                job.RewriteFile(full);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException or NotSupportedException)
+            {
+                continue; // unreadable: nothing to find
+            }
+            if (job.Count > before) found.Add((full, job.Count - before));
+        }
+        return found;
+    }
+
     /// <summary>Every <c>.json</c> file under <paramref name="assetRoot"/> (scenes, prefabs, data assets and others; Rewrite skips the others).</summary>
     public static IEnumerable<string> FindFiles(string assetRoot) =>
         Directory.Exists(assetRoot)
@@ -94,6 +127,10 @@ public static class AssetReferences
     {
         public readonly List<string> Warnings = [];
         public int Count;
+
+        /// <summary>Counts the references and writes nothing (<see cref="Find"/>).</summary>
+        public bool CountOnly { get; init; }
+
         private string _file = "";
 
         private static StringComparison Comparison =>
@@ -115,7 +152,7 @@ public static class AssetReferences
                 foreach (var entity in entities)
                     if (entity?["components"] is JsonObject components)
                         RewriteComponents(components);
-                if (Count == before) return false;
+                if (Count == before || CountOnly) return false;
                 bytes = WriteScene(doc);
             }
             else if (doc["type"] is JsonValue typeNode && typeNode.TryGetValue<string>(out var typeName) && doc["data"] is JsonObject data)
@@ -127,7 +164,7 @@ public static class AssetReferences
                     return false;
                 }
                 RewriteStruct(SceneSchema.GetStruct(type), data);
-                if (Count == before) return false;
+                if (Count == before || CountOnly) return false;
                 bytes = WriteData(doc);
             }
             else
@@ -173,6 +210,37 @@ public static class AssetReferences
                     continue;
                 }
                 if (value is JsonObject fields) RewriteStruct(meta.Struct, fields);
+                if (meta.Type == typeof(SceneOverrides) && value?["Items"] is JsonArray overrides)
+                    foreach (var item in overrides)
+                        if (item is JsonObject o) RewriteOverride(o);
+            }
+        }
+
+        /// <summary>The asset references in the value of a linked instance's override, which is written by the rules of the field it sets.</summary>
+        private void RewriteOverride(JsonObject item)
+        {
+            if (item["Value"] is not { } value) return;
+            var component = item["Component"]?.GetValue<string>();
+            var field = item["Field"]?.GetValue<string>();
+            if (item["Script"] != null)
+            {
+                if (value is JsonObject data)
+                    RewriteStruct(SceneSchema.GetStruct(field == null ? typeof(Scripting.ScriptData) : typeof(Scripting.ScriptField)), data);
+                return;
+            }
+            if (component == null || SceneSchema.Find(component) is not { IsTag: false, Marker: false } meta)
+            {
+                if (Mentions(value)) Warnings.Add($"{_file}: an override of '{component}', which isn't a loaded type, wasn't checked");
+                return;
+            }
+            if (field == null)
+            {
+                if (value is JsonObject whole) RewriteStruct(meta.Struct, whole);
+            }
+            else if (LinkOverrides.FindField(meta, field) is { } path)
+            {
+                var replaced = path[^1].IsAssetPath ? Rewritten(value) : Rewrite(path[^1].Value, value);
+                if (replaced != null) item["Value"] = replaced;
             }
         }
 
@@ -284,7 +352,7 @@ public static class AssetReferences
                                 foreach (var (component, fields) in components)
                                 {
                                     w.WritePropertyName(component);
-                                    w.WriteRawValue(JsonLayout.OneLine(fields));
+                                    w.WriteRawValue(JsonLayout.Component(component, JsonLayout.OneLine(fields)));
                                 }
                                 w.WriteEndObject();
                             }

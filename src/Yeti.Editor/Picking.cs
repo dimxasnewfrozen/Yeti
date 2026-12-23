@@ -1,5 +1,6 @@
 using System.Numerics;
 using Yeti.Graphics;
+using Yeti.Terrains;
 using Yeti.Transforms;
 
 namespace Yeti.Editor;
@@ -22,6 +23,8 @@ internal sealed class Picking(App app)
     private readonly Query<RenderMatrix, Sprite> _sprites = app.World.Query<RenderMatrix, Sprite>();
     private readonly Query<RenderMatrix, Text2D> _texts = app.World.Query<RenderMatrix, Text2D>();
     private readonly MeshRaycast _raycast = new(app.World, app.Resources.Get<Meshes>(), app.Resources.Get<Models>());
+    private readonly Models _models = app.Resources.Get<Models>();
+    private readonly TerrainQueries? _terrains = app.Resources.TryGet<TerrainQueries>(out var terrains) ? terrains : null;
     private readonly Query<WorldMatrix> _all = app.World.Query<WorldMatrix>();
 
     // ---------------------------------------------------------------- 2D
@@ -128,23 +131,46 @@ internal sealed class Picking(App app)
     public Entity PickRay(Vector3 origin, Vector3 direction) =>
         _raycast.Raycast(origin, direction, float.PositiveInfinity, out var hit) ? hit.Entity : default;
 
-    /// <summary>The nearest mesh or model surface along the ray, skipping <paramref name="ignoreRoot"/>'s subtree.</summary>
-    public bool Surface(Vector3 origin, Vector3 direction, float maxDistance, Entity ignoreRoot, out Vector3 point)
+    /// <summary>The mesh or model the ray hits first and, for a model, which of its materials is there.</summary>
+    public bool PickMesh(Vector3 origin, Vector3 direction, out Entity entity, out int material)
     {
-        var found = _raycast.Raycast(origin, direction, maxDistance, out var hit, ignoreRoot);
-        point = hit.Point;
+        material = 0;
+        var found = _raycast.Raycast(origin, direction, float.PositiveInfinity, out var hit);
+        entity = hit.Entity;
+        if (found && entity.TryGet<ModelRenderer>(out var renderer) && _models.TryGet(renderer.Model.Id, out var asset))
+            material = ModelRendererKind.MaterialIndex(asset.Native, hit.Mesh);
         return found;
     }
 
-    /// <summary>The bounding-sphere radius of an entity's mesh or model in world units (1 if it has none).</summary>
-    public static float Radius3D(App app, Entity entity)
+    /// <summary>The nearest mesh, model or terrain surface along the ray, skipping <paramref name="ignoreRoot"/>'s subtree.</summary>
+    public bool Surface(Vector3 origin, Vector3 direction, float maxDistance, Entity ignoreRoot, out Vector3 point) =>
+        Surface(origin, direction, maxDistance, ignoreRoot, out point, out _);
+
+    /// <summary>The entity whose mesh, model or terrain a ray first hits, and where.</summary>
+    public bool SurfaceEntity(Vector3 origin, Vector3 direction, float maxDistance, out Entity entity, out Vector3 point) =>
+        Surface(origin, direction, maxDistance, default, out point, out entity);
+
+    /// <summary>The entity whose mesh, model or terrain a ray first hits.</summary>
+    public bool SurfaceEntity(Vector3 origin, Vector3 direction, float maxDistance, out Entity entity) =>
+        Surface(origin, direction, maxDistance, default, out _, out entity);
+
+    private bool Surface(Vector3 origin, Vector3 direction, float maxDistance, Entity ignoreRoot, out Vector3 point, out Entity entity)
     {
-        if (!entity.TryGet<RenderMatrix>(out var m)) return 1f;
-        if (entity.TryGet<MeshRenderer>(out var mesh) && app.Resources.Get<Meshes>().TryGet(mesh.Mesh.Id, out _, out var b))
-            return b.Radius * RenderQueue3D.MaxScale(m.Value);
-        if (entity.TryGet<ModelRenderer>(out var model) && app.Resources.Get<Models>().TryGet(model.Model.Id, out var asset))
-            return asset.Bounds.Radius * RenderQueue3D.MaxScale(m.Value);
-        return 1f;
+        var found = _raycast.Raycast(origin, direction, maxDistance, out var hit, ignoreRoot);
+        (point, entity) = (hit.Point, hit.Entity);
+        if (_terrains == null || !_terrains.Raycast(origin, direction, found ? hit.Distance : maxDistance, out var ground)) return found;
+        (point, entity) = (ground.Point, ground.Entity);
+        return true;
+    }
+
+    /// <summary>The sphere around an entity's mesh or model in the world (1 m around its origin while neither is loaded).</summary>
+    public static (Vector3 Center, float Radius) Sphere3D(App app, Entity entity, in Matrix4x4 world)
+    {
+        BoundingSphere bounds;
+        if (entity.TryGet<MeshRenderer>(out var mesh) && app.Resources.Get<Meshes>().TryGet(mesh.Mesh.Id, out _, out var ball)) bounds = ball;
+        else if (entity.TryGet<ModelRenderer>(out var model) && app.Resources.Get<Models>().TryGet(model.Model.Id, out var asset)) bounds = asset.Bounds;
+        else return (world.Translation, 1f);
+        return (Vector3.Transform(bounds.Center, world), bounds.Radius * RenderQueue3D.MaxScale(world));
     }
 
     // ---------------------------------------------------------------- box select

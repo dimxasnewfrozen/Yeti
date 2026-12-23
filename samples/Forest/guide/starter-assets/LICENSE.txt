@@ -1,0 +1,33 @@
+Every file in this folder and the folders in it, except the font quest/default-font.ttf (see below), is CC0 1.0 Universal (public domain dedication),
+https://creativecommons.org/publicdomain/zero/1.0/
+Use them for anything, without asking or crediting.
+
+robot.glb
+    "Robot" by Quaternius (https://quaternius.com), CC0 1.0 Universal.
+    Copied unchanged from raylib's example resources (raylib 6.0, examples/models/resources/models/gltf/robot.glb),
+    whose license list marks it CC0: https://github.com/raysan5/raylib/blob/6.0/examples/models/resources/LICENSE.md
+
+ground_grass.png, ground_dirt.png, ground_rock.png, ground_snow.png
+    Generated noise textures, made for Yeti's samples (samples/Forest/assets/terrain_*.png). CC0.
+
+fir.glb, rock.glb, hut_walls.glb, hut_roof.glb, valley_height.png
+    Made by ../tools/make-assets.cs from the shapes the Forest sample generated in code. CC0.
+    fir.glb and rock.glb have their levels of detail as nodes named _LOD0, _LOD1 and _LOD2.
+    valley_height.png is a 513 x 513, 16-bit grayscale height map for a terrain 512 m wide and 110 m high.
+
+camp/hut_floor.glb, camp/campfire.glb, camp/log.glb
+    Made by ../tools/make-assets.cs. CC0.
+
+camp/*.wav, enemies/*.wav
+    Synthesized by Forest's asset generator (GeneratedSounds in samples/Forest/Forest.Client/WorldBuilder.cs): filtered noise
+    and simple tones, no recordings. CC0.
+
+camp/robot.anim.data.json, camp/forest_day.data.json
+    Written for this guide: the moments of the robot's steps and punch, and the colours of the day. CC0.
+
+quest/gear.glb, quest/pickup.wav, menus/icon_gear.png, menus/icon_bolt.png
+    Made by ../tools/make-assets.cs: shapes, two sine notes and two drawn pictures. CC0.
+
+quest/default-font.ttf
+    Inter Regular, Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter), SIL Open Font License 1.1.
+    Unchanged but for the file's name. The license is in quest/default-font-LICENSE.txt: keep it with the font.

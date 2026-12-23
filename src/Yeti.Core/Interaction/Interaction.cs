@@ -17,6 +17,7 @@ public struct Interactable : IComponent
     public string? Prompt;
 
     /// <summary>How close (from the interactor's point to <see cref="Offset"/>) it can be used from. 2 by default.</summary>
+    [Range(0)]
     public float Radius;
 
     /// <summary>Among those in reach, higher priorities win before distance counts. 0 by default.</summary>

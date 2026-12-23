@@ -367,15 +367,23 @@ public sealed class MeshInstances : Renderable3D
     public void MarkChanged() => _dirty = true;
 
     /// <inheritdoc />
-    protected internal override void Attach(App app) => _meshes = app.Resources.Get<Meshes>();
+    protected internal override void Attach(App app)
+    {
+        _meshes = app.Resources.Get<Meshes>();
+        app.Resources.TryGet(out _materials);
+    }
 
     /// <inheritdoc />
     protected internal override void Gather(RenderGather3D items)
     {
         if (!Visible || _count == 0 || _meshes == null || !_meshes.TryGet(Mesh.Id, out _, out var bounds)) return;
         var (center, radius) = Bounds(bounds);
-        items.Add(0, center, radius, Layer, Material.IsTransparent, CastShadows && !Material.IsTransparent);
+        var transparent = Materials.Resolve(_materials, Material, ref _scratch).IsTransparent;
+        items.Add(0, center, radius, Layer, transparent, CastShadows && !transparent);
     }
+
+    private Materials? _materials;
+    private Material _scratch;
 
     /// <summary>
     /// The set's bounding sphere for a mesh with <paramref name="meshBounds"/>, recomputed when the instances changed or

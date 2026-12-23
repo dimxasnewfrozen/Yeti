@@ -1,0 +1,1267 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.Camera3D": { "FieldOfView": 60, "Near": 0.1, "Far": 1000, "Projection": "Perspective", "OrthoSize": 10, "Order": 0, "LayerMask": 4294967295, "Viewport": { "X": 0, "Y": 0, "Width": 1, "Height": 1 }, "ClearColor": null, "Target": null, "Shadows": "Auto", "LayerCullDistances": null, "IgnoreOccluderFades": false },
+        "Yeti.Graphics.Sky": { "Enabled": true, "Mode": "Procedural", "Zenith": "#5070B4FF", "Horizon": "#E3B496FF", "Ground": "#483F38FF", "HorizonCurve": 0.5, "SunDisk": true, "SunSize": 2, "SunGlow": 0.4, "SunFromLight": true, "SunDirection": [-0.32444286, -0.81110716, -0.4866643], "SunColor": "#FFF6E6FF", "Panorama": null, "Faces": { "PositiveX": null, "NegativeX": null, "PositiveY": null, "NegativeY": null, "PositiveZ": null, "NegativeZ": null }, "Rotation": 0, "Exposure": 1, "Tint": "#FFFFFFFF", "FogFromSky": true, "FogBelowHorizon": true, "AmbientFromSky": false, "AmbientIntensity": 0.4, "FollowTimeOfDay": true },
+        "Yeti.Name": { "Value": "Camera" },
+        "Yeti.Transforms.Transform3D": { "Position": [-16, 18, 17], "Rotation": [-0.040299058, -0.38231924, -0.016692419, 0.92300016], "Scale": [1, 1, 1] },
+        "yeti.gameplay.follow-camera": { "Enabled": true, "Target": 0, "View": "ThirdPerson", "Height": 1.5, "Distance": null, "Pitch": null, "Smoothing": 0.1, "AvoidsWalls": true, "Mouse": "RightButton", "MouseSpeed": 0.2, "StickSpeed": 160, "InvertUpDown": false, "LowestPitch": -20, "HighestPitch": 70, "LookAction": "look", "Zooms": true, "Nearest": 2, "Farthest": 20, "ZoomAction": "zoom", "ShakesWhenHurt": 0.4 }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.DirectionalLight": { "Color": "#FFB280FF", "Intensity": 0.9, "CastShadows": true },
+        "Yeti.Name": { "Value": "Sun" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 5, 0], "Rotation": [0.04458371, 0.8955022, 0.09218005, -0.4331177], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Terrain" },
+        "Yeti.Transforms.Transform3D": { "Position": [-256, 0, -256], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.terrain": { "Data": "terrains/valley.terrain", "CastShadows": true, "ReceiveShadows": true, "RenderLayer": 0, "Collision": true, "Category": 1, "Mask": 4294967295, "Friction": 0.6, "Navigation": true }
+      }
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.ScatterRenderer": { "Data": "scatter/forest.scatter", "Prototypes": [{ "Name": "fir", "Lod": { "Level0": { "Mesh": null, "Model": "fir.glb", "Threshold": 0.24 }, "Level1": { "Mesh": null, "Model": "fir.glb", "Threshold": 0.12 }, "Level2": { "Mesh": null, "Model": "fir.glb", "Threshold": 0.06 }, "Level3": { "Mesh": null, "Model": null, "Threshold": 0 }, "Metric": "ScreenSize", "Impostor": true, "ImpostorThreshold": 0, "ImpostorShadows": "Billboard", "Hysteresis": 0.1, "FadeBand": 0.15, "Shadows": "OneCoarser" }, "Material": { "Albedo": "#FFFFFFFF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Metallic": 0, "Roughness": 0.8, "NormalMap": null, "NormalScale": 1, "MetallicRoughnessMap": null, "OcclusionMap": null, "OcclusionStrength": 1, "EmissiveMap": null, "EmissiveColor": "#00000000", "EmissiveIntensity": 1, "Translucency": 0, "TranslucencyColor": "#FFFFFFFF", "Thickness": 0, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } }, "DrawDistance": 0, "FadeDistance": 0, "CastShadows": true, "ShadowDistance": 0, "ReceiveShadows": true, "FadeAsOccluder": true, "OccluderOpacity": 0 }, { "Name": "rock", "Lod": { "Level0": { "Mesh": null, "Model": "rock.glb", "Threshold": 0.24 }, "Level1": { "Mesh": null, "Model": "rock.glb", "Threshold": 0.12 }, "Level2": { "Mesh": null, "Model": null, "Threshold": 0 }, "Level3": { "Mesh": null, "Model": null, "Threshold": 0 }, "Metric": "ScreenSize", "Impostor": true, "ImpostorThreshold": 0, "ImpostorShadows": "Billboard", "Hysteresis": 0.1, "FadeBand": 0.15, "Shadows": "OneCoarser" }, "Material": { "Albedo": "#FFFFFFFF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Metallic": 0, "Roughness": 0.8, "NormalMap": null, "NormalScale": 1, "MetallicRoughnessMap": null, "OcclusionMap": null, "OcclusionStrength": 1, "EmissiveMap": null, "EmissiveColor": "#00000000", "EmissiveIntensity": 1, "Translucency": 0, "TranslucencyColor": "#FFFFFFFF", "Thickness": 0, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } }, "DrawDistance": 0, "FadeDistance": 0, "CastShadows": true, "ShadowDistance": 0, "ReceiveShadows": true, "FadeAsOccluder": false, "OccluderOpacity": 0.3 }], "Layer": 0 },
+        "Yeti.Name": { "Value": "forest" },
+        "Yeti.Physics3D.ScatterColliders": { "Data": "scatter/forest.scatter", "Prototypes": [{ "Shape": "Capsule", "Size": [0.54, 7.2, 0.54], "Radius": 0.27, "Height": 7.2, "Mesh": null, "Offset": [0, 3.6, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295, "Group": 0 }, { "Shape": "Sphere", "Size": [2.12, 2.12, 2.12], "Radius": 1.06, "Height": 1, "Mesh": null, "Offset": [-0.11, 0.05, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295, "Group": 0 }], "Radius": 40, "UnloadRadius": 50 },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.PostProcess": { "Enabled": true, "Bloom": { "Enabled": true, "Threshold": 1, "Intensity": 0.3, "Radius": 1, "SoftKnee": 0.5, "EnergyConserving": false, "LensDirt": null, "LensDirtIntensity": 1 }, "Ssao": { "Enabled": false, "Radius": 0.5, "Intensity": 1, "Samples": 16, "Bias": 0.025, "HalfResolution": true, "Blur": true, "BlurSharpness": 40 }, "AmbientOcclusion": { "Enabled": true, "Method": "Gtao", "Radius": 0.7, "Intensity": 1, "HalfResolution": true, "Blur": true, "BlurSharpness": 40, "Slices": 2, "Steps": 4, "FalloffStart": 0.4, "MaxScreenRadius": 0.1, "Samples": 16, "Bias": 0.025, "TemporalFrames": 8 }, "AutoExposure": { "Enabled": false, "MinEv": -2, "MaxEv": 6, "SpeedUp": 3, "SpeedDown": 1, "Compensation": 0, "Metering": "Average", "MeterMinEv": -10, "MeterMaxEv": 14, "LowPercent": 0.4, "HighPercent": 0.95 }, "DepthOfField": { "Enabled": false, "FocusDistance": 10, "FocusRange": 1, "Aperture": 0.1, "AutoFocus": false, "MaxBlur": 0.012 }, "TemporalAntiAliasing": { "Enabled": false, "JitterScale": 1, "JitterSamples": 8, "FeedbackMin": 0.82, "FeedbackMax": 0.95, "VarianceClip": 1, "MotionRejection": 16, "Sharpness": 0.75, "MipBias": -1, "RenderScale": 0, "CutDistance": 10, "CutAngle": 45 }, "ScreenSpaceReflections": { "Enabled": false, "Resolution": "Auto", "MaxDistance": 60, "MaxSteps": 64, "Thickness": 0.5, "MaxRoughness": 0.6, "EdgeFade": 0.1, "Intensity": 1, "HiZLevels": 7, "Scatter": 0.35, "MaxBrightness": 4 }, "ToneMapping": { "Mode": "AgX", "Exposure": 1 }, "ColorGrading": { "Enabled": true, "Contrast": 1.05, "Saturation": 1.15, "Brightness": 1, "Tint": "#FFFFFFFF", "Vignette": 0.2, "VignetteSmoothness": 0.5 }, "Effects": null },
+        "Yeti.Graphics.SceneLook": { "ShadowCascades": 4 },
+        "Yeti.Name": { "Value": "Scene Settings" },
+        "Yeti.Scenes.SceneSettings": { "Gravity2D": null, "Gravity3D": null, "ClearColor": null, "AmbientColor": null, "AmbientIntensity": 0.45, "FogColor": null, "FogStart": 150, "FogEnd": 2000, "ShadowDistance": 90, "ShadowStrength": null, "DefaultCamera": 0 }
+      }
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Player" },
+        "Yeti.Physics3D.CharacterController3D": { "Shape": "Capsule", "Radius": 0.4, "Height": 1.8, "Size": [1, 2, 1], "Offset": [0, 0.9, 0], "Up": [0, 1, 0], "SlopeLimit": 45, "StepHeight": 0.3, "SkinWidth": 0.01, "SnapToGround": 0.3, "MaxIterations": 5, "Category": 1, "Mask": 4294967295, "PushDynamicBodies": true, "PushStrength": 1, "RidePlatforms": true, "RotateWithPlatform": true, "MaxPlatformCarry": 1 },
+        "Yeti.Transforms.PreviousTransform3D": {},
+        "Yeti.Transforms.Transform3D": { "Position": [0, 14.020306, -0.35476685], "Rotation": [0, 1, 0, -4.371139E-08], "Scale": [1, 1, 1] },
+        "yeti.gameplay.character-mover-3d": { "Enabled": true, "WalkSpeed": 2, "RunSpeed": 5, "Runs": "NotHeld", "Acceleration": 40, "AirControl": 0.3, "Faces": "Movement", "TurnSpeed": 720, "JumpHeight": 1.2, "Gravity": 20, "MaxFallSpeed": 30, "LateJump": 0.1, "EarlyJump": 0.1 },
+        "yeti.gameplay.combat-effects": { "Enabled": true, "AttackSound": "swing.wav", "HurtSound": "hit.wav", "DeathSound": null, "Volume": 0.7, "Distance": 40, "FlashColor": "#FFFFFFFF", "FlashTime": 0.1, "Sparks": true, "Numbers": true, "NumberColor": "#FFFFFFFF", "NumberFont": null },
+        "yeti.gameplay.footsteps": { "Enabled": true, "Sound": "step-dirt.wav", "Surfaces": [{ "Surface": { "Id": 1 }, "Sound": "step-grass.wav" }, { "Surface": { "Id": 3 }, "Sound": "step-rock.wav" }, { "Surface": { "Id": 4 }, "Sound": "step-snow.wav" }, { "Surface": { "Id": 5 }, "Sound": "step-wood.wav" }], "Volume": 0.5, "Distance": 25, "Stride": 0.8 },
+        "yeti.gameplay.health": { "Enabled": true, "Max": 100, "Current": 100, "InvulnerableTime": 0.5, "AfterDeath": "Respawn", "Delay": 2 },
+        "yeti.gameplay.health-bar": { "Enabled": true, "Shows": "WhenHurt", "Height": 2.4, "Size": [72, 8], "Color": "#E24A3EFF", "LostColor": "#FFE2AAFF", "BackColor": "#101014BE", "Distance": 40 },
+        "yeti.gameplay.interact-prompt": { "Enabled": true, "Height": 1.3, "TextSize": 22, "Color": "#FFFFFFFF", "KeyColor": "#FFD060FF", "BackColor": "#101218C8", "Font": null },
+        "yeti.gameplay.inventory": { "Items": null },
+        "yeti.gameplay.item-effects": { "Enabled": true, "Sound": "pickup.wav", "Volume": 0.7, "ShowsName": true, "NameColor": "#FFD060FF" },
+        "yeti.gameplay.melee-attack": { "Enabled": true, "Button": "First", "Damage": 20, "Push": 4, "Shape": { "Kind": "Sphere", "Center": [0, 1, 0.9], "Rotation": [0, 0, 0, 1], "Radius": 0.7, "Height": 0, "Size": [0, 0, 0] }, "HitboxName": null, "Timing": "AnimationEvents", "WindUp": 0.15, "Active": 0.15, "Duration": 0.8, "CanMove": false, "AnimationTrigger": "attack", "HitStop": 0.07 },
+        "yeti.gameplay.noisy-steps": { "Loudness": 1, "FromSpeed": 3 },
+        "yeti.gameplay.player-control": { "Enabled": true, "RelativeTo": "Camera", "Directions": "All", "MoveAction": "move", "JumpAction": "jump", "RunAction": "run", "AttackAction": "attack", "Attack2Action": "attack2", "InteractAction": "interact" },
+        "yeti.gameplay.team": { "Id": 1 },
+        "yeti.scripts": { "Items": [{ "Type": "Forest.StrongerWithBolts", "Fields": [{ "Name": "Damage", "Value": 40 }] }, { "Type": "Forest.Adrenaline", "Fields": [{ "Name": "Below", "Value": 30 }, { "Name": "Boost", "Value": 1.5 }] }] }
+      },
+      "tags": ["Yeti.Physics3D.ScatterFocus"]
+    },
+    {
+      "id": 9,
+      "parent": 8,
+      "components": {
+        "Yeti.Graphics.Animator": { "Animations": "robot.glb", "Clip": "Robot_Idle", "Time": 0, "Speed": 1, "Loop": true, "Playing": true, "Finished": false, "CrossFade": 0.2 },
+        "Yeti.Graphics.ModelRenderer": { "Model": "robot.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "robot" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.5, 0.5, 0.5] },
+        "yeti.animation-graph-player": { "Graph": "robot.animgraph.data.json" }
+      }
+    },
+    {
+      "id": 13,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.OccluderVolume": { "Group": 1, "Size": [4.7, 2.8, 4.7], "Center": [0, 1.4, 0] },
+        "Yeti.Name": { "Value": "Hut" },
+        "Yeti.Transforms.Transform3D": { "Position": [-13, 14, -7], "Rotation": [0, 0.5, 0, 0.8660254], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 10,
+      "parent": 13,
+      "components": {
+        "Yeti.Graphics.ModelRenderer": { "Model": "hut_floor.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "hut_floor" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Mesh", "Size": [1, 1, 1], "Radius": 0.5, "Height": 1, "Mesh": "hut_floor.glb", "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Surfaces.ColliderSurface": { "Material": { "Id": 5 } },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 11,
+      "parent": 13,
+      "components": {
+        "Yeti.Graphics.CameraOccluder": { "FadeWhenBlocking": true, "BlockingOpacity": 0, "FadeTime": 0.25, "Group": 1, "CastShadowsWhenHidden": true, "BoundsSize": [0, 0, 0], "BoundsCenter": [0, 0, 0] },
+        "Yeti.Graphics.ModelRenderer": { "Model": "hut_roof.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "hut_roof" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Mesh", "Size": [1, 1, 1], "Radius": 0.5, "Height": 1, "Mesh": "hut_roof.glb", "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 12,
+      "parent": 13,
+      "components": {
+        "Yeti.Graphics.CameraOccluder": { "FadeWhenBlocking": true, "BlockingOpacity": 0, "FadeTime": 0.25, "Group": 1, "CastShadowsWhenHidden": true, "BoundsSize": [0, 0, 0], "BoundsCenter": [0, 0, 0] },
+        "Yeti.Graphics.ModelRenderer": { "Model": "hut_walls.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "hut_walls" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Mesh", "Size": [1, 1, 1], "Radius": 0.5, "Height": 1, "Mesh": "hut_walls.glb", "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 14,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.ModelRenderer": { "Model": "campfire.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "campfire" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Mesh", "Size": [1, 1, 1], "Radius": 0.5, "Height": 1, "Mesh": "campfire.glb", "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Transforms.Transform3D": { "Position": [9, 14, 2], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.scripts": { "Items": [{ "Type": "Forest.RestByTheFire", "Fields": [{ "Name": "Player", "Entity": 8 }, { "Name": "Clock", "Entity": 23 }, { "Name": "Reach", "Value": 3 }, { "Name": "HoursPerSecond", "Value": 3 }] }, { "Type": "Forest.HealByTheFire", "Fields": [{ "Name": "Player", "Entity": 8 }, { "Name": "Reach", "Value": 4 }, { "Name": "HealthPerSecond", "Value": 10 }] }] }
+      }
+    },
+    {
+      "id": 15,
+      "parent": 14,
+      "components": {
+        "Yeti.Audio.AudioSource": { "Sound": "fire.wav", "Volume": 0.6, "Pitch": 1, "Loop": true, "PlayOnSpawn": true, "Bus": { "Id": 3 }, "Spatial": true, "MinDistance": 2, "MaxDistance": 18 },
+        "Yeti.Name": { "Value": "Fire" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 16,
+      "parent": 15,
+      "components": {
+        "Yeti.Graphics.ParticleEmitter": { "PlayOnStart": true, "Duration": 1, "Loop": true, "Prewarm": true, "Rate": 45, "Bursts": { "Count": 0, "Burst0": { "Time": 0, "Count": 0, "Cycles": 0, "Interval": 0 }, "Burst1": { "Time": 0, "Count": 0, "Cycles": 0, "Interval": 0 }, "Burst2": { "Time": 0, "Count": 0, "Cycles": 0, "Interval": 0 }, "Burst3": { "Time": 0, "Count": 0, "Cycles": 0, "Interval": 0 } }, "MaxParticles": 200, "Shape": "Cone", "Radius": 0.25, "BoxSize": [1, 1, 1], "ConeAngle": 14, "Direction": [0, 1, 0], "Space": "World", "Seed": 0, "DestroyWhenDone": false, "Lifetime": { "Min": 0.45, "Max": 0.85 }, "Speed": { "Min": 0.6, "Max": 1.4 }, "Size": { "Min": 0.3, "Max": 0.5 }, "Rotation": { "Min": 0, "Max": 0 }, "AngularVelocity": { "Min": -120, "Max": 120 }, "Gravity": [0, 1.5, 0], "Drag": 0, "Tint": "#FFFFFFFF", "ColorOverLifetime": { "Count": 3, "Key0": { "Time": 0, "Color": "#FFF0A0FF" }, "Key1": { "Time": 0.45, "Color": "#FF821EFF" }, "Key2": { "Time": 1, "Color": "#C81E0A00" }, "Key3": { "Time": 0, "Color": "#00000000" } }, "SizeOverLifetime": { "Count": 2, "Key0": { "Time": 0, "Value": 1 }, "Key1": { "Time": 1, "Value": 0.25 }, "Key2": { "Time": 0, "Value": 0 }, "Key3": { "Time": 0, "Value": 0 } }, "AlphaOverLifetime": { "Count": 0, "Key0": { "Time": 0, "Value": 0 }, "Key1": { "Time": 0, "Value": 0 }, "Key2": { "Time": 0, "Value": 0 }, "Key3": { "Time": 0, "Value": 0 } }, "Texture": null, "SheetColumns": 1, "SheetRows": 1, "FrameRate": 0, "RandomFrame": false, "Look": "Soft", "Blend": "Additive", "Lighting": "Unlit", "Mesh": null, "MeshMaterial": { "Albedo": "#FFFFFFFF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Metallic": 0, "Roughness": 0.8, "NormalMap": null, "NormalScale": 1, "MetallicRoughnessMap": null, "OcclusionMap": null, "OcclusionStrength": 1, "EmissiveMap": null, "EmissiveColor": "#00000000", "EmissiveIntensity": 1, "Translucency": 0, "TranslucencyColor": "#FFFFFFFF", "Thickness": 0, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } }, "MeshCastShadows": false, "Simulation": "Cpu", "Turbulence": 0, "TurbulenceFrequency": 0.5, "TurbulenceScroll": 0.3, "Collision": "None", "Bounciness": 0.5, "CollisionThickness": 0.5 },
+        "Yeti.Name": { "Value": "Flames" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0.15, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 17,
+      "parent": 15,
+      "components": {
+        "Yeti.Graphics.ParticleEmitter": { "PlayOnStart": true, "Duration": 1, "Loop": true, "Prewarm": true, "Rate": 10, "Bursts": { "Count": 0, "Burst0": { "Time": 0, "Count": 0, "Cycles": 0, "Interval": 0 }, "Burst1": { "Time": 0, "Count": 0, "Cycles": 0, "Interval": 0 }, "Burst2": { "Time": 0, "Count": 0, "Cycles": 0, "Interval": 0 }, "Burst3": { "Time": 0, "Count": 0, "Cycles": 0, "Interval": 0 } }, "MaxParticles": 60, "Shape": "Sphere", "Radius": 0.2, "BoxSize": [1, 1, 1], "ConeAngle": 25, "Direction": [0, 1, 0], "Space": "World", "Seed": 0, "DestroyWhenDone": false, "Lifetime": { "Min": 1, "Max": 2 }, "Speed": { "Min": 0.8, "Max": 2 }, "Size": { "Min": 0.03, "Max": 0.06 }, "Rotation": { "Min": 0, "Max": 0 }, "AngularVelocity": { "Min": 0, "Max": 0 }, "Gravity": [0, 1.2, 0], "Drag": 0.5, "Tint": "#FFFFFFFF", "ColorOverLifetime": { "Count": 2, "Key0": { "Time": 0, "Color": "#FFC85AFF" }, "Key1": { "Time": 1, "Color": "#FF501400" }, "Key2": { "Time": 0, "Color": "#00000000" }, "Key3": { "Time": 0, "Color": "#00000000" } }, "SizeOverLifetime": { "Count": 0, "Key0": { "Time": 0, "Value": 0 }, "Key1": { "Time": 0, "Value": 0 }, "Key2": { "Time": 0, "Value": 0 }, "Key3": { "Time": 0, "Value": 0 } }, "AlphaOverLifetime": { "Count": 0, "Key0": { "Time": 0, "Value": 0 }, "Key1": { "Time": 0, "Value": 0 }, "Key2": { "Time": 0, "Value": 0 }, "Key3": { "Time": 0, "Value": 0 } }, "Texture": null, "SheetColumns": 1, "SheetRows": 1, "FrameRate": 0, "RandomFrame": false, "Look": "Soft", "Blend": "Additive", "Lighting": "Unlit", "Mesh": null, "MeshMaterial": { "Albedo": "#FFFFFFFF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Metallic": 0, "Roughness": 0.8, "NormalMap": null, "NormalScale": 1, "MetallicRoughnessMap": null, "OcclusionMap": null, "OcclusionStrength": 1, "EmissiveMap": null, "EmissiveColor": "#00000000", "EmissiveIntensity": 1, "Translucency": 0, "TranslucencyColor": "#FFFFFFFF", "Thickness": 0, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } }, "MeshCastShadows": false, "Simulation": "Cpu", "Turbulence": 0, "TurbulenceFrequency": 0.5, "TurbulenceScroll": 0.3, "Collision": "None", "Bounciness": 0.5, "CollisionThickness": 0.5 },
+        "Yeti.Name": { "Value": "Embers" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0.3, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 18,
+      "parent": 15,
+      "components": {
+        "Yeti.Graphics.ParticleEmitter": { "PlayOnStart": true, "Duration": 1, "Loop": true, "Prewarm": true, "Rate": 8, "Bursts": { "Count": 0, "Burst0": { "Time": 0, "Count": 0, "Cycles": 0, "Interval": 0 }, "Burst1": { "Time": 0, "Count": 0, "Cycles": 0, "Interval": 0 }, "Burst2": { "Time": 0, "Count": 0, "Cycles": 0, "Interval": 0 }, "Burst3": { "Time": 0, "Count": 0, "Cycles": 0, "Interval": 0 } }, "MaxParticles": 80, "Shape": "Cone", "Radius": 0.2, "BoxSize": [1, 1, 1], "ConeAngle": 10, "Direction": [0, 1, 0], "Space": "World", "Seed": 0, "DestroyWhenDone": false, "Lifetime": { "Min": 3, "Max": 4.5 }, "Speed": { "Min": 0.5, "Max": 0.9 }, "Size": { "Min": 0.5, "Max": 0.8 }, "Rotation": { "Min": 0, "Max": 0 }, "AngularVelocity": { "Min": -30, "Max": 30 }, "Gravity": [0.15, 0.25, 0], "Drag": 0.3, "Tint": "#787673FF", "ColorOverLifetime": { "Count": 0, "Key0": { "Time": 0, "Color": "#00000000" }, "Key1": { "Time": 0, "Color": "#00000000" }, "Key2": { "Time": 0, "Color": "#00000000" }, "Key3": { "Time": 0, "Color": "#00000000" } }, "SizeOverLifetime": { "Count": 2, "Key0": { "Time": 0, "Value": 0.6 }, "Key1": { "Time": 1, "Value": 2.4 }, "Key2": { "Time": 0, "Value": 0 }, "Key3": { "Time": 0, "Value": 0 } }, "AlphaOverLifetime": { "Count": 2, "Key0": { "Time": 0, "Value": 0.45 }, "Key1": { "Time": 1, "Value": 0 }, "Key2": { "Time": 0, "Value": 0 }, "Key3": { "Time": 0, "Value": 0 } }, "Texture": null, "SheetColumns": 1, "SheetRows": 1, "FrameRate": 0, "RandomFrame": false, "Look": "Soft", "Blend": "Alpha", "Lighting": "Lit, Fog", "Mesh": null, "MeshMaterial": { "Albedo": "#FFFFFFFF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Metallic": 0, "Roughness": 0.8, "NormalMap": null, "NormalScale": 1, "MetallicRoughnessMap": null, "OcclusionMap": null, "OcclusionStrength": 1, "EmissiveMap": null, "EmissiveColor": "#00000000", "EmissiveIntensity": 1, "Translucency": 0, "TranslucencyColor": "#FFFFFFFF", "Thickness": 0, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } }, "MeshCastShadows": false, "Simulation": "Cpu", "Turbulence": 0, "TurbulenceFrequency": 0.5, "TurbulenceScroll": 0.3, "Collision": "None", "Bounciness": 0.5, "CollisionThickness": 0.5 },
+        "Yeti.Name": { "Value": "Smoke" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0.9, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 19,
+      "parent": 15,
+      "components": {
+        "Yeti.Graphics.PointLight": { "Color": "#FF9646FF", "Intensity": 2.2, "Range": 12, "CastShadows": true },
+        "Yeti.Name": { "Value": "Light" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0.8, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.gameplay.light-flicker": { "Enabled": true, "Amount": 0.25, "Speed": 1 }
+      }
+    },
+    {
+      "id": 20,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.ModelRenderer": { "Model": "log.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "log" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Mesh", "Size": [1, 1, 1], "Radius": 0.5, "Height": 1, "Mesh": "log.glb", "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Transforms.Transform3D": { "Position": [7.3, 14, 3.6], "Rotation": [0, -0.39874908, 0, 0.9170601], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 21,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.ModelRenderer": { "Model": "log.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "log (copy)" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Mesh", "Size": [1, 1, 1], "Radius": 0.5, "Height": 1, "Mesh": "log.glb", "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Transforms.Transform3D": { "Position": [10.9, 14, 3.3], "Rotation": [0, 0.46947157, 0, 0.88294756], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 22,
+      "parent": 0,
+      "components": {
+        "Yeti.Audio.AmbienceZone": { "Shape": "Box", "Size": [520, 200, 520], "Radius": 10, "BlendDistance": 5, "Priority": 0, "Loop": "wind.wav", "Volume": 0.4, "Bus": { "Id": 0 }, "Sprinkles": { "Count": 3, "Sound0": "bird-a.wav", "Sound1": "bird-b.wav", "Sound2": "bird-c.wav", "Sound3": null }, "SprinkleMinInterval": 3, "SprinkleMaxInterval": 9, "SprinkleMinVolume": 0.4, "SprinkleMaxVolume": 0.9, "SprinklePitchVariation": 0.1, "SprinkleSpread": 0.8, "Seed": 0 },
+        "Yeti.Name": { "Value": "Forest sounds" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 14, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 23,
+      "parent": 0,
+      "components": {
+        "Yeti.Atmosphere.TimeOfDay": { "Hours": 17.5, "Profile": "forest_day.data.json", "Sun": 2 },
+        "Yeti.Name": { "Value": "Day and Night" },
+        "yeti.gameplay.day-clock": { "Enabled": true, "DayLength": 12 }
+      }
+    },
+    {
+      "id": 24,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Enemy" },
+        "Yeti.Navigation.NavAgent": { "Destination": [0, 0, 0], "HasDestination": false, "Speed": 3.5, "Acceleration": 8, "AngularSpeed": 6.2831855, "StoppingDistance": 0.1, "Radius": 0.4, "Height": 1.8, "AvoidancePriority": 50, "Avoidance": true, "MovesTransform": false, "RotatesTransform": true, "Filter": 0, "Status": "None", "DesiredVelocity": [0, 0, 0], "SteeringTarget": [0, 0, 0], "RemainingDistance": 0, "Facing": 0 },
+        "Yeti.Physics3D.CharacterController3D": { "Shape": "Capsule", "Radius": 0.4, "Height": 1.8, "Size": [1, 2, 1], "Offset": [0, 0.9, 0], "Up": [0, 1, 0], "SlopeLimit": 45, "StepHeight": 0.3, "SkinWidth": 0.01, "SnapToGround": 0.3, "MaxIterations": 5, "Category": 1, "Mask": 4294967295, "PushDynamicBodies": true, "PushStrength": 1, "RidePlatforms": true, "RotateWithPlatform": true, "MaxPlatformCarry": 1 },
+        "Yeti.Transforms.PreviousTransform3D": {},
+        "Yeti.Transforms.Transform3D": { "Position": [24, 14.854658, -22], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.gameplay.character-mover-3d": { "Enabled": true, "WalkSpeed": 1.5, "RunSpeed": 3.6, "Runs": "Held", "Acceleration": 40, "AirControl": 0.3, "Faces": "Movement", "TurnSpeed": 720, "JumpHeight": 1.2, "Gravity": 20, "MaxFallSpeed": 30, "LateJump": 0.1, "EarlyJump": 0.1 },
+        "yeti.gameplay.combat-effects": { "Enabled": true, "AttackSound": "swing.wav", "HurtSound": "hit.wav", "DeathSound": null, "Volume": 0.7, "Distance": 40, "FlashColor": "#FFFFFFFF", "FlashTime": 0.1, "Sparks": true, "Numbers": true, "NumberColor": "#FFFFFFFF", "NumberFont": null },
+        "yeti.gameplay.health": { "Enabled": true, "Max": 60, "Current": 60, "InvulnerableTime": 0.5, "AfterDeath": "Disappear", "Delay": 2 },
+        "yeti.gameplay.health-bar": { "Enabled": true, "Shows": "WhenHurt", "Height": 2.4, "Size": [72, 8], "Color": "#E24A3EFF", "LostColor": "#FFE2AAFF", "BackColor": "#101014BE", "Distance": 40 },
+        "yeti.gameplay.melee-attack": { "Enabled": true, "Button": "First", "Damage": 10, "Push": 4, "Shape": { "Kind": "Sphere", "Center": [0, 1, 0.9], "Rotation": [0, 0, 0, 1], "Radius": 0.7, "Height": 0, "Size": [0, 0, 0] }, "HitboxName": null, "Timing": "AnimationEvents", "WindUp": 0.3, "Active": 0.15, "Duration": 0.8, "CanMove": false, "AnimationTrigger": "attack", "HitStop": 0 },
+        "yeti.gameplay.patrol-chase": { "Enabled": true, "Route": 26, "Wait": 1, "Chases": true, "Leash": 0, "SearchTime": 4, "AttackDistance": 1.6, "AttackEvery": 1.2 },
+        "yeti.gameplay.team": { "Id": 2 },
+        "yeti.perception": { "SightRange": 15, "SightAngle": 120, "EyeOffset": [0, 1.6, 0], "Forward": [0, 0, 1], "HearingRadius": 10, "Team": 0, "Teams": "Others", "MemorySeconds": 5, "UpdateInterval": 0.2, "Enabled": true }
+      }
+    },
+    {
+      "id": 25,
+      "parent": 24,
+      "components": {
+        "Yeti.Graphics.Animator": { "Animations": "robot.glb", "Clip": "Robot_Idle", "Time": 0, "Speed": 1, "Loop": true, "Playing": true, "Finished": false, "CrossFade": 0.2 },
+        "Yeti.Graphics.ModelRenderer": { "Model": "robot.glb", "Tint": "#FF6A5AFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "robot" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.5, 0.5, 0.5] },
+        "yeti.animation-graph-player": { "Graph": "robot.animgraph.data.json" }
+      }
+    },
+    {
+      "id": 26,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Route" },
+        "Yeti.Transforms.Transform3D": { "Position": [24, 14.854658, -22], "Rotation": [0, 0, 0, 1], "Scale": [3, 1, 3] },
+        "yeti.gameplay.route": { "Loops": true }
+      }
+    },
+    {
+      "id": 27,
+      "parent": 26,
+      "components": {
+        "Yeti.Name": { "Value": "Point 1" },
+        "Yeti.Transforms.Transform3D": { "Position": [-3, -0.13260078, -3.0000005], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 28,
+      "parent": 26,
+      "components": {
+        "Yeti.Name": { "Value": "Point 2" },
+        "Yeti.Transforms.Transform3D": { "Position": [3, 1.7322559, -3.0000005], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 29,
+      "parent": 26,
+      "components": {
+        "Yeti.Name": { "Value": "Point 3" },
+        "Yeti.Transforms.Transform3D": { "Position": [3, -0.2081337, 3], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 30,
+      "parent": 26,
+      "components": {
+        "Yeti.Name": { "Value": "Point 4" },
+        "Yeti.Transforms.Transform3D": { "Position": [-3, -0.85435295, 3], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 31,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Checkpoint" },
+        "Yeti.Transforms.Transform3D": { "Position": [6.5, 14, 1], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.gameplay.respawn-point": { "Enabled": true, "Team": 0, "Checkpoint": false, "Radius": 1.5 }
+      }
+    },
+    {
+      "id": 32,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Enemy (copy)" },
+        "Yeti.Navigation.NavAgent": { "Destination": [0, 0, 0], "HasDestination": false, "Speed": 3.5, "Acceleration": 8, "AngularSpeed": 6.2831855, "StoppingDistance": 0.1, "Radius": 0.4, "Height": 1.8, "AvoidancePriority": 50, "Avoidance": true, "MovesTransform": false, "RotatesTransform": true, "Filter": 0, "Status": "None", "DesiredVelocity": [0, 0, 0], "SteeringTarget": [0, 0, 0], "RemainingDistance": 0, "Facing": 0 },
+        "Yeti.Physics3D.CharacterController3D": { "Shape": "Capsule", "Radius": 0.4, "Height": 1.8, "Size": [1, 2, 1], "Offset": [0, 0.9, 0], "Up": [0, 1, 0], "SlopeLimit": 45, "StepHeight": 0.3, "SkinWidth": 0.01, "SnapToGround": 0.3, "MaxIterations": 5, "Category": 1, "Mask": 4294967295, "PushDynamicBodies": true, "PushStrength": 1, "RidePlatforms": true, "RotateWithPlatform": true, "MaxPlatformCarry": 1 },
+        "Yeti.Transforms.PreviousTransform3D": {},
+        "Yeti.Transforms.Transform3D": { "Position": [-24, 16.662394, -46], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.gameplay.character-mover-3d": { "Enabled": true, "WalkSpeed": 1.5, "RunSpeed": 3.6, "Runs": "Held", "Acceleration": 40, "AirControl": 0.3, "Faces": "Movement", "TurnSpeed": 720, "JumpHeight": 1.2, "Gravity": 20, "MaxFallSpeed": 30, "LateJump": 0.1, "EarlyJump": 0.1 },
+        "yeti.gameplay.combat-effects": { "Enabled": true, "AttackSound": "swing.wav", "HurtSound": "hit.wav", "DeathSound": null, "Volume": 0.7, "Distance": 40, "FlashColor": "#FFFFFFFF", "FlashTime": 0.1, "Sparks": true, "Numbers": true, "NumberColor": "#FFFFFFFF", "NumberFont": null },
+        "yeti.gameplay.health": { "Enabled": true, "Max": 60, "Current": 60, "InvulnerableTime": 0.5, "AfterDeath": "Disappear", "Delay": 2 },
+        "yeti.gameplay.health-bar": { "Enabled": true, "Shows": "WhenHurt", "Height": 2.4, "Size": [72, 8], "Color": "#E24A3EFF", "LostColor": "#FFE2AAFF", "BackColor": "#101014BE", "Distance": 40 },
+        "yeti.gameplay.melee-attack": { "Enabled": true, "Button": "First", "Damage": 10, "Push": 4, "Shape": { "Kind": "Sphere", "Center": [0, 1, 0.9], "Rotation": [0, 0, 0, 1], "Radius": 0.7, "Height": 0, "Size": [0, 0, 0] }, "HitboxName": null, "Timing": "AnimationEvents", "WindUp": 0.3, "Active": 0.15, "Duration": 0.8, "CanMove": false, "AnimationTrigger": "attack", "HitStop": 0 },
+        "yeti.gameplay.patrol-chase": { "Enabled": false, "Route": 34, "Wait": 1, "Chases": true, "Leash": 0, "SearchTime": 4, "AttackDistance": 1.6, "AttackEvery": 1.2 },
+        "yeti.gameplay.team": { "Id": 2 },
+        "yeti.perception": { "SightRange": 15, "SightAngle": 120, "EyeOffset": [0, 1.6, 0], "Forward": [0, 0, 1], "HearingRadius": 10, "Team": 0, "Teams": "Others", "MemorySeconds": 5, "UpdateInterval": 0.2, "Enabled": true },
+        "yeti.scripts": { "Items": [{ "Type": "Forest.RunAway", "Fields": [{ "Name": "From", "Entity": 8 }, { "Name": "Distance", "Value": 10 }] }] }
+      }
+    },
+    {
+      "id": 33,
+      "parent": 32,
+      "components": {
+        "Yeti.Graphics.Animator": { "Animations": "robot.glb", "Clip": "Robot_Idle", "Time": 0, "Speed": 1, "Loop": true, "Playing": true, "Finished": false, "CrossFade": 0.2 },
+        "Yeti.Graphics.ModelRenderer": { "Model": "robot.glb", "Tint": "#FF6A5AFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "robot" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.5, 0.5, 0.5] },
+        "yeti.animation-graph-player": { "Graph": "robot.animgraph.data.json" }
+      }
+    },
+    {
+      "id": 34,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Route (copy)" },
+        "Yeti.Transforms.Transform3D": { "Position": [-24, 16.662394, -46], "Rotation": [0, 0, 0, 1], "Scale": [3, 1, 3] },
+        "yeti.gameplay.route": { "Loops": true }
+      }
+    },
+    {
+      "id": 35,
+      "parent": 34,
+      "components": {
+        "Yeti.Name": { "Value": "Point 1" },
+        "Yeti.Transforms.Transform3D": { "Position": [-3, -0.09399414, -3.000001], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 36,
+      "parent": 34,
+      "components": {
+        "Yeti.Name": { "Value": "Point 2" },
+        "Yeti.Transforms.Transform3D": { "Position": [3, -0.41458702, -3.000001], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 37,
+      "parent": 34,
+      "components": {
+        "Yeti.Name": { "Value": "Point 3" },
+        "Yeti.Transforms.Transform3D": { "Position": [3, -0.87113667, 2.999999], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 38,
+      "parent": 34,
+      "components": {
+        "Yeti.Name": { "Value": "Point 4" },
+        "Yeti.Transforms.Transform3D": { "Position": [-3, -1.1145182, 2.999999], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 39,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Enemy (copy)" },
+        "Yeti.Navigation.NavAgent": { "Destination": [0, 0, 0], "HasDestination": false, "Speed": 3.5, "Acceleration": 8, "AngularSpeed": 6.2831855, "StoppingDistance": 0.1, "Radius": 0.4, "Height": 1.8, "AvoidancePriority": 50, "Avoidance": true, "MovesTransform": false, "RotatesTransform": true, "Filter": 0, "Status": "None", "DesiredVelocity": [0, 0, 0], "SteeringTarget": [0, 0, 0], "RemainingDistance": 0, "Facing": 0 },
+        "Yeti.Physics3D.CharacterController3D": { "Shape": "Capsule", "Radius": 0.4, "Height": 1.8, "Size": [1, 2, 1], "Offset": [0, 0.9, 0], "Up": [0, 1, 0], "SlopeLimit": 45, "StepHeight": 0.3, "SkinWidth": 0.01, "SnapToGround": 0.3, "MaxIterations": 5, "Category": 1, "Mask": 4294967295, "PushDynamicBodies": true, "PushStrength": 1, "RidePlatforms": true, "RotateWithPlatform": true, "MaxPlatformCarry": 1 },
+        "Yeti.Transforms.PreviousTransform3D": {},
+        "Yeti.Transforms.Transform3D": { "Position": [46, 17.399252, -56], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.gameplay.character-mover-3d": { "Enabled": true, "WalkSpeed": 1.5, "RunSpeed": 3.6, "Runs": "Held", "Acceleration": 40, "AirControl": 0.3, "Faces": "Movement", "TurnSpeed": 720, "JumpHeight": 1.2, "Gravity": 20, "MaxFallSpeed": 30, "LateJump": 0.1, "EarlyJump": 0.1 },
+        "yeti.gameplay.combat-effects": { "Enabled": true, "AttackSound": "swing.wav", "HurtSound": "hit.wav", "DeathSound": null, "Volume": 0.7, "Distance": 40, "FlashColor": "#FFFFFFFF", "FlashTime": 0.1, "Sparks": true, "Numbers": true, "NumberColor": "#FFFFFFFF", "NumberFont": null },
+        "yeti.gameplay.health": { "Enabled": true, "Max": 60, "Current": 60, "InvulnerableTime": 0.5, "AfterDeath": "Disappear", "Delay": 2 },
+        "yeti.gameplay.health-bar": { "Enabled": true, "Shows": "WhenHurt", "Height": 2.4, "Size": [72, 8], "Color": "#E24A3EFF", "LostColor": "#FFE2AAFF", "BackColor": "#101014BE", "Distance": 40 },
+        "yeti.gameplay.melee-attack": { "Enabled": true, "Button": "First", "Damage": 10, "Push": 4, "Shape": { "Kind": "Sphere", "Center": [0, 1, 0.9], "Rotation": [0, 0, 0, 1], "Radius": 0.7, "Height": 0, "Size": [0, 0, 0] }, "HitboxName": null, "Timing": "AnimationEvents", "WindUp": 0.3, "Active": 0.15, "Duration": 0.8, "CanMove": false, "AnimationTrigger": "attack", "HitStop": 0 },
+        "yeti.gameplay.patrol-chase": { "Enabled": true, "Route": 41, "Wait": 1, "Chases": true, "Leash": 0, "SearchTime": 4, "AttackDistance": 1.6, "AttackEvery": 1.2 },
+        "yeti.gameplay.team": { "Id": 2 },
+        "yeti.perception": { "SightRange": 15, "SightAngle": 120, "EyeOffset": [0, 1.6, 0], "Forward": [0, 0, 1], "HearingRadius": 10, "Team": 0, "Teams": "Others", "MemorySeconds": 5, "UpdateInterval": 0.2, "Enabled": true }
+      }
+    },
+    {
+      "id": 40,
+      "parent": 39,
+      "components": {
+        "Yeti.Graphics.Animator": { "Animations": "robot.glb", "Clip": "Robot_Idle", "Time": 0, "Speed": 1, "Loop": true, "Playing": true, "Finished": false, "CrossFade": 0.2 },
+        "Yeti.Graphics.ModelRenderer": { "Model": "robot.glb", "Tint": "#FF6A5AFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "robot" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.5, 0.5, 0.5] },
+        "yeti.animation-graph-player": { "Graph": "robot.animgraph.data.json" }
+      }
+    },
+    {
+      "id": 41,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Route (copy)" },
+        "Yeti.Transforms.Transform3D": { "Position": [46, 17.399252, -56], "Rotation": [0, 0, 0, 1], "Scale": [3, 1, 3] },
+        "yeti.gameplay.route": { "Loops": true }
+      }
+    },
+    {
+      "id": 42,
+      "parent": 41,
+      "components": {
+        "Yeti.Name": { "Value": "Point 1" },
+        "Yeti.Transforms.Transform3D": { "Position": [-2.999999, 0.69657326, -3.000002], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 43,
+      "parent": 41,
+      "components": {
+        "Yeti.Name": { "Value": "Point 2" },
+        "Yeti.Transforms.Transform3D": { "Position": [3.000001, 0.48844147, -3.000002], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 44,
+      "parent": 41,
+      "components": {
+        "Yeti.Name": { "Value": "Point 3" },
+        "Yeti.Transforms.Transform3D": { "Position": [3.000001, -0.29037857, 2.999999], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 45,
+      "parent": 41,
+      "components": {
+        "Yeti.Name": { "Value": "Point 4" },
+        "Yeti.Transforms.Transform3D": { "Position": [-2.999999, -0.062093735, 2.999999], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 46,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "R-7" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Capsule", "Size": [0.8, 1.8, 0.8], "Radius": 0.4, "Height": 1.8, "Mesh": null, "Offset": [0, 0.9, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Transforms.Transform3D": { "Position": [-10, 14, -3], "Rotation": [0, 0.5, 0, 0.8660254], "Scale": [1, 1, 1] },
+        "yeti.gameplay.talk": { "Enabled": true, "Dialogue": "r-7.dialogue.data.json", "Name": null, "Reach": 2.5, "TurnsToPlayer": true, "HoldsPlayer": true }
+      }
+    },
+    {
+      "id": 47,
+      "parent": 46,
+      "components": {
+        "Yeti.Graphics.Animator": { "Animations": "robot.glb", "Clip": "Robot_Idle", "Time": 0, "Speed": 1, "Loop": true, "Playing": true, "Finished": false, "CrossFade": 0.2 },
+        "Yeti.Graphics.ModelRenderer": { "Model": "robot.glb", "Tint": "#96CDFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "robot" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.5, 0.5, 0.5] },
+        "yeti.animation-graph-player": { "Graph": "robot.animgraph.data.json" }
+      }
+    },
+    {
+      "id": 48,
+      "parent": 0,
+      "components": {
+        "Forest.Spin": { "Axis": [0, 1, 0], "Speed": 1 },
+        "Yeti.Name": { "Value": "Golden gear" },
+        "Yeti.Transforms.Transform3D": { "Position": [50, 18.0354, -64], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.gameplay.pickup": { "Enabled": true, "Item": "golden gear", "Count": 1, "Heals": 0, "Radius": 2, "PressToTake": true, "ComesBackAfter": 0 },
+        "yeti.gameplay.usable-when": { "Condition": "quest == 1" }
+      }
+    },
+    {
+      "id": 49,
+      "parent": 48,
+      "components": {
+        "Yeti.Graphics.ModelRenderer": { "Model": "gear.glb", "Tint": "#FFFFFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false, "Wind": { "Trunk": 0, "Branch": 0, "Flutter": 0, "Height": 0, "VertexColors": false } },
+        "Yeti.Name": { "Value": "gear" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 50,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "HUD" },
+        "Yeti.UI.UiCanvas": { "ReferenceResolution": [1280, 720], "Mode": "ScaleWithScreen", "Match": 0.5, "SortOrder": 0 },
+        "yeti.gameplay.hud": { "HidesInMenus": true }
+      }
+    },
+    {
+      "id": 51,
+      "parent": 50,
+      "components": {
+        "Yeti.Name": { "Value": "Quest Line" },
+        "Yeti.UI.UiBlocker": { "Blocks": false },
+        "Yeti.UI.UiPanel": { "Color": "#0E1118BE", "Texture": null, "NineSlice": [0, 0, 0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [24, 24], "OffsetMax": [564, 68], "Pivot": [0, 0] },
+        "yeti.gameplay.conditional-text": { "Lines": [{ "When": "quest == 2", "Text": null }, { "When": "has(\"golden gear\")", "Text": "Bring the golden gear back to R-7" }, { "When": "quest == 1", "Text": "Find the golden gear: follow the path to the north-east" }, { "When": null, "Text": "Talk to R-7 at the hut" }] }
+      }
+    },
+    {
+      "id": 52,
+      "parent": 51,
+      "components": {
+        "Yeti.Name": { "Value": "Text" },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [1, 1], "OffsetMin": [16, 0], "OffsetMax": [-16, -0], "Pivot": [0.5, 0.5] },
+        "Yeti.UI.UiText": { "Text": "What to do now", "Font": null, "Size": 22, "Color": "#FFFFFFFF", "Align": "Left", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 53,
+      "parent": 50,
+      "components": {
+        "Yeti.Name": { "Value": "Health Bar" },
+        "Yeti.UI.UiBlocker": { "Blocks": false },
+        "Yeti.UI.UiPanel": { "Color": "#0E1118BE", "Texture": null, "NineSlice": [0, 0, 0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 1], "AnchorMax": [0, 1], "OffsetMin": [24, -50], "OffsetMax": [324, -24], "Pivot": [0, 1] }
+      }
+    },
+    {
+      "id": 54,
+      "parent": 53,
+      "components": {
+        "Yeti.Name": { "Value": "Inside" },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [1, 1], "OffsetMin": [4, 4], "OffsetMax": [-4, -4], "Pivot": [0.5, 0.5] }
+      }
+    },
+    {
+      "id": 55,
+      "parent": 54,
+      "components": {
+        "Yeti.Name": { "Value": "Gauge" },
+        "Yeti.UI.UiBlocker": { "Blocks": false },
+        "Yeti.UI.UiPanel": { "Color": "#68CC76FF", "Texture": null, "NineSlice": [0, 0, 0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [1, 1], "OffsetMin": [0, 0], "OffsetMax": [-0, -0], "Pivot": [0.5, 0.5] },
+        "yeti.gameplay.health-gauge": { "Of": 0, "LowColor": "#E0483CFF", "LowBelow": 0.3 }
+      }
+    },
+    {
+      "id": 56,
+      "parent": 53,
+      "components": {
+        "Yeti.Name": { "Value": "Text" },
+        "Yeti.UI.UiRect": { "AnchorMin": [0.5, 0.5], "AnchorMax": [0.5, 0.5], "OffsetMin": [-150, -20], "OffsetMax": [150, 20], "Pivot": [0.5, 0.5] },
+        "Yeti.UI.UiText": { "Text": "Health", "Font": null, "Size": 16, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 57,
+      "parent": 50,
+      "components": {
+        "Yeti.Name": { "Value": "Items" },
+        "Yeti.UI.UiRect": { "AnchorMin": [1, 1], "AnchorMax": [1, 1], "OffsetMin": [-282, -84], "OffsetMax": [-24, -24], "Pivot": [1, 1] },
+        "Yeti.UI.UiSlotGrid": { "Columns": 4, "Rows": 1, "SlotSize": [60, 60], "Spacing": 6, "SlotColor": "#1E212AE6", "HoverColor": "#3E465AF0", "TargetColor": "#3C7846F0", "InvalidColor": "#823232F0", "SlotTexture": null, "NineSlice": [0, 0, 0, 0], "Font": null, "CountSize": 18, "CountColor": "#F5F5F5FF", "IconPadding": 4, "DragEnabled": false, "MultiCell": false },
+        "yeti.gameplay.item-slots": { "Of": 0, "Items": [{ "Item": "golden gear", "Icon": "icon_gear.png", "Tooltip": "R-7's golden gear" }, { "Item": "gold bolt", "Icon": "icon_bolt.png", "Tooltip": "Gold bolts: punches hurt twice as much" }], "HidesWhenEmpty": true }
+      }
+    },
+    {
+      "id": 58,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Main Menu" },
+        "Yeti.UI.UiCanvas": { "ReferenceResolution": [1280, 720], "Mode": "Fit", "Match": 0.5, "SortOrder": 200 },
+        "Yeti.UI.UiPanel": { "Color": "#0000003C", "Texture": null, "NineSlice": [0, 0, 0, 0] },
+        "yeti.menus.screen": { "Opens": "AtStart", "StopsTime": false }
+      },
+      "tags": ["Yeti.UI.UiHidden"]
+    },
+    {
+      "id": 59,
+      "parent": 58,
+      "components": {
+        "Yeti.Name": { "Value": "Side" },
+        "Yeti.UI.UiPanel": { "Color": "#0C0F16E1", "Texture": null, "NineSlice": [0, 0, 0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 1], "OffsetMin": [72, 0], "OffsetMax": [472, 0], "Pivot": [0, 0.5] }
+      }
+    },
+    {
+      "id": 60,
+      "parent": 59,
+      "components": {
+        "Yeti.Name": { "Value": "Title" },
+        "Yeti.UI.UiRect": { "AnchorMin": [0.5, 0], "AnchorMax": [0.5, 0], "OffsetMin": [-180, 110], "OffsetMax": [180, 200], "Pivot": [0.5, 0] },
+        "Yeti.UI.UiText": { "Text": "Forest", "Font": null, "Size": 64, "Color": "#FFD060FF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 61,
+      "parent": 59,
+      "components": {
+        "Yeti.Name": { "Value": "Buttons" },
+        "Yeti.UI.UiRect": { "AnchorMin": [0.5, 0], "AnchorMax": [0.5, 0], "OffsetMin": [-150, 260], "OffsetMax": [150, 560], "Pivot": [0.5, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Vertical", "Spacing": 12, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": false }
+      }
+    },
+    {
+      "id": 62,
+      "parent": 61,
+      "components": {
+        "Yeti.Name": { "Value": "New Game" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [300, 50], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "New Game", "Font": null, "Size": 24, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null },
+        "yeti.menus.button": { "Does": "StartGame", "Screen": 0, "Scene": null, "Done": "Saved" }
+      }
+    },
+    {
+      "id": 63,
+      "parent": 61,
+      "components": {
+        "Yeti.Name": { "Value": "Continue" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [300, 50], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Continue", "Font": null, "Size": 24, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null },
+        "yeti.menus.button": { "Does": "Continue", "Screen": 0, "Scene": null, "Done": "Saved" }
+      }
+    },
+    {
+      "id": 64,
+      "parent": 61,
+      "components": {
+        "Yeti.Name": { "Value": "Settings" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [300, 50], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Settings", "Font": null, "Size": 24, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null },
+        "yeti.menus.button": { "Does": "OpenScreen", "Screen": 74, "Scene": null, "Done": "Saved" }
+      }
+    },
+    {
+      "id": 65,
+      "parent": 61,
+      "components": {
+        "Yeti.Name": { "Value": "Quit" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [300, 50], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Quit", "Font": null, "Size": 24, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null },
+        "yeti.menus.button": { "Does": "QuitGame", "Screen": 0, "Scene": null, "Done": "Saved" }
+      }
+    },
+    {
+      "id": 66,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Pause Menu" },
+        "Yeti.UI.UiCanvas": { "ReferenceResolution": [1280, 720], "Mode": "Fit", "Match": 0.5, "SortOrder": 200 },
+        "Yeti.UI.UiPanel": { "Color": "#06080C96", "Texture": null, "NineSlice": [0, 0, 0, 0] },
+        "yeti.menus.screen": { "Opens": "OnPause", "StopsTime": true }
+      },
+      "tags": ["Yeti.UI.UiHidden"]
+    },
+    {
+      "id": 67,
+      "parent": 66,
+      "components": {
+        "Yeti.Name": { "Value": "Box" },
+        "Yeti.UI.UiPanel": { "Color": "#0C0F16E1", "Texture": null, "NineSlice": [0, 0, 0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0.5, 0.5], "AnchorMax": [0.5, 0.5], "OffsetMin": [-190, -190], "OffsetMax": [190, 190], "Pivot": [0.5, 0.5] }
+      }
+    },
+    {
+      "id": 68,
+      "parent": 67,
+      "components": {
+        "Yeti.Name": { "Value": "Title" },
+        "Yeti.UI.UiRect": { "AnchorMin": [0.5, 0], "AnchorMax": [0.5, 0], "OffsetMin": [-160, 24], "OffsetMax": [160, 84], "Pivot": [0.5, 0] },
+        "Yeti.UI.UiText": { "Text": "Paused", "Font": null, "Size": 40, "Color": "#FFD060FF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 69,
+      "parent": 67,
+      "components": {
+        "Yeti.Name": { "Value": "Buttons" },
+        "Yeti.UI.UiRect": { "AnchorMin": [0.5, 0], "AnchorMax": [0.5, 0], "OffsetMin": [-150, 108], "OffsetMax": [150, 348], "Pivot": [0.5, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Vertical", "Spacing": 12, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": false }
+      }
+    },
+    {
+      "id": 70,
+      "parent": 69,
+      "components": {
+        "Yeti.Name": { "Value": "Resume" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [300, 50], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Resume", "Font": null, "Size": 24, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null },
+        "yeti.menus.button": { "Does": "Resume", "Screen": 0, "Scene": null, "Done": "Saved" }
+      }
+    },
+    {
+      "id": 71,
+      "parent": 69,
+      "components": {
+        "Yeti.Name": { "Value": "Save" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [300, 50], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Save", "Font": null, "Size": 24, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null },
+        "yeti.menus.button": { "Does": "Save", "Screen": 0, "Scene": null, "Done": "Saved" }
+      }
+    },
+    {
+      "id": 72,
+      "parent": 69,
+      "components": {
+        "Yeti.Name": { "Value": "Settings" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [300, 50], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Settings", "Font": null, "Size": 24, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null },
+        "yeti.menus.button": { "Does": "OpenScreen", "Screen": 74, "Scene": null, "Done": "Saved" }
+      }
+    },
+    {
+      "id": 73,
+      "parent": 69,
+      "components": {
+        "Yeti.Name": { "Value": "Quit to Menu" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [300, 50], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Quit to Menu", "Font": null, "Size": 24, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null },
+        "yeti.menus.button": { "Does": "QuitToMenu", "Screen": 0, "Scene": null, "Done": "Saved" }
+      }
+    },
+    {
+      "id": 74,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Settings" },
+        "Yeti.UI.UiCanvas": { "ReferenceResolution": [1280, 720], "Mode": "Fit", "Match": 0.5, "SortOrder": 210 },
+        "Yeti.UI.UiPanel": { "Color": "#06080C96", "Texture": null, "NineSlice": [0, 0, 0, 0] },
+        "yeti.menus.screen": { "Opens": "WhenAsked", "StopsTime": true }
+      },
+      "tags": ["Yeti.UI.UiHidden"]
+    },
+    {
+      "id": 75,
+      "parent": 74,
+      "components": {
+        "Yeti.Name": { "Value": "Settings Panel" },
+        "Yeti.UI.UiPanel": { "Color": "#12141CF5", "Texture": null, "NineSlice": [0, 0, 0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0.5, 0.5], "AnchorMax": [0.5, 0.5], "OffsetMin": [-600, -330], "OffsetMax": [600, 330], "Pivot": [0.5, 0.5] },
+        "Yeti.UI.UiStack": { "Axis": "Vertical", "Spacing": 8, "Padding": [16, 16, 16, 16], "Alignment": "Start", "ControlChildSize": true },
+        "yeti.menus.settings": {}
+      }
+    },
+    {
+      "id": 76,
+      "parent": 75,
+      "components": {
+        "Yeti.Name": { "Value": "title" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 40], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 40], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Settings", "Font": null, "Size": 30, "Color": "#FFFFFFFF", "Align": "Left", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 77,
+      "parent": 75,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 0], "Flexible": [1, 1] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 0], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 24, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 78,
+      "parent": 77,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [500, 0], "Flexible": [0, 1] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [500, 0], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Vertical", "Spacing": 6, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 79,
+      "parent": 78,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 8, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 80,
+      "parent": 79,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [200, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [200, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Resolution", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Left", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 81,
+      "parent": 79,
+      "components": {
+        "Yeti.Name": { "Value": "graphics.resolution" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [290, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [290, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 4, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 82,
+      "parent": 81,
+      "components": {
+        "Yeti.Name": { "Value": "prev" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [36, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [36, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "<", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 83,
+      "parent": 81,
+      "components": {
+        "Yeti.Name": { "Value": "value" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [210, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [210, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 84,
+      "parent": 81,
+      "components": {
+        "Yeti.Name": { "Value": "next" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [36, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [36, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": ">", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 85,
+      "parent": 78,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 8, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 86,
+      "parent": 85,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [200, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [200, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Display", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Left", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 87,
+      "parent": 85,
+      "components": {
+        "Yeti.Name": { "Value": "graphics.mode" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [290, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [290, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 4, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 88,
+      "parent": 87,
+      "components": {
+        "Yeti.Name": { "Value": "prev" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [36, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [36, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "<", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 89,
+      "parent": 87,
+      "components": {
+        "Yeti.Name": { "Value": "value" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [210, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [210, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 90,
+      "parent": 87,
+      "components": {
+        "Yeti.Name": { "Value": "next" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [36, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [36, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": ">", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 91,
+      "parent": 78,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 8, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 92,
+      "parent": 91,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [200, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [200, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Quality", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Left", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 93,
+      "parent": 91,
+      "components": {
+        "Yeti.Name": { "Value": "graphics.quality" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [290, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [290, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 4, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 94,
+      "parent": 93,
+      "components": {
+        "Yeti.Name": { "Value": "prev" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [36, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [36, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "<", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 95,
+      "parent": 93,
+      "components": {
+        "Yeti.Name": { "Value": "value" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [210, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [210, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 96,
+      "parent": 93,
+      "components": {
+        "Yeti.Name": { "Value": "next" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [36, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [36, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": ">", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 97,
+      "parent": 78,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 8, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 98,
+      "parent": 97,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [200, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [200, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Anti-aliasing", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Left", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 99,
+      "parent": 97,
+      "components": {
+        "Yeti.Name": { "Value": "graphics.msaa" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [290, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [290, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 4, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 100,
+      "parent": 99,
+      "components": {
+        "Yeti.Name": { "Value": "prev" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [36, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [36, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "<", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 101,
+      "parent": 99,
+      "components": {
+        "Yeti.Name": { "Value": "value" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [210, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [210, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 102,
+      "parent": 99,
+      "components": {
+        "Yeti.Name": { "Value": "next" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [36, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [36, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": ">", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 103,
+      "parent": 78,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 8, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 104,
+      "parent": 103,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [200, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [200, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "VSync", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Left", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 105,
+      "parent": 103,
+      "components": {
+        "Yeti.Name": { "Value": "graphics.vsync" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [32, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [32, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiToggle": { "Value": false }
+      }
+    },
+    {
+      "id": 106,
+      "parent": 78,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 8, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 107,
+      "parent": 106,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [200, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [200, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Master volume", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Left", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 108,
+      "parent": 106,
+      "components": {
+        "Yeti.Name": { "Value": "audio.Master" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [290, 24], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [290, 24], "Pivot": [0, 0] },
+        "Yeti.UI.UiSlider": { "Min": 0, "Max": 1, "Value": 1, "Step": 0.05, "Axis": "Horizontal" }
+      }
+    },
+    {
+      "id": 109,
+      "parent": 78,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 8, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 110,
+      "parent": 109,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [200, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [200, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Music volume", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Left", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 111,
+      "parent": 109,
+      "components": {
+        "Yeti.Name": { "Value": "audio.Music" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [290, 24], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [290, 24], "Pivot": [0, 0] },
+        "Yeti.UI.UiSlider": { "Min": 0, "Max": 1, "Value": 1, "Step": 0.05, "Axis": "Horizontal" }
+      }
+    },
+    {
+      "id": 112,
+      "parent": 78,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 8, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 113,
+      "parent": 112,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [200, 32], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [200, 32], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Sfx volume", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Left", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 114,
+      "parent": 112,
+      "components": {
+        "Yeti.Name": { "Value": "audio.Sfx" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [290, 24], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [290, 24], "Pivot": [0, 0] },
+        "Yeti.UI.UiSlider": { "Min": 0, "Max": 1, "Value": 1, "Step": 0.05, "Axis": "Horizontal" }
+      }
+    },
+    {
+      "id": 115,
+      "parent": 77,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [644, 0], "Flexible": [1, 1] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [644, 0], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Vertical", "Spacing": 2, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 116,
+      "parent": 115,
+      "components": {
+        "Yeti.Name": { "Value": "bindings.list" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 0], "Flexible": [1, 1] },
+        "Yeti.UI.UiMask": {},
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 0], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Vertical", "Spacing": 2, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 117,
+      "parent": 116,
+      "components": {
+        "Yeti.Name": { "Value": "bindings.row" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 28], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 28], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 8, "Padding": [0, 0, 0, 0], "Alignment": "Start", "ControlChildSize": true }
+      },
+      "tags": ["Yeti.UI.UiHidden"]
+    },
+    {
+      "id": 118,
+      "parent": 117,
+      "components": {
+        "Yeti.Name": { "Value": "label" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [200, 28], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [200, 28], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "", "Font": null, "Size": 18, "Color": "#FFFFFFFF", "Align": "Left", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 119,
+      "parent": 117,
+      "components": {
+        "Yeti.Name": { "Value": "binding0" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [214, 28], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [214, 28], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 120,
+      "parent": 117,
+      "components": {
+        "Yeti.Name": { "Value": "binding1" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [214, 28], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [214, 28], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 121,
+      "parent": 75,
+      "components": {
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 40], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 40], "Pivot": [0, 0] },
+        "Yeti.UI.UiStack": { "Axis": "Horizontal", "Spacing": 8, "Padding": [0, 0, 0, 0], "Alignment": "Center", "ControlChildSize": true }
+      }
+    },
+    {
+      "id": 122,
+      "parent": 121,
+      "components": {
+        "Yeti.Name": { "Value": "status" },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [0, 40], "Flexible": [1, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [0, 40], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "", "Font": null, "Size": 18, "Color": "#F0C878FF", "Align": "Left", "Wrap": true, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 123,
+      "parent": 121,
+      "components": {
+        "Yeti.Name": { "Value": "apply" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [150, 36], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [150, 36], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Apply", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 124,
+      "parent": 121,
+      "components": {
+        "Yeti.Name": { "Value": "revert" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [150, 36], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [150, 36], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Revert", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 125,
+      "parent": 121,
+      "components": {
+        "Yeti.Name": { "Value": "defaults" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [150, 36], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [150, 36], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Defaults", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null }
+      }
+    },
+    {
+      "id": 126,
+      "parent": 121,
+      "components": {
+        "Yeti.Name": { "Value": "Back" },
+        "Yeti.UI.UiButton": { "Normal": "#343A48FF", "Hover": "#465064FF", "Pressed": "#242832FF", "Disabled": "#2D2D32A0", "Interactable": true },
+        "Yeti.UI.UiLayoutElement": { "MinSize": [0, 0], "PreferredSize": [150, 36], "Flexible": [0, 0] },
+        "Yeti.UI.UiRect": { "AnchorMin": [0, 0], "AnchorMax": [0, 0], "OffsetMin": [0, 0], "OffsetMax": [150, 36], "Pivot": [0, 0] },
+        "Yeti.UI.UiText": { "Text": "Back", "Font": null, "Size": 20, "Color": "#FFFFFFFF", "Align": "Center", "Wrap": false, "SizeToText": false, "Markup": false, "Key": null, "MaxVisibleCharacters": null },
+        "yeti.menus.button": { "Does": "Back", "Screen": 0, "Scene": null, "Done": "Saved" }
+      }
+    }
+  ]
+}

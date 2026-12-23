@@ -36,6 +36,7 @@ public struct ContactShadows
     public bool Enabled;
 
     /// <summary>How far each ray reaches towards the sun, in meters, 0.01..2. Longer finds taller occluders but detaches from small ones. Defaults to 0.3.</summary>
+    [Range(0.01, 2), Unit(FieldUnit.Meters)]
     public float Length;
 
     /// <summary>
@@ -43,18 +44,22 @@ public struct ContactShadows
     /// surface than this counts as passing behind it, not through it. Thin grass wants a small value; boulders a larger
     /// one. Defaults to 0.15.
     /// </summary>
+    [Range(0.005, 2), Unit(FieldUnit.Meters)]
     public float Thickness;
 
     /// <summary>Depth reads per ray, 1..<see cref="MaxSteps"/>. More is smoother and costs more. Defaults to 12.</summary>
+    [Range(1, ContactShadows.MaxSteps)]
     public int Steps;
 
     /// <summary>How dark a contact is: 0 none, 1 removes all of the sun's light there. Defaults to 1.</summary>
+    [Range(0, 1)]
     public float Intensity;
 
     /// <summary>
     /// How far from the camera they reach, in meters (clamped to at least 1); they fade out over the last 20%. A ray's
     /// fixed length covers fewer pixels far away, where the cascades are enough. Defaults to 40.
     /// </summary>
+    [Range(1), Unit(FieldUnit.Meters)]
     public float Distance;
 
     /// <summary>Creates the default settings: on, 0.3 m rays, 0.15 m thickness, 12 steps, full intensity, out to 40 m.</summary>

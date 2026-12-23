@@ -1,0 +1,17 @@
+{
+  "id": "networking",
+  "name": "Networking",
+  "summary": "A dedicated server and the clients that connect to it. What is sent between them is chosen in code.",
+  "guide": "multiplayer",
+  "parts": [
+    { "package": "Yeti.Net", "in": "shared" },
+    {
+      "package": "Yeti.Net", "in": "server", "plugin": "Yeti.Net.NetServerPlugin", "settings": ["Yeti.Net.NetServerConfig"],
+      "initial": { "Yeti.Net.NetServerConfig": { "GameId": "{project}" } }
+    },
+    {
+      "package": "Yeti.Net", "in": "client", "plugin": "Yeti.Net.NetClientPlugin", "settings": ["Yeti.Net.NetClientConfig"],
+      "initial": { "Yeti.Net.NetClientConfig": { "GameId": "{project}", "Address": "localhost" } }
+    }
+  ]
+}

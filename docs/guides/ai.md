@@ -14,7 +14,9 @@ Everything here is headless, so it runs on servers and in tests.
 
 ## Setting it up
 
-Add the packages to your shared gameplay project:
+In YetiEditor, open **Packages** and add **AI**. That also brings the Behaviour Tree panel, and connects `MoveTo` to navigation if the project has **Navigation**. How often trees tick and the other settings are in the form there ([Packages](editor.md#packages)).
+
+**In code instead,** add the packages to your shared gameplay project:
 
 ```xml
 <YetiReference Include="Yeti.AI" />
@@ -22,7 +24,9 @@ Add the packages to your shared gameplay project:
 <YetiReference Include="Yeti.AI.Navigation" />
 ```
 
-Then add the plugins and register your behaviours:
+Then add the plugins.
+
+Your own behaviours are always registered in code. If you added the packages in the panel, keep the `RegisterAction` lines and replace the three `AddPlugin` lines with `app.AddPlugin<AIPlugin>();`, so the registry is there when you need it:
 
 ```csharp
 using Yeti.AI;
@@ -336,7 +340,7 @@ The agent only steers. Moving the entity by `NavAgent.DesiredVelocity` (or `Move
 
 ## The editor and debugging
 
-Add the editor tools in Debug builds, after the editor and the AI plugin. In YetiEditor, list `Yeti.AI.Editor.AIEditorPlugin` in your project's `editorPlugins` instead:
+Adding **AI** in the Packages panel brings the editor tools, in YetiEditor and in your game's in-game editor. If you add AI in code, add them in Debug builds, after the editor and the AI plugin; for YetiEditor, list `Yeti.AI.Editor.AIEditorPlugin` in your project's `editorPlugins`:
 
 ```csharp
 #if DEBUG

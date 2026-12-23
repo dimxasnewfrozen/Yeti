@@ -277,6 +277,15 @@ public sealed class InputAction
         _defaultsView ??= new BindingList(_defaults);
     }
 
+    /// <summary>Replaces the bindings and the defaults, keeping the game's own sources (an <see cref="InputMap"/>).</summary>
+    internal void SetDefaults(List<InputBinding> bindings)
+    {
+        _bindings.RemoveAll(static b => b.Source == null);
+        for (var i = 0; i < bindings.Count; i++) _bindings.Insert(i, new Binding(bindings[i]));
+        BindingsVersion++;
+        CaptureDefaults();
+    }
+
     /// <summary>Whether the defaults were captured (explicitly or by the first edit).</summary>
     internal bool HasDefaults => _defaults != null;
 

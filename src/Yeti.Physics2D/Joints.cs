@@ -129,12 +129,14 @@ public struct Joint2D : IComponent
     public Entity BodyB;
 
     /// <summary>The anchor on body A, in its local space (px).</summary>
+    [Unit(FieldUnit.Pixels)]
     public Vector2 AnchorA;
 
     /// <summary>
     /// The anchor on body B, in its local space (px); a world point when <see cref="BodyB"/> is the world (or relative
     /// to the joint entity's placement, see <see cref="AnchorSpace"/>).
     /// </summary>
+    [Unit(FieldUnit.Pixels)]
     public Vector2 AnchorB;
 
     /// <summary>
@@ -154,12 +156,14 @@ public struct Joint2D : IComponent
     /// Body A's rotation relative to body B at joint angle 0, in radians. Revolute angles and limits are measured from
     /// it, and prismatic and weld joints hold it. 0 by default (both bodies rotated the same).
     /// </summary>
+    [Unit(FieldUnit.Radians)]
     public float ReferenceAngle;
 
     /// <summary>Whether the two bodies still collide with each other. False by default.</summary>
     public bool CollideConnected;
 
     /// <summary>The distance joint's length, or its spring's rest length, in px.</summary>
+    [Range(0), Unit(FieldUnit.Pixels)]
     public float Length;
 
     /// <summary>Whether <see cref="Lower"/>/<see cref="Upper"/> limit the joint.</summary>
@@ -190,21 +194,26 @@ public struct Joint2D : IComponent
     public bool EnableSpring;
 
     /// <summary>The spring's frequency in Hz (stiffness). 0 makes a distance spring slack and a weld rigid.</summary>
+    [Range(0), Unit(FieldUnit.Hertz)]
     public float Frequency;
 
     /// <summary>The spring's damping ratio: 0 bounces forever, 1 settles without overshoot. 0.7 by default.</summary>
+    [Range(0)]
     public float DampingRatio;
 
     /// <summary>The world point (px) a <see cref="JointType2D.Target"/> joint pulls <see cref="AnchorA"/> towards.</summary>
+    [Unit(FieldUnit.Pixels)]
     public Vector2 Target;
 
     /// <summary>The most force (kg·px/s²) a <see cref="JointType2D.Target"/> joint may apply.</summary>
     public float MaxForce;
 
     /// <summary>Breaks the joint when its constraint force exceeds this (kg·px/s²). 0 (default) never breaks.</summary>
+    [Range(0)]
     public float BreakForce;
 
     /// <summary>Breaks the joint when its constraint torque exceeds this (kg·px²/s²). 0 (default) never breaks.</summary>
+    [Range(0)]
     public float BreakTorque;
 
     /// <summary>

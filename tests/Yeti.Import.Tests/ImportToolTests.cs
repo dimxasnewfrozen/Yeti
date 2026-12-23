@@ -86,7 +86,8 @@ public sealed class ImportToolTests : IDisposable
         Write("ui/logo.png", Png(128));
         Write("ui/logo.png.import.json", """{ "compression": "none" }""");
         Write("sky.bmp", Bmp(64, 64)); // through raylib's CPU decoder
-        Write("photo.jpg", [0xFF, 0xD8, 0xFF]); // raylib's build has no JPEG: ships as it is
+        Write("photo.jpg", Yeti.Fixtures.Jpegs.Baseline); // through the game's JPEG decoder
+        Write("old.tga", new byte[18]); // not supported: ships as it is
         Write("main.scene.json", "{}");
 
         var (exit, output, error) = Run("--compression", "bc", "--parallel", "2");
@@ -94,6 +95,7 @@ public sealed class ImportToolTests : IDisposable
 
         Assert.Equal(new Dictionary<string, string>
         {
+            ["photo.jpg"] = "photo.jpg.ktx2",
             ["sky.bmp"] = "sky.bmp.ktx2",
             ["textures/normal.png"] = "textures/normal.png.ktx2",
             ["textures/rock.png"] = "textures/rock.png.ktx2",
@@ -105,11 +107,11 @@ public sealed class ImportToolTests : IDisposable
         Assert.False(File.Exists(Path.Combine(Assets, "sky.bmp")));
         Assert.True(File.Exists(Path.Combine(Assets, "ui", "icon.png")));
         Assert.True(File.Exists(Path.Combine(Assets, "ui", "logo.png")));
-        Assert.True(File.Exists(Path.Combine(Assets, "photo.jpg")));
+        Assert.True(File.Exists(Path.Combine(Assets, "old.tga")));
         Assert.True(File.Exists(Path.Combine(Assets, "main.scene.json")));
         Assert.Empty(Directory.GetFiles(Assets, "*.import.json", SearchOption.AllDirectories)); // sidecars never ship
-        Assert.Contains("warning YI004", output); // the JPEG
-        Assert.Contains("3 imported (0 from the cache)", output);
+        Assert.Contains("warning YI004", output); // the TGA
+        Assert.Contains("4 imported (0 from the cache)", output);
     }
 
     [Fact]

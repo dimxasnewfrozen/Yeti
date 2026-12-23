@@ -15,7 +15,7 @@ namespace Yeti.Client;
 /// <remarks>
 /// <para>Adds the resources <see cref="WindowConfig"/>, <see cref="Window"/>, <see cref="Cameras"/>, <see cref="Draw"/>,
 /// <see cref="Textures"/>, <see cref="Fonts"/>, <see cref="SpriteAnimations"/>, <see cref="Meshes"/>, <see cref="Models"/>,
-/// <see cref="Lighting"/>, <see cref="TerrainRendering"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/>, <see cref="RenderPipeline"/> and <see cref="Decals"/>, and the optional
+/// <see cref="Lighting"/> (which the active scene's <see cref="SceneLook"/> can set), <see cref="TerrainRendering"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/>, <see cref="RenderPipeline"/> and <see cref="Decals"/>, and the optional
 /// features chosen by <see cref="WindowConfig.Features"/> (all by default): the keyboard/mouse/gamepad/touch backend
 /// (<see cref="InputBackendPlugin"/>, which reads whichever backend <see cref="WindowConfig.Backend"/> picks), audio (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), game UI
 /// (<see cref="UiPlugin"/>), <see cref="Particles"/> and <see cref="Animators"/>. Leaving one out doesn't affect the rest
@@ -42,6 +42,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
     public void Build(App app)
     {
         var config = window ?? new WindowConfig();
+        ProjectPackages.BuildEarly(app);
         // The player's saved graphics settings (GraphicsSettingsPlugin, added first) shape the window and backend.
         app.Resources.TryGet<GraphicsSettingsState>(out var graphicsSettings);
         if (graphicsSettings != null) config = graphicsSettings.Prepare(config);
@@ -68,6 +69,13 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.AddSystem(Phase.First, new TextureStreamingSystem(streaming), SystemOrder.Late);
         app.AddSystem(Phase.First, new AnisotropySystem(quality, textures), SystemOrder.Late); // texture anisotropy follows the tier and the settings, live
         var fonts = app.Resources.Insert(new Fonts(win, assets));
+        if (config.DefaultFont.Length > 0)
+            app.OnStartup(a =>
+            {
+                if (!assets.Files.Exists(Path.Combine(assets.Root, config.DefaultFont))) return;
+                try { fonts.Default = fonts.Load(config.DefaultFont, new FontOptions { Size = 64, Glyphs = [UnicodeRanges.Ascii, UnicodeRanges.Latin1, UnicodeRanges.Punctuation] }); }
+                catch (Exception e) when (e is IOException or InvalidDataException) { a.Log.LogWarning("The default font {Path} can't be used: {Reason}", config.DefaultFont, e.Message); }
+            });
         var animations = app.Resources.Insert(new SpriteAnimations());
         var batch2D = app.Resources.Insert(new Batch2D()); // 2D drawing on the device (internal)
         var batch3D = app.Resources.Insert(new Batch3D(batch2D)); // billboards, ribbons, the sky and 3D debug shapes (internal)
@@ -80,6 +88,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var cameras = app.Resources.Insert(new Cameras(app.World, win, sceneSettings, targets));
         var meshes = app.Resources.Insert(new Meshes(win, assets));
         var models = app.Resources.Insert(new Models(win, assets) { Streaming = streaming });
+        var materials = app.Resources.Insert(new Materials(assets, app.Resources.GetOrInsert(() => new DataAssets(assets, app.CreateLogger<DataAssets>()))));
         var pass = new RenderPass(textures, fonts, meshes, models, shaders, app.Time);
         var pipeline = app.Resources.Insert(new RenderPipeline(pass, app.CreateLogger<RenderPipeline>()));
         var instancing = app.Resources.Insert(new Instancing());
@@ -89,7 +98,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         if (Environment.GetEnvironmentVariable(MeshletRendering.EnableVariable) == "1") meshlets.Mode = MeshletRenderingMode.Auto; // an A/B switch
         GpuInterop.Meshlets = meshlets;
         var renderStats = app.Resources.Insert(new RenderStats());
-        var lit = new LitShader(lighting, shaders, textures, app.Time, instancing, renderStats);
+        var lit = new LitShader(lighting, shaders, textures, app.Time, instancing, renderStats) { Materials = materials };
         // Level of detail, billboard impostors and scatter (dense instances).
         app.Resources.Insert(new Lods());
         var impostors = app.Resources.Insert(new Impostors());
@@ -213,6 +222,12 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var variableRate = app.Resources.GetOrInsert(() => new VariableRateShading());
         variableRate.ApplySwitch(Environment.GetEnvironmentVariable(VariableRateShading.EnableVariable)); // an A/B switch
         renderer3D.VariableRate = new ShadingRateImages(variableRate) { Quality = quality, Log = app.CreateLogger<VariableRateShading>() };
+        // The scene's own look over those settings (SceneLook); a measurement's debug switch wins over it.
+        rayTracing.Quality = quality;
+        var look = app.Resources.Insert(new ActiveSceneLook(app.World, sceneSettings, lighting, renderer3D.Wind, foliageSettings, rayTracing, variableRate,
+            keepRayTracing: IsSet(RayTracing.EnableVariable) || IsSet(RayTracing.EffectsVariable), keepShadingRate: IsSet(VariableRateShading.EnableVariable)));
+        renderer3D.Look = look;
+        if (sceneSettings != null) app.AddSystem(Phase.First, new SceneLookSystem(look), SystemOrder.Engine + 201);
         // Clustered lighting on devices with compute and storage buffers; the uniform arrays elsewhere.
         var lightingLog = app.CreateLogger<Lighting>();
         Action<string> lightingWarning = message => lightingLog.LogWarning("{Message}", message);
@@ -257,7 +272,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
                 sky.Load(a.Log);
                 ibl.Load(a.Log);
                 decalRenderer.Attach(a, a.Log);
-                a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler, batch2D), SystemOrder.Final);
+                a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler, batch2D) { Look = look }, SystemOrder.Final);
             }
             a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw, batch2D, win), SystemOrder.Final);
         });
@@ -287,6 +302,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             textures.UnloadAll();
         });
     }
+
+    private static bool IsSet(string variable) => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable));
 
     /// <summary>
     /// The default backend (<see cref="Client.DefaultBackend"/>: native Vulkan, else SDL3, else raylib, as this machine

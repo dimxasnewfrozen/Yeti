@@ -2,6 +2,7 @@ using System.Numerics;
 using ImGuiNET;
 using Microsoft.Extensions.Logging;
 using Yeti.Assets;
+using Yeti.Editor.Scatter;
 using Yeti.Terrains;
 using Yeti.Transforms;
 
@@ -35,11 +36,16 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
     internal float TargetHeight = 10f;
     internal int PaintLayer;
     internal float MinSlope, MaxSlope = 90f;
+    internal float MinHeight, MaxHeight = float.PositiveInfinity;
+
+    private static readonly string[] ImageEndings = [".png", ".jpg", ".jpeg", ".bmp"];
 
     // The stroke in progress.
     private TerrainStroke? _stroke;
     private Entity _strokeEntity;
+    private ScatterGround? _planted; // what stood on the ground when it began
     private float _flattenHeight;
+    private Vector2? _strokeAt; // where the stroke was the last frame
 
     // Create dialog.
     private bool _showCreate;
@@ -49,6 +55,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
     private string _createName = "terrain";
     private string _pngPath = "heightmap.png";
     private string _status = "";
+    private (Vector2 At, float Height, float Slope)? _under; // the ground under the brush, for the panel
 
     private TerrainEditor(App app, TerrainEditorConfig config)
     {
@@ -126,6 +133,7 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
 
     private void DrawGizmo(EditorContext ctx)
     {
+        _under = null;
         if (Tool == TerrainTool.Select || !ctx.IsEditView || !ctx.Viewport.Is3D) return;
         var target = Target(ctx, out var data);
         if (!target.IsAlive) return;
@@ -134,6 +142,8 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         var (origin, direction) = view.ScreenRay(ctx.Gui.MousePosition);
         if (!data.Raycast(origin - corner, direction, 1e5f, out var hit)) return;
         var center = new Vector2(hit.Point.X, hit.Point.Z);
+        if (view.Hovered || _stroke != null)
+            _under = (center + new Vector2(corner.X, corner.Z), hit.Point.Y, MathF.Acos(Math.Clamp(data.SampleNormal(center.X, center.Y).Y, -1f, 1f)) * (180f / MathF.PI));
         DrawCircle(ctx, data, corner, center, Brush.Radius, _config.Brush);
         var inner = Brush.Radius * (1f - Math.Clamp(Brush.Falloff, 0f, 1f));
         if (inner > 0.05f) DrawCircle(ctx, data, corner, center, inner, _config.BrushInner);
@@ -143,17 +153,28 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         {
             _stroke = new TerrainStroke(target.Get<Terrain>().Data.Id);
             _strokeEntity = target;
+            _planted = Tool == TerrainTool.Paint ? null : Scatter?.CaptureGround(target, data);
             _flattenHeight = data.SampleHeight(center.X, center.Y);
+            _strokeAt = null;
         }
         if (_stroke == null || !ImGui.IsMouseDown(ImGuiMouseButton.Left)) return;
         var dt = Math.Clamp(ImGui.GetIO().DeltaTime, 0f, 0.1f);
-        Apply(data, _stroke, Tool, center, Brush, Strength, dt, _flattenHeight, TargetHeight, PaintLayer, MinSlope, MaxSlope, _config);
-        _unsaved.Add(_stroke.AssetId);
+        // Along the way since the last frame, so that a quick stroke has no gaps.
+        var from = _strokeAt ?? center;
+        var moved = Vector2.Distance(from, center);
+        var dabs = Math.Clamp((int)MathF.Ceiling(moved / (Brush.Radius * 0.25f)), 1, 256);
+        // Paint goes on with the way the brush makes, like a real one: at full strength one pass covers. Standing still, it goes on with time.
+        float? coat = _strokeAt == null || moved > 1e-3f ? 1f - MathF.Pow(1f - Math.Clamp(Strength, 0f, 1f), 0.25f) : null;
+        for (var i = 1; i <= dabs; i++)
+            Apply(data, _stroke, Tool, Vector2.Lerp(from, center, (float)i / dabs), Brush, Strength, dt / dabs, _flattenHeight, TargetHeight, PaintLayer, MinSlope, MaxSlope,
+                _config, MinHeight, MaxHeight, coat);
+        _strokeAt = center;
+        MarkUnsaved(_stroke.AssetId);
     }
 
     /// <summary>One frame of a brush: snapshot the chunks it may touch, then sculpt or paint.</summary>
     internal static TerrainRect Apply(TerrainData data, TerrainStroke stroke, TerrainTool tool, Vector2 center, in TerrainBrush brush, float strength,
-        float dt, float flattenHeight, float targetHeight, int layer, float minSlope, float maxSlope, TerrainEditorConfig config)
+        float dt, float flattenHeight, float targetHeight, int layer, float minSlope, float maxSlope, TerrainEditorConfig config, float minHeight = 0f, float maxHeight = float.PositiveInfinity, float? coat = null)
     {
         var r = brush.Radius;
         stroke.Touch(data, center.X - r - data.CellSize.X, center.Y - r - data.CellSize.Y, center.X + r + data.CellSize.X, center.Y + r + data.CellSize.Y);
@@ -165,9 +186,67 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             TerrainTool.Smooth => TerrainBrushes.Sculpt(data, center, brush, TerrainSculpt.Smooth, blend),
             TerrainTool.Flatten => TerrainBrushes.Sculpt(data, center, brush, TerrainSculpt.Flatten, blend, flattenHeight),
             TerrainTool.SetHeight => TerrainBrushes.Sculpt(data, center, brush, TerrainSculpt.SetHeight, blend, targetHeight),
-            TerrainTool.Paint => TerrainBrushes.Paint(data, center, brush, layer, blend, minSlope, maxSlope),
+            TerrainTool.Paint => TerrainBrushes.Paint(data, center, brush, layer, coat ?? blend, minSlope, maxSlope, minHeight, maxHeight),
             _ => TerrainRect.Empty,
         };
+    }
+
+    /// <summary>
+    /// Paints a layer on the whole terrain where the slope (degrees) and the height (meters above the terrain's lowest) are
+    /// within the limits. The edges are soft, and a height limit wavers a little, so that snow doesn't end on a contour line.
+    /// </summary>
+    internal static void Fill(TerrainData data, int layer, float minSlope, float maxSlope, float minHeight, float maxHeight, TerrainEditorConfig config)
+    {
+        var tx = data.Size.X / (data.SplatWidth - 1);
+        var tz = data.Size.Y / (data.SplatDepth - 1);
+        var splat = data.Splat;
+        Span<float> w = stackalloc float[TerrainData.MaxLayers];
+        for (var z = 0; z < data.SplatDepth; z++)
+            for (var x = 0; x < data.SplatWidth; x++)
+            {
+                var (px, pz) = (x * tx, z * tz);
+                var k = 1f;
+                if (minSlope > 0f || maxSlope < 90f)
+                {
+                    var slope = MathF.Acos(Math.Clamp(data.SampleNormal(px, pz).Y, -1f, 1f)) * (180f / MathF.PI);
+                    k *= Within(slope, minSlope, maxSlope >= 90f ? float.PositiveInfinity : maxSlope, config.FillSlopeBlend);
+                }
+                if (minHeight > 0f || float.IsFinite(maxHeight))
+                {
+                    var waver = config.FillHeightBlend * 0.5f * (MathF.Sin(px * 0.11f + 2f * MathF.Sin(pz * 0.07f)) * 0.5f + MathF.Sin(pz * 0.17f + 2f * MathF.Sin(px * 0.05f)) * 0.5f);
+                    k *= Within(data.SampleHeight(px, pz) + waver, minHeight, maxHeight, config.FillHeightBlend);
+                }
+                if (k <= 0f) continue;
+                var total = 0f;
+                for (var i = 0; i < TerrainData.MaxLayers; i++) total += w[i] = splat[data.SplatIndex(x, z, i)];
+                if (total <= 0f) (w[0], total) = (1f, 1f);
+                var left = 255;
+                for (var i = 0; i < TerrainData.MaxLayers; i++)
+                {
+                    if (i == layer) continue;
+                    var b = (byte)Math.Min(left, (int)MathF.Round(w[i] / total * 255f * (1f - k)));
+                    splat[data.SplatIndex(x, z, i)] = b;
+                    left -= b;
+                }
+                splat[data.SplatIndex(x, z, layer)] = (byte)left;
+            }
+        data.MarkSplatChanged();
+
+        // 1 inside the limits, 0 outside, and a smooth step around each of them; a limit of 0 or infinity is none.
+        static float Within(float value, float min, float max, float blend)
+        {
+            blend = MathF.Max(blend, 1e-3f);
+            var k = 1f;
+            if (min > 0f) k *= Smooth((value - min) / blend + 0.5f);
+            if (float.IsFinite(max)) k *= Smooth((max - value) / blend + 0.5f);
+            return k;
+        }
+
+        static float Smooth(float t)
+        {
+            t = Math.Clamp(t, 0f, 1f);
+            return t * t * (3f - 2f * t);
+        }
     }
 
     private void EndStroke(EditorContext ctx)
@@ -175,14 +254,23 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         var stroke = _stroke!;
         _stroke = null;
         if (stroke.IsEmpty || !Assets.TryGet<TerrainData>(stroke.AssetId, out var data)) return;
-        Record(ctx, stroke.Finish(Assets, data, MarkUnsaved));
+        Record(ctx, stroke.Finish(Assets, data, MarkUnsaved), _planted, data);
+        _planted = null;
     }
 
-    private void Record(EditorContext ctx, TerrainEditCommand command)
+    /// <summary>Records an edit that is done already. What was scattered on ground that moved goes with it, in the same undo step.</summary>
+    private void Record(EditorContext ctx, TerrainEditCommand command, ScatterGround? planted, TerrainData data)
     {
-        ctx.State.Undo.Execute(command);
-        _unsaved.Add(command.AssetId);
+        ctx.State.Undo.AsOne(() =>
+        {
+            ctx.State.Undo.Execute(command);
+            if (planted != null) Scatter?.FollowGround(ctx, planted, data);
+        });
+        MarkUnsaved(command.AssetId);
     }
+
+    /// <summary>The scatter tools, which know what stands on the terrain; null without client rendering.</summary>
+    private ScatterTools? Scatter => _app.Resources.TryGet<ScatterTools>(out var tools) ? tools : null;
 
     private static void DrawCircle(EditorContext ctx, TerrainData data, Vector3 corner, Vector2 center, float radius, Color color)
     {
@@ -236,83 +324,153 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             var tool = (int)Tool;
             if (gui.Combo("Tool", ref tool, Tools)) Tool = (TerrainTool)tool;
             gui.Tooltip($"Shortcuts: {_config.Raise} raise, {_config.Lower} lower, {_config.Smooth} smooth, {_config.Flatten} flatten, {_config.SetHeight} set height, {_config.Paint} paint, {_config.Select} select; {_config.SmallerBrush}/{_config.LargerBrush} size.");
+            gui.LabelDim(_under is { } under ? string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Under the brush: x {MathF.Round(under.At.X) + 0f:0}, z {MathF.Round(under.At.Y) + 0f:0}, height {under.Height:0.#} m, slope {under.Slope:0}°") : "Under the brush: -");
+            gui.Tooltip("Where the brush is, and the height and slope there: what the limits of Paint compare with.");
             gui.FloatField("Size (radius m)", ref Brush.Radius, 0.1f, 0.25f, _config.MaxBrushRadius);
-            gui.SliderField("Strength", ref Strength, 0.01f, 1f);
-            gui.SliderField("Falloff", ref Brush.Falloff, 0f, 1f);
+            gui.FloatField("Strength", ref Strength, 0.005f, 0.01f, 1f);
+            gui.FloatField("Falloff", ref Brush.Falloff, 0.005f, 0f, 1f);
             if (Tool == TerrainTool.SetHeight) gui.FloatField("Target height (m)", ref TargetHeight, 0.1f, 0f, data.HeightScale);
             if (Tool == TerrainTool.Paint)
             {
-                gui.SliderField("Min slope", ref MinSlope, 0f, 90f);
-                gui.SliderField("Max slope", ref MaxSlope, 0f, 90f);
+                gui.FloatField("Min slope (degrees)", ref MinSlope, 0.5f, 0f, 90f);
+                gui.FloatField("Max slope (degrees)", ref MaxSlope, 0.5f, 0f, 90f);
+                var top = MathF.Min(MaxHeight, data.HeightScale);
+                gui.FloatField("Min height (m)", ref MinHeight, 0.5f, 0f, data.HeightScale);
+                if (gui.FloatField("Max height (m)", ref top, 0.5f, 0f, data.HeightScale)) MaxHeight = top >= data.HeightScale ? float.PositiveInfinity : top;
+                gui.BeginDisabled(PaintLayer >= data.Layers.Length);
+                if (gui.Button("Paint Everywhere"))
+                {
+                    var all = new TerrainStroke(id);
+                    all.TouchAll(data);
+                    Fill(data, PaintLayer, MinSlope, MaxSlope, MinHeight, MaxHeight, _config);
+                    Record(ctx, all.Finish(Assets, data, MarkUnsaved), null, data);
+                    ctx.SetStatus("Painted the terrain where the slope and height fit");
+                }
+                gui.EndDisabled();
+                gui.Tooltip("Paints the selected layer on the whole terrain at once, wherever its slope and height are within these limits, with soft edges. One undo step.");
             }
         }
 
         if (gui.CollapsingHeader("Layers"))
         {
-            var layers = data.Layers;
-            var changed = false;
-            for (var i = 0; i < layers.Length; i++)
-            {
-                gui.PushId(i);
-                ref var l = ref layers[i];
-                if (gui.Selectable($"{i}: {(l.Texture.Length > 0 ? Path.GetFileName(l.Texture) : "(no texture)")}", PaintLayer == i))
-                {
-                    PaintLayer = i;
-                    Tool = TerrainTool.Paint;
-                }
-                if (PaintLayer == i)
-                {
-                    gui.Indent();
-                    changed |= gui.TextField("Texture", ref l.Texture);
-                    changed |= gui.TextField("Normal map", ref l.NormalMap);
-                    changed |= gui.FloatField("Tiling (m)", ref l.Tiling, 0.05f, 0.1f, 1000f);
-                    changed |= gui.ColorField("Tint", ref l.Tint);
-                    changed |= gui.Checkbox("Triplanar", ref l.Triplanar);
-                    if (gui.SmallButton("Remove layer"))
-                    {
-                        var list = layers.ToList();
-                        list.RemoveAt(i);
-                        data.Layers = [.. list];
-                        PaintLayer = Math.Max(0, PaintLayer - 1);
-                        _unsaved.Add(id);
-                        gui.Unindent();
-                        gui.PopId();
-                        break;
-                    }
-                    gui.Unindent();
-                }
-                gui.PopId();
-            }
-            gui.BeginDisabled(data.Layers.Length >= TerrainData.MaxLayers);
-            if (gui.Button("+ Add layer"))
-            {
-                data.Layers = [.. data.Layers, new TerrainLayer()];
-                PaintLayer = data.Layers.Length - 1;
-                _unsaved.Add(id);
-            }
-            gui.EndDisabled();
-            var sharp = data.BlendSharpness;
-            if (gui.SliderField("Height blend", ref sharp, 0f, 1f))
-            {
-                data.BlendSharpness = sharp;
-                changed = true;
-            }
-            if (changed)
-            {
-                data.MarkLayersChanged();
-                _unsaved.Add(id);
-            }
+            DrawLayers(ctx, data, id);
         }
 
         if (gui.CollapsingHeader("Heightmap", defaultOpen: false))
         {
-            gui.TextField("PNG", ref _pngPath);
-            gui.LabelDim("Relative to the asset root. 16-bit grayscale; black is 0, white the height scale.");
+            gui.FileField("Image", ref _pngPath, ".png");
+            gui.LabelWrapped("A grayscale PNG: black is height 0, white the terrain's height range. 16-bit images are smoothest.");
             if (gui.Button("Import")) Import(ctx, data, id);
             gui.SameLine();
             if (gui.Button("Export")) Export(data);
             if (_status.Length > 0) gui.LabelDim(_status);
         }
+    }
+
+    private TerrainLayer[] _layersBefore = [];
+
+    /// <summary>The list of layers, and the selected one's settings. Each change is an undo step; a drag is one.</summary>
+    private void DrawLayers(EditorContext ctx, TerrainData data, int id)
+    {
+        var gui = ctx.Gui;
+        var layers = data.Layers;
+        if (_layersBefore.Length != layers.Length) _layersBefore = new TerrainLayer[layers.Length];
+        layers.CopyTo(_layersBefore, 0);
+        var sharp = data.BlendSharpness;
+        string? changed = null; // which field
+        for (var i = 0; i < layers.Length; i++)
+        {
+            gui.PushId(i);
+            ref var l = ref layers[i];
+            if (gui.Selectable($"{i}: {(l.Texture.Length > 0 ? Path.GetFileName(l.Texture) : "(no texture)")}", PaintLayer == i))
+            {
+                PaintLayer = i;
+                Tool = TerrainTool.Paint;
+            }
+            if (PaintLayer == i)
+            {
+                gui.Indent();
+                if (gui.FileField("Texture", ref l.Texture, ImageEndings)) changed = "texture";
+                if (gui.FileField("Normal map", ref l.NormalMap, ImageEndings)) changed = "normal map";
+                l.Material ??= "";
+                if (gui.FileField("Material", ref l.Material, ".material.json")) changed = "material";
+                gui.Tooltip("A material file to take the texture, normal map and colour from, where the layer has none of its own.");
+                if (gui.FloatField("Tiling (m)", ref l.Tiling, 0.05f, 0.1f, 1000f)) changed = "tiling";
+                if (gui.ColorField("Tint", ref l.Tint)) changed = "tint";
+                if (gui.Checkbox("Triplanar", ref l.Triplanar)) changed = "triplanar";
+                var surface = (int)l.Surface.Id;
+                if (gui.IntField("Surface", ref surface, 0.05f, 0, ushort.MaxValue)) (l.Surface, changed) = (new((ushort)surface), "surface");
+                gui.Tooltip("What this ground is made of, as a number of your choice: 1 for grass, 2 for dirt, say. Footsteps plays the sound you gave the same number.");
+                var remove = gui.SmallButton("Remove layer");
+                gui.Unindent();
+                if (remove)
+                {
+                    gui.PopId();
+                    RemoveLayer(ctx, data, id, i);
+                    return;
+                }
+            }
+            gui.PopId();
+        }
+        gui.BeginDisabled(layers.Length >= TerrainData.MaxLayers);
+        var add = gui.Button("+ Add layer");
+        gui.EndDisabled();
+        if (gui.FloatField("Height blend", ref sharp, 0.005f, 0f, 1f)) changed = "height blend";
+        if (changed != null) SetLayers(ctx, data, id, [.. layers], sharp, (id, PaintLayer, changed));
+        if (!add) return;
+        SetLayers(ctx, data, id, [.. layers, new TerrainLayer()], sharp, null);
+        PaintLayer = data.Layers.Length - 1;
+    }
+
+    /// <summary>Changes the layers from what they were at the start of the frame, as an undo step.</summary>
+    private void SetLayers(EditorContext ctx, TerrainData data, int id, TerrainLayer[] layers, float sharpness, object? mergeKey)
+    {
+        ctx.State.Undo.Execute(new TerrainLayersCommand(Assets, id, ([.. _layersBefore], data.BlendSharpness), (layers, sharpness), mergeKey) { Changed = MarkUnsaved });
+    }
+
+    /// <summary>Takes a layer away with its paint: the layers after it move up with theirs, and where only it was, the first shows.</summary>
+    internal void RemoveLayer(EditorContext ctx, TerrainData data, int id, int layer)
+    {
+        _layersBefore = [.. data.Layers];
+        var left = data.Layers.ToList();
+        left.RemoveAt(layer);
+        ctx.State.Undo.AsOne(() =>
+        {
+            var stroke = new TerrainStroke(id);
+            stroke.TouchAll(data);
+            RemovePaint(data, layer);
+            ctx.State.Undo.Execute(stroke.Finish(Assets, data, MarkUnsaved));
+            SetLayers(ctx, data, id, [.. left], data.BlendSharpness, null);
+        });
+        PaintLayer = Math.Max(0, PaintLayer - 1);
+    }
+
+    private static void RemovePaint(TerrainData data, int layer)
+    {
+        var splat = data.Splat;
+        Span<int> w = stackalloc int[TerrainData.MaxLayers];
+        for (var z = 0; z < data.SplatDepth; z++)
+            for (var x = 0; x < data.SplatWidth; x++)
+            {
+                var total = 0;
+                for (var i = 0; i < TerrainData.MaxLayers; i++) total += w[i] = i < layer ? splat[data.SplatIndex(x, z, i)] : i + 1 < TerrainData.MaxLayers ? splat[data.SplatIndex(x, z, i + 1)] : 0;
+                var rest = 255;
+                for (var i = 1; i < TerrainData.MaxLayers; i++)
+                {
+                    var b = total > 0 ? Math.Min(rest, (w[i] * 255 + total / 2) / total) : 0;
+                    splat[data.SplatIndex(x, z, i)] = (byte)b;
+                    rest -= b;
+                }
+                splat[data.SplatIndex(x, z, 0)] = (byte)(total > 0 && w[0] == 0 ? 0 : rest);
+                if (total > 0 && w[0] == 0 && rest > 0) // rounding: to the strongest, not to a layer that isn't there
+                {
+                    var most = 1;
+                    for (var i = 2; i < TerrainData.MaxLayers; i++) if (w[i] > w[most]) most = i;
+                    splat[data.SplatIndex(x, z, most)] += (byte)rest;
+                }
+            }
+        data.MarkSplatChanged();
     }
 
     private void DrawCreate(EditorContext ctx)
@@ -343,8 +501,9 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             Tiles.TileEditor.MarkAuthored(e);
             ctx.RecordCreated(e);
             ctx.State.Selected = e;
+            ctx.State.Ui?.Camera.Frame(e); // it may be larger than the view, or around the camera
             _showCreate = false;
-            ctx.SetStatus($"Created {path}");
+            ctx.SetStatus($"Created {_config.Folder}/{name}.terrain");
             return e;
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or InvalidDataException)
@@ -361,8 +520,9 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
             using var file = File.OpenRead(Path.GetFullPath(_pngPath, Assets.Root));
             var stroke = new TerrainStroke(id);
             stroke.TouchAll(data);
+            var planted = Scatter?.CaptureGround(ctx.State.Selected, data);
             TerrainHeightmap.ImportPng(data, file);
-            Record(ctx, stroke.Finish(Assets, data, MarkUnsaved));
+            Record(ctx, stroke.Finish(Assets, data, MarkUnsaved), planted, data);
             _status = $"Imported {_pngPath}";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
@@ -387,7 +547,12 @@ internal sealed class TerrainEditor : IEditorPanel, IEditorGizmo
         }
     }
 
-    private void MarkUnsaved(int id) => _unsaved.Add(id);
+    /// <summary>The file has changes; the scene shows it, since saving it saves them.</summary>
+    private void MarkUnsaved(int id)
+    {
+        _unsaved.Add(id);
+        _state?.MarkDirty();
+    }
 
     /// <summary>Writes every terrain edited since its last save.</summary>
     internal void SaveAll(EditorContext ctx)

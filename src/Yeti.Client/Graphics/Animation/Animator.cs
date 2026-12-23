@@ -25,6 +25,7 @@ public struct Animator : IComponent
     public string? Clip;
 
     /// <summary>Seconds into the clip. Advanced while <see cref="Playing"/>.</summary>
+    [Unit(FieldUnit.Seconds)]
     public float Time;
 
     /// <summary>Playback speed; 1 is normal, negative plays backwards. Default 1.</summary>
@@ -40,6 +41,7 @@ public struct Animator : IComponent
     public bool Finished;
 
     /// <summary>Seconds to blend from the previous clip when <see cref="Clip"/> changes. Default 0.2; 0 snaps.</summary>
+    [Range(0), Unit(FieldUnit.Seconds)]
     public float CrossFade;
 
     /// <summary>Plays the first clip of <paramref name="animations"/>, looping.</summary>

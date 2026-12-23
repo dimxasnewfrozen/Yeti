@@ -9,8 +9,8 @@ using Yeti.Scripting;
 namespace Yeti.Editor;
 
 /// <summary>
-/// The active entity's name, tags, components and scripts, edited live (a multi-selection shows its count); or, when
-/// a file is selected in the asset browser, that asset (<see cref="AssetInspector"/>).
+/// The selection's name, tags, components and scripts, edited live; or, when a file is selected in the asset browser,
+/// that asset (<see cref="AssetInspector"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,6 +21,11 @@ namespace Yeti.Editor;
 /// <b>Scripts</b> show as their own sections: enable toggle, fields (through <see cref="SerializedType"/>; entity fields
 /// take drops from the hierarchy, asset fields from the asset browser), remove and reorder; unsaved field types are
 /// listed as a hint. Field edits change the live script (it keeps running while playing) and are undoable.
+/// </para>
+/// <para>
+/// <b>Several objects</b> (<see cref="SelectionEdit"/>): what all of them have shows, with the active one's values and a
+/// dash where they differ. An edit gives only the field it changed to all of them, as one undo step; dragging a transform's
+/// numbers moves each by the same amount. Adding, removing, pasting and resetting work on all of them.
 /// </para>
 /// <para>
 /// <b>Play mode:</b> a component's right-click menu offers "Keep component values after Stop"; the entity's offers
@@ -41,6 +46,12 @@ internal sealed class InspectorPanel
     private readonly Action<Entity> _makeLocal;
     private readonly TypePicker _componentPicker, _tagPicker, _scriptPicker;
     private readonly AssetInspector _assetInspector;
+
+    /// <summary>Writes every file edited here that isn't saved.</summary>
+    internal void SaveAssets() => _assetInspector.SaveAll();
+    private readonly SelectionEdit _edit;
+    private readonly ValueClipboard _values;
+    private readonly Dictionary<Type, object> _scratch = [];
     private readonly Query<Authored> _authored;
     private ComponentInfo? _toAdd, _toRemove;
     private Type? _scriptToAdd;
@@ -64,12 +75,25 @@ internal sealed class InspectorPanel
         _assets = app.Resources.Get<AssetServer>();
         _fields = new FieldEditor(_assets, app.World, labels, extensions, context.Gui);
         var recent = state.Config.RecentTypeCount;
-        _componentPicker = new TypePicker("add-component", "components", prefs, recent);
-        _tagPicker = new TypePicker("add-tag", "tags", prefs, recent);
-        _scriptPicker = new TypePicker("add-script", "scripts", prefs, recent);
+        _componentPicker = new TypePicker("add-component", "components", prefs, recent) { Note = NeedsNote };
+        _tagPicker = new TypePicker("add-tag", "tags", prefs, recent) { Note = NeedsNote };
+        _scriptPicker = new TypePicker("add-script", "scripts", prefs, recent) { Top = ScriptActions };
         _assetInspector = new AssetInspector(app, state, _fields);
         _authored = app.World.Query<Authored>();
+        _edit = new SelectionEdit(state, labels, undo);
+        _values = new ValueClipboard(_assets);
+        if (state.Overrides != null) _overrides = new OverridePanel(state, undo, labels, app.Resources.Get<Scenes.Scenes>(), _assets, s => context.Status = s);
+        _models = app.Resources.TryGet<Graphics.Models>(out var models) ? models : null;
     }
+
+    private readonly OverridePanel? _overrides;
+    private readonly Graphics.Models? _models;
+
+    /// <summary>Reverts and applies prefab overrides (test support).</summary>
+    internal OverridePanel? Overrides => _overrides;
+
+    /// <summary>What the panel edits (test support).</summary>
+    internal SelectionEdit Edit => _edit;
 
     /// <summary>Opens the Add Component list on the next draw (test support: screenshots).</summary>
     internal void OpenAddComponent() => _openAddComponent = true;
@@ -87,16 +111,22 @@ internal sealed class InspectorPanel
 
     public void Draw()
     {
+        _edit.Update();
         if (Ui.BeginWindow(EditorUi.InspectorWindow))
         {
             DrawKeptList();
-            var entity = _state.Selected;
+            var entity = _edit.Lead;
+            _overrides?.View.Look(entity);
             if (_state.SelectedAsset == null) _assetInspector.Release(); // nothing loaded for previews while not shown
             if (_state.SelectedAsset is { } asset) _assetInspector.Draw(asset);
+            else if (_edit.IsMulti)
+            {
+                DrawSelectionHeader();
+                DrawEntity(entity);
+            }
             else if (entity.IsAlive)
             {
-                if (_state.Selection.Count > 1)
-                    Ui.Dim($"{_state.Selection.Count} selected; editing the active one ({_labels.Label(entity)}).");
+                if (_edit.Skipped > 0) Ui.Dim($"{_state.Selection.Count} selected; the others are read-only.");
                 // Networked and linked content: look, don't touch.
                 var readOnly = _state.IsReadOnly(entity, _labels);
                 DrawNameRow(entity, readOnly);
@@ -110,19 +140,38 @@ internal sealed class InspectorPanel
         ImGui.End();
 
         // Structural changes after drawing.
-        var entityNow = _state.Selected;
-        if (entityNow.IsAlive && !_state.IsReadOnly(entityNow, _labels) && _state.SelectedAsset == null)
+        var lead = _edit.Lead;
+        if (lead.IsAlive && !_state.IsReadOnly(lead, _labels) && _state.SelectedAsset == null)
         {
-            if (_toAdd is { } add && !add.Has(entityNow)) _undo.Execute(new AddComponentCommand(entityNow, add, null));
-            if (_toRemove is { } remove && remove.Has(entityNow)) _undo.Execute(new RemoveComponentCommand(entityNow, remove));
-            if (_scriptToAdd is { } type) AddScript(entityNow, type);
-            if (_scriptToRemove >= 0) RemoveScript(entityNow, _scriptToRemove);
-            if (_scriptMove.Index >= 0) MoveScript(entityNow, _scriptMove.Index, _scriptMove.To);
+            var targets = _edit.Targets;
+            if (_toAdd is { } add && SelectionCommands.Add(add, targets) is { } adding) _undo.Execute(adding);
+            if (_toRemove is { } remove && SelectionCommands.Remove(remove, targets) is { } removing) _undo.Execute(removing);
+            _show = _toAdd is { IsTag: false } ? _toAdd.Type : _scriptToAdd ?? _show;
+            if (_scriptToAdd is { } type) AddScript(targets, type);
+            if (_scriptToRemove >= 0) RemoveScript(_scriptToRemove);
+            if (_scriptMove.Index >= 0) MoveScript(lead, _scriptMove.Index, _scriptMove.To);
+            _after?.Invoke();
         }
+        _after = null;
         _toAdd = _toRemove = null;
         _scriptToAdd = null;
         _scriptToRemove = -1;
         _scriptMove = (-1, -1);
+    }
+
+    private Action? _after; // a menu's edit, run once the panel is drawn
+
+    /// <summary>Several objects: how many, and what an edit does.</summary>
+    private void DrawSelectionHeader()
+    {
+        ImGui.AlignTextToFramePadding();
+        Ui.Colored(EditorTheme.Current.Accent, _labels.Of(_edit.Lead).Icon);
+        ImGui.SameLine();
+        Ui.Bold($"{_edit.Targets.Count} objects");
+        ImGui.PushTextWrapPos(0);
+        Ui.Dim($"Edits change all of them. {Ui.MixedText} means they differ. Showing what they share, with the values of {_labels.Label(_edit.Lead)}."
+               + (_edit.Skipped > 0 ? $" {_edit.Skipped} read-only left out." : ""));
+        ImGui.PopTextWrapPos();
     }
 
     // ---------------------------------------------------------------- authoring and play-mode keep
@@ -166,7 +215,7 @@ internal sealed class InspectorPanel
         var root = Authoring.LinkRootOf(entity);
         if (root.IsAlive)
         {
-            if (root != entity) return (Icons.Lock + " linked content", "Part of a linked instance: read-only here.");
+            if (root != entity || Authoring.IsLinkedContent(entity)) return (Icons.Link + " prefab part", "Part of a linked instance: what you change here, this instance keeps.");
             // The asset's own path: SourcePath makes a new string every call.
             return root.TryGet<SceneLink>(out var link) && _assets.GetPath(link.Scene.Id)?.EndsWith(".prefab.json", StringComparison.OrdinalIgnoreCase) == true
                 ? (Icons.Link + " prefab", "A linked prefab instance: it follows its source file.")
@@ -192,11 +241,16 @@ internal sealed class InspectorPanel
             ImGui.BeginDisabled(source == null || _state.IsPlaying);
             if (ImGui.SmallButton("Open Source Scene")) _state.ConfirmUnsaved("open " + source, () => _openScene(source!));
             ImGui.EndDisabled();
-            if (linkRoot == entity && !readOnly)
+            if (Authoring.IsLinkedContent(entity))
+            {
+                if (!readOnly) _overrides?.DrawContentHeader(entity, a => _after = a);
+            }
+            else if (linkRoot == entity && !readOnly)
             {
                 ImGui.SameLine();
                 if (ImGui.SmallButton("Make Local")) _makeLocal(entity);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Unlink: the content becomes ordinary entities of this scene and stops following the source.");
+                _overrides?.DrawList(entity, a => _after = a);
             }
         }
         else if (_authored.Count > 0 && !entity.Has<Authored>())
@@ -225,39 +279,137 @@ internal sealed class InspectorPanel
         ImGui.Separator();
     }
 
-    /// <summary>The right-click menu of a component header: keep after Stop (playing), remove.</summary>
+    /// <summary>The right-click menu of a component header: copy, paste, reset, keep after Stop (playing), remove.</summary>
     private void ComponentMenu(Entity entity, ComponentInfo component)
     {
         if (!ImGui.BeginPopupContextItem("##component-menu")) return;
+        var editable = !component.ReadOnly && !_state.IsReadOnly(entity, _labels);
+        if (ImGui.MenuItem("Copy Values", "", false, component.Struct != null)) _values.Copy(component, entity);
+        PasteItem(component, editable);
+        if (ImGui.MenuItem("Reset to Default", "", false, editable && FieldEditor.NewOf(component.Type) != null))
+            _after = () => _undo.Execute(SelectionCommands.Put(component, _edit.Targets, FieldEditor.NewOf(component.Type)!, _assets));
+        OverrideItems(component.Meta.Name, null, editable);
+        ImGui.Separator();
         if (_state.IsPlaying)
         {
             var why = _state.WhyCantKeep(entity);
             var kept = _state.IsKept(entity, component);
             if (ImGui.MenuItem("Keep component values after Stop", "", kept, why == null))
             {
-                if (!kept) _state.KeepComponent(entity, component.Type);
-                else
+                foreach (var target in _edit.Targets)
+                {
+                    if (!kept)
+                    {
+                        if (!_state.IsKept(target, component)) _state.KeepComponent(target, component.Type);
+                        continue;
+                    }
                     foreach (var k in _state.Kept)
-                        if (k.Entity == entity && k.Component == component) { _state.Unkeep(k); break; }
+                        if (k.Entity == target && k.Component == component) { _state.Unkeep(k); break; }
+                }
             }
             if (why != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(why);
         }
-        if (ImGui.MenuItem("Remove Component", "", false, !component.ReadOnly && !_state.IsReadOnly(entity, _labels))) _toRemove = component;
+        if (ImGui.MenuItem("Remove Component", "", false, editable)) _toRemove = component;
         ImGui.EndPopup();
+    }
+
+    /// <summary>The menu entries of a component or script that differs from the prefab: revert it, or write it into the prefab.</summary>
+    private void OverrideItems(string component, string? script, bool editable)
+    {
+        if (_overrides?.View.KindOf(component, script) == null) return;
+        ImGui.Separator();
+        if (ImGui.MenuItem("Revert to Prefab", "", false, editable)) _after = () => OnOverrides(OverrideAction.Revert, component, script, null);
+        if (ImGui.MenuItem("Apply to Prefab", "", false, editable && !_state.IsPlaying)) _after = () => OnOverrides(OverrideAction.Apply, component, script, null);
+    }
+
+    /// <summary>
+    /// Reverts a component, script or field to the prefab on every edited object, or applies the lead's to its prefab (objects
+    /// can differ, and a prefab holds one value).
+    /// </summary>
+    internal void OnOverrides(OverrideAction action, string component, string? script, string? field)
+    {
+        if (_overrides == null) return;
+        foreach (var entity in _edit.Targets.ToArray())
+        {
+            var root = LinkOverrides.OwnerOf(entity);
+            if (!root.IsAlive || LinkOverrides.PathOf(entity, root) is not { } target) continue;
+            bool Which(SceneOverride o) => o.Target == target && o.Component == component && o.Script == script
+                                           && (field == null || o.Field == field || o.Field?.StartsWith(field + ".", StringComparison.Ordinal) == true);
+            if (action == OverrideAction.Revert)
+            {
+                _overrides.Revert(entity, Which);
+                continue;
+            }
+            _overrides.Apply(entity, Which);
+            return;
+        }
+    }
+
+    /// <summary>What a section's header says about its prefab: a component the instance added, or one with changed fields.</summary>
+    private string? OverrideNote(string component, string? script = null) => _overrides?.View.KindOf(component, script) switch
+    {
+        SceneOverrideKind.Add => "added here",
+        SceneOverrideKind.Set => "changed here",
+        _ => null,
+    };
+
+    /// <summary>The components, tags and scripts of the prefab that this instance took away, each with a way back.</summary>
+    private void DrawRemoved()
+    {
+        if (_overrides == null || _edit.IsMulti) return;
+        foreach (var item in _overrides.View.Mine)
+        {
+            if (item.Kind != SceneOverrideKind.Remove) continue;
+            var name = item.Script ?? item.Component ?? "";
+            ImGui.PushID(name);
+            if (Ui.IconButton(Icons.Revert + "##restore", "Put it back, as it is in the prefab")) _after = () => OnOverrides(OverrideAction.Revert, item.Component!, item.Script, null);
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            Ui.Dim($"{name[(name.LastIndexOf('.') + 1)..]}, removed here");
+            ImGui.PopID();
+        }
+    }
+
+    /// <summary>
+    /// The paste entry of a component's menu: the copied values onto this component, or the copied component as a new one
+    /// (onto the objects that have it already: its values).
+    /// </summary>
+    private void PasteItem(ComponentInfo? onto, bool editable)
+    {
+        if (_values.Component is not { } copied)
+        {
+            ImGui.MenuItem("Paste Values", "", false, false);
+            return;
+        }
+        if (ImGui.MenuItem(copied == onto ? "Paste Values" : $"Paste {copied.Name}", "", false, editable && copied.Addable)) _after = PasteComponent;
+    }
+
+    /// <summary>Copies the values of a component (what its menu's Copy Values does).</summary>
+    internal void CopyComponent(Entity from, Type type) => _values.Copy(ComponentInfo.For(type)!, from);
+
+    /// <summary>Pastes the copied component onto everything edited, as one undo step.</summary>
+    internal void PasteComponent()
+    {
+        if (_values.Component is not { } copied) return;
+        _undo.Execute(SelectionCommands.Put(copied, _edit.Targets, _values.GetValue(), _assets));
+        _context.Status = _edit.IsMulti ? $"Pasted {copied.Name} onto {_edit.Targets.Count} objects" : $"Pasted {copied.Name}";
     }
 
     // ---------------------------------------------------------------- entity
 
     private void DrawEntity(Entity entity)
     {
-        Ui.Dim($"Entity #{entity.Id}");
-        var parent = entity.Parent;
-        if (parent.IsAlive)
+        if (!_edit.IsMulti)
         {
-            ImGui.SameLine();
-            Ui.Dim("child of " + _labels.Label(parent));
+            Ui.Dim($"Entity #{entity.Id}");
+            var parent = entity.Parent;
+            if (parent.IsAlive)
+            {
+                ImGui.SameLine();
+                Ui.Dim("child of " + _labels.Label(parent));
+            }
         }
-        if (_state.IsPlaying)
+        if (_state.IsPlaying && !_edit.IsMulti)
         {
             ImGui.SameLine();
             if (ImGui.SmallButton(Icons.More + "##keep")) ImGui.OpenPopup("##entity-keep");
@@ -273,14 +425,22 @@ internal sealed class InspectorPanel
         }
 
         var info = _labels.Of(entity);
-        DrawTags(entity, info.Tags);
+        DrawTags(_edit.IsMulti ? _edit.Tags : info.Tags);
         ImGui.Spacing();
+
+        // The components scroll by themselves, so that the Add buttons under them never leave the panel.
+        var footer = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.Y * 3f;
+        ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, MathF.Max(UiScaling.Px(80), ImGui.GetContentRegionAvail().Y - footer)));
+        ImGui.BeginChild("##components", Vector2.Zero, ImGuiChildFlags.AutoResizeY);
 
         if (_fields.Error is { } error) Ui.Error(error, wrap: 0f);
 
-        foreach (var component in info.Components)
-            if (Shown(component.Type)) DrawComponent(entity, component);
+        var components = _edit.IsMulti ? _edit.Components : info.Components;
+        for (var i = 0; i < components.Count; i++)
+            if (Shown(components[i].Type)) DrawComponent(entity, components[i]);
         DrawScripts(entity);
+        DrawRemoved();
+        ImGui.EndChild();
 
         ImGui.Separator();
         ImGui.Spacing();
@@ -292,6 +452,11 @@ internal sealed class InspectorPanel
             _openAddComponent = false;
             _componentPicker.Open();
         }
+        if (ImGui.BeginPopupContextItem("##add-menu"))
+        {
+            PasteItem(null, editable: true);
+            ImGui.EndPopup();
+        }
         ImGui.SameLine();
         ImGui.BeginDisabled(_state.Scripts == null);
         if (ImGui.Button(Icons.Add + " Add Script", new Vector2(-1, 0))) _scriptPicker.Open();
@@ -299,7 +464,7 @@ internal sealed class InspectorPanel
         if (_state.Scripts == null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip("Scripts are off: the app has no ScriptsPlugin (DefaultPlugins.Scripts).");
         ImGui.PopStyleColor(2);
-        if (_componentPicker.Draw(TypeCatalog.ComponentItems, t => ComponentInfo.For(t) is not { } c || c.Has(entity),
+        if (_componentPicker.Draw(TypeCatalog.ComponentItems, t => ComponentInfo.For(t) is not { } c || AllHave(c),
                 "Components and tags, by namespace") is { } picked)
             _toAdd = ComponentInfo.For(picked);
         if (_scriptPicker.Draw(ScriptItems(), null, "Script classes, by namespace") is { } script) _scriptToAdd = script;
@@ -307,13 +472,23 @@ internal sealed class InspectorPanel
 
     /// <summary>Components drawn by the generic list; the editor's own bookkeeping and scripts are shown elsewhere.</summary>
     private static bool Shown(Type type) =>
-        type != typeof(Name) && type != typeof(Authored) && type != typeof(Scripts) && type != typeof(SceneLink);
+        type != typeof(Name) && type != typeof(Authored) && type != typeof(Scripts) && type != typeof(SceneLink) && type != typeof(SceneOverrides) && type != typeof(SceneLinkPart);
 
-    private void DrawTags(Entity entity, ComponentInfo[] tags)
+    /// <summary>Whether every edited object has the component, so there is nothing to add.</summary>
+    private bool AllHave(ComponentInfo info)
+    {
+        foreach (var e in _edit.Targets)
+            if (!info.Has(e)) return false;
+        return true;
+    }
+
+    private void DrawTags(IReadOnlyList<ComponentInfo> tags)
     {
         Ui.Dim("Tags");
-        foreach (var tag in tags)
+        for (var i = 0; i < tags.Count; i++)
         {
+            var tag = tags[i];
+            if (tag.Type == typeof(SceneLinkContent)) continue; // the header says so
             ImGui.SameLine();
             ImGui.PushID(tag.Name);
             if (tag.Addable)
@@ -331,12 +506,23 @@ internal sealed class InspectorPanel
         }
         ImGui.SameLine();
         if (ImGui.SmallButton(Icons.Add + "##tag")) _tagPicker.Open();
-        if (_tagPicker.Draw(TypeCatalog.TagItems, t => ComponentInfo.For(t) is not { } c || c.Has(entity), "Tags, by namespace") is { } picked)
+        if (_tagPicker.Draw(TypeCatalog.TagItems, t => ComponentInfo.For(t) is not { } c || AllHave(c), "Tags, by namespace") is { } picked)
             _toAdd = ComponentInfo.For(picked);
+    }
+
+    private Type? _show; // the component or script just added: scrolled to when it is drawn
+
+    /// <summary>Brings the section about to be drawn into view when it was just added.</summary>
+    private void ShowAdded(Type type)
+    {
+        if (_show != type) return;
+        _show = null;
+        ImGui.SetScrollHereY(0f);
     }
 
     private void DrawComponent(Entity entity, ComponentInfo component)
     {
+        ShowAdded(component.Type);
         ImGui.PushID(component.Name);
         if (component.ReadOnly)
         {
@@ -355,33 +541,63 @@ internal sealed class InspectorPanel
         {
             var keep = true;
             var kept = _state.IsPlaying && _state.IsKept(entity, component);
-            var open = Ui.Section(_extensions.EntityIcons.ForComponent(component.Type), component.Name, kept ? Kept : null, closable: true, ref keep);
+            var open = Ui.Section(_extensions.EntityIcons.ForComponent(component.Type), component.Name, kept ? Kept : NeedsNote(component.Type) ?? OverrideNote(component.Meta.Name), closable: true, ref keep);
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.ForTooltip)) Ui.Help(component.Name, XmlDocs.Summary(component.Type) ?? "");
             ComponentMenu(entity, component);
+            if (open && _extensions.NeededPackage?.Invoke(component.Type) is { } need) DrawNeededPackage(component, need);
             if (open)
             {
                 _context.Gui.TakeAssetChanges(); // only loads made while drawing this component belong to its edit
+                var mixed = _edit.MixedOf(component); // before the read below, which shares its box
                 // A box reused every frame: reading the component doesn't allocate (field values still box).
                 var box = component.ReadShared(entity);
                 _context.Gui.LeftLabels = true; // a game's drawer lines up with the built-in fields
+                _fields.Overridden = _overrides?.View.FieldsOf(component.Meta) ?? [];
                 var changed = _extensions.Inspectors.TryGetValue(component.Type, out var custom)
                     ? custom.Draw(_context, entity, box) // a game's drawer (EditorExtensions.AddInspector)
-                    : _fields.DrawStruct(component.Struct!, box, entity.Id);
+                    : _fields.DrawStruct(component.Struct!, box, entity.Id, mixed);
                 _context.Gui.LeftLabels = false;
+                _fields.Overridden = [];
+                if (_fields.TakeOverrideAction() is { } asked) _after = () => OnOverrides(asked.Action, component.Meta.Name, null, asked.Field);
                 if (changed)
                 {
-                    var before = component.Get!(entity); // the entity still holds the old value
-                    var after = RuntimeHelpers.GetObjectValue(box)!; // a copy of the edited box
+                    var spread = custom != null ? null : _fields.TakeSpread();
                     var loads = Merge(custom != null ? null : _fields.TakeAssetChanges(), _context.Gui.TakeAssetChanges());
                     var refs = loads is { } changes ? new AssetRefs(_assets, changes) : null;
-                    _undo.Execute(new SetComponentCommand(entity, component, before, after, (entity, component), refs));
+                    if (!_scratch.TryGetValue(component.Type, out var before))
+                        _scratch[component.Type] = before = RuntimeHelpers.GetObjectValue(box)!;
+                    component.ReadInto!(entity, before); // the entity still holds the old value
+                    _undo.Execute(SelectionCommands.Edit(component, _edit.Targets, before, box, IsMovingNumbers(component), spread, _assets, refs, _edit.Key));
                 }
-                if (component.Type == typeof(UI.UiRect)) AnchorPresets.Draw(entity, _undo);
+                if (component.Type == typeof(UI.UiRect) && !_edit.IsMulti) AnchorPresets.Draw(entity, _undo);
+                if (component.Type == typeof(Graphics.ModelRenderer) && !_edit.IsMulti && _models?.MaterialCount(entity.Get<Graphics.ModelRenderer>().Model) is > 0 and var parts)
+                    Ui.Dim(parts == 1 ? "The model has 1 material: index 0." : $"The model has {parts} materials: index 0 to {parts - 1}.");
                 ImGui.Spacing();
             }
             if (!keep) _toRemove = component;
         }
         ImGui.PopID();
     }
+
+    /// <summary>"needs 3D physics" for a component whose package the project doesn't have, else null.</summary>
+    private string? NeedsNote(Type type) => _extensions.NeededPackage?.Invoke(type)?.Note;
+
+    /// <summary>Says that a component does nothing without its package, with a button that adds the package.</summary>
+    private static void DrawNeededPackage(ComponentInfo component, PackageNeed need)
+    {
+        Ui.Warning($"{component.Name} does nothing yet: it is part of {need.Name}, which this project doesn't have.", wrap: 0f);
+        if (ImGui.Button($"{Icons.Add} Add {need.Name}")) need.Add();
+        Ui.Tooltip("Adds the package to the project, then rebuilds and reloads. Your scene is kept.");
+        ImGui.Spacing();
+    }
+
+    /// <summary>
+    /// Whether the edit is a transform's number being dragged: each object then moves by the same amount. Typed values and
+    /// menu edits make them equal.
+    /// </summary>
+    private static bool IsMovingNumbers(ComponentInfo component) =>
+        component.Type.Namespace == typeof(Transforms.Transform3D).Namespace && ImGui.IsAnyItemActive()
+        && ImGui.IsMouseDown(ImGuiMouseButton.Left) && !ImGui.GetIO().WantTextInput;
 
     /// <summary>Asset loads from the field editor and from field drawers that used <see cref="EditorGui.AssetField{T}"/>.</summary>
     private static (int Old, int New)[]? Merge((int Old, int New)[]? a, (int Old, int New)[]? b) =>
@@ -395,10 +611,25 @@ internal sealed class InspectorPanel
             _publicFields[type] = fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
         if (fields.Length == 0) Ui.Dim("(no fields)");
         foreach (var field in fields)
-            ImGui.TextWrapped($"{field.Name}: {field.GetValue(box)}".Replace("%", "%%"));
+            ImGui.TextWrapped($"{FieldNames.Readable(field.Name)}: {field.GetValue(box)}".Replace("%", "%%"));
     }
 
     // ---------------------------------------------------------------- scripts
+
+    /// <summary>Above the script list, in YetiEditor: a new script, or one from a file. True when one was chosen.</summary>
+    private bool ScriptActions()
+    {
+        if (_extensions.ScriptFiles is not { } files) return false;
+        var width = (UiScaling.Px(320) - ImGui.GetStyle().ItemSpacing.X) * 0.5f;
+        var create = ImGui.Button(Icons.Add + " Create script...", new Vector2(width, 0));
+        Ui.Tooltip("Write a new C# script and attach it here");
+        ImGui.SameLine();
+        var import = ImGui.Button(Icons.Import + " Import...", new Vector2(width, 0));
+        Ui.Tooltip("Copy a C# script file into the game and attach it here");
+        if (create) files.Create([.. _edit.Targets]);
+        else if (import) files.ChooseImport([.. _edit.Targets]);
+        return create || import;
+    }
 
     private IReadOnlyList<TypePicker.Item> ScriptItems()
     {
@@ -430,8 +661,10 @@ internal sealed class InspectorPanel
             ImGui.PushID(i);
             ImGui.PushID("script");
             var script = i < scripts.Length ? scripts[i] : null;
-            if (script == null) DrawMissingScript(i, items[i]);
-            else DrawScript(runner, entity, i, items.Length, script);
+            var match = _edit.IsMulti ? _edit.MatchScript(runner, i) : null;
+            if (_edit.IsMulti && match == null) { } // not on all of them
+            else if (script == null) DrawMissingScript(i, items[i]);
+            else DrawScript(runner, entity, i, items.Length, script, match);
             ImGui.PopID();
             ImGui.PopID();
         }
@@ -450,23 +683,41 @@ internal sealed class InspectorPanel
         if (!keep) _scriptToRemove = index;
     }
 
-    private void DrawScript(ScriptRunner runner, Entity entity, int index, int count, Script script)
+    private void DrawScript(ScriptRunner runner, Entity entity, int index, int count, Script script, SelectionEdit.ScriptMatch? match)
     {
+        var indices = match?.Indices ?? [index];
+        var multi = match != null;
+        var movable = !multi && !Authoring.IsLinkedContent(entity); // the order of a prefab's scripts is the prefab's
         var type = script.GetType();
+        ShowAdded(type);
         var serialized = SerializedType.For(type);
         var keep = true;
         var kept = _state.IsPlaying && _state.IsKept(entity, ComponentInfo.For(typeof(Scripts)));
-        var open = Ui.Section(Icons.Script, type.Name, kept ? "script, kept after Stop" : "script", closable: true, ref keep);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(type.FullName);
+        var scriptKey = _overrides?.View.Mine.Count > 0 && entity.Get<Scripts>().Items is { } all && index < all.Length ? LinkOverrides.ScriptKey(all, index) : null;
+        var note = scriptKey == null ? null : OverrideNote("yeti.scripts", scriptKey);
+        var open = Ui.Section(Icons.Script, type.Name, kept ? "script, kept after Stop" : note != null ? "script, " + note : "script", closable: true, ref keep);
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.ForTooltip)) Ui.Help(type.FullName, XmlDocs.Summary(type) ?? "");
         if (ImGui.BeginPopupContextItem("##script-menu"))
         {
-            if (ImGui.MenuItem("Move Up", "", false, index > 0)) _scriptMove = (index, index - 1);
-            if (ImGui.MenuItem("Move Down", "", false, index < count - 1)) _scriptMove = (index, index + 1);
+            if (_extensions.ScriptFiles is { } source)
+            {
+                if (ImGui.MenuItem("Open", "", false, source.CanOpen(type))) source.Open(type);
+                ImGui.Separator();
+            }
+            if (ImGui.MenuItem("Copy Values")) _values.Copy(script);
+            if (ImGui.MenuItem("Paste Values", "", false, _values.Script == type)) _after = () => PutScript(runner, indices, type, _values.GetFields());
+            if (ImGui.MenuItem("Reset to Default", "", false, FieldEditor.NewOf(type) != null))
+                _after = () => PutScript(runner, indices, type, SelectionCommands.ValuesOf(FieldEditor.NewOf(type)!));
+            if (scriptKey != null) OverrideItems("yeti.scripts", scriptKey, editable: true);
+            ImGui.Separator();
+            if (ImGui.MenuItem("Move Up", "", false, index > 0 && movable)) _scriptMove = (index, index - 1);
+            if (ImGui.MenuItem("Move Down", "", false, index < count - 1 && movable)) _scriptMove = (index, index + 1);
             if (ImGui.MenuItem("Remove Script")) _scriptToRemove = index;
             if (_state.IsPlaying && ComponentInfo.For(typeof(Scripts)) is { } scriptsInfo)
             {
                 var why = _state.WhyCantKeep(entity);
-                if (ImGui.MenuItem("Keep script values after Stop", "", kept, why == null) && !kept) _state.KeepComponent(entity, typeof(Scripts));
+                if (ImGui.MenuItem("Keep script values after Stop", "", kept, why == null) && !kept)
+                    foreach (var target in _edit.Targets) _state.KeepComponent(target, typeof(Scripts));
                 if (why != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(why);
             }
             ImGui.EndPopup();
@@ -475,15 +726,27 @@ internal sealed class InspectorPanel
         if (!open) return;
 
         var enabled = script.Enabled;
-        if (Ui.Checkbox("Enabled", ref enabled)) _undo.Execute(new ScriptEnabledCommand(runner, entity, index, type, enabled));
+        if (Ui.Checkbox("Enabled", ref enabled))
+        {
+            var commands = new List<EditorCommand>(indices.Length);
+            for (var i = 0; i < indices.Length; i++)
+                if (ScriptCommands.Find(runner, _edit.Targets[i], indices[i], type) is { } other && other.Enabled != enabled)
+                    commands.Add(new ScriptEnabledCommand(runner, _edit.Targets[i], indices[i], type, enabled));
+            if (commands.Count > 0) _undo.Execute(SelectionCommands.One(commands));
+        }
         ImGui.SameLine();
-        ImGui.BeginDisabled(index == 0);
+        ImGui.BeginDisabled(index == 0 || !movable);
         if (Ui.IconButton(Icons.Up + "##up", "Move up")) _scriptMove = (index, index - 1);
         ImGui.EndDisabled();
         ImGui.SameLine(0, 0);
-        ImGui.BeginDisabled(index == count - 1);
+        ImGui.BeginDisabled(index == count - 1 || !movable);
         if (Ui.IconButton(Icons.Down + "##down", "Move down")) _scriptMove = (index, index + 1);
         ImGui.EndDisabled();
+        if (_extensions.ScriptFiles is { } sources && sources.CanOpen(type))
+        {
+            ImGui.SameLine(0, 0);
+            if (Ui.IconButton(Icons.Open + "##open", "Open the script in your code editor")) sources.Open(type);
+        }
         if (script.IsStarted)
         {
             ImGui.SameLine();
@@ -491,11 +754,14 @@ internal sealed class InspectorPanel
         }
 
         if (serialized.Fields.Count == 0) Ui.Dim("(no saved fields)");
-        else if (_fields.DrawFields(serialized.Meta, script, entity.Id, out var field, out var before, out var after)
-                 && serialized.Find(field!.Name) is { } f)
+        _fields.Overridden = scriptKey == null ? [] : _overrides!.View.FieldsOf(scriptKey, serialized);
+        var edited = _fields.DrawFields(serialized.Meta, script, entity.Id, out var field, out var before, out var after, match?.Mixed);
+        _fields.Overridden = [];
+        if (_fields.TakeOverrideAction() is { } asked) _after = () => OnOverrides(asked.Action, "yeti.scripts", scriptKey, asked.Field);
+        if (edited && serialized.Find(field!.Name) is { } f)
         {
             var refs = _fields.TakeAssetChanges() is { } changes ? new AssetRefs(_assets, changes) : null;
-            _undo.Execute(new ScriptFieldCommand(runner, entity, index, type, f, before, after, refs));
+            _undo.Execute(SelectionCommands.EditScript(runner, _edit.Targets, indices, type, f, before, after, _fields.TakeSpread(), _assets, refs, _edit.Key));
         }
         if (serialized.SkippedFields.Count > 0)
         {
@@ -505,30 +771,54 @@ internal sealed class InspectorPanel
         }
     }
 
-    /// <summary>Adds a new <paramref name="type"/> script (default field values) as one undoable step.</summary>
-    internal bool AddScript(Entity entity, Type type)
+    /// <summary>Gives the script those values on everything edited (paste and reset), as one undo step.</summary>
+    private void PutScript(ScriptRunner runner, int[] indices, Type type, IReadOnlyDictionary<string, object?> values)
     {
-        if (_state.Scripts is not { } runner || !entity.IsAlive) return false;
-        Script script;
-        try { script = (Script)Activator.CreateInstance(type)!; }
-        catch (Exception e)
+        if (SelectionCommands.PutScript(runner, _edit.Targets, indices, type, values, _assets) is { } command) _undo.Execute(command);
+    }
+
+    /// <summary>Adds a new <paramref name="type"/> script (default field values) as one undoable step.</summary>
+    internal bool AddScript(Entity entity, Type type) => entity.IsAlive && AddScript([entity], type);
+
+    private bool AddScript(IReadOnlyList<Entity> targets, Type type)
+    {
+        if (_state.Scripts is not { } runner) return false;
+        var commands = new List<EditorCommand>(targets.Count);
+        foreach (var entity in targets)
         {
-            _context.Status = $"Can't create {type.Name}: {(e is TargetInvocationException { InnerException: { } inner } ? inner.Message : e.Message)}";
-            return false;
+            Script script;
+            try { script = (Script)Activator.CreateInstance(type)!; }
+            catch (Exception e)
+            {
+                _context.Status = $"Can't create {type.Name}: {(e is TargetInvocationException { InnerException: { } inner } ? inner.Message : e.Message)}";
+                break;
+            }
+            var before = ScriptCommands.Snapshot(runner, entity);
+            runner.Add(entity, script);
+            commands.Add(new ScriptsDataCommand(runner, entity, before, ScriptCommands.Snapshot(runner, entity)));
         }
-        var before = ScriptCommands.Snapshot(runner, entity);
-        runner.Add(entity, script);
-        var after = ScriptCommands.Snapshot(runner, entity);
-        _undo.Execute(new ScriptsDataCommand(runner, entity, before, after));
+        if (commands.Count == 0) return false;
+        _undo.Execute(SelectionCommands.One(commands));
         _context.Status = $"Added {type.Name}";
         return true;
     }
 
-    private void RemoveScript(Entity entity, int index)
+    /// <summary>Removes the lead's script at <paramref name="index"/> and the same script from the other edited objects.</summary>
+    private void RemoveScript(int index)
     {
         if (_state.Scripts is not { } runner) return;
+        var indices = _edit.IsMulti ? _edit.MatchScript(runner, index)?.Indices : [index];
+        if (indices == null) return;
+        var commands = new List<EditorCommand>(indices.Length);
+        for (var i = 0; i < indices.Length; i++)
+            if (RemoveScript(runner, _edit.Targets[i], indices[i]) is { } command) commands.Add(command);
+        if (commands.Count > 0) _undo.Execute(SelectionCommands.One(commands));
+    }
+
+    private static ScriptsDataCommand? RemoveScript(ScriptRunner runner, Entity entity, int index)
+    {
         var before = ScriptCommands.Snapshot(runner, entity);
-        if (before == null || (uint)index >= (uint)before.Length) return;
+        if (before == null || (uint)index >= (uint)before.Length) return null;
         var scripts = runner.GetScripts(entity);
         if (index < scripts.Length && scripts[index] is { } script) runner.Remove(script);
         else
@@ -538,7 +828,7 @@ internal sealed class InspectorPanel
             entity.Get<Scripts>().Items = ScriptCommands.Copy(items);
             runner.Sync();
         }
-        _undo.Execute(new ScriptsDataCommand(runner, entity, before, ScriptCommands.Snapshot(runner, entity)));
+        return new ScriptsDataCommand(runner, entity, before, ScriptCommands.Snapshot(runner, entity));
     }
 
     private void MoveScript(Entity entity, int from, int to)
@@ -591,7 +881,7 @@ internal static class TypeCatalog
             {
                 if (type is not { IsValueType: true, IsGenericTypeDefinition: false } || type.ContainsGenericParameters) continue;
                 if (!typeof(IComponent).IsAssignableFrom(type) && !typeof(ITag).IsAssignableFrom(type)) continue;
-                if (type == typeof(Authored) || type == typeof(Scripts) || type == typeof(SceneLink)) continue; // the editor adds these itself
+                if (type == typeof(Authored) || type == typeof(Scripts) || type == typeof(SceneLink) || type == typeof(SceneOverrides)) continue; // the editor adds these itself
                 if (ComponentInfo.For(type) is not { Addable: true } info) continue;
                 (info.IsTag ? TagList : ComponentList).Add(info);
             }

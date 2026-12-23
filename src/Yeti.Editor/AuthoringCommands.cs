@@ -10,15 +10,15 @@ namespace Yeti.Editor;
 internal sealed class MakeLocalCommand(Scenes.Scenes scenes, Entity root) : EditorCommand
 {
     private SceneLink _link;
+    private SceneOverride[]? _overrides;
     private List<Entity> _content = [];
 
     public override void Do(UndoStack stack)
     {
         var e = stack.Resolve(root);
         if (!e.IsAlive || !e.TryGet<SceneLink>(out _link)) return;
-        _content = [];
-        foreach (var child in e.Children)
-            if (child.HasTag<SceneLinkContent>()) _content.Add(child);
+        _overrides = e.TryGet<SceneOverrides>(out var o) ? o.Items : null;
+        _content = SceneLinks.ContentChildren(e);
         scenes.MakeLocal(e);
     }
 
@@ -39,6 +39,7 @@ internal sealed class MakeLocalCommand(Scenes.Scenes scenes, Entity root) : Edit
         }
         _content = [];
         e.Add(_link);
+        if (_overrides != null) e.Add(new SceneOverrides { Items = _overrides }); // applied as the content spawns
         scenes.RefreshLink(e, onlyIfEmpty: true);
 
         // The content was spawned again with new ids: later commands (redo of edits made after Make Local) find their
@@ -66,6 +67,8 @@ internal sealed class ScriptFieldCommand(ScriptRunner runner, Entity entity, int
 {
     private object? _after = after;
     private bool _done;
+
+    public override void AddTouched(UndoStack stack, HashSet<Entity> into) => into.Add(stack.Resolve(entity));
 
     public override object? MergeKey => assets == null ? (entity, index, scriptField) : null;
 
@@ -107,6 +110,7 @@ internal sealed class ScriptEnabledCommand(ScriptRunner runner, Entity entity, i
 {
     public override void Do(UndoStack stack) => Apply(stack, enabled);
     public override void Undo(UndoStack stack) => Apply(stack, !enabled);
+    public override void AddTouched(UndoStack stack, HashSet<Entity> into) => into.Add(stack.Resolve(entity));
 
     private void Apply(UndoStack stack, bool value)
     {
@@ -125,6 +129,8 @@ internal sealed class ScriptEnabledCommand(ScriptRunner runner, Entity entity, i
 internal sealed class ScriptsDataCommand(ScriptRunner runner, Entity entity, ScriptData[]? before, ScriptData[]? after) : EditorCommand
 {
     private bool _first = true;
+
+    public override void AddTouched(UndoStack stack, HashSet<Entity> into) => into.Add(stack.Resolve(entity));
 
     public override void Do(UndoStack stack)
     {

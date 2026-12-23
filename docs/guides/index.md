@@ -11,6 +11,10 @@ New to Yeti? Read [Getting started](getting-started.md) and one of the first-pro
 | [Your first 3D scene](first-3d-scene.md) | Camera, lights and shadows, meshes and models, materials, physics |
 | [Coming from Unity, Godot or Unreal](coming-from-unity-godot-unreal.md) | How the concepts you know map to Yeti, and what Yeti doesn't have yet |
 
+## Build Forest, step by step
+
+[A whole game in the editor](build-forest/index.md), click by click, from an empty project: [the world](build-forest/1-world.md), with a sculpted and painted valley, trees, sky and light, [the player](build-forest/2-player.md), [a camp](build-forest/3-camp.md) with day and night, [enemies](build-forest/4-enemies.md), [a quest](build-forest/5-quest.md), [menus and saved games](build-forest/6-menus.md), and [your own rules, a test and a build](build-forest/7-yours.md) to give away.
+
 ## How-to guides
 
 [Start-to-finish recipes](how-to/index.md) with the full code: [a third-person character](how-to/third-person-character.md), [an enemy that chases](how-to/patrolling-enemy.md), [health and damage](how-to/health-and-damage.md), [items and a HUD](how-to/pick-up-items.md), [menus](how-to/menus.md), [saving](how-to/save-and-load.md), [an animated model](how-to/animated-model.md), [a small forest](how-to/small-forest.md), [day and night](how-to/day-and-night.md), [a slow scene](how-to/slow-scene.md), [a second player](how-to/second-player.md) and [publishing](how-to/publish-a-build.md).
@@ -29,6 +33,7 @@ New to Yeti? Read [Getting started](getting-started.md) and one of the first-pro
 
 | Guide | What you'll learn |
 |---|---|
+| [Ready-made behaviours](gameplay.md) | Players, cameras, health, attacks, pickups, doors, spawners and enemies set up in the inspector, and how to change them in code |
 | [Rendering and shadows](rendering-and-shadows.md) | Lights, materials, light from the sky, reflection probes, shadows, instancing, render targets |
 | [Post-processing](post-processing.md) | Anti-aliasing, upscaling, reflections, exposure, tone mapping, bloom, depth of field, screen shaders |
 | [Particles and trails](particles-and-trails.md) | Lit, fogged and mesh particles, sword and projectile trails |

@@ -140,12 +140,14 @@ public struct Joint3D : IComponent
     public Entity BodyB;
 
     /// <summary>The anchor on body A, in its local space (m).</summary>
+    [Unit(FieldUnit.Meters)]
     public Vector3 AnchorA;
 
     /// <summary>
     /// The anchor on body B, in its local space (m); a world point when <see cref="BodyB"/> is the world (or relative
     /// to the joint entity's placement, see <see cref="AnchorSpace"/>).
     /// </summary>
+    [Unit(FieldUnit.Meters)]
     public Vector3 AnchorB;
 
     /// <summary>
@@ -175,6 +177,7 @@ public struct Joint3D : IComponent
     public bool CollideConnected;
 
     /// <summary>The distance joint's length, or its spring's rest length, in meters.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Length;
 
     /// <summary>Whether <see cref="Lower"/>/<see cref="Upper"/> limit the joint.</summary>
@@ -193,6 +196,7 @@ public struct Joint3D : IComponent
     public float Upper;
 
     /// <summary>The largest angle (radians) a <see cref="JointType3D.SwingTwist"/> joint's axes may swing apart. π/4 from the factory.</summary>
+    [Range(0, 180), Unit(FieldUnit.Radians)]
     public float MaxSwingAngle;
 
     /// <summary>Whether the motor drives the joint (hinge and slider).</summary>
@@ -208,21 +212,27 @@ public struct Joint3D : IComponent
     public bool EnableSpring;
 
     /// <summary>The spring's frequency in Hz (stiffness). 0 makes a distance spring slack.</summary>
+    [Range(0), Unit(FieldUnit.Hertz)]
     public float Frequency;
 
     /// <summary>The spring's damping ratio: 0 bounces forever, 1 settles without overshoot. 1 by default.</summary>
+    [Range(0)]
     public float DampingRatio;
 
     /// <summary>The world point a <see cref="JointType3D.Target"/> joint pulls <see cref="AnchorA"/> towards.</summary>
+    [Unit(FieldUnit.Meters)]
     public Vector3 Target;
 
     /// <summary>The most force (N) a <see cref="JointType3D.Target"/> joint may apply.</summary>
+    [Range(0)]
     public float MaxForce;
 
     /// <summary>Breaks the joint when its linear constraint force exceeds this (N). 0 (default) never breaks.</summary>
+    [Range(0)]
     public float BreakForce;
 
     /// <summary>Breaks the joint when its angular constraint torque exceeds this (N·m). 0 (default) never breaks.</summary>
+    [Range(0)]
     public float BreakTorque;
 
     /// <summary>

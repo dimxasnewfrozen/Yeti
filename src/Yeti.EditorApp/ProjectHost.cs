@@ -11,7 +11,7 @@ namespace Yeti.EditorApp;
 /// <summary>
 /// The editor app around <see cref="EditorPlugin"/> in project mode: the File and Game menus (an ImGui layer drawn
 /// before the editor's toolbar, which appends to the same menu bar), the Output panel, Rebuild &amp; Reload, Build &amp;
-/// Run, Run Server + Clients, Publish (ProjectHost.Publish.cs), and the window title.
+/// Run, Run Server + Clients, Publish (ProjectHost.Publish.cs), the packages (ProjectHost.Packages.cs), and the window title.
 /// </summary>
 internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 {
@@ -65,7 +65,26 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 
         var extensions = app.Resources.Get<EditorExtensions>();
         extensions.AddPanel(new OutputPanel(log), EditorDock.Bottom);
+        AddPackagesPanel(extensions);
+        extensions.ScriptFiles = this;
+        extensions.CreateHost = this;
+        StartingPoints.Register(extensions);
+        var talkers = app.Resources.GetOrInsert(static () => new Dialogue.Editor.DialogueOwners());
+        talkers.Find ??= static entity => entity.TryGet<Gameplay.Talk>(out var talk)
+            ? (!string.IsNullOrWhiteSpace(talk.Name) ? talk.Name : entity.TryGet<Name>(out var name) && !string.IsNullOrWhiteSpace(name.Value) ? name.Value : "npc", talk.Dialogue) : null;
+        talkers.Assign ??= static (context, entity, dialogue) => context.SetComponent(entity, entity.Get<Gameplay.Talk>() with { Dialogue = dialogue });
+        SolidShapes.Register(app, extensions);
+        extensions.AddGizmo(new GameplayGizmo());
         extensions.AddUpdate(ctx => _context = ctx);
+        // A game's own Quit ends Play, once the frame is through.
+        app.ExitRequested = () => !_leaving && _state.IsPlaying && (_gameQuit = true);
+        extensions.AddUpdate(ctx =>
+        {
+            if (!_gameQuit) return;
+            _gameQuit = false;
+            _state.Stop();
+            ctx.SetStatus("The game quit.");
+        });
         extensions.AddToolbarIcon(Icons.Refresh, "Rebuild & Reload", _ => StartReload(),
             "Rebuild the game code and reload it (Ctrl+R). The world, scene and camera are kept.", _ => _codeChanged || _reloadBuild != null);
         if (project.ClientProjectPath != null)
@@ -82,7 +101,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         _window.CloseRequested += request =>
         {
             request.Cancel = true; // exits through RequestExit once nothing needs asking (at once when nothing does)
-            ConfirmPublishCancel("close the editor", () => _state.ConfirmUnsaved("close the editor", _app.RequestExit));
+            ConfirmPublishCancel("close the editor", () => _state.ConfirmUnsaved("close the editor", Exit));
         };
 
         var layers = app.Resources.Get<ImGuiLayers>();
@@ -91,6 +110,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         {
             layers.List.Insert(0, this); // before the editor's toolbar: File and Game come first in the menu bar
             OpenInitialScene();
+            AttachPendingScripts();
         });
         app.OnShutdown(_ =>
         {
@@ -230,10 +250,15 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 _context?.SetStatus($"Build failed ({_log.ErrorCount} error(s)): see Output");
                 ImGui.SetWindowFocus(OutputPanel.WindowTitle);
                 if (_pendingSmokeSession?.SmokeFile is { } added) File.Delete(added);
+                ScriptBuildFailed();
                 if (_smokeBrokenFile != null) SmokeReloadFailCheck();
-                else if (_smokeStage > 0) SmokeDone(false, "the rebuild failed");
+                else if (_smokeStage > 0 && _options.SmokeScripts == 0) SmokeDone(false, "the rebuild failed");
             }
         }
+
+        PollPackageBuild();
+        CheckScenePackages();
+        CreateAfterReload();
 
         if (!io.WantTextInput && _state.Ui is { } ui)
         {
@@ -249,6 +274,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             EditorUi.EndBar();
         }
         DrawRunDialog();
+        DrawScriptDialogs();
         DrawPublishDialog();
         DrawRestorePrompt();
         Smoke();
@@ -312,7 +338,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         ImGui.Separator();
         if (ImGui.MenuItem("Open Project Folder")) ShellOpen(_project.Directory);
         ImGui.Separator();
-        if (ImGui.MenuItem("Exit")) ConfirmPublishCancel("exit", () => _state.ConfirmUnsaved("exit", _app.RequestExit));
+        if (ImGui.MenuItem("Exit")) ConfirmPublishCancel("exit", () => _state.ConfirmUnsaved("exit", Exit));
         ImGui.EndMenu();
     }
 
@@ -320,15 +346,17 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
     {
         if (!EditorUi.BeginBarMenu("Game")) return;
         var publishing = Publishing;
-        if (ImGui.MenuItem("Rebuild && Reload", _state.Config.Keys.RebuildAndReload.ToString(), false, _reloadBuild == null && !publishing)) StartReload();
+        if (ImGui.MenuItem("Rebuild & Reload", _state.Config.Keys.RebuildAndReload.ToString(), false, _reloadBuild == null && !publishing)) StartReload();
         ImGui.Separator();
-        if (ImGui.MenuItem("Build && Run", "", false, _project.ClientProjectPath != null && !_runBusy && !publishing)) BuildAndRun();
+        if (ImGui.MenuItem("Build & Run", "", false, _project.ClientProjectPath != null && !_runBusy && !publishing)) BuildAndRun();
         if (ImGui.MenuItem("Run Server + Clients...", "", false, _project.ServerProjectPath != null && _project.ClientProjectPath != null && !_runBusy && !publishing))
             _openRunDialog = true;
         if (publishing && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("A publish is running: wait for it, or Cancel Publish.");
         var running = _processes.RunningCount;
         if (ImGui.MenuItem(running > 0 ? $"Stop Running Games ({running})" : "Stop Running Games", "", false, running > 0)) _processes.StopAll();
         ImGui.Separator();
+        if (ImGui.MenuItem("Packages...")) _state.ShowPanel(PackagesPanel.WindowTitle);
+        DrawTestMenuItems();
         DrawPublishMenuItems();
         ImGui.EndMenu();
     }
@@ -374,12 +402,21 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         }
     }
 
+    private bool _gameQuit, _leaving;
+
+    /// <summary>Closes the editor itself, playing or not.</summary>
+    private void Exit()
+    {
+        _leaving = true;
+        _app.RequestExit();
+    }
+
     /// <summary>Leaves this project for the hub (no args) or another project (<c>--open path</c>), asking about unsaved changes first.</summary>
     private void SwitchTo(string[] args, string what) => ConfirmPublishCancel(what, () => _state.ConfirmUnsaved(what, () =>
     {
         _processes.StopAll();
         Supervisor.RequestRelaunch(args);
-        _app.RequestExit();
+        Exit();
     }));
 
     // ------------------------------------------------------------------ reload
@@ -403,7 +440,8 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 
     private void BeginReloadBuild()
     {
-        if (_reloadBuild != null) return;
+        if (_reloadBuild != null || _packageBuild != null) return;
+        SyncPackages(_project.FilePath, _log);
         _reloadStarted = DateTime.UtcNow.Ticks;
         _log.ResetErrorCount();
         _context?.SetStatus("Building...");
@@ -445,6 +483,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         if (_state.Ui is { } ui) session.SetCamera(ui.Camera.Capture());
         session.ReloadStartedUtc = _reloadStarted;
         session.BuildFinishedUtc = buildDone;
+        session.Create = _createAfterReload;
         session.Save(_project);
         _relaunchingForReload = true;
         _processes.StopAll();
@@ -454,8 +493,11 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         if (_pendingSmokeSession != null) args.Add("--smoke-reload-check");
         if (_smokeAuthoringReload) args.Add("--smoke-authoring-reload");
         if (_gameplaySmokeReload) args.Add("--smoke-gameplay-check");
+        if (_options.SmokePackages > 0) args.AddRange(["--smoke-packages-stage", (_options.SmokePackages + 1).ToString(CultureInfo.InvariantCulture)]);
+        if (_options.SmokeStarters > 0) args.AddRange(["--smoke-starters-stage", (_options.SmokeStarters + 1).ToString(CultureInfo.InvariantCulture)]);
+        if (_options.SmokeScripts > 0) args.AddRange(["--smoke-scripts-stage", (_options.SmokeScripts + 1).ToString(CultureInfo.InvariantCulture)]);
         Supervisor.RequestRelaunch(args);
-        _app.RequestExit();
+        Exit();
     }
 
     private SessionState? _pendingSmokeSession;
@@ -563,6 +605,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 _smokeStage = 2;
                 if (_options.SmokeReloadCheck) SmokeReloadCheck();
                 else if (_options.SmokeGameplayCheck) _smokeStage = 20;
+                else if (_options.SmokePackages > 0) _smokeStage = 30;
+                else if (_options.SmokeScripts > 0) _smokeStage = 40;
+                else if (_options.SmokeStarters > 0) _smokeStage = 50;
                 else if (_options.SmokeGameplay) SmokeGameplayEdit();
                 else if (_options.SmokeAuthoringReload)
                 {
@@ -607,6 +652,15 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 break;
             case 20:
                 SmokeGameplayStep();
+                break;
+            case 30:
+                SmokePackagesStep();
+                break;
+            case 40:
+                SmokeScriptsStep();
+                break;
+            case 50:
+                SmokeStartersStep();
                 break;
         }
     }
@@ -751,6 +805,6 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         _processes.StopAll();
         Environment.ExitCode = pass ? 0 : 1;
         _smokeStage = 99;
-        _app.RequestExit();
+        Exit();
     }
 }

@@ -11,39 +11,51 @@ namespace Yeti.Scatter;
 public struct ScatterBrushSettings
 {
     /// <summary>The brush radius in meters. Default 4.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Radius;
 
     /// <summary>The target number of instances per square meter inside the brush. A dab adds only what is missing, so painting over an area again doesn't pile up. Default 0.05 (one per 20 m²).</summary>
+    [Range(0)]
     public float Density;
 
     /// <summary>The smallest distance between two instances on the XZ plane, in meters, counting the ones already there. 0 for none. Default 1.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Spacing;
 
     /// <summary>How much random yaw (turn about the up axis), in degrees: 0 keeps them all facing the same way, 360 any way. Default 360.</summary>
+    [Range(0, 360), Unit(FieldUnit.Degrees)]
     public float RandomYaw;
 
     /// <summary>The smallest random uniform scale. Default 0.8.</summary>
+    [Range(0)]
     public float ScaleMin;
 
     /// <summary>The largest random uniform scale. Default 1.2.</summary>
+    [Range(0)]
     public float ScaleMax;
 
     /// <summary>How far the instance's up axis leans to the surface normal: 0 stays upright (trees), 1 follows the surface (rocks, debris). Default 0.</summary>
+    [Range(0, 1)]
     public float AlignToNormal;
 
     /// <summary>The flattest surface accepted: its angle from horizontal, in degrees. Default 0.</summary>
+    [Range(0, 90), Unit(FieldUnit.Degrees)]
     public float SlopeMin;
 
     /// <summary>The steepest surface accepted, in degrees. Default 35.</summary>
+    [Range(0, 90), Unit(FieldUnit.Degrees)]
     public float SlopeMax;
 
     /// <summary>The lowest surface height accepted (world Y, meters). Default negative infinity.</summary>
+    [Unit(FieldUnit.Meters)]
     public float HeightMin;
 
     /// <summary>The highest surface height accepted. Default positive infinity.</summary>
+    [Unit(FieldUnit.Meters)]
     public float HeightMax;
 
     /// <summary>Moves each instance along its up axis after placing it, in meters (negative sinks it into the ground). Default 0.</summary>
+    [Unit(FieldUnit.Meters)]
     public float Offset;
 
     /// <summary>Creates the defaults listed on each field.</summary>

@@ -4,27 +4,25 @@ using Yeti.Backend.Raylib;
 namespace Yeti.Import.Tool;
 
 /// <summary>
-/// Decodes the non-PNG formats the game itself can load, with raylib's CPU decoder (stb_image through
-/// <c>LoadImageFromMemory</c>): the same decoder the game uses at run time on every backend, so a product has exactly the
-/// pixels its source would have shown. It needs no window or GL context. PNG never comes here: Yeti.Import reads it.
+/// Decodes the non-PNG formats the game itself can load (JPEG and BMP), with the decoders the game uses at run time on
+/// every backend, so a product has exactly the pixels its source would have shown. It needs no window or GL context. PNG
+/// never comes here: Yeti.Import reads it.
 /// </summary>
 /// <remarks>
-/// That is <b>BMP only</b>. The raylib build Raylib-cs ships keeps raylib's default <c>config.h</c>, where
-/// <c>SUPPORT_FILEFORMAT_JPG</c> and <c>SUPPORT_FILEFORMAT_TGA</c> are off, so JPEG and TGA decode neither here nor at run
-/// time (checked: <c>LoadImageFromMemory</c> answers "Data format not supported"). They ship as they are, with a warning
-/// (<see cref="Unsupported"/>); decoding them would take a new image library, which isn't approved (AGENTS rule 8).
+/// TGA decodes neither here nor at run time (raylib's build has it off): it ships as it is, with a warning
+/// (<see cref="Unsupported"/>).
 /// </remarks>
 internal sealed class RaylibTextureDecoder : ITextureDecoder
 {
-    /// <summary>Texture extensions the texture processor knows but raylib's build can't decode: they ship as they are.</summary>
-    public static readonly string[] Unsupported = [".jpg", ".jpeg", ".tga"];
+    /// <summary>Texture extensions the texture processor knows but the engine can't decode: they ship as they are.</summary>
+    public static readonly string[] Unsupported = [".tga"];
 
     public bool TryDecode(ReadOnlySpan<byte> data, string extension, out DecodedImage? image, out string? error)
     {
         image = null;
         if (!RaylibImporters.Instance.TryDecodeImage(data, extension, out var decoded, out error) || decoded is null)
         {
-            error ??= "not an image raylib decodes";
+            error ??= "not an image the game decodes";
             return false;
         }
         if (decoded.Format != TextureFormat.Rgba8)

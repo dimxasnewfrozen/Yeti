@@ -12,6 +12,8 @@
       YetiVulkanNativeRids     the RIDs to keep, ';'-separated (default win-x64;linux-x64)
   -->
   <PropertyGroup>
+    <!-- Yeti.Build.targets imports this file for engine-source projects, unless the project did. -->
+    <_YetiVulkanNativesImported>true</_YetiVulkanNativesImported>
     <YetiVulkanPruneNatives Condition="'$(YetiVulkanPruneNatives)' == ''">true</YetiVulkanPruneNatives>
     <YetiVulkanNativeRids Condition="'$(YetiVulkanNativeRids)' == ''">win-x64;linux-x64</YetiVulkanNativeRids>
   </PropertyGroup>

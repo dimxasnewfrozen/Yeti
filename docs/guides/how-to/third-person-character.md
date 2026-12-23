@@ -4,9 +4,36 @@
 
 You need a 3D project called `MyGame` ([how to make one](index.md#how-they-fit-together)).
 
+## Without code
+
+1. In YetiEditor, open your scene in a 3D view and choose **Create > Player**.
+2. The first time, the editor asks to add **Gameplay** and **3D physics**. Choose **Add and Create**: it builds, reloads and makes the player.
+3. Press **Play**. WASD or the left stick walks, Shift runs, Space jumps, right-drag turns the camera and the wheel zooms.
+
+The scene's camera got a **Follow Camera**, and the ground under the player became solid if it wasn't.
+
+Then make it yours in the Inspector:
+
+| To change | Look at |
+|---|---|
+| Speeds, jump height, how it feels in the air | **Character Mover 3D** on the player |
+| Running all the time, walking with Shift | its **Runs**: Not Held |
+| The body's size | **Character Controller 3D** |
+| Distance, angle, first person, top-down | **Follow Camera** on the camera |
+| Keys and buttons | **Window > Input** |
+| The look | Delete the player's **Body** and **Visor**, and drag a model onto the player in the Hierarchy |
+
+To replace just one part in code, such as the jump, see [Make it your own](../gameplay.md#make-it-your-own).
+
+## With your own code
+
+The rest of this guide writes the same character from the ground up, on Yeti's character controller and camera rig. Take this way when you want to own every line. Start from a level without the player above: the two don't mix.
+
 ## 1. Add physics
 
-In `MyGame.Shared/MyGame.Shared.csproj`, next to the other reference:
+In YetiEditor, open **Packages** and add **3D physics** ([Packages](../editor.md#packages)).
+
+Without the editor, add this to `MyGame.Shared/MyGame.Shared.csproj`, next to the other reference:
 
 ```xml
 <YetiReference Include="Yeti.Physics3D" />

@@ -119,7 +119,12 @@ internal sealed class AssetInspector
         _previewSize = Math.Clamp(state.Config.AssetPreviewSize, 32, 2048);
         _textLines = Math.Max(1, state.Config.AssetPreviewTextLines);
         _turnSpeed = state.Config.AssetPreviewTurntableSpeed;
+        _materialPreview = new MaterialPreview(app, _log);
     }
+
+    private readonly MaterialPreview _materialPreview;
+    private IReadOnlyList<(string File, int Count)>? _uses;
+    private List<Entity> _users = [];
 
     /// <summary>Draws the inspector for <paramref name="path"/> (relative to the asset root).</summary>
     public void Draw(string path)
@@ -136,11 +141,40 @@ internal sealed class AssetInspector
             Ui.Error(_error, wrap: 0f);
         }
         ImGui.Separator();
+        if (_dataType == typeof(Graphics.Material) && _dataBox != null) // above its values: both show at once
+        {
+            _materialPreview.Draw((Graphics.Material)_dataBox, UiScaling.Px(Math.Min(_previewSize, 200)));
+            DrawUses(path);
+        }
         if (_dataType != null) DrawDataAsset();
         ImGui.SetNextItemOpen(_previewOpen, ImGuiCond.Once);
         var keep = true;
         _previewOpen = Ui.Section(Icons.Eye, "Preview", null, closable: false, ref keep);
         if (_previewOpen) DrawPreview();
+    }
+
+    /// <summary>What uses the selected file: the objects of the open scene (selected by a click), and the files that name it.</summary>
+    private void DrawUses(string path)
+    {
+        if (ImGui.SmallButton("Find Uses")) FindUses(path);
+        if (_uses == null) return;
+        ImGui.SameLine();
+        Ui.Dim($"{_users.Count} here, {_uses.Count} file(s)");
+        if (_users.Count > 0)
+        {
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Select Them")) _state.SetSelection(_users.Where(static e => e.IsAlive).ToList());
+        }
+        foreach (var (file, count) in _uses) Ui.Dim(count == 1 ? $"  {file}" : $"  {file}  x{count}");
+    }
+
+    /// <summary>Looks for the users of <paramref name="path"/>; the files are read once, now.</summary>
+    internal (int Objects, int Files) FindUses(string path)
+    {
+        _users = MaterialTools.UsersOf(_app.World, _dataId);
+        var root = Path.GetFullPath(_assets.Root);
+        _uses = AssetReferences.Find(root, path, AssetReferences.FindFiles(root)).Select(u => (Path.GetRelativePath(root, u.File).Replace('\\', '/'), u.Count)).ToList();
+        return (_users.Count, _uses.Count);
     }
 
     /// <summary>Releases what the selected file loaded; the next <see cref="Draw"/> loads its file again.</summary>
@@ -149,7 +183,9 @@ internal sealed class AssetInspector
         if (_path == null) return;
         if (_voice != default && _app.Resources.TryGet<AudioPlayer>(out var audio)) audio.Stop(_voice);
         _voice = default;
-        if (_dataId > 0) _assets.Release(_dataId);
+        // Unsaved edits stay loaded until the scene is saved, or the file selected again.
+        if (_dataDirty && _dataId > 0) _unsaved[_path] = _dataId;
+        else if (_dataId > 0) _assets.Release(_dataId);
         if (_texture.IsValid && _app.Resources.TryGet<Textures>(out var textures)) textures.Release(_texture);
         if (_model.IsValid && _app.Resources.TryGet<Models>(out var models)) models.Release(_model);
         if (_sound.IsValid && _app.Resources.TryGet<Sounds>(out var sounds)) sounds.Release(_sound);
@@ -163,12 +199,13 @@ internal sealed class AssetInspector
         _sound = default;
         _scene = default;
         _text = _sceneSummary = _error = null;
+        _uses = null;
+        _users = [];
         _path = null;
     }
 
     private void Select(string path)
     {
-        if (_dataDirty && _path != null) _log.LogWarning("Editor: unsaved changes to {Path} were left in memory (not saved)", _path);
         Release();
         _path = path;
         _columns = _rows = 1;
@@ -177,7 +214,7 @@ internal sealed class AssetInspector
         {
             switch (_kind)
             {
-                case "Data":
+                case "Data" or "Material":
                     LoadData(path);
                     break;
                 case "Texture":
@@ -193,6 +230,7 @@ internal sealed class AssetInspector
                     SummarizeScene(path);
                     break;
             }
+            _error = ImageFiles.WhyUnsupported(path);
             if (_kind is "JSON" or "Data" or "Scene" or "Prefab" or "Shader" or "Map" or "Tileset" or "txt" or "md" or "csv" or "xml" or "ini" or "cfg")
                 _text = Head(Path.Combine(_assets.Root, path), _textLines);
         }
@@ -212,6 +250,32 @@ internal sealed class AssetInspector
         _dataType = value.DataType;
         _dataBox = _dataType.IsValueType ? value.GetData() : null;
         _dataHeader = $"Data asset: {_dataType.FullName}";
+        if (!_unsaved.Remove(path, out var held)) return;
+        _assets.Release(held); // this one has its own reference
+        _dataDirty = true;
+    }
+
+    private readonly Dictionary<string, int> _unsaved = new(StringComparer.Ordinal); // edited, then another file was selected
+
+    /// <summary>Writes the selected file and those selected before it, where they have unsaved edits.</summary>
+    internal void SaveAll()
+    {
+        if (_dataDirty) SaveData();
+        foreach (var (path, id) in _unsaved.ToArray())
+        {
+            try
+            {
+                _data!.Save(id);
+                _state.AfterFileSaved(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                _log.LogWarning("Editor: saving {Path} failed: {Message}", path, e.Message);
+                continue;
+            }
+            _unsaved.Remove(path);
+            _assets.Release(id);
+        }
     }
 
     private void DrawDataAsset()
@@ -219,7 +283,7 @@ internal sealed class AssetInspector
         if (_data == null || _dataType == null || !_data.TryGetValue(_dataId, out var value)) return;
         // A reload (hot reload, Revert) swaps in a new object: follow it unless there are edits to keep.
         if (_dataBox != null && !_dataDirty && ReloadedNow()) _dataBox = value.GetData();
-        Ui.Dim(_dataHeader);
+        if (_dataType != typeof(Graphics.Material)) Ui.Dim(_dataHeader);
         if (ImGui.Button(_dataDirty ? "Save *" : "Save")) SaveData();
         ImGui.SameLine();
         ImGui.BeginDisabled(!_dataDirty);
@@ -240,15 +304,19 @@ internal sealed class AssetInspector
         SerializedType meta;
         try { meta = SerializedType.For(_dataType); }
         catch (NotSupportedException e) { Ui.Dim(e.Message); return; }
-        if (_fields.DrawStruct(meta.Meta, target, _dataId))
+        if (_fields.DrawStruct(meta.Meta, target, _dataId, only: _dataType == typeof(Graphics.Material) ? IsMaterialValue : null))
         {
             _fields.TakeAssetChanges(); // the data asset holds the new handles; Save writes their paths
             if (_dataBox != null) _data.SetData(_dataId, _dataBox);
             AfterEdit(target);
             _dataDirty = true;
+            _state.MarkDirty(); // saving the scene saves it
         }
         if (_fields.Error is { } error) Ui.Error(error, wrap: 0f);
     }
+
+    /// <summary>A material file's fields: all but the two that point an object at a file.</summary>
+    private static readonly Func<FieldMeta, bool> IsMaterialValue = static f => Graphics.Materials.FieldOf(f.Name) != Graphics.MaterialFields.None;
 
     /// <summary>Announces an in-place edit to a data asset that tracks changes (<see cref="IChangeTracked"/>, e.g. a tileset's revision).</summary>
     internal static void AfterEdit(object target)

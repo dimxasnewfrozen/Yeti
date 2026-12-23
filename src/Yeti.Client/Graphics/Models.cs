@@ -602,6 +602,9 @@ public sealed partial class Models
         return new Model(id);
     }
 
+    /// <summary>How many materials the model's file has (0 until it is loaded): the range of <see cref="MaterialSlot.Index"/>.</summary>
+    public int MaterialCount(Model model) => _assets.TryGet<ModelAsset>(model.Id, out var asset) ? asset.Native.MaterialCount : 0;
+
     /// <summary>The model's load state.</summary>
     public LoadState GetState(Model model) => _assets.GetState(model.Id);
 

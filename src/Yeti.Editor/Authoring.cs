@@ -36,7 +36,10 @@ internal static class Authoring
         for (var i = 0; i < roots.Count; i++) MarkNew(roots[i]);
     }
 
-    /// <summary>Whether the entity is content a <see cref="SceneLink"/> spawned from its source scene (read-only in the editor).</summary>
+    /// <summary>
+    /// Whether the entity is content a <see cref="SceneLink"/> spawned from its source scene. Its values can be changed (the
+    /// instance keeps the difference); it can't be deleted, moved to another parent or given children.
+    /// </summary>
     public static bool IsLinkedContent(Entity e) => e.IsAlive && e.HasTag<SceneLinkContent>();
 
     /// <summary>Whether the entity is the root of a linked scene instance.</summary>
@@ -57,14 +60,14 @@ internal static class Authoring
     }
 
     /// <summary>
-    /// The entity a click on <paramref name="e"/> should select: the instance root for linked content (whose entities
-    /// can't be edited), else <paramref name="e"/> itself.
+    /// The entity a click on <paramref name="e"/> should select: the whole instance for linked content, or, when that instance
+    /// or a part of it is <paramref name="selected"/> already, <paramref name="e"/> itself.
     /// </summary>
-    public static Entity Selectable(Entity e)
+    public static Entity Selectable(Entity e, Entity selected = default)
     {
         if (!IsLinkedContent(e)) return e;
-        var root = LinkRootOf(e);
-        return root.IsAlive ? root : e;
+        var root = LinkOverrides.OwnerOf(e);
+        return root.IsAlive && LinkOverrides.OwnerOf(selected) != root ? root : e;
     }
 
     /// <summary>The source scene path of a link root (relative to the asset root when it is under it), or null.</summary>

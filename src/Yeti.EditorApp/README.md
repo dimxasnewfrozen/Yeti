@@ -58,7 +58,11 @@ then the usual install locations. The version check runs from the user's profile
   "editorPlugins": {
     "project": "MyGame.Editor/MyGame.Editor.csproj",
     "types": ["MyGame.Editor.MyGameEditorPlugin"]
-  }
+  },
+  "packages": [
+    { "id": "physics3d", "settings": { "Yeti.Physics3D.Physics3DConfig": { "Gravity": [0, -20, 0] } } },
+    { "id": "physics2d", "inCode": true, "settings": { "Yeti.Physics2D.Physics2DConfig": { "SubSteps": 8 } } }
+  ]
 }
 ```
 - Paths are relative to the file, and must stay inside the project folder: an `assets`, `gameplayProject`,
@@ -68,6 +72,11 @@ then the usual install locations. The version check runs from the user's profile
 - `assets` is the **source** asset folder. It is the editor's asset root, so Save writes into the project, not `bin/`.
 - `clientProject` and `serverProject` are optional. They enable Run and Server + Clients.
 - `editorPlugins` is optional: the game's editor extensions (see below). Its `project` follows the same path rules.
+- `packages` is optional: what the Packages panel added, and the settings that differ from the defaults. `inCode` marks
+  a package the game adds itself, so the entry holds only settings. Before every build the editor brings the project
+  references and the generated `YetiPackages.g.cs` files in line with it. The design is in `docs/design/packages.md`, and
+  each package describes itself in `src/<package>/yeti.package.json`; a new one is added to the list of
+  `EmbeddedResource`s in `Yeti.EditorApp.csproj`, and its assemblies to the project references.
 
 ## Game editor extensions (editorPlugins)
 The gameplay project can't reference `Yeti.Editor` (it is headless), so a game's panels, inspectors and menu
@@ -291,8 +300,23 @@ Code-made asset handles are saved empty, and `[Transient]` components are droppe
   exits.
 - `--smoke-gameplay`: makes the project use 3D physics and navigation, reloads, bakes the navmesh and shows it with the
   Animation Graph panel (`yeti-editor-navmesh.png`, `yeti-editor-animgraph.png`), then restores the project's files.
+- `--smoke-packages`: adds 3D physics to a project without it, as the Packages panel does, reloads, changes its gravity in
+  the settings form, reloads and checks it (`yeti-editor-package-needed.png`, `yeti-editor-packages.png`,
+  `yeti-editor-package-settings.png`). The project keeps the package, so use a scratch one: `--smoke-new yeti-3d`.
+- `--smoke-scripts` (with `yeti-3d`): imports the Forest sample's robot, places it, and creates a script for it while the game has
+  a mistake in it; then repairs the game and checks after the reload that the script is attached
+  (`yeti-editor-create-script.png`, `yeti-editor-script.png`). The project keeps all of it.
+- `--smoke-starters` (with `yeti-3d`): makes a small game with the Create menu, adding Gameplay, 3D physics, AI and Navigation
+  first, saves it, and plays it with a scripted gamepad: the player collects the coin, passes the door and defeats the enemy
+  (`yeti-editor-create-missing.png`, `yeti-editor-starters.png`, `yeti-editor-starters-door.png`,
+  `yeti-editor-starters-fight.png`). The project keeps it.
 - `--smoke-multiplayer N`: Run Server + N Clients. Waits until the server logs N connections (the clients get
   `--smoke 8`), screenshots `yeti-editor-multiplayer.png`, and stops everything.
+
+**Working the editor from a script:** with `YETI_EDITOR_DRIVE` set to a folder, YetiEditor reads clicks, drags, keys and typing
+from `in.txt` in it and writes what each line gave to `out.txt`, through the same input devices a mouse and keyboard fill. A place is
+a point or a text on screen (`click "Create Terrain..."`), and `dump` lists every text with its position. The guide "Build
+Forest" is checked with it. The commands are in `UiDriver.cs`.
 
 The exit code is 0 for a pass. The output says `SMOKE PASS` or `SMOKE FAIL`. `tests/Yeti.Editor.Tests`
 (`YetiEditorSmokeTests`, with `YETI_GUI_TESTS=1`) runs `--smoke-new yeti-2d` with `--smoke-authoring`,

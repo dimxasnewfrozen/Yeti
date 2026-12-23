@@ -626,4 +626,14 @@
 
     <Message Importance="high" Text="YetiPublish: done:%0A@(_YetiOutput->'  %(Identity)', '%0A')" />
   </Target>
+
+  <!--
+    Engine source: the backends' packages keep bin/ to the platforms they support through their buildTransitive targets,
+    which a project reference doesn't import. With this file imported from a checkout, they are next to it.
+  -->
+  <PropertyGroup>
+    <_YetiSourceRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..'))</_YetiSourceRoot>
+  </PropertyGroup>
+  <Import Project="$(_YetiSourceRoot)Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" Condition="'$(_YetiSdl3NativesImported)' != 'true' and Exists('$(_YetiSourceRoot)Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets')" />
+  <Import Project="$(_YetiSourceRoot)Yeti.Backend.Vulkan/buildTransitive/Yeti.Backend.Vulkan.targets" Condition="'$(_YetiVulkanNativesImported)' != 'true' and Exists('$(_YetiSourceRoot)Yeti.Backend.Vulkan/buildTransitive/Yeti.Backend.Vulkan.targets')" />
 </Project>

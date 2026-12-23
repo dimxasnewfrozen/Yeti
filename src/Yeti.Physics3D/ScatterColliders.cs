@@ -38,6 +38,7 @@ public struct ScatterColliders : IComponent
     /// Chunks within this many meters (XZ) of a <see cref="ScatterFocus"/> get colliders. 0 gives every instance a
     /// collider, focus or not (small sets, servers). Default 40.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float Radius;
 
     /// <summary>
@@ -45,6 +46,7 @@ public struct ScatterColliders : IComponent
     /// hysteresis that stops a focus pacing along a chunk border from deleting and re-creating colliders every step. A
     /// value below <see cref="Radius"/> counts as <see cref="Radius"/> (no hysteresis). Default 50.
     /// </summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float UnloadRadius;
 
     /// <summary>Creates the component with the default radii (load 40 m, unload 50 m).</summary>

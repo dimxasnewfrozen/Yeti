@@ -355,6 +355,18 @@ dotnet_diagnostic.CA1309.severity = warning   # ordinal StringComparison
 dotnet_diagnostic.CA1310.severity = warning   # StringComparison for correctness
 dotnet_diagnostic.CA1311.severity = warning   # culture for ToUpper/ToLower
 
+# Vendored code keeps its upstream form.
+[src/Yeti.Backend/Import/StbImage/StbImage.Generated.Jpg.cs]
+generated_code = true
+indent_style = tab
+
+# The helpers it calls keep the names it calls them by.
+[src/Yeti.Backend/Import/StbImage/JpegDecoder.cs]
+dotnet_style_namespace_match_folder = false
+csharp_style_namespace_declarations = block_scoped:none
+dotnet_diagnostic.IDE1006.severity = none
+dotnet_diagnostic.CA1707.severity = none
+
 # Tests, benchmarks and tools follow the same style; a few rules don't fit test code.
 [{tests,benchmarks,tools}/**.cs]
 dotnet_diagnostic.CA1707.severity = none   # test method names use underscores (Method_Condition_Result)

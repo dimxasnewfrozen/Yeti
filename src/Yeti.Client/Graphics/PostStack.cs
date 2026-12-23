@@ -46,9 +46,11 @@ public struct AutoExposure
     public float MaxEv;
 
     /// <summary>How fast the exposure catches up when the scene gets brighter, per second (an exponential rate: 3 closes 95% of the gap in one second). Defaults to 3.</summary>
+    [Range(0)]
     public float SpeedUp;
 
     /// <summary>How fast it catches up when the scene gets darker, per second (eyes adapt to the dark slowly). Defaults to 1.</summary>
+    [Range(0)]
     public float SpeedDown;
 
     /// <summary>EV added after metering: +1 doubles the exposure, -1 halves it. Defaults to 0.</summary>
@@ -64,9 +66,11 @@ public struct AutoExposure
     public float MeterMaxEv;
 
     /// <summary>The histogram meter leaves out this fraction of the darkest pixels, 0..1. Defaults to 0.4.</summary>
+    [Range(0, 100), Unit(FieldUnit.Percent)]
     public float LowPercent;
 
     /// <summary>The histogram meter keeps pixels up to this fraction, leaving out the brightest rest, 0..1. Defaults to 0.95.</summary>
+    [Range(0, 100), Unit(FieldUnit.Percent)]
     public float HighPercent;
 
     /// <summary>
@@ -124,9 +128,11 @@ public struct AmbientOcclusion
     public AmbientOcclusionMethod Method;
 
     /// <summary>How far occluders count, in metres. Defaults to 0.6.</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(0.05)]
     public float Radius;
 
     /// <summary>How dark full occlusion gets: 0 none .. 1 black (above 1 exaggerates). Defaults to 1.</summary>
+    [Range(0), Step(0.05)]
     public float Intensity;
 
     /// <summary>Compute at half the width and height (a quarter of the pixels), then blur up. On by default.</summary>
@@ -144,21 +150,27 @@ public struct AmbientOcclusion
     public float BlurSharpness;
 
     /// <summary>GTAO: search directions per pixel, 1..4 (each searches both ways). Defaults to 2.</summary>
+    [ShowIf(nameof(Method), AmbientOcclusionMethod.Gtao), Range(1, 4)]
     public int Slices;
 
     /// <summary>GTAO: depth samples per direction and side, 1..16. Defaults to 4.</summary>
+    [ShowIf(nameof(Method), AmbientOcclusionMethod.Gtao), Range(1, 16)]
     public int Steps;
 
     /// <summary>GTAO: where an occluder's weight starts to fade, as a fraction of <see cref="Radius"/> (0..1): it fades to none at the radius. Defaults to 0.4.</summary>
+    [ShowIf(nameof(Method), AmbientOcclusionMethod.Gtao), Range(0, 1)]
     public float FalloffStart;
 
     /// <summary>GTAO: the largest search radius on screen, as a fraction of the viewport height, so close-ups stay cheap. Defaults to 0.1.</summary>
+    [ShowIf(nameof(Method), AmbientOcclusionMethod.Gtao), Range(0, 1)]
     public float MaxScreenRadius;
 
     /// <summary>SSAO: kernel samples per pixel, 4..64. Defaults to 16.</summary>
+    [ShowIf(nameof(Method), AmbientOcclusionMethod.Ssao), Range(4, 64)]
     public int Samples;
 
     /// <summary>SSAO: a depth offset in metres against self-occlusion on flat surfaces. Defaults to 0.025.</summary>
+    [ShowIf(nameof(Method), AmbientOcclusionMethod.Ssao), Unit(FieldUnit.Meters), Step(0.005)]
     public float Bias;
 
     /// <summary>
@@ -223,18 +235,22 @@ public struct DepthOfField
     public bool Enabled;
 
     /// <summary>The distance in focus, in metres from the camera. Ignored with <see cref="AutoFocus"/>. Defaults to 10.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float FocusDistance;
 
     /// <summary>How far in front of and behind the focus distance stays sharp, in metres. Defaults to 1.</summary>
+    [Range(0), Unit(FieldUnit.Meters)]
     public float FocusRange;
 
     /// <summary>The lens diameter in metres: larger blurs more (a real 50 mm f/2 lens is 0.025; games exaggerate). Defaults to 0.1.</summary>
+    [Range(0), Unit(FieldUnit.Meters), Step(0.01)]
     public float Aperture;
 
     /// <summary>Focus on whatever is at the centre of the view each frame instead of <see cref="FocusDistance"/>. Off by default.</summary>
     public bool AutoFocus;
 
     /// <summary>The largest blur radius, as a fraction of the viewport height (the cost grows with its square). Defaults to 0.012.</summary>
+    [Range(0), Step(0.001)]
     public float MaxBlur;
 
     /// <summary>Creates disabled depth of field with the defaults: focus at 10 m ± 1 m, aperture 0.1 m, no auto-focus, blur up to 0.012 of the height.</summary>

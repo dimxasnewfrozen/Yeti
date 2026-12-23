@@ -173,6 +173,27 @@ public sealed class DialogueExpression
     /// <inheritdoc />
     public override string ToString() => Source;
 
+    /// <summary>The game outside any conversation: a name without a prefix is global, and what was never set is 0. Nothing can be assigned.</summary>
+    internal sealed class GameScope(DialogueRunner runner) : IDialogueScope
+    {
+        public DialogueFunctions? Functions => runner.Functions;
+        public DialogueSession? Session => null;
+
+        public bool Read(in DialogueVariableRef v, out DialogueValue value, out string? error)
+        {
+            error = null;
+            value = v.Scope == DialogueVariableScope.Actor ? runner.Variables.GetActor(v.Owner!, v.Name) : runner.Variables.GetGlobal(v.Name);
+            if (value.IsNone) value = 0;
+            return true;
+        }
+
+        public bool Write(in DialogueVariableRef v, DialogueValue value, out string? error)
+        {
+            error = "a condition can't change a variable.";
+            return false;
+        }
+    }
+
     /// <summary>Evaluates an expression outside a session: global and actor variables only.</summary>
     private sealed class StandaloneScope(DialogueVariables variables, DialogueFunctions? functions) : IDialogueScope
     {

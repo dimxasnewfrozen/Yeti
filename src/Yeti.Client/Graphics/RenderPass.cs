@@ -440,6 +440,14 @@ public sealed unsafe class RenderPass
     public void Mesh(Mesh mesh, in Material material, in Matrix4x4 world, bool receiveShadows = true)
     {
         Check3D();
+        if (material.Shared.IsValid) DrawMesh(mesh, Materials.Resolve(_lit!.Materials, material, ref _scratch), world, receiveShadows);
+        else DrawMesh(mesh, material, world, receiveShadows);
+    }
+
+    private Material _scratch;
+
+    private void DrawMesh(Mesh mesh, in Material material, in Matrix4x4 world, bool receiveShadows)
+    {
         if (!_meshes.TryGet(mesh.Id, out var native, out _)) return;
         var transform = Matrix4x4.Transpose(world);
         var lit = _lit!;
@@ -488,6 +496,12 @@ public sealed unsafe class RenderPass
         bool receiveShadows = true, bool cull = true)
     {
         Check3D();
+        if (material.Shared.IsValid) DrawMeshInstanced(mesh, Materials.Resolve(_lit!.Materials, material, ref _scratch), worlds, tints, receiveShadows, cull);
+        else DrawMeshInstanced(mesh, material, worlds, tints, receiveShadows, cull);
+    }
+
+    private void DrawMeshInstanced(Mesh mesh, in Material material, ReadOnlySpan<Matrix4x4> worlds, ReadOnlySpan<Color> tints, bool receiveShadows, bool cull)
+    {
         if (worlds.IsEmpty || !_meshes.TryGet(mesh.Id, out var native, out var bounds)) return;
         var lit = _lit!;
         if (!lit.MeshDraw.Active || native.Gpu is not { } meshGpu) return;

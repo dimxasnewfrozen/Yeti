@@ -1,5 +1,6 @@
 using System.Numerics;
 using Yeti.Graphics;
+using Yeti.Scenes;
 
 namespace Yeti.Editor;
 
@@ -13,14 +14,43 @@ internal static class RenderingInspectors
 {
     private static readonly string[] SlotLabels = ["Slot 0", "Slot 1", "Slot 2", "Slot 3"];
 
-    public static void Register(EditorExtensions extensions)
+    public static void Register(EditorExtensions extensions, App app, SceneSettingsPanel settings)
     {
         FieldEditor.AssetKeyOptions[typeof(Shader)] = ("?surface",
             "Material and model shaders load as surface shaders (Shaders.LoadSurface): the path gets '?surface'.");
         FieldEditor.FieldAssetKeyOptions[typeof(PostEffect).GetField(nameof(PostEffect.Shader))!] = ("",
             "A post effect runs a screen shader (Shaders.Load): a fragment shader over the camera's image.");
         extensions.AddFieldDrawer<MaterialUniforms>(DrawUniforms);
-        extensions.AddPanel(new LightingPanel(), EditorDock.Right, open: false);
+        extensions.AddPanel(new LightingPanel(app, settings), EditorDock.Right, open: false);
+        ShowWhatIsInEffect(extensions, app);
+    }
+
+    /// <summary>Scene fields that aren't set show the value the renderer uses instead, and start from it when switched on.</summary>
+    private static void ShowWhatIsInEffect(EditorExtensions extensions, App app)
+    {
+        if (app.Resources.TryGet<ActiveSceneLook>(out var look))
+            foreach (var field in typeof(SceneLook).GetFields())
+            {
+                var name = field.Name;
+                extensions.InEffect[field] = () => look.InEffect(name);
+            }
+        // What is off starts on: switching it on is why the field is being set.
+        Start<SceneLook>(nameof(SceneLook.ContactShadows), static now => (now is ContactShadows c ? c : new ContactShadows()) with { Enabled = true });
+        Start<SceneLook>(nameof(SceneLook.VolumetricFog), static now => (now is VolumetricFog f ? f : new VolumetricFog()) with { Mode = VolumetricFogMode.Auto });
+        Start<SceneLook>(nameof(SceneLook.GroundAmbient), now => now ?? (app.Resources.TryGet<Lighting>(out var l) ? l.Ambient : null));
+        Start<SceneSettings>(nameof(SceneSettings.FogEnd), static now => now ?? 100f);
+        if (!app.Resources.TryGet<Lighting>(out var lighting)) return;
+        Settings(nameof(SceneSettings.AmbientColor), () => lighting.Ambient.Color);
+        Settings(nameof(SceneSettings.AmbientIntensity), () => lighting.Ambient.Intensity);
+        Settings(nameof(SceneSettings.FogColor), () => lighting.Fog?.Color);
+        Settings(nameof(SceneSettings.FogStart), () => lighting.Fog?.Start);
+        Settings(nameof(SceneSettings.FogEnd), () => lighting.Fog?.End);
+        Settings(nameof(SceneSettings.ShadowDistance), () => lighting.Shadows.Distance);
+        Settings(nameof(SceneSettings.ShadowStrength), () => lighting.Shadows.Strength);
+        if (app.Resources.TryGet<Client.WindowConfig>(out var window)) Settings(nameof(SceneSettings.ClearColor), () => window.ClearColor);
+
+        void Settings(string field, Func<object?> value) => extensions.InEffect[typeof(SceneSettings).GetField(field)!] = value;
+        void Start<T>(string field, Func<object?, object?> value) => extensions.StartValues[typeof(T).GetField(field)!] = value;
     }
 
     /// <summary>The 4 named uniform slots: name, type, and an editor for the type (a texture takes drops from Assets).</summary>
@@ -116,26 +146,109 @@ internal static class RenderingInspectors
 }
 
 /// <summary>
-/// The Lighting panel (Window menu): the renderer's light limits against the uniform budget, ambient light, the default
-/// light and the global surface shader, from the <see cref="Lighting"/> resource. Run-time settings the game sets in
-/// code: edits last until the app restarts, and the limits are fixed once the renderer has started.
+/// The Lighting panel (Window menu): the scene's look, saved with it. The light, fog and shadow reach of its
+/// <see cref="SceneSettings"/>, its <see cref="SceneLook"/>, and the default <see cref="PostProcess"/> of cameras without
+/// their own, all on the scene's settings entity and edited like any component. Under them the renderer's light limits,
+/// which code sets while building the app.
 /// </summary>
-internal sealed class LightingPanel : IEditorPanel
+internal sealed class LightingPanel(App app, SceneSettingsPanel settings) : IEditorPanel
 {
+    private static readonly HashSet<string> LightFields =
+    [
+        nameof(SceneSettings.AmbientColor), nameof(SceneSettings.AmbientIntensity), nameof(SceneSettings.FogColor), nameof(SceneSettings.FogStart),
+        nameof(SceneSettings.FogEnd), nameof(SceneSettings.ShadowDistance), nameof(SceneSettings.ShadowStrength),
+    ];
+
+    private static readonly Func<FieldMeta, bool> IsLight = static f => LightFields.Contains(f.Name);
+
     public string Title => "Lighting";
+
+    /// <summary>The entity whose look is edited: the one in effect, else the scene's settings entity (which gets one on the first edit).</summary>
+    internal Entity Source
+    {
+        get
+        {
+            var source = app.Resources.TryGet<ActiveSceneLook>(out var look) ? look.Source : default;
+            return source.IsAlive && source.Has<SceneLook>() ? source : settings.Source;
+        }
+    }
 
     public void Draw(EditorContext context)
     {
         var gui = context.Gui;
-        if (!context.App.Resources.TryGet<Lighting>(out var lighting))
+        if (!app.Resources.TryGet<Lighting>(out var lighting))
         {
             gui.LabelDim("No Lighting resource (3D rendering isn't in this app).");
             return;
         }
-        gui.LabelWrapped("Run-time settings from the game's code: edits here last until the app restarts. Set them in code (the Lighting resource) to keep them.");
-        gui.Separator();
+        var source = Source;
+        if (!source.IsAlive)
+        {
+            gui.LabelWrapped("This scene has no look of its own: it uses the engine's or the game's lighting.");
+            gui.Spacing();
+            gui.BeginDisabled(context.IsNetworked);
+            if (gui.Button("Create Scene Look", -1)) settings.Create(context);
+            gui.EndDisabled();
+            gui.Spacing();
+        }
+        else DrawScene(context, source);
+        if (gui.CollapsingHeader("Light limits (set in code)", defaultOpen: false)) DrawLimits(context, lighting);
+    }
 
-        gui.Label("Light limits");
+    private void DrawScene(EditorContext context, Entity source)
+    {
+        var gui = context.Gui;
+        gui.Label("On");
+        gui.SameLine();
+        if (gui.SmallButton(context.Label(source) + "##source")) context.State.Selected = source;
+        gui.Tooltip("Click to select this entity.");
+        gui.LabelWrapped("Saved with the scene. What isn't set keeps the engine's or the game's value, shown greyed out.");
+        if (gui.FieldError is { } error) gui.LabelWrapped(error);
+        gui.BeginDisabled(context.IsReadOnly(source));
+        gui.PushId(source.Id);
+
+        var lightSource = settings.Source;
+        if (lightSource.IsAlive && gui.CollapsingHeader("Light and fog"))
+        {
+            gui.BeginDisabled(context.IsNetworked); // shared simulation state, as in Scene Settings
+            var light = lightSource.Get<SceneSettings>();
+            if (gui.FieldsWhere(ref light, lightSource.Id, IsLight)) context.SetComponent(lightSource, light);
+            gui.EndDisabled();
+        }
+        if (gui.CollapsingHeader("Look"))
+        {
+            var look = source.TryGet<SceneLook>(out var set) ? set : new SceneLook();
+            if (gui.Fields(ref look, source.Id)) context.SetComponent(source, look);
+        }
+        if (gui.CollapsingHeader("Post-processing", defaultOpen: false)) DrawPostProcess(context, source);
+
+        gui.PopId();
+        gui.EndDisabled();
+    }
+
+    /// <summary>The scene's default post-processing: a <see cref="PostProcess"/> beside its look.</summary>
+    private static void DrawPostProcess(EditorContext context, Entity source)
+    {
+        var gui = context.Gui;
+        if (!source.TryGet<PostProcess>(out var post))
+        {
+            gui.LabelWrapped("Bloom, colour grading and the rest for every camera without a PostProcess of its own.");
+            if (!gui.Button("Add Post-processing", -1)) return;
+            if (source.Has<SceneLook>()) context.SetComponent(source, new PostProcess());
+            else context.UndoStack.Execute(new CompositeCommand([Add<SceneLook>(source), Add<PostProcess>(source)])); // it counts beside a look only
+            return;
+        }
+        gui.LabelDim("For cameras without a PostProcess of their own.");
+        if (gui.Fields(ref post, source.Id)) context.SetComponent(source, post);
+        if (gui.Button("Remove Post-processing", -1)) context.UndoStack.Execute(new RemoveComponentCommand(source, ComponentInfo.For(typeof(PostProcess))!));
+    }
+
+    private static AddComponentCommand Add<T>(Entity entity) where T : struct, IComponent => new(entity, ComponentInfo.For(typeof(T))!, null);
+
+    /// <summary>The sizes of the shaders' light arrays, fixed once the renderer starts, and a view of the shadow cascades (not saved).</summary>
+    private static void DrawLimits(EditorContext context, Lighting lighting)
+    {
+        var gui = context.Gui;
         var frozen = lighting.LimitsFrozen;
         gui.BeginDisabled(frozen);
         var d = lighting.MaxDirectionalLights;
@@ -151,36 +264,13 @@ internal sealed class LightingPanel : IEditorPanel
         gui.EndDisabled();
         var slots = Lighting.LightUniformSlots(lighting.MaxDirectionalLights, lighting.MaxPointLights, lighting.MaxSpotLights,
             lighting.MaxShadowedSpotLights, lighting.MaxShadowedPointLights);
-        gui.LabelDim($"{slots} of {Lighting.LightUniformBudget} vec4 uniform slots (2 per directional, 3 per point, 5 per spot, 5 per shadowed spot, 1 per shadowed point light)");
+        gui.LabelDim($"{slots} of {Lighting.LightUniformBudget} uniform slots");
+        gui.Tooltip("vec4 slots: 2 per directional, 3 per point, 5 per spot, 5 per shadowed spot, 1 per shadowed point light.");
         if (frozen) gui.LabelDim("Fixed: the renderer has started. Set them while building the app.");
-        gui.Separator();
 
-        gui.Label("Shadows");
         var shadows = lighting.Shadows;
-        var shadowsChanged = gui.IntField("Cascades (1-4)", ref shadows.Cascades, 0.05f, 1, ShadowSettings.MaxCascades);
-        shadowsChanged |= gui.Checkbox("Tint cascades", ref shadows.DebugCascades);
-        if (shadowsChanged) lighting.Shadows = shadows;
-        gui.Tooltip("Tints the directional light's shadow cascades red, green, blue and yellow, to show where the splits fall.");
-        gui.Separator();
-
-        gui.Label("Ambient");
-        var ambient = lighting.Ambient;
-        var changed = gui.ColorField("Colour##ambient", ref ambient.Color);
-        changed |= gui.FloatField("Intensity##ambient", ref ambient.Intensity, 0.01f, 0f, 8f);
-        if (changed) lighting.Ambient = ambient;
-
-        var useDefault = lighting.UseDefaultLight;
-        if (gui.Checkbox("Default light when the scene has none", ref useDefault)) lighting.UseDefaultLight = useDefault;
-        var direction = lighting.DefaultLightDirection;
-        if (gui.VectorField("Default light direction", ref direction, 0.01f)) lighting.DefaultLightDirection = direction;
-
-        var shader = lighting.Shader;
-        if (gui.AssetField("Surface shader", ref shader))
-        {
-            gui.TakeAssetChanges(); // the resource holds the new shader now
-            lighting.Shader = shader;
-        }
-        gui.Tooltip("Replaces the built-in lit shader for meshes without their own. Drop a .frag; it loads as a surface shader.");
+        if (gui.Checkbox("Tint cascades", ref shadows.DebugCascades)) lighting.Shadows = shadows;
+        gui.Tooltip("Tints the sun's shadow cascades red, green, blue and yellow, to show where the splits fall. Not saved.");
     }
 
     private static void TrySet(EditorContext context, Action set)

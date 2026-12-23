@@ -171,11 +171,13 @@ public static class TerrainBrushes
     /// <summary>
     /// Paints <paramref name="layer"/> under a brush: raises its weight towards full by <paramref name="amount"/> (0..1
     /// per call, times the falloff) and lowers the other layers so each texel's weights still sum to 255. With slope
-    /// limits, only texels whose ground slope (degrees) lies in <paramref name="minSlope"/>..<paramref name="maxSlope"/> are painted.
+    /// limits, only texels whose ground slope (degrees) lies in <paramref name="minSlope"/>..<paramref name="maxSlope"/> are painted, and
+    /// with height limits only those between <paramref name="minHeight"/> and <paramref name="maxHeight"/> (local meters).
     /// </summary>
     /// <returns>The splat texels that changed (empty if none).</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> isn't 0..<see cref="TerrainData.MaxLayers"/>-1.</exception>
-    public static TerrainRect Paint(TerrainData data, Vector2 center, in TerrainBrush brush, int layer, float amount, float minSlope = 0f, float maxSlope = 90f)
+    public static TerrainRect Paint(TerrainData data, Vector2 center, in TerrainBrush brush, int layer, float amount, float minSlope = 0f, float maxSlope = 90f,
+        float minHeight = 0f, float maxHeight = float.PositiveInfinity)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentOutOfRangeException.ThrowIfNegative(layer);
@@ -202,6 +204,7 @@ public static class TerrainBrushes
                     var up = data.SampleNormal(p.X, p.Y).Y; // cos(slope)
                     if (up > cosMin + 1e-6f || up < cosMax - 1e-6f) continue;
                 }
+                if ((minHeight > 0f || maxHeight < data.HeightScale) && data.SampleHeight(p.X, p.Y) is var height && (height < minHeight || height > maxHeight)) continue;
                 var total = 0f;
                 for (var i = 0; i < TerrainData.MaxLayers; i++) total += w[i] = splat[data.SplatIndex(x, z, i)];
                 if (total <= 0) { w[layer] = 255; total = 255; }

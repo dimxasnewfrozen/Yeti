@@ -96,6 +96,24 @@ public sealed class EditorExtensions
     internal readonly Dictionary<Type, IFieldDrawer> FieldDrawers = new();
     internal readonly ObjectIcons EntityIcons = new();
 
+    /// <summary>What applies while a nullable field isn't set (the engine's or game's own value), shown greyed out in its place and used when it is switched on.</summary>
+    internal readonly Dictionary<System.Reflection.FieldInfo, Func<object?>> InEffect = new();
+
+    /// <summary>Turns such a value into a useful start when the field is switched on: fog that is off starts on. It gets null when nothing is in effect.</summary>
+    internal readonly Dictionary<System.Reflection.FieldInfo, Func<object?, object?>> StartValues = new();
+
+    /// <summary>What the editor does with material files; null without 3D rendering.</summary>
+    internal MaterialTools? MaterialTools { get; set; }
+
+    /// <summary>Creates, imports and opens script files; null without the game's source code (the in-game editor). Set by YetiEditor.</summary>
+    internal IScriptFiles? ScriptFiles { get; set; }
+
+    /// <summary>Imports files from outside the project; set by the editor's UI.</summary>
+    internal AssetImporter? Importer { get; set; }
+
+    /// <summary>The package a component type needs that the project doesn't have; null for a component that works. Set by YetiEditor.</summary>
+    internal Func<Type, PackageNeed?>? NeededPackage { get; set; }
+
     internal EditorExtensions() { }
 
     /// <summary>
@@ -118,15 +136,56 @@ public sealed class EditorExtensions
     /// <c>/</c> ("Tools/Bake/Lighting"); a top-level menu is created the first time it is named,
     /// and items under Edit, View or Window (and File, where the editor has one) join the editor's own menu. A
     /// <paramref name="shortcut"/> also runs the item from the keyboard in edit mode (and is shown next to it).
-    /// <paramref name="enabled"/>, if given, greys the item out while it returns false.
+    /// <paramref name="enabled"/>, if given, greys the item out while it returns false. <paramref name="tooltip"/> says what it does.
     /// </summary>
-    public void AddMenuItem(string path, Action<EditorContext> onClick, EditorShortcut shortcut = default, Func<EditorContext, bool>? enabled = null)
+    public void AddMenuItem(string path, Action<EditorContext> onClick, EditorShortcut shortcut = default, Func<EditorContext, bool>? enabled = null, string? tooltip = null)
     {
         ArgumentNullException.ThrowIfNull(onClick);
         var parts = (path ?? throw new ArgumentNullException(nameof(path))).Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length < 2) throw new ArgumentException("A menu item path needs a menu and an item: \"Menu/Item\".", nameof(path));
-        MenuItems.Add(new MenuEntry(parts, onClick, shortcut, shortcut.ToString(), enabled));
+        MenuItems.Add(new MenuEntry(parts, onClick, shortcut, shortcut.ToString(), enabled) { Tooltip = tooltip });
     }
+
+    internal readonly List<CreateEntry> CreateItems = [];
+
+    /// <summary>Adds the packages a starting point needs; null when the host can't (the in-game editor). Set by YetiEditor.</summary>
+    internal ICreateHost? CreateHost { get; set; }
+
+    /// <summary>Gives the models of a scatter set shapes to bump into; null without 3D physics. Set by YetiEditor.</summary>
+    internal Action<EditorContext, Entity>? MakeScatterSolid { get; set; }
+
+    /// <summary>
+    /// Adds a starting point to the Create menu and the Hierarchy's + button: a ready object to build on, such as your game's own
+    /// enemy.
+    /// </summary>
+    /// <param name="name">Its name in the menu; <c>"Enemies/Archer"</c> makes a submenu.</param>
+    /// <param name="create">
+    /// Makes it at a point (the surface in the middle of the view) and returns its root, which the editor marks as part of the
+    /// scene, records as one undo step and selects. Other edits it makes through the context join that step.
+    /// </param>
+    /// <param name="tooltip">What it is for.</param>
+    /// <exception cref="ArgumentException">There is one with this name.</exception>
+    public void AddCreateItem(string name, Func<EditorContext, Vector3, Entity> create, string? tooltip = null)
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        AddCreateItem(name, create, tooltip, null);
+    }
+
+    internal void AddCreateItem(string name, Func<EditorContext, Vector3, Entity> create, string? tooltip, Func<bool, string[]>? packages)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (CreateItems.Exists(c => c.Name == name)) throw new ArgumentException($"There is a starting point called '{name}' already.", nameof(name));
+        var entry = new CreateEntry(name, create, tooltip, packages);
+        CreateItems.Add(entry);
+        AddMenuItem("Create/" + name, context => context.State.Ui?.Create(entry), default, static context => !context.IsNetworked, tooltip);
+    }
+
+    /// <summary>A starting point (<see cref="AddCreateItem(string, Func{EditorContext, Vector3, Entity}, string?)"/>).</summary>
+    /// <param name="Name">Its name in the menu.</param>
+    /// <param name="Create">Makes it at a point.</param>
+    /// <param name="Tooltip">What it is for.</param>
+    /// <param name="Packages">The ids of the packages it needs, in a 3D view or a 2D one.</param>
+    internal sealed record CreateEntry(string Name, Func<EditorContext, Vector3, Entity> Create, string? Tooltip, Func<bool, string[]>? Packages);
 
     /// <summary>
     /// Adds a toolbar button, left of the scene's. In a window too narrow for the whole toolbar it is an item of the folded menu.
@@ -146,6 +205,14 @@ public sealed class EditorExtensions
     /// <see cref="EditorContext.State"/>).
     /// </summary>
     public void AddUpdate(Action<EditorContext> update) => Updates.Add(update ?? throw new ArgumentNullException(nameof(update)));
+
+    /// <summary>
+    /// Runs <paramref name="save"/> whenever the scene is saved (Ctrl+S), before its file is written: for a tool that edits files
+    /// of its own, so that one key saves everything. Call <see cref="EditorContext.MarkUnsaved"/> when it has something to save.
+    /// </summary>
+    public void AddSaveHook(Action<EditorContext> save) => SaveHooks.Add(save ?? throw new ArgumentNullException(nameof(save)));
+
+    internal readonly List<Action<EditorContext>> SaveHooks = [];
 
     /// <summary>
     /// Draws components of type <typeparamref name="T"/> in the inspector with <paramref name="drawer"/> instead of their
@@ -192,7 +259,11 @@ public sealed class EditorExtensions
     }
 
     /// <summary>A registered menu item.</summary>
-    internal sealed record MenuEntry(string[] Path, Action<EditorContext> OnClick, EditorShortcut Shortcut, string ShortcutText, Func<EditorContext, bool>? Enabled);
+    internal sealed record MenuEntry(string[] Path, Action<EditorContext> OnClick, EditorShortcut Shortcut, string ShortcutText, Func<EditorContext, bool>? Enabled)
+    {
+        /// <summary>What the item does.</summary>
+        public string? Tooltip { get; init; }
+    }
 
     /// <summary>A registered toolbar button.</summary>
     internal sealed record ToolbarEntry(string Label, Action<EditorContext> OnClick, string? Tooltip, Func<EditorContext, bool>? IsOn)
@@ -295,7 +366,11 @@ public sealed class EditorContext
     /// <summary>Whether the app is networked (a <c>NetClient</c> or <c>NetServer</c>): Play/Stop are off and replicated entities are read-only.</summary>
     public bool IsNetworked => State.NetworkRole != null;
 
-    /// <summary>Whether the editor must not change <paramref name="entity"/> (a replicated entity in a networked app).</summary>
+    /// <summary>
+    /// Whether the editor must not change <paramref name="entity"/>'s values (a replicated entity in a networked app). The
+    /// entities of a linked prefab instance can be changed: the instance keeps the difference. They can't be deleted or moved to
+    /// another parent.
+    /// </summary>
     public bool IsReadOnly(Entity entity) => State.IsReadOnly(entity, _labels);
 
     /// <summary>The entity's display label: its <see cref="Name"/>, or "Entity #id".</summary>
@@ -331,7 +406,7 @@ public sealed class EditorContext
     /// <summary>Deletes an entity with its subtree as one undoable step. Ignored for read-only entities.</summary>
     public void Delete(Entity entity)
     {
-        if (entity.IsAlive && !IsReadOnly(entity)) _undo.Execute(SubtreeCommand.Delete(entity));
+        if (entity.IsAlive && !State.IsFixed(entity, _labels)) _undo.Execute(SubtreeCommand.Delete(entity));
     }
 
     /// <summary>
@@ -343,7 +418,7 @@ public sealed class EditorContext
     /// <summary>
     /// Records an edit of something outside the scene (an asset an extension edits) as one undoable step: runs
     /// <paramref name="apply"/> now, <paramref name="revert"/> on undo and <paramref name="apply"/> again on redo. It
-    /// doesn't mark the scene unsaved (track the asset's own unsaved state) and is recorded while playing (Stop keeps
+    /// doesn't mark the scene unsaved (see <see cref="MarkUnsaved"/>) and is recorded while playing (Stop keeps
     /// asset edits). With a <paramref name="mergeKey"/>, consecutive edits with an equal key while a widget is held (a
     /// drag) merge into one step: the first edit's revert, the last edit's apply.
     /// </summary>
@@ -374,6 +449,16 @@ public sealed class EditorContext
             _apply = c._apply;
             return true;
         }
+    }
+
+    /// <summary>Shows that there is something to save, for a tool whose edits <see cref="EditorExtensions.AddSaveHook"/> writes with the scene.</summary>
+    public void MarkUnsaved() => State.MarkDirty();
+
+    /// <summary>Runs <paramref name="edits"/>: what it changes through this context is undone and redone as one step.</summary>
+    public void AsOneStep(Action edits)
+    {
+        ArgumentNullException.ThrowIfNull(edits);
+        _undo.AsOne(edits);
     }
 
     /// <summary>The undo history, for editor tools with their own commands (the scatter brush).</summary>
@@ -435,4 +520,14 @@ public sealed class EditorViewport
 
     /// <summary>3D: the camera ray through a screen position (origin on the near plane, normalized direction).</summary>
     public (Vector3 Origin, Vector3 Direction) ScreenRay(Vector2 screen) => View.ScreenRay(screen);
+}
+
+/// <summary>What YetiEditor does for starting points whose packages the project doesn't have.</summary>
+internal interface ICreateHost
+{
+    /// <summary>The names of the packages of these ids that the project lacks: "Gameplay and 3D physics"; null for none.</summary>
+    string? Missing(IReadOnlyList<string> packages);
+
+    /// <summary>Adds the packages, rebuilds and reloads, then creates the starting point.</summary>
+    void AddThenCreate(IReadOnlyList<string> packages, string item);
 }

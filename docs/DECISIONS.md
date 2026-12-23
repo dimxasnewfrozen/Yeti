@@ -1582,3 +1582,27 @@ The human chose MIT, as Godot uses: free to use, change and sell, with no royalt
 
 ## D-082: One renderer, native Vulkan (2026-12-22, planned as M26)
 The human wants raylib removed and native Vulkan as the only renderer, to cut code and complexity. It comes after M25. Sound moves from raylib to SDL3 first. Whether SDL3's drawing goes too, and experimental macOS support with it, is still to be confirmed.
+
+## D-083: M25 step by step (2026-12-22)
+- **Step 1, settings that stick:**
+  - `SceneLook` (client) holds a scene's look beside `SceneSettings` (Core), on the same entity. Unset values leave the engine's or game's setting alone.
+  - Precedence, weakest first: engine defaults and the game's resources; the active scene, written on load and when its own value changes; code that sets the resource later; `TimeOfDay` and `Sky` for ambient light; quality tier and player settings.
+  - A `PostProcess` on the settings entity is the default for 3D cameras without their own.
+  - Inspector metadata is attributes in Core (`[Range]`, `[Unit]`, `[Step]`, `[Header]`, `[ShowIf]`, `[Tooltip]`); help text comes from XML docs by default.
+  - JPEG decoding is one vendored file from StbImageSharp (public domain or MIT), not a package. TGA and HDR are refused with a clear message.
+- **Step 2, reusable pieces:**
+  - **Materials** are `.material.json` data assets. `Material.Shared` points at one, and `Material.Overrides` names the values an object keeps. Renderers resolve them as they gather, so file edits show at once and batching compares resolved values.
+  - **Prefab overrides** (`docs/design/prefab-overrides.md`): `SceneOverrides` on the instance root stores only differences, keyed by file id. The editor finds them by comparing with a clean spawn after each edit, not command by command, so every tool works on prefab parts. An override whose target is gone is kept and reported.
+  - The 5 FPS seen in step 1's screenshots couldn't be reproduced: the same scene runs at 75–110 FPS on native Vulkan in Debug.
+- **Step 3a, the Packages panel** (`docs/design/packages.md`):
+  - A feature describes itself in `yeti.package.json`; `yeti.project.json` records what a project added and its settings.
+  - The editor keeps the project references and a generated `YetiPackages.g.cs` in step with it. That file names the plugins directly, so nothing is scanned at run time.
+  - Precedence: settings passed in code, then the panel's, then the defaults. A plugin is never added twice.
+  - Open: networking still needs code to choose what is replicated, and its port is fixed in the build.
+- **Step 3b, `Yeti.Gameplay`** (`docs/guides/gameplay.md`):
+  - Behaviours are components with their own systems. Code overrides a value, one rule class (`MoveRules3D`, `DamageRules` and so on), one entity (`Enabled`) or a whole system (`GameplayConfig`).
+  - They announce what happens through `GameplayEvents` (`IGameplayEvent`: a subject and another entity), which step 4's event lists will use.
+  - Controls are an asset (`InputMap`), compatible with player rebinding.
+  - Forest would still need code for its quest, HUD, damage numbers, ragdolls, saves and day clock.
+- **Forest guide, chapters 1 to 4:** built from the text alone with `YETI_EDITOR_DRIVE`, which drives YetiEditor with scripted clicks. Things any game wants went into `Yeti.Gameplay` (day clock, footsteps by surface, hit effects, health bars, flickering lights); what is Forest's own is two short scripts. No event lists or drawn paths were needed so far. CI builds every chapter project (`tools/check-guide-projects.ps1`).
+- **Forest guide, chapters 5 to 7:** a quest is a global dialogue variable that conversations, objects, UI and scripts all read (`Yeti.Gameplay.Dialogue`). Menus are ordinary UI canvases with `MenuScreen` and `MenuButton`, in their own package (`Yeti.Menus`). Saves store differences by scene id on top of a freshly loaded level. The old Forest sample stays until the human decides.

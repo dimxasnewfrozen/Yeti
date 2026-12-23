@@ -17,6 +17,9 @@ app.AddPlugin(new CombatPlugin());      // Hitboxes and HitStop
 app.AddPlugin(new InteractionPlugin()); // InteractionFinder
 ```
 
+> [!TIP]
+> Health, damage, teams and attacks set up in the inspector are in [Ready-made behaviours](gameplay.md#health-and-damage), built on what follows.
+
 ## Hitboxes and hurtboxes
 
 A `Hitbox` hits; a `Hurtbox` can be hit. Each has a `CombatShape` (a sphere, a capsule or a box) placed relative to its entity and moved, turned and scaled with it. Put them on the character or on child entities (a weapon, a head):

@@ -50,6 +50,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
     private Entity _lastSelected;
     private string? _lastAsset;
     private string _openPath = "";
+    private bool _openMenu;
     private string? _error;
     private int _layer;
 
@@ -141,7 +142,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         {
             if (!_docs.TryGetValue(path, out var doc))
             {
-                doc = new AnimationGraphDocument(_data, _assets, path);
+                doc = new AnimationGraphDocument(_data, _assets, path) { Changed = () => Changed?.Invoke() };
                 if (doc.Graph == null)
                 {
                     doc.Dispose();
@@ -163,6 +164,20 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         {
             _error = $"Couldn't open {path}: {e.Message}";
             return null;
+        }
+    }
+
+    /// <summary>Called when a graph was edited: the editor shows that there is something to save.</summary>
+    internal Action? Changed { get; set; }
+
+    /// <summary>Writes every open graph that has unsaved changes, with the scene.</summary>
+    internal void SaveAll(EditorContext context)
+    {
+        foreach (var doc in _docs.Values)
+        {
+            if (!doc.IsDirty) continue;
+            try { doc.Save(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { context.SetStatus(_error = $"Saving {doc.Path} failed: {e.Message}"); }
         }
     }
 
@@ -270,21 +285,31 @@ internal sealed class AnimationGraphPanel : IEditorPanel
                 if (_entity.Has<Animator>() && !_entity.Has<AnimationGraphPlayer>())
                 {
                     _gui.SameLine();
-                    if (_gui.SmallButton("Play this graph on it"))
-                        _ctx.SetComponent(_entity, new AnimationGraphPlayer(_data!.LoadNow<AnimationGraph>(_doc.Path)));
+                    if (_gui.SmallButton("Play this graph on it")) PlayOnCharacter();
                 }
             }
             else _gui.LabelDim("no character selected: select one with an Animator for clips, bones and live state");
         }
+        // For a character without a graph yet: a name after its model.
+        if (_openPath.Length == 0 && _entity.IsAlive && _entity.TryGet<Animator>(out var animator) && !_entity.Has<AnimationGraphPlayer>()
+            && _assets?.GetPath(animator.Animations.Id) is { } model)
+            _openPath = Path.GetFileNameWithoutExtension(model) + AnimationGraph.Suffix;
         _gui.SetNextWidth(260);
         _gui.TextField("##open", ref _openPath, 260);
         _gui.SameLine();
         if (_gui.SmallButton("Open")) Open(_openPath);
         _gui.SameLine();
         if (_gui.SmallButton("New")) CreateGraph(_openPath);
-        _gui.Tooltip("Creates a graph with one layer at the path (" + AnimationGraph.Suffix + ") and opens it.");
+        _gui.Tooltip("Creates a graph with one layer at the path (" + AnimationGraph.Suffix + ") and opens it. The selected character plays it, if it has no graph yet.");
         if (_error != null) _gui.LabelColored(Warn, _error);
         if (_doc == null) _gui.LabelDim("Select a " + AnimationGraph.Suffix + " in Assets, or an entity with an AnimationGraphPlayer.");
+    }
+
+    /// <summary>Gives the open graph to the selected character, when it has none.</summary>
+    private void PlayOnCharacter()
+    {
+        if (_doc != null && _entity.IsAlive && _entity.Has<Animator>() && !_entity.Has<AnimationGraphPlayer>())
+            _ctx.SetComponent(_entity, new AnimationGraphPlayer(_data!.LoadNow<AnimationGraph>(_doc.Path)));
     }
 
     private void CreateGraph(string path)
@@ -300,6 +325,7 @@ internal sealed class AnimationGraphPanel : IEditorPanel
             var id = _data!.Create(typeof(AnimationGraph), path, graph);
             Open(path);
             _assets.Release(id);
+            PlayOnCharacter();
         });
     }
 
@@ -741,13 +767,15 @@ internal sealed class AnimationGraphPanel : IEditorPanel
         {
             _contextNode = key;
             _contextEdge = -1;
-            _gui.OpenPopup("canvas-menu");
+            _openMenu = true; // opened where it is drawn: a state is drawn in an id scope of its own
         }
         if (isState && isLive && _gui.IsItemHovered && _gui.IsMouseDoubleClicked()) _animators!.PlayState(_entity, key, _layer, 0.1f);
     }
 
     private void DrawCanvasMenu(string layerKey, bool isLive)
     {
+        if (_openMenu) _gui.OpenPopup("canvas-menu");
+        _openMenu = false;
         if (!_gui.BeginPopup("canvas-menu")) return;
         var layer = _layer;
         if (_contextNode is { } node)

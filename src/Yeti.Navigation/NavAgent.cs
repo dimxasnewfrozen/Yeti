@@ -61,27 +61,34 @@ public struct NavAgent : IComponent
     public bool HasDestination;
 
     /// <summary>Top speed, units per second. Defaults to 3.5.</summary>
+    [Range(0)]
     public float Speed;
 
     /// <summary>How fast the velocity may change, units per second². Defaults to 8.</summary>
+    [Range(0)]
     public float Acceleration;
 
     /// <summary>How fast <see cref="Facing"/> turns toward the direction of travel, radians per second. Defaults to 2π.</summary>
+    [Range(0), Unit(FieldUnit.RadiansPerSecond)]
     public float AngularSpeed;
 
     /// <summary>How close to the end of the path counts as arrived, in units. Defaults to 0.1.</summary>
+    [Range(0)]
     public float StoppingDistance;
 
     /// <summary>The agent's radius for avoiding other agents, in units. Defaults to 0.5.</summary>
+    [Range(0)]
     public float Radius;
 
     /// <summary>The agent's height (3D), used to find the navmesh under it. Defaults to 2.</summary>
+    [Range(0)]
     public float Height;
 
     /// <summary>
     /// Avoidance priority, 0 (most important) to 99. An agent gives way to agents with the same or a lower number and
     /// ignores those with a higher one, so important agents keep their line. Defaults to 50.
     /// </summary>
+    [Range(0, 99)]
     public int AvoidancePriority;
 
     /// <summary>
@@ -121,6 +128,7 @@ public struct NavAgent : IComponent
     /// Output: the direction the agent faces, in radians, turned toward the direction of travel at
     /// <see cref="AngularSpeed"/>. 3D: yaw about +Y, 0 facing +Z. 2D: the angle from +X (like <see cref="Transforms.Transform2D.Rotation"/>).
     /// </summary>
+    [Unit(FieldUnit.Radians)]
     public float Facing;
 
     /// <summary>An agent with default settings and no destination.</summary>

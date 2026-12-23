@@ -73,7 +73,7 @@ Tiles are numbered from 0, row by row through the image: tile `i` is at column `
 
 **In the editor**, choose **Tiles > Create Tile Map...**, or deselect everything and use the **Create Tile Map** section of the **Tile Map** panel (docked at the bottom; it's also in the **Window** menu).
 
-1. Pick the **Image** from the images under the asset root (use PNG: the game can't load JPG or TGA). **Refresh** rescans the folder.
+1. Pick the **Image** from the images under the asset root (PNG keeps pixels exact; JPG blurs them). **Refresh** rescans the folder.
 2. Set **Tile width** and **Tile height** (`EditorConfig.Tiles.DefaultTileSize`, 16 by default).
 3. Click **Create Tile Map**.
 
@@ -230,7 +230,7 @@ The map is created at the origin and selected. The status bar shows the warnings
 
 Custom properties other than `collision` and `solid`, and group and parallax settings beyond what Tiled flattens into layers, are dropped without a warning.
 
-**In code**, with `TiledPlugin` added for the `TileMaps` resource. This converts a level and saves it as a scene, as the Platformer sample's `--import-tiled` does:
+**In code**, with the Tiled package for the `TileMaps` resource: add **Tiled maps** in the [Packages panel](editor.md#packages), or add `TiledPlugin` yourself as here. This converts a level and saves it as a scene, as the Platformer sample's `--import-tiled` does:
 
 ```csharp
 using System.Numerics;

@@ -17,6 +17,8 @@
       YetiSdl3NativeRids     the RIDs to keep, ';'-separated (default win-x64;linux-x64;osx-arm64;osx-x64;osx)
   -->
   <PropertyGroup>
+    <!-- Yeti.Build.targets imports this file for engine-source projects, unless the project did. -->
+    <_YetiSdl3NativesImported>true</_YetiSdl3NativesImported>
     <YetiSdl3PruneNatives Condition="'$(YetiSdl3PruneNatives)' == ''">true</YetiSdl3PruneNatives>
     <YetiSdl3NativeRids Condition="'$(YetiSdl3NativeRids)' == ''">win-x64;linux-x64;osx-arm64;osx-x64;osx</YetiSdl3NativeRids>
   </PropertyGroup>

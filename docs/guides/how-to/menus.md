@@ -2,6 +2,9 @@
 
 **You'll have:** a title screen with Play and Quit, and a pause menu on Escape (or Start) with Resume and Quit to menu. Mouse, keyboard and gamepad all work.
 
+> [!TIP]
+> **Create > UI > Main Menu** and **Pause Menu** in YetiEditor make these without code: [Menus and saved games](../menus.md). This page builds them by hand.
+
 It works in any project. The code uses `GameInfo.StartupScene` from the templates as the level to play.
 
 ## 1. A backdrop

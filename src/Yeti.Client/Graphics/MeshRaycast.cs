@@ -27,6 +27,9 @@ internal sealed class MeshRaycast(World world, Meshes meshes, Models models)
         public float Distance;
         public Vector3 Point;
         public Vector3 Normal;
+
+        /// <summary>For a model, which of its meshes.</summary>
+        public int Mesh;
     }
 
     /// <summary>
@@ -52,7 +55,7 @@ internal sealed class MeshRaycast(World world, Meshes meshes, Models models)
                 if (!SphereHit(origin, direction, Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), best)) continue;
                 var entity = chunk.Entities[i];
                 if (Ignored(entity, ignoreRoot)) continue;
-                Test(RayMesh(origin, direction, native, Matrix4x4.Transpose(m)), entity, ref hit, ref best, ref found);
+                Test(RayMesh(origin, direction, native, Matrix4x4.Transpose(m)), entity, 0, ref hit, ref best, ref found);
             }
         }
 
@@ -70,7 +73,7 @@ internal sealed class MeshRaycast(World world, Meshes meshes, Models models)
                 var transform = Matrix4x4.Transpose(asset.Transform * m);
                 var model = asset.Native;
                 for (var k = 0; k < model.MeshCount; k++)
-                    Test(RayMesh(origin, direction, model.Meshes[k], transform), entity, ref hit, ref best, ref found);
+                    Test(RayMesh(origin, direction, model.Meshes[k], transform), entity, k, ref hit, ref best, ref found);
             }
         }
         return found;
@@ -139,12 +142,12 @@ internal sealed class MeshRaycast(World world, Meshes meshes, Models models)
         return new Collision(true, t, position + direction * t, normal);
     }
 
-    private static void Test(Collision c, Entity entity, ref Hit hit, ref float best, ref bool found)
+    private static void Test(Collision c, Entity entity, int mesh, ref Hit hit, ref float best, ref bool found)
     {
         if (!c.Hit || c.Distance < 0 || c.Distance >= best) return;
         best = c.Distance;
         found = true;
-        hit = new Hit { Entity = entity, Distance = c.Distance, Point = c.Point, Normal = c.Normal };
+        hit = new Hit { Entity = entity, Distance = c.Distance, Point = c.Point, Normal = c.Normal, Mesh = mesh };
     }
 
     private static bool Ignored(Entity entity, Entity root)

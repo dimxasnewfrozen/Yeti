@@ -13,7 +13,7 @@ Both edit the same runtime: the editor runs your real game code, not a separate 
 
 **The toolbar**, left to right:
 
-- **Menus.** In YetiEditor, **File** and **Game** come first; the in-game editor has its own **File**. **Edit** has Undo, Redo, Cut, Copy, Paste, Duplicate, Delete and **Align** (align and distribute two or more selected entities). **View** has the grid, the game's HUD and the UI zoom ([below](#shortcuts)). **Window** opens and closes panels.
+- **Menus.** In YetiEditor, **File** and **Game** come first; the in-game editor has its own **File**. **Edit** has Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, **Align** (align and distribute two or more selected entities), **Align With View** (put the selected object, such as the game's camera, where you are looking from), **Drop to Ground** (put the selected objects on what is under them) and **Make Solid** (give them colliders like their models, with the 3D physics package). **View** has the grid, the game's HUD and whether particles move while you edit, and the UI zoom ([below](#shortcuts)). **Window** opens and closes panels.
 - **Move, Rotate, Scale**, then **World/Local** (the gizmo's axes) and **Centre/Active** (its pivot).
 - **Snap** (the magnet) and, next to it, the arrow with the snap steps. Hold Ctrl while dragging to invert it.
 - **3D/2D** switches the editor camera.
@@ -23,9 +23,9 @@ Both edit the same runtime: the editor runs your real game code, not a separate 
 
 Hover a button to see what it does and its shortcut. When the window is too narrow for the whole toolbar, at a high zoom say, the menus and YetiEditor's buttons fold into one menu (the three lines).
 
-**The Hierarchy** shows an icon for what each entity is: a light, a camera, a prefab. Hover a row to see its components; the search box looks through names and components. A chain at the right marks a linked prefab or scene, and `</>` with a grey name an entity that your code made, which isn't saved.
+**The Hierarchy** shows an icon for what each entity is: a light, a camera, a prefab. Hover a row to see its components; the search box looks through names and components. A chain at the right marks a linked prefab or scene, a pencil a part of one that differs from its prefab, and `</>` with a grey name an entity that your code made, which isn't saved.
 
-**The Inspector** starts with the entity's icon, its name (click to edit it) and what it is to the scene file, such as **prefab**. Each component is a section you can collapse. Drag a number to change it, or double-click to type one. A field that has a range is filled up to its value. Click a colour to open the picker.
+**The Inspector** starts with the entity's icon, its name (click to edit it) and what it is to the scene file, such as **prefab**. Each component is a section you can collapse. Drag a number to change it, or double-click to type one (sliders too). A field that has a range is filled up to its value. Click a colour to open the picker.
 
 **Assets** shows one folder at a time as tiles. Double-click a folder to go in, and click a folder in the path to go back. The button next to the filter switches to a list of all folders and remembers your choice.
 
@@ -48,14 +48,15 @@ All of these are settings in `EditorConfig.Keys` (and `EditorConfig.Tiles` for t
 | **Ctrl+C / Ctrl+X / Ctrl+V** | Copy, cut, paste (as scene JSON, through the system clipboard) |
 | **Ctrl+Shift+V** | Paste at the cursor |
 | **Ctrl+= / Ctrl+- / Ctrl+0** | Editor UI zoom in / out / reset (saved between sessions) |
-| **Ctrl+S** | Save the scene (`EditorKeys.SaveScene`) |
+| **End** | Drop the selected objects to the ground |
+| **Ctrl+S** | Save the scene, and every open file with unsaved changes (`EditorKeys.SaveScene`) |
 | **Ctrl+R** | YetiEditor only: Rebuild & Reload (`EditorKeys.RebuildAndReload`) |
 | **B / E / U / G / I** | Tile tools: paint, erase, rectangle, fill, pick (while a tile map is selected in a 2D view; see [Tile maps](tile-maps.md)) |
 | **Esc** | Tile, terrain and scatter tools: back to Select ([Painting tools](painting-tools.md)) |
 
-**The view:** middle- or right-drag pans; the wheel zooms. In 3D, right-drag orbits and middle-drag pans. Game input is turned off while you're editing.
+**The view:** middle- or right-drag pans; the wheel zooms. In 3D, right-drag orbits, middle-drag pans, and the wheel moves towards what is under the cursor. The view stays above terrains. Game input is turned off while you're editing.
 
-**The View menu:** the grid, **Hide HUD** (the game's immediate `Draw.Screen` drawing; UI canvases stay), **Game View** (F2), UI zoom, and:
+**The View menu:** the grid, **Camera's Look** (the 3D view shows the sky and post-processing of the game's camera), **Hide HUD** (the game's immediate `Draw.Screen` drawing; UI canvases stay), **Game View** (F2), UI zoom, and:
 
 - **Physics > Joints** draws every acting physics joint (anchors, axes, limits, lengths) in edit mode and during Play.
 - **Physics > Controllers** draws every character controller, not only the selected ones (see [Gameplay tools](#gameplay-tools)).
@@ -65,7 +66,106 @@ The Physics entries are there when the game uses `Yeti.Physics2D` or `Yeti.Physi
 
 **The hierarchy:** drag to reparent (keeps the world position; hold Alt to keep the local transform instead). Right-click for Duplicate, Delete, **Save as Prefab...**, Make Local and Open Source Scene.
 
-**Placing things:** drag a `.scene.json` or `.prefab.json` from Assets into the view. In 3D it lands on the surface under the cursor. In 2D you can also drop a texture to make a sprite. Hold Alt to place an unlinked copy.
+**Placing things:** drag a scene, a prefab or, in 3D, a **model** from Assets into the view. In 3D it lands on the surface under the cursor: a mesh, a model or a terrain. A model becomes an object with a `ModelRenderer`, and an `Animator` that plays its idle (or first) animation when the file has any. In 2D you can also drop a texture to make a sprite. Drop any of them on the Hierarchy instead to place it in the middle of the view, or on an object to put it under that one. Hold Alt while you drop a scene or prefab in the view to place an unlinked copy. In 3D, drop a [material file](rendering-and-shadows.md#material-files) on an object to give it that material.
+
+## Creating things
+
+The **Create** menu, and the **+** in the Hierarchy, make ready objects to build on: a player, an enemy, a pickup, a door, a lift and more ([Ready-made behaviours](gameplay.md)). They appear on the surface in the middle of the view, between the panels, in the 2D or 3D kind by the view you are in, as one undo step. When one needs packages the project doesn't have, the editor offers to add them first. **Create > UI** has the pieces of a HUD, and whole [menus](menus.md).
+
+**Empty Entity** makes a plain one, with only a place. A game adds its own with [`EditorExtensions.AddCreateItem`](#extending-the-editor).
+
+## Controls
+
+**Window > Input** edits the game's actions and their keys, buttons and sticks, saved as `assets/controls.input.json`. See [Controls](gameplay.md#controls).
+
+## Importing files
+
+**Import...** in the Assets panel opens your system's file dialog and copies the files you choose into the folder shown. Dropping files or folders on the window from Explorer or a file manager does the same.
+
+- What a file needs comes along: a `.gltf`'s buffers and textures, and an `.obj`'s materials.
+- When the project has another file with that name, the editor asks whether to **Replace** it, **Keep Both** or **Cancel**.
+- Yeti says so when it can't use a file, and what to do instead. For a `.blend`, export a `.glb` from Blender.
+
+The folder button beside an asset field in the Inspector lists the project's files that fit it. **Import...** at its top brings in a new one and puts it in the field.
+
+## The Inspector
+
+The Inspector shows the selected object's components and scripts. Field names are written as words: `AmbientIntensity` reads **Ambient intensity**. Hover one for its help: what it does, its limits, and its name in code. Searches find both spellings.
+
+**Right-click a field's name** to set it back to its default. **Right-click a component's or script's header** for:
+
+| Menu item | Does |
+|---|---|
+| **Copy Values** | Copies the whole component |
+| **Paste Values** | Gives those values to the same component on another object. On any other component's menu, and on **Add Component**, it reads **Paste (name)** and adds the copied component |
+| **Reset to Default** | Sets every field to what a new one starts with |
+| **Remove Component** | Takes it off the object |
+
+Each is one undo step.
+
+In a linked prefab, a bar marks what differs from the prefab, and the same menus have **Revert to Prefab** and **Apply to Prefab**: see [Change one instance of a prefab](scenes-and-prefabs.md#change-one-instance-of-a-prefab).
+
+### Several objects at once
+
+Select several objects (Ctrl+click, or drag a box) and the Inspector edits all of them. It shows the components, tags and scripts they all have, with the values of the last one you selected. A field reads **—** where they differ.
+
+- **An edit changes only that field**, on every object, down to one axis of a vector.
+- **Dragging a transform's numbers** moves, turns or scales each object by the same amount, so they keep their arrangement. Typing a number gives it to all of them.
+- **Set All to This Value**, in a field's right-click menu, gives the others the value of the object the Inspector shows.
+- Adding, removing, pasting and resetting work on all of them, and each is one undo step.
+
+Read-only objects in the selection (replicated ones, in a networked game) are left out. A game's own inspector drawer (`AddInspector`) shows the last object's values without the **—** marks; its edits reach every object all the same.
+
+### Fields of your own
+
+Attributes on your fields set the slider, the unit and the help: see [How fields look in the Inspector](scripts-and-data-assets.md#how-fields-look-in-the-inspector).
+
+## Packages
+
+Physics, navigation, AI, dialogue, networking and Tiled maps are packages: a game only has the ones it uses. In YetiEditor, **Packages** (a tab beside the Inspector, also **Game > Packages...**) lists them with what each is for.
+
+- **Add** puts a package in your project, builds, and reloads with your scene as it was. It needs no code. What belongs together comes together: with both 3D physics and Navigation in the project, navmeshes bake from your colliders.
+- **Settings** are the form under an added package. Hover a name for its help. **Save and Reload** saves them with the project, and the game, the server and the editor all use them.
+- **Remove** first lists the scenes, prefabs, data assets and code that still use the package.
+- **If the game doesn't build after a change**, the panel says why. **Undo the Change** puts your files back; **Keep It** leaves them for you to fix.
+
+You can also start from an object. Search "rigid body" in **Add Component** and add it: if the project doesn't have 3D physics, the component says so and has a button that adds the package. A scene that uses a missing package says so when it opens, and the package is marked in the panel.
+
+### What it changes in your project
+
+| File | What |
+|---|---|
+| `yeti.project.json` | `"packages"`: what you added, and the settings that differ from the defaults |
+| the `.csproj` files | the references, written the way your project already writes them |
+| `YetiPackages.g.cs` | generated code that adds the plugins; the editor writes it, so don't edit it |
+
+Keep all three in source control. The published game needs neither the editor nor `yeti.project.json`. If you edit `"packages"` by hand or merge it, the editor updates the other files the next time it opens or reloads the project.
+
+### Doing it in code
+
+A package is a reference and a plugin, so you can add one yourself. In the shared project:
+
+```xml
+<YetiReference Include="Yeti.Physics3D" />
+```
+
+and in your plugin's `Build`:
+
+```csharp
+app.AddPlugin<Yeti.Physics3D.Physics3DPlugin>();
+```
+
+Code and the panel work together, and code wins:
+
+- The panel shows such a package as **added in code**. It doesn't add or remove it, but you can still use the settings form.
+- Settings you pass to the plugin (`new Physics3DPlugin(new Physics3DConfig { ... })`) are used instead of the form's.
+- A plugin is never added twice. The panel's are added when the app starts, after everything your code adds.
+- When your `Build` needs something from a package, such as `PhysicsWorld3D`, call `app.AddPlugin<Physics3DPlugin>()` first, also if you added the package in the panel. It uses the form's settings.
+- `AppConfig.UseProjectPackages = false` leaves the panel's packages out of one app, such as a test.
+
+## The scene's look
+
+**Window > Lighting** edits how the open scene looks: ambient light, fog, shadows, contact shadows, wind, ray tracing and default post-processing. It is saved with the scene. See [A scene's look](rendering-and-shadows.md#a-scenes-look).
 
 ## Gameplay tools
 
@@ -73,7 +173,7 @@ The editor finds the optional packages at run time, so these tools appear only w
 
 ### The Animation Graph panel
 
-**Window > Animation Graph** edits an animation graph (`.animgraph.data.json`, see [Animation](animation.md#animation-graphs)). It opens the graph selected in Assets (or **Open in Animation Graph** in its inspector), or the one the selected entity's `AnimationGraphPlayer` plays. **New** creates a graph at the path typed next to it.
+**Window > Animation Graph** edits an animation graph (`.animgraph.data.json`, see [Animation](animation.md#animation-graphs)). It opens the graph selected in Assets (or **Open in Animation Graph** in its inspector), or the one the selected entity's `AnimationGraphPlayer` plays. **New** creates a graph at the path next to it, and the selected character plays it if it has none yet.
 
 - **The canvas** shows one layer: states as nodes, transitions as arrows, the **Any State** node for `From: "*"` transitions, and the **Entry** marker pointing at the state the layer starts in. Blend-tree states are tinted.
   - Drag nodes to arrange them. Middle-drag pans, the wheel zooms, and **Frame All** (right-click empty space) fits the layer.
@@ -87,7 +187,7 @@ The editor finds the optional packages at run time, so these tools appear only w
   - **Parameters:** the character's `AnimationParameters`, editable.
 - **Live:** while the character's graph runs, its current state is highlighted, with a bar for its normalized time and the transition in progress filling its arrow. **Play**, a double-click or the **Scrub** slider jump to a state with `Animators.PlayState`.
 
-The character is the selected entity with an `Animator`, or else the first entity playing the graph. Edits are undoable with Ctrl+Z like any other edit, and they're recorded during Play too, because Stop doesn't undo asset changes. They don't mark the scene unsaved: the panel has its own **Save** (`DataAssets.Save`) and **Revert**. Node positions are kept in a sidecar file next to the graph, `<name>.animgraph.layout.json`, so the graph itself stays clean. Commit both files.
+The character is the selected entity with an `Animator`, or else the first entity playing the graph. Edits are undoable with Ctrl+Z like any other edit, and they're recorded during Play too, because Stop doesn't undo asset changes. Saving the scene saves the graph too; the panel also has its own **Save** (`DataAssets.Save`) and **Revert**. Node positions are kept in a sidecar file next to the graph, `<name>.animgraph.layout.json`, so the graph itself stays clean. Commit both files.
 
 ### Character controller gizmos
 
@@ -98,7 +198,7 @@ Selecting an entity with a `CharacterController2D` or `CharacterController3D` dr
 - while grounded, `GroundNormal` at `GroundPoint` (yellow);
 - the normals of its recent `ControllerHits` (red).
 
-**View > Physics > Controllers** draws every controller, including during Play. The colours are `EditorConfig.Colors` settings (`Controller`, `ControllerStep`, `ControllerSnap`, `ControllerGround`, `ControllerHit`). The inspector shows `SlopeLimit` as a slider in degrees.
+**View > Physics > Controllers** draws every controller, including during Play. The colours are `EditorConfig.Colors` settings (`Controller`, `ControllerStep`, `ControllerSnap`, `ControllerGround`, `ControllerHit`). The Inspector shows `SlopeLimit` as a slider in degrees.
 
 A physics world keeps only the hits of the last `Move`, so the editor samples them once per frame. With several controllers, only the one moved last shows its hits in a given frame.
 
@@ -203,7 +303,7 @@ It takes about four seconds on the 2D template; the Output panel prints the timi
 
 **Kept:** the world, including unsaved edits and which entities are authored; the open scene and whether it had unsaved changes; the editor camera; the window size; the **selection**; and the **undo history**, as far as it can be carried over.
 
-**Undo across a reload:** the history is saved to `.yeti/session.history.json` and matched to entities by their authored id. Component edits, tag changes and reparenting carry over. Creating, deleting, pasting, Make Local and script edits don't, so undo after a reload goes back as far as the most recent step of that kind; it and everything older are dropped (redo works the same way). If the history file doesn't match the restored world, it's dropped with a warning and the world is still restored.
+**Undo across a reload:** the history is saved to `.yeti/session.history.json` and matched to entities by their authored id. Component edits, tag changes and reparenting carry over. Creating, deleting, pasting, Make Local, script edits and edits inside a linked prefab don't (the changes themselves are kept), so undo after a reload goes back as far as the most recent step of that kind; it and everything older are dropped (redo works the same way). If the history file doesn't match the restored world, it's dropped with a warning and the world is still restored.
 
 **Lost:** Play state (Stop first), the window position, the undo steps that can't be carried, and anything a scene file can't store (for example, handles to assets made in code).
 
@@ -217,6 +317,7 @@ If a reload never comes back, for example because your new code throws on startu
 
 - **Game > Build & Run** (the gamepad in the toolbar) builds the client project and starts the game in its own window.
 - **Game > Run Server + Clients...** (also in the toolbar) starts a headless server and N clients connected to it. See [Multiplayer](multiplayer.md).
+- **Game > Add Tests** makes a test project with a first test in it, and is **Game > Run Tests** from then on: the results are in **Output**. See [Testing](testing.md).
 - **Game > Stop Running Games** stops them. They're also stopped when you reload, switch projects or exit, and even if the editor crashes.
 
 ## Publishing
@@ -250,7 +351,7 @@ Every colour and size of the panels is in one theme, so your panels match the ed
 
 ## Extending the editor
 
-Games can add their own panels, inspector drawers, menu items, toolbar buttons, viewport gizmos and per-frame hooks through the `EditorExtensions` resource. Extensions draw with `EditorGui`, a small widget API in Yeti types, and edit through `EditorContext`, so their changes are undoable. The editor's own Scene Settings panel is built this way.
+Games can add their own panels, inspector drawers, menu items, toolbar buttons, viewport gizmos and per-frame hooks through the `EditorExtensions` resource. Extensions draw with `EditorGui`, a small widget API in Yeti types, and edit through `EditorContext`, so their changes are undoable. One that edits files of its own writes them in `EditorExtensions.AddSaveHook`, so that Ctrl+S saves them, and calls `EditorContext.MarkUnsaved` when it has something to save. The editor's own Scene Settings panel is built this way.
 
 Editor code needs `Yeti.Editor`, which is a client-only Debug package. Put it in your client project behind `#if DEBUG`:
 
