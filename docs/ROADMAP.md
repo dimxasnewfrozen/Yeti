@@ -477,8 +477,9 @@ A developer should be able to build most of a game by configuring it in the edit
 - [x] **3a (df88d90..1c7372c). Packages panel (the human, 2026-12-22):** add, set up and remove Yeti's optional packages from the editor (physics, navigation, AI, dialogue, networking, Tiled, `Yeti.Gameplay`). Adding one references it in the right projects, registers its plugin and reloads; its settings are a form saved with the project. Today that takes a `YetiReference` line and an `AddPlugin` call. A game that adds plugins in code keeps working, and code wins over the panel.
 - [x] **3b (952dd9e..c208a67). Ready-made behaviours,** in a new optional package, `Yeti.Gameplay` (rule 10: Core stays neutral): player mover, follow camera, health and damage, pickups, doors, spawners, patrol and chase. An input panel for actions and bindings, saved as an asset.
 - **New order (the human, 2026-12-22): the Forest guide comes first.** Steps 6 and 7 are done together, chapter by chapter: write how to build the chapter in the editor, build Forest that way, then hand the chapter to the human to try. Steps 4 and 5 are no longer steps of their own: build event lists, paths or anything else only when a chapter needs it and a short script would be worse. Some scripts are fine.
-  1. The world: terrain, trees and rocks, sky, light, fog.
-  2. The player: model, movement, camera, animations.
+  1. ✅ The world: terrain, trees and rocks, sky, light, fog (72e3737; the human tries it next).
+  2. ✅ The player: model, movement, camera, animations.
+  - Gaps found: terrain layer edits have no undo; scattered trees don't follow later sculpting; colliders for scattered models are typed by hand; the animation graph isn't saved by Ctrl+S; the chapter projects aren't built in CI.
   3. The camp: hut, campfire, sounds, day and night.
   4. Enemies: patrol, chase, fight, health.
   5. The quest: R-7, dialogue, the golden gear.
