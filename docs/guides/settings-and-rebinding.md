@@ -139,6 +139,9 @@ audio.NotifyChanged();
 
 ## Input bindings as values
 
+> [!TIP]
+> The game's own controls can be an asset, made in the editor's **Window > Input** ([Controls](gameplay.md#controls)). Its actions are ordinary `InputAction`s, and its controls are the defaults that players' changes are compared with and reset to.
+
 `InputAction.Bindings` lists an action's bindings as `InputBinding` values. Each one is a shape (`Single`, `KeyAxis`, `KeyVector`, `Stick`, or a game `Source`) with up to four `InputControl` parts and a pad slot. A control is a key, a mouse button, a gamepad button, or a gamepad axis (whole, or one direction of it). The fluent `Bind(...)` calls build the same values:
 
 ```csharp

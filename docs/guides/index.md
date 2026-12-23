@@ -29,6 +29,7 @@ New to Yeti? Read [Getting started](getting-started.md) and one of the first-pro
 
 | Guide | What you'll learn |
 |---|---|
+| [Ready-made behaviours](gameplay.md) | Players, cameras, health, attacks, pickups, doors, spawners and enemies set up in the inspector, and how to change them in code |
 | [Rendering and shadows](rendering-and-shadows.md) | Lights, materials, light from the sky, reflection probes, shadows, instancing, render targets |
 | [Post-processing](post-processing.md) | Anti-aliasing, upscaling, reflections, exposure, tone mapping, bloom, depth of field, screen shaders |
 | [Particles and trails](particles-and-trails.md) | Lit, fogged and mesh particles, sword and projectile trails |

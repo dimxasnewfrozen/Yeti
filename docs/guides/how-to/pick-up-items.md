@@ -2,7 +2,21 @@
 
 **You'll have:** coins lying in the level, picked up by walking into them, and a counter in the corner of the screen.
 
-You need [the third-person character](third-person-character.md).
+## Without code
+
+You need the player from [Without code](third-person-character.md#without-code) in the third-person guide.
+
+1. Choose **Create > Pickup** and place the coin. Duplicate it (Ctrl+D) for more.
+2. In its **Pickup** component, set the **Item** and **Count**, or **Heals** for a potion.
+3. Press **Play** and walk into it.
+
+The player's **Inventory** counts the items by name. A **Door** whose **Key** is the name of an item opens only for who carries it.
+
+The counter on screen still takes a few lines of code. In a client system, read `Inventory.Count("coin")` when a `PickedUp` event arrives ([What they announce](../gameplay.md#what-they-announce)), and set a text as in [step 2](#2-the-counter).
+
+## With your own code
+
+The rest of this guide writes the inventory, the coin and the counter itself. You need [the third-person character](third-person-character.md#with-your-own-code) made with code.
 
 ## 1. The inventory and the pickup
 

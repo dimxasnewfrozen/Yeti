@@ -2,6 +2,9 @@
 
 A `Camera3D` draws from wherever its entity is. Moving it is up to you: write its `Transform3D` yourself, or let a **camera rig** follow a character for you. This guide covers the rig (third-person and top-down), camera collision, objects that fade or get cut away when they hide the player, and camera shake. They're all mechanisms: which camera style, which offsets and which objects fade are your game's choices.
 
+> [!TIP]
+> To have a camera follow the player without code, add a [Follow Camera](gameplay.md#players). It sets up and drives the rig below.
+
 ## Camera rigs
 
 A `CameraRig` on a camera entity orbits a target entity at a distance, a pitch and a yaw. A critically damped spring follows the target, so the camera never overshoots, and the motion looks the same at any frame rate.

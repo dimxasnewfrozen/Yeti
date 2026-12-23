@@ -67,6 +67,16 @@ The Physics entries are there when the game uses `Yeti.Physics2D` or `Yeti.Physi
 
 **Placing things:** drag a scene, a prefab or, in 3D, a **model** from Assets into the view. In 3D it lands on the surface under the cursor. A model becomes an object with a `ModelRenderer`, and an `Animator` that plays its idle (or first) animation when the file has any. In 2D you can also drop a texture to make a sprite. Drop any of them on the Hierarchy instead to place it in the middle of the view, or on an object to put it under that one. Hold Alt while you drop a scene or prefab in the view to place an unlinked copy. In 3D, drop a [material file](rendering-and-shadows.md#material-files) on an object to give it that material.
 
+## Creating things
+
+The **Create** menu, and the **+** in the Hierarchy, make ready objects to build on: a player, an enemy, a pickup, a door, a lift and more ([Ready-made behaviours](gameplay.md)). They appear on the surface in the middle of the view, in the 2D or 3D kind by the view you are in, as one undo step. When one needs packages the project doesn't have, the editor offers to add them first.
+
+**Empty Entity** in the Hierarchy's **+** makes a plain one. A game adds its own with [`EditorExtensions.AddCreateItem`](#extending-the-editor).
+
+## Controls
+
+**Window > Input** edits the game's actions and their keys, buttons and sticks, saved as `assets/controls.input.json`. See [Controls](gameplay.md#controls).
+
 ## Importing files
 
 **Import...** in the Assets panel opens your system's file dialog and copies the files you choose into the folder shown. Dropping files or folders on the window from Explorer or a file manager does the same.

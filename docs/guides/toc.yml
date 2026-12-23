@@ -52,6 +52,8 @@
     href: painting-tools.md
 - name: Features
   items:
+  - name: Ready-made behaviours
+    href: gameplay.md
   - name: Rendering and shadows
     href: rendering-and-shadows.md
   - name: Post-processing

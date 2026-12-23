@@ -28,8 +28,20 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - **Pressing on an asset or an object no longer selects it at once** in the editor; letting go without dragging does. So you
   can drag one onto a field of the object you are editing.
 
+- **The Hierarchy's + button opens a menu**; **Empty Entity** in it does what the button did.
+
 ### Added
 
+- **Ready-made behaviours** in the new optional package `Yeti.Gameplay`: player movement in 3D and 2D, a follow camera, health,
+  teams and respawning, melee attacks and projectiles, pickups and inventories, doors, lifts and moving platforms, spawners, and
+  enemies that patrol and chase. All set up in the inspector, headless but for the camera, and replaceable one rule at a time.
+  See [Ready-made behaviours](guides/gameplay.md).
+- **The Create menu** makes a working player, enemy, pickup, door and more, and adds the packages they need first. Games add
+  their own with `EditorExtensions.AddCreateItem`; `EditorContext.AsOneStep` groups edits into one undo step.
+- **The Input panel** (Window > Input) edits actions, controls and dead zones, saved as `controls.input.json` (`InputMap`,
+  `AppConfig.InputMap`), which every app applies when it starts. See [Controls](guides/gameplay.md#controls).
+- **`Window.MouseCaptured`** hides the cursor and reports the mouse's movement without end, for looking around. The raylib
+  backend ignores it.
 - **Models straight into a scene:** drag a model file into the 3D view or onto the Hierarchy. See
   [The editor](guides/editor.md).
 - **Import files from anywhere** with **Import...** in the Assets panel and in asset fields, or by dropping them on the window.

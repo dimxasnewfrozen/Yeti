@@ -2,9 +2,21 @@
 
 **You'll have:** a punch on the left mouse button that takes health off an enemy. Each hit freezes the game for a moment, flashes the victim and shows a floating number. At zero, the enemy is gone.
 
-You need [the third-person character](third-person-character.md) and something to hit, such as [the enemy](patrolling-enemy.md).
+## Without code
 
-Yeti finds the hits. Health, damage and death are your rules, so they're your code.
+The player and enemy from the **Create** menu ([player](third-person-character.md#without-code), [enemy](patrolling-enemy.md#without-code)) have health and a melee attack already. Press **Play** and fight.
+
+- **Health** says how much something can take, and what happens when it dies: it stays, disappears or respawns. Add it to anything, such as a crate.
+- **Melee Attack** has the damage, the push and the timing. Set its **Hit stop** to 0.07 s to freeze the game for a moment on each hit.
+- **Create > Hazard** hurts by touch, and **Create > Checkpoint** is where players come back.
+- **Projectile Attack** shoots instead. Set its **Button** to Second to have both.
+- The camera shakes when the player is hurt: **Shakes when hurt** on the **Follow Camera**.
+
+Effects of your own, such as a floating number, start from the `Damaged` event ([What they announce](../gameplay.md#what-they-announce)). For armour and critical hits, [replace the damage rule](../gameplay.md#replace-one-rule).
+
+## With your own code
+
+The rest of this guide writes health, damage and the reactions itself, on Yeti's hitboxes. Yeti finds the hits; the rules are your code. You need [the third-person character](third-person-character.md#with-your-own-code) made with code and something to hit, such as [the enemy](patrolling-enemy.md#with-your-own-code).
 
 ## 1. The rules
 

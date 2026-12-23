@@ -78,7 +78,7 @@ The editor opens `main.scene.json` in **edit mode**: the game is paused and you 
 
 ### Hierarchy (left)
 
-Every entity in the world, as a tree, with an icon for what it is. The **+** button adds an entity, and the boxed **+** adds one under the selection. Drag an entity onto another to reparent it; hold Alt to keep its local transform instead of its world position. Right-click an entity for Duplicate, Delete and more.
+Every entity in the world, as a tree, with an icon for what it is. The **+** button creates something: a ready-made [starting point](gameplay.md) such as a player, or an empty entity. The boxed **+** adds one under the selection. Drag an entity onto another to reparent it; hold Alt to keep its local transform instead of its world position. Right-click an entity for Duplicate, Delete and more.
 
 Entities shown greyed out were made by code, not by you. They're "runtime" entities, and Save leaves them out ([Scenes and prefabs](scenes-and-prefabs.md) explains why).
 
