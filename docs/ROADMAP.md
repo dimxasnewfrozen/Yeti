@@ -482,9 +482,11 @@ A developer should be able to build most of a game by configuring it in the edit
   - Gaps left: enemies fall with an animation, not as ragdolls; surfaces are numbers, not names; animation events have no timeline to edit them; the navigation map is baked at each Play.
   3. ✅ The camp (d4b5ec0): hut, campfire, sounds, day and night.
   4. ✅ Enemies: patrol, chase, fight, health.
-  5. The quest: R-7, dialogue, the golden gear.
-  6. Menus, HUD and saving.
-  7. Override it in code, and publish.
+  5. ✅ The quest (c881d18): R-7, dialogue, the golden gear.
+  6. ✅ Menus, HUD and saving.
+  7. ✅ Override it in code, and publish.
+  - Left: the dialogue box covers part of the health bar and item slots; patrol routes draw over menus in the edit view; the navmesh is baked again on New Game and Continue unless baked in the panel.
+  - **Open, the human decides:** when the guide's game (409 lines of C#) replaces the old Forest sample (3,682). Only the old one has the 13-step smoke flow, ragdolls and foot IK, German, the top-down switch, an inventory screen and the golden and bench flags.
 - [ ] Loose ends of 3b: state components such as `DoorState` show in Add Component; the new components have generic icons.
 - [ ] **4. Event lists:** "when this happens, do that" on an object (triggers, UI, health, pickups), picked from menus; scripts can add their own events and actions. No node-graph visual scripting.
 - [ ] **5. Paths and curves** drawn in the viewport and the inspector: patrol routes, doors and platforms, fades.
