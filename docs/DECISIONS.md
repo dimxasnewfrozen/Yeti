@@ -1599,3 +1599,8 @@ The human wants raylib removed and native Vulkan as the only renderer, to cut co
   - The editor keeps the project references and a generated `YetiPackages.g.cs` in step with it. That file names the plugins directly, so nothing is scanned at run time.
   - Precedence: settings passed in code, then the panel's, then the defaults. A plugin is never added twice.
   - Open: networking still needs code to choose what is replicated, and its port is fixed in the build.
+- **Step 3b, `Yeti.Gameplay`** (`docs/guides/gameplay.md`):
+  - Behaviours are components with their own systems. Code overrides a value, one rule class (`MoveRules3D`, `DamageRules` and so on), one entity (`Enabled`) or a whole system (`GameplayConfig`).
+  - They announce what happens through `GameplayEvents` (`IGameplayEvent`: a subject and another entity), which step 4's event lists will use.
+  - Controls are an asset (`InputMap`), compatible with player rebinding.
+  - Forest would still need code for its quest, HUD, damage numbers, ragdolls, saves and day clock.
