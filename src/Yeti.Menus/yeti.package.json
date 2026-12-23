@@ -1,0 +1,11 @@
+{
+  "id": "menus",
+  "name": "Menus",
+  "summary": "A main menu, a pause menu and a settings screen, with buttons that start, continue, save and quit. What the player sets is kept: graphics, sound and controls.",
+  "guide": "menus",
+  "requires": ["gameplay"],
+  "parts": [
+    { "package": "Yeti.Menus", "in": "client", "plugin": "Yeti.Menus.SavedGraphicsPlugin" },
+    { "package": "Yeti.Menus", "in": "client", "preview": true, "plugin": "Yeti.Menus.MenusPlugin", "needs": ["Yeti.Gameplay.GameplayPlugin, Yeti.Gameplay"], "settings": ["Yeti.Menus.MenusConfig"] }
+  ]
+}

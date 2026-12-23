@@ -23,14 +23,34 @@ public sealed class DialogueEditorPlugin(bool open = false, string? asset = null
     public DialogueEditorPlugin() : this(false) { }
 
     /// <inheritdoc />
-    public void Build(App app) => app.OnStartup(a =>
+    public void Build(App app)
     {
-        if (!a.Resources.TryGet<Yeti.Editor.EditorExtensions>(out var editor)) return;
-        var panel = new DialoguePanel(a);
-        editor.AddPanel(panel, Yeti.Editor.EditorDock.Floating, open);
-        editor.AddSaveHook(panel.SaveWithScene);
-        if (asset != null) panel.Open(asset);
-    });
+        var owners = app.Resources.GetOrInsert(static () => new DialogueOwners());
+        app.OnStartup(a =>
+        {
+            if (!a.Resources.TryGet<Yeti.Editor.EditorExtensions>(out var editor)) return;
+            var panel = new DialoguePanel(a, owners);
+            editor.AddPanel(panel, Yeti.Editor.EditorDock.Floating, open);
+            editor.AddSaveHook(panel.SaveWithScene);
+            if (asset != null) panel.Open(asset);
+        });
+    }
+}
+
+/// <summary>
+/// Tells the Dialogue panel which conversation belongs to the selected object, so that it opens by itself and a new one is given to
+/// its owner. A resource added by <see cref="DialogueEditorPlugin"/>; YetiEditor fills it in for <c>Yeti.Gameplay</c>'s <c>Talk</c>,
+/// and an editor extension can for a component of your own.
+/// </summary>
+public sealed class DialogueOwners
+{
+    /// <summary>
+    /// The name of an object that has something to say, and its conversation (invalid when it has none yet), or null for any other.
+    /// </summary>
+    public Func<Entity, (string Name, DataAsset<DialogueAsset> Dialogue)?>? Find { get; set; }
+
+    /// <summary>Gives an object a conversation, as one undoable edit.</summary>
+    public Action<Yeti.Editor.EditorContext, Entity, DataAsset<DialogueAsset>>? Assign { get; set; }
 }
 
 /// <summary>
@@ -82,6 +102,7 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
     private bool _dragMoved;
     private (string Node, DialoguePortKind Kind, int Index)? _linkFrom, _pendingLink, _contextPort;
     private string? _contextNode;
+    private bool _openMenu;
     private Vector2 _contextAt;
 
     // per-version caches
@@ -95,7 +116,12 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
     private int _errorCount;
     private readonly HashSet<string> _issueNodes = new(StringComparer.Ordinal);
 
-    public DialoguePanel(App app) => _app = app;
+    private readonly DialogueOwners? _owners;
+    private Entity _owner; // the selected object with something to say
+    private string _ownerName = "";
+    private bool _importing;
+
+    public DialoguePanel(App app, DialogueOwners? owners = null) => (_app, _owners) = (app, owners);
 
     public string Title => WindowTitle;
 
@@ -123,11 +149,13 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
         _ctx = context;
         _gui = context.Gui;
         if (!_scanned) Scan();
+        FollowSelection();
         DrawHeader();
         if (_doc?.Asset is not { } asset)
         {
-            _gui.LabelWrapped("Open a .dialogue.data.json asset above, or create one. Right-click the canvas to add nodes; drag from a node's "
-                + "outputs to connect them.");
+            _gui.LabelWrapped(_owner.IsAlive
+                ? $"{_ownerName} has no conversation yet. Click New to make one for it."
+                : "Choose a conversation from the list, or type a name and click New. Or select somebody with a Talk component.");
             return;
         }
         _doc.Refresh();
@@ -168,22 +196,36 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
     {
         _gui.SetNextWidth(260);
         if (_gui.Combo("##dialogue-files", ref _fileIndex, _files) && (uint)_fileIndex < (uint)_files.Length) Open(_files[_fileIndex]);
+        _gui.Tooltip("The project's conversations.");
         _gui.SameLine();
         if (_gui.SmallButton("Rescan")) Scan();
         _gui.SameLine();
+        _gui.Label("Name");
+        _gui.SameLine();
         _gui.SetNextWidth(220);
         _gui.TextField("##dialogue-path", ref _path, 512);
-        _gui.Tooltip("A path under the asset root, e.g. dialogue/robot.dialogue.data.json");
-        _gui.SameLine();
-        if (_gui.SmallButton("Open")) Open(_path);
+        _gui.Tooltip("A file name, or a path in the assets folder: people/robot");
         _gui.SameLine();
         if (_gui.SmallButton("New")) New(_path);
         _gui.SameLine();
-        _gui.SetNextWidth(160);
-        _gui.TextField("##dialogue-import", ref _importPath, 512);
-        _gui.Tooltip("A Yarn-like text file to import (see DialogueScript); it is saved next to it as a .dialogue.data.json.");
+        if (_gui.SmallButton("Open")) Open(_path);
         _gui.SameLine();
-        if (_gui.SmallButton("Import text")) Import(_importPath);
+        if (_gui.SmallButton("Import text...")) _importing = !_importing;
+        _gui.Tooltip("Makes a conversation from a text file (see the Dialogue guide).");
+        if (_importing)
+        {
+            _gui.Label("Text file");
+            _gui.SameLine();
+            _gui.SetNextWidth(260);
+            _gui.TextField("##dialogue-import", ref _importPath, 512);
+            _gui.Tooltip("A path in the assets folder. The conversation is saved next to it.");
+            _gui.SameLine();
+            if (_gui.SmallButton("Import"))
+            {
+                Import(_importPath);
+                _importing = false;
+            }
+        }
         if (_doc != null)
         {
             _gui.Label(_doc.Path + (_doc.IsDirty ? " *" : ""));
@@ -202,6 +244,37 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
         }
         if (_status.Length > 0) _gui.LabelDim(_status);
     }
+
+    /// <summary>Opens the conversation of the selected object, unless there is unsaved work in the open one.</summary>
+    private void FollowSelection()
+    {
+        var selected = _ctx.State.Selected;
+        // A part of somebody, such as their model, stands for them.
+        for (var e = selected; e.IsAlive && _owners?.Find != null; e = e.Parent)
+            if (_owners.Find(e) != null)
+            {
+                selected = e;
+                break;
+            }
+        if (selected.IsAlive && _owners?.Find?.Invoke(selected) is { } found)
+        {
+            if (selected == _owner) return;
+            (_owner, _ownerName) = (selected, found.Name);
+            if (_doc is { IsDirty: true }) return;
+            if (found.Dialogue.IsValid && Assets.GetPath(found.Dialogue.Id) is { } full)
+            {
+                var path = Path.GetRelativePath(Assets.Root, Path.GetFullPath(full, Assets.Root)).Replace('\\', '/');
+                if (path != _doc?.Path) Open(path);
+                return;
+            }
+            Close();
+            _path = FileNameOf(found.Name);
+        }
+        else if (selected.IsAlive) _owner = default;
+    }
+
+    private static string FileNameOf(string name) =>
+        new([.. name.Trim().ToLowerInvariant().Select(static c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '-')]);
 
     internal void Open(string path)
     {
@@ -230,7 +303,7 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
         path = path.Trim().Replace('\\', '/');
         if (path.Length == 0)
         {
-            _status = "Type a path for the new asset first.";
+            _status = "Type a name for the new conversation first.";
             return;
         }
         if (!path.EndsWith(DialogueAsset.Suffix, StringComparison.OrdinalIgnoreCase)) path += DialogueAsset.Suffix;
@@ -239,10 +312,14 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
             _status = path + " already exists: Open it instead.";
             return;
         }
-        new DialogueAsset { Start = "start", Nodes = [new DialogueNode { Id = "start", Kind = DialogueNodeKind.Line, Speaker = "npc", Text = "Hello." }] }
+        var forOwner = _owner.IsAlive && _owners?.Find?.Invoke(_owner) is { Dialogue.IsValid: false };
+        new DialogueAsset { Start = "start", Nodes = [new DialogueNode { Id = "start", Kind = DialogueNodeKind.Line, Speaker = forOwner ? _ownerName : "npc", Text = "Hello." }] }
             .Save(Assets, path);
         Scan();
         Open(path);
+        if (!forOwner || _doc == null) return;
+        _owners!.Assign?.Invoke(_ctx, _owner, Data.LoadNow<DialogueAsset>(path));
+        _status = $"{_ownerName} says this now.";
     }
 
     private void Import(string path)
@@ -439,6 +516,8 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
                 _gui.OpenPopup("dialogue-menu");
             }
         }
+        if (_openMenu) _gui.OpenPopup("dialogue-menu"); // out here: a popup goes by the ids around it, and a node has its own
+        _openMenu = false;
         DrawMenu(asset);
         if (_zoomLabelFor != _zoom)
             (_zoomLabelFor, _zoomLabel) = (_zoom, $"{_zoom * 100:0}%   Right-click: add nodes. Drag from an output (right) onto a node to connect. Middle-drag: pan. Wheel: zoom.");
@@ -489,7 +568,7 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
             _contextNode = id;
             _contextPort = null;
             _pendingLink = null;
-            _gui.OpenPopup("dialogue-menu");
+            _openMenu = true;
         }
 
         var ports = _ports[index];
@@ -517,7 +596,7 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
                 _contextNode = null;
                 _contextPort = (id, port.Kind, port.Index);
                 _pendingLink = null;
-                _gui.OpenPopup("dialogue-menu");
+                _openMenu = true;
             }
         }
     }
@@ -579,15 +658,20 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
                 {
                     id = DialogueEdit.AddNode(a, kind);
                     l.Set(id, at);
+                    if (kind is DialogueNodeKind.Line or DialogueNodeKind.Choice) DialogueEdit.SetNode(a, id, (ref DialogueNode n) => n.Speaker = LastSpeaker(a));
                     if (pending is { } p) DialogueEdit.Connect(a, p.Node, p.Kind, p.Index, id);
                 });
                 Select(id);
+                _tab = 0;
                 _pendingLink = null;
             }
             if (pending == null && _gui.MenuItem("Frame All")) _frame = true;
         }
         _gui.EndPopup();
     }
+
+    /// <summary>Who a new line is most likely by: whoever speaks in this conversation.</summary>
+    private static string? LastSpeaker(DialogueAsset asset) => (asset.Nodes ?? []).LastOrDefault(static n => !string.IsNullOrEmpty(n.Speaker)).Speaker;
 
     private void Connect((string Node, DialoguePortKind Kind, int Index) port, string? target) =>
         _doc!.Edit(this, (a, _) => DialogueEdit.Connect(a, port.Node, port.Kind, port.Index, target));
@@ -666,13 +750,16 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
             if (_gui.SmallButton((_tab == i ? "[" + tabs[i] + "]" : tabs[i]) + "##tab" + i)) _tab = i;
         }
         _gui.Separator();
-        switch (_tab)
-        {
-            case 0: DrawNodeTab(asset); break;
-            case 1: DrawVariables(asset); break;
-            case 2: DrawIssues(); break;
-            default: DrawPreview(asset); break;
-        }
+        // Only what is under the tabs scrolls.
+        if (_gui.BeginChild("##dialogue-tab" + _tab, Vector2.Zero))
+            switch (_tab)
+            {
+                case 0: DrawNodeTab(asset); break;
+                case 1: DrawVariables(asset); break;
+                case 2: DrawIssues(); break;
+                default: DrawPreview(asset); break;
+            }
+        _gui.EndChild();
     }
 
     private void DrawNodeTab(DialogueAsset asset)
@@ -847,6 +934,7 @@ internal sealed class DialoguePanel : Yeti.Editor.IEditorPanel, IDialogueHistory
             else _gui.LabelColored(WarningText, $"Missing in the {loc.Locale} strings.");
         }
         Prop(useKey ? "Fallback" : "Text", text, id, field + "Text", option < 0 ? v => (ref DialogueNode x) => x.Text = v : v => (ref DialogueNode x) => x.Options![option].Text = v);
+        if (text is { Length: > 36 }) _gui.LabelWrapped(text); // longer than the field shows
     }
 
     private void Target(string label, string? target, string id, DialoguePortKind kind, int index)

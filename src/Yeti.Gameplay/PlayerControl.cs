@@ -75,6 +75,15 @@ public struct PlayerControl : IComponent
         Attack2Action = GameplayActions.Attack2;
         InteractAction = GameplayActions.Interact;
     }
+
+    /// <summary>The first player in <paramref name="world"/>, or a null entity: the one, in a game for one.</summary>
+    public static Entity First(World world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        foreach (var chunk in world.Query<PlayerControl>().Chunks)
+            if (chunk.Length > 0) return chunk.Entities[0];
+        return default;
+    }
 }
 
 /// <summary>
@@ -120,13 +129,13 @@ public static class GameplayActions
         if (!actions.TryGet(Jump, out _)) actions.Button(Jump).Bind(Key.Space).Bind(GamepadButton.RightFaceDown);
         if (!actions.TryGet(Run, out _)) actions.Button(Run).Bind(Key.LeftShift).Bind(GamepadButton.LeftTrigger1);
         if (!actions.TryGet(Attack, out _)) actions.Button(Attack).Bind(MouseButton.Left).Bind(GamepadButton.RightFaceLeft);
-        if (!actions.TryGet(Attack2, out _)) actions.Button(Attack2).Bind(MouseButton.Right).Bind(GamepadButton.RightTrigger1);
+        if (!actions.TryGet(Attack2, out _)) actions.Button(Attack2).Bind(MouseButton.Right).Bind(GamepadButton.RightTrigger1).DisplayName = "Attack 2";
         if (!actions.TryGet(Interact, out _)) actions.Button(Interact).Bind(Key.E).Bind(GamepadButton.RightFaceUp);
     }
 }
 
 /// <summary>Writes the players' <see cref="CharacterInput"/> from their actions.</summary>
-internal sealed class PlayerInputSystem(InputActions actions) : QuerySystem<PlayerControl, CharacterInput>
+internal sealed class PlayerInputSystem(InputActions actions, PlayerHold hold) : QuerySystem<PlayerControl, CharacterInput>
 {
     private readonly List<Entity> _new = [];
     private Query<PlayerControl> _fresh = null!;
@@ -141,7 +150,7 @@ internal sealed class PlayerInputSystem(InputActions actions) : QuerySystem<Play
             {
                 ref readonly var control = ref chunk.Span1[i];
                 ref var input = ref chunk.Span2[i];
-                if (!control.Enabled)
+                if (!control.Enabled || hold.Holds(chunk.Entities[i]))
                 {
                     input = new CharacterInput { ViewYaw = input.ViewYaw, Push = input.Push };
                     continue;

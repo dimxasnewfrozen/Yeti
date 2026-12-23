@@ -1,7 +1,7 @@
 {
   "id": "gameplay",
   "name": "Gameplay",
-  "summary": "Ready-made behaviours to set up in the inspector: players that move, run and jump, a follow camera, health, attacks, pickups, doors, lifts and spawners. With 2D or 3D physics, characters move; with AI and Navigation, enemies patrol and chase.",
+  "summary": "Ready-made behaviours to set up in the inspector: players that move, run and jump, a follow camera, health, attacks, pickups, doors, lifts, spawners and saved games. With 2D or 3D physics, characters move; with AI and Navigation, enemies patrol and chase; with Dialogue, you can talk to characters.",
   "guide": "gameplay",
   "parts": [
     { "package": "Yeti.Gameplay", "in": "shared", "plugin": "Yeti.Gameplay.GameplayPlugin", "settings": ["Yeti.Gameplay.GameplayConfig"] },
@@ -20,6 +20,11 @@
       "plugin": "Yeti.Gameplay.GameplayAIPlugin",
       "needs": ["Yeti.Gameplay.GameplayPlugin, Yeti.Gameplay", "Yeti.AI.AIPlugin, Yeti.AI", "Yeti.Navigation.NavigationPlugin, Yeti.Navigation"],
       "settings": ["Yeti.Gameplay.GameplayAIConfig"]
+    },
+    {
+      "package": "Yeti.Gameplay.Dialogue", "in": "shared", "with": ["dialogue"],
+      "plugin": "Yeti.Gameplay.GameplayDialoguePlugin",
+      "needs": ["Yeti.Gameplay.GameplayPlugin, Yeti.Gameplay", "Yeti.Dialogue.DialoguePlugin, Yeti.Dialogue"]
     },
     {
       "package": "Yeti.Gameplay.Client", "in": "client", "preview": true,

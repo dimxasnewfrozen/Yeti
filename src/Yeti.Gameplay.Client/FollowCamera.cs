@@ -172,7 +172,7 @@ public struct FollowCameraState : IComponent
 }
 
 /// <summary>Sets up and turns the follow cameras, after input and before the camera rigs move.</summary>
-internal sealed class FollowCameraSystem(InputActions actions, InputDevices devices, Window window, GameplayEvents events) : GameSystem
+internal sealed class FollowCameraSystem(InputActions actions, InputDevices devices, Window window, GameplayEvents events, PlayerHold hold) : GameSystem
 {
     private const int HiddenLayer = 31;
 
@@ -207,7 +207,7 @@ internal sealed class FollowCameraSystem(InputActions actions, InputDevices devi
                 var target = follow.Target.IsAlive ? follow.Target : FirstPlayer();
                 if (!target.IsAlive) continue;
                 Drive(camera, follow, target);
-                wantsMouse |= follow.Mouse == MouseLook.Always && follow.View != FollowView.SideView;
+                wantsMouse |= follow.Mouse == MouseLook.Always && follow.View != FollowView.SideView && !hold.Holds(target);
             }
             _cameras.Clear();
         }
@@ -268,8 +268,11 @@ internal sealed class FollowCameraSystem(InputActions actions, InputDevices devi
         r.PositionSmoothing = first ? 0f : follow.Smoothing;
         r.RotationSmoothing = first ? 0f : 0.05f;
         r.Collision = follow.AvoidsWalls && !first;
-        if (follow.View != FollowView.SideView) Look(follow, ref r);
-        if (follow.Zooms && !first) Zoom(follow, ref r);
+        if (!hold.HoldsAll) // a menu has the mouse
+        {
+            if (follow.View != FollowView.SideView) Look(follow, ref r);
+            if (follow.Zooms && !first) Zoom(follow, ref r);
+        }
         if (target.Has<CharacterInput>()) target.Get<CharacterInput>().ViewYaw = r.Yaw;
         Shake(camera, follow, target);
     }
@@ -456,7 +459,8 @@ internal struct OwnLook : IComponent;
 /// <summary>
 /// The client part of <see cref="GameplayPlugin"/>: <see cref="FollowCamera"/>, characters that move relative to the camera,
 /// parameters for their animation graphs, a look for projectiles without one, and the effects: <see cref="CombatEffects"/>,
-/// <see cref="HealthBar"/>, <see cref="Footsteps"/> and <see cref="LightFlicker"/>. Add it after <see cref="GameplayPlugin"/> and <see cref="Client.ClientPlugin"/>.
+/// <see cref="HealthBar"/>, <see cref="Footsteps"/> and <see cref="LightFlicker"/>, and what a HUD is made of: <see cref="Hud"/>,
+/// <see cref="HealthGauge"/>, <see cref="ItemSlots"/>, <see cref="ConditionalText"/> and <see cref="InteractPrompt"/>. Add it after <see cref="GameplayPlugin"/> and <see cref="Client.ClientPlugin"/>.
 /// </summary>
 public sealed class GameplayClientPlugin : IPlugin
 {
@@ -466,7 +470,8 @@ public sealed class GameplayClientPlugin : IPlugin
         var events = app.Resources.Require<GameplayEvents>(nameof(GameplayClientPlugin), "Add GameplayPlugin before it.");
         var window = app.Resources.Require<Window>(nameof(GameplayClientPlugin), "Add ClientPlugin before it.");
         var rigs = app.Resources.Get<CameraRigs>();
-        app.AddSystem(Phase.Update, new FollowCameraSystem(app.Resources.Get<InputActions>(), app.Resources.Get<InputDevices>(), window, events), SystemOrder.Late);
+        var hold = app.Resources.Get<PlayerHold>();
+        app.AddSystem(Phase.Update, new FollowCameraSystem(app.Resources.Get<InputActions>(), app.Resources.Get<InputDevices>(), window, events, hold), SystemOrder.Late);
         app.AddSystem(Phase.PostUpdate, new FollowCamera2DSystem(events), SystemOrder.Engine + 51);
         app.AddSystem(Phase.FixedUpdate, new CharacterGraphSystem(), GameplayOrder.Setup + 2);
         app.AddSystem(Phase.Update, new ProjectileLookSystem(app.Resources.Get<Meshes>()), SystemOrder.Late);
@@ -480,6 +485,11 @@ public sealed class GameplayClientPlugin : IPlugin
         app.AddSystem(Phase.Update, new CombatEffectsSystem(events, audio, text, particles, app.Resources.Get<Models>()), SystemOrder.Late + 100);
         if (animators != null) app.AddSystem(Phase.Update, new AttackEventsSystem(animators, app.Resources.Get<Combat.Hitboxes>()), SystemOrder.Late + 100);
         app.AddSystem(Phase.PostUpdate, new HealthBarSystem(app.Resources.Get<Draw>(), app.Resources.Get<Cameras>(), window), SystemOrder.Engine + 80);
+        app.Resources.TryGet<InputNames>(out var names);
+        app.AddSystem(Phase.PostUpdate, new InteractPromptSystem(app.Resources.Get<Interaction.InteractionFinder>(), hold, app.Resources.Get<InputActions>(), app.Resources.Get<InputDevices>(), names,
+            app.Resources.Get<Draw>(), app.Resources.Get<Cameras>(), window), SystemOrder.Engine + 81);
+        app.AddSystem(Phase.Update, new ItemEffectsSystem(events, audio, text), SystemOrder.Late + 100);
+        if (app.Resources.TryGet<UI.UiSlotGrids>(out var grids)) app.AddSystem(Phase.Update, new HudSystem(hold, app.Resources.Get<GameConditions>(), grids, app.Resources.Get<UI.UiEvents>(), events), SystemOrder.Late + 110);
         // A wall that fades when it hides the character needn't push the camera, too.
         app.Resources.Get<GameplaySpace>().CameraSeesThrough ??= static e => e.Has<CameraOccluder>();
         // At startup: the 3D part of the package may be added after this.

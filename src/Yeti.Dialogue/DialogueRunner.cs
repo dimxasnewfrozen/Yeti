@@ -315,6 +315,50 @@ public sealed class DialogueRunner
         _parameterCount = 0;
     }
 
+    /// <summary>
+    /// What shows a conversation to the player: <see cref="Present"/> calls it. The dialogue box puts itself here when nothing else
+    /// did (<c>DialogueUiPlugin</c>); null on a server.
+    /// </summary>
+    public Action<DialogueSession>? Presenter { get; set; }
+
+    /// <summary>Shows <paramref name="session"/> with the <see cref="Presenter"/>, so code without a screen can start conversations. False when there is none.</summary>
+    public bool Present(DialogueSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (Presenter == null) return false;
+        Presenter(session);
+        return true;
+    }
+
+    /// <summary>A condition asked outside a conversation, ready to run; no expression when it doesn't parse.</summary>
+    private readonly record struct Asked(DialogueExpression? Expression, DialogueValue[] Stack);
+
+    private readonly Dictionary<string, Asked> _asked = new(StringComparer.Ordinal);
+    private DialogueExpression.GameScope? _scope;
+
+    /// <summary>
+    /// Whether <paramref name="condition"/> holds in the game now, outside a conversation: <c>quest == 1 &amp;&amp; has("golden gear")</c>.
+    /// So objects, screens and scripts can ask what conversations ask. A name without a prefix is a global variable, and one that
+    /// was never set counts as 0. A mistake in it is logged once, and doesn't hold.
+    /// </summary>
+    /// <remarks>Each text is parsed once. Asking allocates nothing after that, so it can be asked every frame.</remarks>
+    public bool Holds(string condition)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+        if (!_asked.TryGetValue(condition, out var asked))
+        {
+            if (!DialogueExpression.TryParse(condition, DialogueExpressionKind.Value, out var parsed, out var problem))
+                _log.LogError("The condition \"{Condition}\" can't be read: {Problem}", condition, problem);
+            _asked[condition] = asked = new Asked(parsed, new DialogueValue[Math.Max(1, parsed?.MaxStack ?? 0)]);
+        }
+        if (asked.Expression == null) return false;
+        _scope ??= new DialogueExpression.GameScope(this);
+        if (Evaluator.Run(asked.Expression, _scope, asked.Stack, out var value, out var error)) return value.IsTruthy;
+        _log.LogError("The condition \"{Condition}\" can't be worked out: {Problem}", condition, error);
+        _asked[condition] = default; // once is enough
+        return false;
+    }
+
     /// <summary>Forgets the compiled form of <paramref name="asset"/>, after changing it in place; sessions already running keep the old one.</summary>
     public void Invalidate(DialogueAsset asset) => _graphs.Remove(asset);
 

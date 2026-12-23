@@ -38,6 +38,9 @@ public sealed class GameplayConfig
     /// <summary>Day clocks, which let the time of day pass.</summary>
     public bool DayClocks { get; set; } = true;
 
+    /// <summary>Saving and loading a game (<see cref="GameSaves"/>). It does nothing until a menu or a script saves.</summary>
+    public bool Saves { get; set; } = true;
+
     /// <summary>Whether members of a <see cref="Team"/> can hurt each other. Off by default.</summary>
     [Header("Rules")]
     public bool FriendlyFire { get; set; }
@@ -91,6 +94,8 @@ public sealed class GameplayPlugin : IPlugin
         var bodies = app.Resources.Insert(new CharacterBodies(app.World));
         var space = app.Resources.GetOrInsert(static () => new GameplaySpace());
         var damage = app.Resources.Insert(new Damage());
+        var hold = app.Resources.GetOrInsert(static () => new PlayerHold());
+        var conditions = app.Resources.GetOrInsert(() => new GameConditions(app.CreateLogger<GameConditions>()));
         app.Resources.GetOrInsert(static () => new DamageRules());
         app.Resources.GetOrInsert(static () => new PickupRules());
         app.Resources.GetOrInsert(static () => new DoorRules());
@@ -105,9 +110,11 @@ public sealed class GameplayPlugin : IPlugin
         {
             var actions = app.Resources.Require<InputActions>("GameplayPlugin's player input", "Keep DefaultPlugins.Input, or turn GameplayConfig.PlayerInput off.");
             app.OnStartup(_ => GameplayActions.AddMissing(actions));
-            app.AddSystem(Phase.FixedUpdate, new PlayerInputSystem(actions), GameplayOrder.Input);
+            app.AddSystem(Phase.FixedUpdate, new PlayerInputSystem(actions, hold), GameplayOrder.Input);
         }
+        app.AddSystem(Phase.FixedUpdate, new UsableWhenSystem(conditions), GameplayOrder.Use - 1);
         app.AddSystem(Phase.FixedUpdate, new UseSystem(finder), GameplayOrder.Use);
+        if (config.Saves) GameSaves.Install(app);
         if (config.Pickups) app.AddSystem(Phase.FixedUpdate, new PickupSystem(events, bodies, finder, removals, damage), GameplayOrder.Use + 1);
         if (config.Doors) app.AddSystem(Phase.FixedUpdate, new DoorSystem(events, bodies, finder), GameplayOrder.Use + 2);
         if (config.Platforms) app.AddSystem(Phase.FixedUpdate, new PlatformSystem(events), GameplayOrder.Use + 3);

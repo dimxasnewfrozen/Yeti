@@ -1,5 +1,6 @@
 using System.Numerics;
 using Yeti.Graphics;
+using Yeti.Input;
 using Yeti.Localization;
 using Yeti.Scenes;
 using Yeti.UI;
@@ -68,6 +69,13 @@ public sealed class DialogueBoxStyle
     public UiButton ChoiceButton { get; set; } = new();
 
     /// <summary>
+    /// An action of the game that also goes on to the next line, besides the UI's: "interact", so the button that started the
+    /// conversation leads through it. Defaults to that; an action the game doesn't have, or none, does nothing.
+    /// </summary>
+    [Header("Input")]
+    public string? AdvanceAction { get; set; } = "interact";
+
+    /// <summary>
     /// The name shown for a line's speaker; null hides the name. Defaults to the <c>Localizer</c> string
     /// <c>speaker.&lt;speaker&gt;</c> when it exists, else the speaker as written.
     /// </summary>
@@ -109,6 +117,7 @@ public sealed class DialogueBox
     private float _visible;
     private int _shown = -1, _total;
     private bool _choicesVisible;
+    private bool _advanceReady; // the press that started the conversation is over
 
     internal DialogueBox(World world, Resources resources, DialogueBoxStyle? style)
     {
@@ -156,6 +165,7 @@ public sealed class DialogueBox
         ArgumentNullException.ThrowIfNull(session);
         EnsureEntities();
         Session = session;
+        _advanceReady = false;
         _version = -1;
         _lineNode = null;
         Panel.RemoveTag<UiHidden>();
@@ -227,6 +237,11 @@ public sealed class DialogueBox
                         Choose(i);
                         break;
                     }
+        }
+        if (Session != null && !string.IsNullOrEmpty(Style.AdvanceAction) && _resources.TryGet<InputActions>(out var actions) && actions.TryGet(Style.AdvanceAction, out var action))
+        {
+            if (_advanceReady && action.WasPressed) Submit();
+            else if (!action.IsDown) _advanceReady = true;
         }
         if (Session != null && Session.Version != _version) Rebuild();
         UpdateChoiceVisibility();

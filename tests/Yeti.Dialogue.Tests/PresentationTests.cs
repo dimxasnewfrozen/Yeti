@@ -1,3 +1,4 @@
+using Yeti.Input;
 using Yeti.UI;
 using static Yeti.Dialogue.Tests.Kit;
 
@@ -15,6 +16,29 @@ public class PresentationTests
             app.Resources.Insert(new UiFocus());
         });
         return (t, t.Get<DialogueRunner>());
+    }
+
+    [Fact]
+    public void The_button_that_started_the_conversation_leads_through_its_lines()
+    {
+        var (t, runner) = Setup();
+        using var _ = t;
+        t.Get<InputActions>().Button("interact").Bind(Key.E);
+        var box = new DialogueBox(t.World, t.Resources, new DialogueBoxStyle { CharactersPerSecond = 0 });
+        runner.Presenter = box.Show;
+        t.Input.Press(Key.E);
+        t.Step();
+        var s = runner.Start(Robot(), participants: new DialogueParticipants().Add("player", "hero").Add("npc", "robot"));
+        Assert.True(runner.Present(s));
+        box.Update(0);                                               // still the press that started it
+        Assert.Equal("hello", s.NodeId);
+        t.Input.Release(Key.E);
+        t.Step();
+        box.Update(0);
+        t.Input.Press(Key.E);
+        t.Step();
+        box.Update(0);
+        Assert.Equal(DialogueState.Choices, s.State);
     }
 
     [Fact]

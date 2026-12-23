@@ -17,6 +17,14 @@ public interface IGameplayEvent
 }
 
 /// <summary>
+/// A button on the screen was pressed, by the mouse, a key or a gamepad: scripts on it get this. Raised on clients, for every
+/// <c>UiButton</c>, so a script in the shared project can answer one without knowing the UI.
+/// </summary>
+/// <param name="Subject">The button.</param>
+/// <param name="Other">The canvas it is on.</param>
+public readonly record struct ButtonPressed(Entity Subject, Entity Other) : IGameplayEvent;
+
+/// <summary>
 /// What happened in the game: the behaviours raise their events here, and systems, screens and scripts read them. A
 /// resource added by <see cref="GameplayPlugin"/>.
 /// </summary>

@@ -1,6 +1,9 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Xunit;
+using Yeti.Atmosphere;
+using Yeti.Client;
+using Yeti.Menus;
 using Yeti.Physics3D;
 using Yeti.Scripting;
 
@@ -77,7 +80,49 @@ public sealed class Headshots : DamageRules
     public override float Amount(in DamageInfo hit, in Health health) => base.Amount(hit, health) * (hit.Part == 1 ? 2f : 1f);
 }
 
-/// <summary>The code of docs/guides/gameplay.md is the code above, and it does what the guide says.</summary>
+/// <summary>A button that makes it morning.</summary>
+public sealed class MorningButton : Script, IScriptHandler<ButtonPressed>
+{
+    public Entity Clock;
+
+    public void OnEvent(in ButtonPressed e) => Clock.Get<TimeOfDay>().Hours = 8f;
+}
+
+public sealed class Score
+{
+    public int Points { get; set; }
+}
+
+public static class MenusGuide
+{
+    public static void Save(App app)
+    {
+        var saves = app.Resources.Get<GameSaves>();
+        saves.Save();                       // or Save("slot2")
+        if (saves.Exists()) saves.Load();   // the level comes back, then what the save says
+        saves.Start("cave.scene.json");     // a new game in a level
+    }
+
+    public static void SaveTheScore(App app, Score score)
+    {
+        app.Resources.Get<GameSaves>().AddPart("score",
+            capture: () => score,
+            restore: saved => score.Points = saved?.Points ?? 0); // null: a new game, or an older save
+    }
+
+    public static App InCode()
+    {
+        var app = new App(new AppConfig { Name = "My Game" })
+            .AddPlugin(new SavedGraphicsPlugin())   // before the client: the window opens with the saved settings
+            .AddPlugin(new ClientPlugin())
+            .AddPlugin(new GameplayPlugin())
+            .AddPlugin(new GameplayClientPlugin())
+            .AddPlugin(new MenusPlugin());
+        return app;
+    }
+}
+
+/// <summary>The code of docs/guides/gameplay.md and menus.md is the code above, and it does what the guides say.</summary>
 public partial class GuideExampleTests
 {
     [Fact]

@@ -300,6 +300,7 @@ public sealed class DialogueUiPlugin(DialogueBoxStyle? box = null, SpeechBubbleS
         app.Resources.Require<DialogueRunner>("DialogueUiPlugin", "Add DialoguePlugin before DialogueUiPlugin.");
         var dialogueBox = app.Resources.Insert(new DialogueBox(app.World, app.Resources, ProjectPackages.Settings(app, box, static () => new DialogueBoxStyle())));
         var speech = app.Resources.Insert(new SpeechBubbles(app.World, app.Resources, ProjectPackages.Settings(app, bubbles, static () => new SpeechBubbleStyle())));
+        app.Resources.Get<DialogueRunner>().Presenter ??= dialogueBox.Show;
         app.AddSystem(Phase.Update, new DialogueUiSystem(dialogueBox, speech), SystemOrder.Default - 50);
     }
 

@@ -146,6 +146,15 @@ public struct DoorState : IComponent
 
     /// <summary>Whether somebody without the key is standing there, so it is announced once.</summary>
     [Transient] public bool Refused;
+
+    /// <summary>Closed, where the door is now.</summary>
+    internal static DoorState For(Entity entity)
+    {
+        var state = new DoorState { Rotation = Quaternion.Identity };
+        if (entity.TryGet<Transform3D>(out var t3)) (state.Position, state.Rotation) = (t3.Position, t3.Rotation);
+        else if (entity.TryGet<Transform2D>(out var t2)) (state.Position, state.Angle) = (new Vector3(t2.Position, 0), t2.Rotation);
+        return state;
+    }
 }
 
 /// <summary>Who may open which <see cref="Door"/>. Replace it with a subclass in the resources.</summary>
@@ -203,10 +212,7 @@ internal sealed class DoorSystem(GameplayEvents events, CharacterBodies bodies, 
             foreach (var entity in chunk.Entities) _new.Add(entity);
         foreach (var entity in _new)
         {
-            var state = new DoorState { Rotation = Quaternion.Identity };
-            if (entity.TryGet<Transform3D>(out var t3)) (state.Position, state.Rotation) = (t3.Position, t3.Rotation);
-            else if (entity.TryGet<Transform2D>(out var t2)) (state.Position, state.Angle) = (new Vector3(t2.Position, 0), t2.Rotation);
-            entity.Add(state);
+            entity.Add(DoorState.For(entity));
             var door = entity.Get<Door>();
             if (door.OpensWhen == OpensWhen.Used && !entity.Has<Interactable>()) entity.Add(new Interactable("prompt.open", door.Radius));
         }

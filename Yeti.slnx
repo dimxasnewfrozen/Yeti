@@ -23,7 +23,9 @@
     <Project Path="src/Yeti.Gameplay.Physics2D/Yeti.Gameplay.Physics2D.csproj" />
     <Project Path="src/Yeti.Gameplay.Physics3D/Yeti.Gameplay.Physics3D.csproj" />
     <Project Path="src/Yeti.Gameplay.AI/Yeti.Gameplay.AI.csproj" />
+    <Project Path="src/Yeti.Gameplay.Dialogue/Yeti.Gameplay.Dialogue.csproj" />
     <Project Path="src/Yeti.Gameplay.Client/Yeti.Gameplay.Client.csproj" />
+    <Project Path="src/Yeti.Menus/Yeti.Menus.csproj" />
     <Project Path="src/Yeti.Import/Yeti.Import.csproj" />
     <Project Path="src/Yeti.Import.Fbx/Yeti.Import.Fbx.csproj" />
     <Project Path="src/Yeti.Import.Tool/Yeti.Import.Tool.csproj" />
