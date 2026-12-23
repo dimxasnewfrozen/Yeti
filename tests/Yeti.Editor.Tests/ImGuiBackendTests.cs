@@ -10,6 +10,7 @@ namespace Yeti.Editor.Tests;
 /// The editor's own ImGui backend: the renderer's translation of draw lists into device commands on the
 /// recording device, and the platform's key mapping and input events.
 /// </summary>
+[Collection("imgui")] // one ImGui context at a time
 public class ImGuiBackendTests
 {
     // ---------------------------------------------------------------- renderer

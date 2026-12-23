@@ -77,7 +77,27 @@ internal interface IPlatform : IDisposable
     /// yet. Feeds <c>InputNames.KeyNames</c>. Main thread.
     /// </summary>
     string? KeyName(Key key) => null;
+
+    /// <summary>The files dropped on the window from outside (Explorer, a file manager) this frame. Empty on platforms that don't report them.</summary>
+    IReadOnlyList<DroppedFile> DroppedFiles => [];
+
+    /// <summary>
+    /// Opens the system's dialog to choose files. It returns at once; <see cref="FileDialogRequest.Done"/> gets the answer in a
+    /// later <see cref="PumpEvents"/>, on the main thread. False when the platform has no such dialog.
+    /// </summary>
+    bool ShowOpenFileDialog(FileDialogRequest request) => false;
 }
+
+/// <summary>A file or folder dropped on the window.</summary>
+/// <param name="Path">Its full path.</param>
+/// <param name="Position">Where it was dropped, in window coordinates.</param>
+internal readonly record struct DroppedFile(string Path, System.Numerics.Vector2 Position);
+
+/// <summary>What to ask for in the system's file dialog.</summary>
+/// <param name="Filters">The kinds of files to choose from: a name, and extensions without a dot ("glb"), or "*" for all.</param>
+/// <param name="Many">Whether several files can be chosen.</param>
+/// <param name="Done">Gets the chosen files' full paths, none when it was cancelled; and why, when the dialog couldn't open.</param>
+internal sealed record FileDialogRequest(IReadOnlyList<(string Name, string[] Extensions)> Filters, bool Many, Action<string[], string?> Done);
 
 /// <summary>Guesses a gamepad's button layout from its name, for platforms that report only a name (raylib/GLFW).</summary>
 internal static class GamepadLayoutNames

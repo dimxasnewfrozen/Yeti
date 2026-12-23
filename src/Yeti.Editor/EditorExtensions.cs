@@ -105,6 +105,12 @@ public sealed class EditorExtensions
     /// <summary>What the editor does with material files; null without 3D rendering.</summary>
     internal MaterialTools? MaterialTools { get; set; }
 
+    /// <summary>Creates, imports and opens script files; null without the game's source code (the in-game editor). Set by YetiEditor.</summary>
+    internal IScriptFiles? ScriptFiles { get; set; }
+
+    /// <summary>Imports files from outside the project; set by the editor's UI.</summary>
+    internal AssetImporter? Importer { get; set; }
+
     /// <summary>The package a component type needs that the project doesn't have; null for a component that works. Set by YetiEditor.</summary>
     internal Func<Type, PackageNeed?>? NeededPackage { get; set; }
 

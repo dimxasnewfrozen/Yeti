@@ -126,7 +126,34 @@ internal sealed class NullPlatform(NullPlatformOptions options) : IPlatform
     public int Fps => options.FrameStep > 0 ? (int)Math.Round(1.0 / options.FrameStep) : 0;
 
     /// <inheritdoc />
-    public void PumpEvents() => _pumps++;
+    public void PumpEvents()
+    {
+        _pumps++;
+        DroppedFiles = _toDrop;
+        _toDrop = [];
+        var dialog = _dialog;
+        _dialog = null;
+        dialog?.Done(DialogAnswer, null);
+    }
+
+    private IReadOnlyList<DroppedFile> _toDrop = [];
+    private FileDialogRequest? _dialog;
+
+    /// <inheritdoc />
+    public IReadOnlyList<DroppedFile> DroppedFiles { get; private set; } = [];
+
+    /// <summary>Drops files on the window at the next <see cref="PumpEvents"/>.</summary>
+    public void Drop(params DroppedFile[] files) => _toDrop = files;
+
+    /// <summary>The files the player chooses in the next file dialog.</summary>
+    public string[] DialogAnswer { get; set; } = [];
+
+    /// <inheritdoc />
+    public bool ShowOpenFileDialog(FileDialogRequest request)
+    {
+        _dialog = request;
+        return true;
+    }
 
     /// <inheritdoc />
     public void Dispose() => Disposed = true;
