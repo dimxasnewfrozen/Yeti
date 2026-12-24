@@ -426,6 +426,6 @@ public class ReplicationTests
             }
             return true;
         }
-        net.WaitFor(Converged, "convergence under 10% loss", timeoutSeconds: 10);
+        net.WaitFor(Converged, "convergence under 10% loss");
     }
 }

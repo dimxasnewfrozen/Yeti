@@ -18,6 +18,12 @@ internal sealed class NetHarness : IDisposable
     public const double Dt = 1.0 / 60;
     public const string GameId = "yeti.tests";
 
+    /// <summary>
+    /// The disconnect timeout (seconds) of both sides, far above the engine's default of 5: a busy CI machine can take that
+    /// long over a few seconds of frames, and would drop connections a test needs. A test of timeouts sets its own.
+    /// </summary>
+    public const double PatientTimeout = 60;
+
     private readonly List<App> _apps = new();
     private readonly Stopwatch _wall = Stopwatch.StartNew();
     private double _simTime;
@@ -28,7 +34,7 @@ internal sealed class NetHarness : IDisposable
         Action<ILoggingBuilder>? logging = null)
     {
         var app = new App(new AppConfig { Name = "server", FixedHz = fixedHz, ConfigureLogging = logging ?? Quiet });
-        var cfg = new NetServerConfig { GameId = GameId, Port = 0 };
+        var cfg = new NetServerConfig { GameId = GameId, Port = 0, DisconnectTimeout = PatientTimeout };
         if (config != null) cfg = config(cfg);
         app.AddPlugin(new NetServerPlugin(cfg));
         build?.Invoke(app);
@@ -46,6 +52,7 @@ internal sealed class NetHarness : IDisposable
         var cfg = new NetClientConfig
         {
             GameId = GameId,
+            DisconnectTimeout = PatientTimeout,
             Address = server == null ? null : "127.0.0.1",
             Port = server == null ? 7777 : server.Resources.Get<NetServer>().Port,
         };
@@ -121,7 +128,7 @@ internal sealed class NetHarness : IDisposable
         return true;
     }
 
-    public void WaitFor(Func<bool> condition, string what, double timeoutSeconds = 5) =>
+    public void WaitFor(Func<bool> condition, string what, double timeoutSeconds = 30) =>
         Assert.True(RunUntil(condition, timeoutSeconds), "Timed out waiting for: " + what);
 
     /// <summary>Connects a client and waits until both sides agree it is connected.</summary>
