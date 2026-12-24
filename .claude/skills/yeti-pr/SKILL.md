@@ -29,7 +29,7 @@ Parse responses with `python -c "import json,sys; ..."`, which is available. Wri
 ## 1. Before opening
 - The branch is up to date with `origin/main`: `git fetch origin && git merge origin/main`. Resolve any conflicts, then build.
 - The orchestrator's integration run of the AGENTS.md verification list has passed on the branch, and its results are in hand for the PR body.
-- Docs are current: DECISIONS, ROADMAP (items ticked), DESIGN, and the DocFX guides when behaviour users see changed.
+- Docs are current: DECISIONS, MILESTONES (what was built), ROADMAP (what is next, known issues), DESIGN, and the DocFX guides when behaviour users see changed.
 - Run the **pr-reviewer** agent on `origin/main...<branch>`, in the main checkout or a worktree that no one else is building in. Fix blockers and importants (through the author agent), then re-review the fixes only.
 
 ## 2. Open the PR
@@ -87,5 +87,5 @@ Then merge, and update local `main`:
 gh_api PUT /pulls/<number>/merge m.json
 git checkout main && git pull --ff-only
 ```
-- **After merging:** delete the remote branch (`DELETE /git/refs/heads/<branch>`), remove worktrees and local branches, and record the merge (date and PR number) in `docs/ROADMAP.md` and the orchestrator's memory.
+- **After merging:** delete the remote branch (`DELETE /git/refs/heads/<branch>`), remove worktrees and local branches, and record the merge (date and PR number) in `docs/MILESTONES.md` and the orchestrator's memory.
 - **If GitHub refuses the merge** (conflict, or a required check failed), report why. Don't retry with force.

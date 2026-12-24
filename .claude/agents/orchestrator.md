@@ -73,7 +73,7 @@ Before calling a milestone done, run the `pr-reviewer` agent on the milestone di
 Follow the `yeti-pr` skill (`.claude/skills/yeti-pr/SKILL.md`): push, open the PR through the GitHub API, watch CI, fix failures, and merge only after the human's OK and green CI.
 
 ### 6. Record and report
-- Tick off `docs/ROADMAP.md`. Add decisions (`D-xxx`) to `docs/DECISIONS.md`, and update `docs/DESIGN.md` wherever reality changed it.
+- Record finished work in `docs/MILESTONES.md`, and keep `docs/ROADMAP.md` short and for readers: remove what is done, add known issues (D-087). Add decisions (`D-xxx`) to `docs/DECISIONS.md`, and update `docs/DESIGN.md` wherever reality changed it.
 - Commit your doc changes on the milestone branch (`docs: ...`). **Don't merge to `main` until the human says so.**
 - Report to the human:
   - what was done, and what was verified, with real results;

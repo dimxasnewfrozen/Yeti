@@ -33,7 +33,7 @@ All versions are at least two weeks old today (2026-12-19). Sizes are the native
 | SDL3 + bindings (alternative) | `ppy.SDL3-CS` 2026.1002.1 (2026-10-02) | MIT; SDL zlib | win-x64/x86/arm64, linux-x64/x86/arm64/arm, osx, ios, android (31 MB nupkg) | 3.12 MB / 4.43 MB | Runner-up. osu! uses it in production. Its bindings are typed pointers generated 1:1 from the headers. But its natives are built from **SDL main: 3.5.0 development** (`SDL-3.5.0-ea7a2da`), not a stable release |
 | SDL3 + bindings | `Silk.NET.SDL` 2.23.0 | MIT | n/a | n/a | **No:** SDL2 only |
 | GLSL → SPIR-V | **`Glslang.NET` 1.2.0** (2024-10-29) | wrapper MIT; glslang BSD-3/Apache-2.0 (see D-073 3.2) | win-x64/arm64, linux-x64/arm64, osx-x64/arm64 | `glslang.dll` 7.46 MB / `libglslang.so` 19.3 MB; managed 32 KB | **Recommended.** It is the glslang C API itself: program linking, `VulkanRulesRelaxed`, `AutoMapBindings`/`AutoMapLocations`, `SetDefaultUniformBlockSetAndBinding`, binding shifts. Risks: a single maintainer, no release for two years, and natives built from a fork (`sinnwrig/glslang-zig`, built with Zig) whose glslang revision isn't stated |
-| GLSL → SPIR-V (alternative) | `Silk.NET.Shaderc` 2.23.0 + `Silk.NET.Shaderc.Native` 2.23.0 (2026-01-23) | MIT / Apache-2.0 | win, linux, osx (x64/x86/arm) | 6.96 MB / 9.22 MB | Workable fallback, but **shaderc is a different library**: Google's wrapper around glslang plus SPIRV-Tools, also pulling in `Silk.NET.Core`. It exposes `set_vulkan_rules_relaxed` (checked in the native exports) but **compiles one stage at a time**. That means no merged uniform block and no varying matching by name; see 3.2. Needs the human's ruling (Q2) |
+| GLSL → SPIR-V (alternative) | `Silk.NET.Shaderc` 2.23.0 + `Silk.NET.Shaderc.Native` 2.23.0 (2026-01-23) | MIT / Apache-2.0 | win, linux, osx (x64/x86/arm) | 6.96 MB / 9.22 MB | Workable fallback, but **shaderc is a different library**: Google's wrapper around glslang plus SPIRV-Tools, also pulling in `Silk.NET.Core`. It exposes `set_vulkan_rules_relaxed` (checked in the native exports) but **compiles one stage at a time**. That means no merged uniform block and no varying matching by name; see 3.2. Needs the maintainer's ruling (Q2) |
 | SPIR-V reflection | **`Vortice.SpirvCross` 1.7.0** (2026-11-24) + its dependency **`Vortice.SPIRV` 1.0.7** (managed, 87 KB) | MIT; SPIRV-Cross Apache-2.0 | win-x64/arm64, linux-x64/arm64, osx, android | `spirv-cross.dll` 2.33 MB / `libspirv-cross.so` 4.34 MB | **Recommended.** Raw C API (`spvc_*`), targets `net10.0`, actively maintained. The android natives make the package heavy (see 6.1) |
 | SPIR-V reflection (alternative) | `Silk.NET.SPIRV.Cross` 2.23.0 + `.Native` + `Silk.NET.SPIRV` + `Silk.NET.Core` | MIT / Apache-2.0 | win, linux, osx (x64/x86/arm) | 2.96 MB / 3.89 MB | Fallback. Silk.NET 2.x is in maintenance while 3.0 is developed |
 | SPIR-V reflection | `SPIRV-Cross.NET` 1.0.2 | MIT | linux, osx only | n/a | **No:** no win-x64 native |
@@ -98,7 +98,7 @@ D-073 assumed SDL3 would use its native conventions (`OffscreenFlipY = false`, `
   - `yetiTargetUv` helpers for the decal and SSAO math
   - the Q8 warning for user shaders
 
-  Not recommended. Q4 asks the human to choose.
+  Not recommended. Q4 asks the maintainer to choose.
 
 **Depth.** The z fix-up maps GL's −1..1 onto 0..1, exactly as GL's default depth range does, so the depth buffers hold the same values (0.5 verified). Shadow biases, SSAO and decals are unchanged. `SetViewport(minDepth, maxDepth)` maps to the SDL viewport's depth range in the same way.
 
@@ -408,7 +408,7 @@ The client adds the neutral `InputBackendPlugin` on every backend (D-073; `Rayli
 
 **Parity for `ImportModel`:** raylib's `LoadModel` needs a GL context, so the reference is a snapshot. One run on the Windows box with the raylib backend writes per-mesh hashes (streams, indices, bounds, material maps, bones, bind pose) for both GLBs into `tests/…/Snapshots`, and the SDL3 importer's test compares against them.
 
-**Image and font alternatives,** if the human prefers SDL3 not to load raylib's decoders:
+**Image and font alternatives,** if the maintainer prefers SDL3 not to load raylib's decoders:
 
 | Option | Covers | Approval |
 |---|---|---|
@@ -448,7 +448,7 @@ Recommendation: delegate to raylib in M20 (no approval, exact parity). Revisit o
 
 - SDL 3.4 has `SDL_offscreenvulkan.c`, which creates surfaces with `VK_EXT_headless_surface`; lavapipe implements that extension.
 - The Linux job sets `SDL_VIDEO_DRIVER=offscreen` and installs `mesa-vulkan-drivers` + `vulkan-validationlayers` from Ubuntu's apt.
-  - These are CI tools, not shipped dependencies: Mesa is MIT, the Khronos validation layers are Apache-2.0. Q3 asks the human to confirm that is fine.
+  - These are CI tools, not shipped dependencies: Mesa is MIT, the Khronos validation layers are Apache-2.0. Q3 asks the maintainer to confirm that is fine.
   - No X server or Xvfb is needed.
 - **What runs there:**
   1. the shader suite (S1's tests, no GPU)
@@ -456,7 +456,7 @@ Recommendation: delegate to raylib in M20 (no approval, exact parity). Revisit o
   3. one sample per kind with `--smoke-frames N --backend sdl3`, captured
   4. the same steps with validation layers on (6.3)
 
-  The captures are compared with **the same scenes on lavapipe from the previous green run** (an artifact), not with the Windows goldens. Software rasterisation differs from a GPU, so CI catches regressions while the human's machine judges parity (7.2).
+  The captures are compared with **the same scenes on lavapipe from the previous green run** (an artifact), not with the Windows goldens. Software rasterisation differs from a GPU, so CI catches regressions while the maintainer's machine judges parity (7.2).
 - **Not SwiftShader:** it isn't packaged in Ubuntu and would add a build step.
 - **Recording only** stays as today for the renderer logic. It can't exercise the SDL3 translation.
 - **Windows CI** builds both backends but doesn't run the GPU; hosted Windows runners have no Vulkan ICD.
@@ -506,7 +506,7 @@ Each step builds with 0 warnings, and only its own new or changed tests run (`do
   1. at most **0.5 %** of pixels differ by more than **3 LSB** in any channel
   2. the mean absolute difference over all channels is **≤ 0.5 LSB**
   3. **no 8×8 block** has more than 25 % of its pixels over 3 LSB, which catches a missing object or a misplaced glyph that the global percentages would average away
-  4. the human looks at the diff PNG of every golden once, when M20 accepts it
+  4. the maintainer looks at the diff PNG of every golden once, when M20 accepts it
 - **Expected sources of difference**, recorded in `yeti-goldens/README.md` as known noise:
   - line rasterisation (Vulkan's rules for `Lines` are not GL's)
   - GLSL vs SPIR-V compiler floating-point contraction
@@ -534,7 +534,7 @@ Each step builds with 0 warnings, and only its own new or changed tests run (`do
 
 ---
 
-## 8. Open questions and decisions for the human
+## 8. Open questions and decisions for the maintainer
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -547,7 +547,7 @@ Each step builds with 0 warnings, and only its own new or changed tests run (`do
 | Q7 | **Audio, images and fonts on SDL3:** keep raylib's raudio and stb decoders (loads `raylib.dll`; Linux needs `libX11.so.6`), or go raylib-free (SDL3 audio + a mixer, plus `SDL3_image`/`StbImageSharp`/`StbTrueTypeSharp`: new approvals)? | **Keep raylib** for M20: verified working, exact parity, no new approvals. A raylib-free SDL3 build is a later milestone |
 | Q8 | **Uniform block limit:** a program's uniforms must fit in 16 KB on SDL3 (Vulkan's guaranteed minimum) | **Accept.** lit at the maximum light limits is 11.4 KB. Document the limit in the custom-shader guide |
 | Q9 | **RID pruning:** `Yeti.Backend.Sdl3` ships a `buildTransitive` target that keeps only the win-x64 and linux-x64 natives in `bin/` | **Yes** (6.1). Without it, every RID-less build carries about 200 MB of natives for other platforms |
-| Q10 | **CI:** a Linux job running SDL3 on lavapipe with validation layers, and captures compared run to run (not with the Windows goldens) | **Yes** (6.2). The human's machine stays the reference for cross-backend parity |
+| Q10 | **CI:** a Linux job running SDL3 on lavapipe with validation layers, and captures compared run to run (not with the Windows goldens) | **Yes** (6.2). The maintainer's machine stays the reference for cross-backend parity |
 
 ### Proposed D-074 addendum (for the orchestrator)
 

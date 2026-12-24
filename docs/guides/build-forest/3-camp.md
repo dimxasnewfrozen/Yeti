@@ -118,7 +118,7 @@ What a step sounds like depends on the ground. You give each kind of ground a nu
 
 ![The clearing at 10, 17:30, 18:40 and 23 o'clock](../../images/build-forest/camp-7-hours.jpg)
 
-**Day length** says how many minutes a whole day takes, `12` for now.
+**Day length** says how many minutes a whole day takes, `12` here.
 
 > [!TIP]
 > To change the colours, click **forest_day** in Assets. Each value is a list of hours, and what it is at that hour. What you change shows at once, and **Ctrl+S** saves it.

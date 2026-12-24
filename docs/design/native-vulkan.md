@@ -21,7 +21,7 @@ This design was accepted as D-077. What M23a built, against the plan in section 
 - **A7b** (added): validation fixes found once CI caught the native backend's messages, and a performance
   investigation. Native is GPU-bound on the v2 twins' fragment stage (Forest about 16 % slower than SDL3; Showcase on
   par).
-- **Native is opt-in at M23a's merge,** not the default D7 and Q4 planned: the human's rule is to flip only at parity.
+- **Native is opt-in at M23a's merge,** not the default D7 and Q4 planned: the maintainer's rule is to flip only at parity.
   The fragment-path redesign and the default flip landed in M23b B0a: `WindowConfig.Backend = null` is native Vulkan on Windows/Linux (SDL3 below the baseline and on macOS).
 - **Not yet built from this design:** the documented v2 user shader interface (D8), and VMA memory aliasing for
   transients (graph phase 2). D7's automatic selection landed in M23b B0a; D9's GPU-time mode in M23b B6.
@@ -127,7 +127,7 @@ per-slot vertex-buffer range), and the arguments are written by the same kernel 
   stays Depth24 (X8_D24): one step of `near / distance` is about 6e-8, so the decoded distance resolves to ~0.1 % at
   2 km with `near` 0.1. A D32F depth would bring reverse-Z's floating-point precision gain; that is a separate choice.
 
-**Direction (the human, through the orchestrator, 2026-12-20).** M23 is **renderer v2**, not a third backend bolted on
+**Direction (the maintainer, through the orchestrator, 2026-12-20).** M23 is **renderer v2**, not a third backend bolted on
 beside the others:
 
 - A native Vulkan backend becomes the **primary backend on Windows and Linux**. Its device contract is designed for
@@ -211,7 +211,7 @@ All facts were checked on 2026-12-20 against nuget.org and the repositories. Ver
 
 **Maintenance risk.** Vortice.Vulkan has a single maintainer (Amer Koleci; 410 stars, 1 open issue, last push
 2026-11-24). It has released steadily: four releases in 2026, keeping up with the Vulkan headers. This is the same
-kind of risk the human accepted for Glslang.NET. Our exposure is small, because only `Yeti.Backend.Vulkan` sees it
+kind of risk the maintainer accepted for Glslang.NET. Our exposure is small, because only `Yeti.Backend.Vulkan` sees it
 (`PrivateAssets="compile"`, rule 2).
 
 ### 2.2 Memory allocator
@@ -228,7 +228,7 @@ kind of risk the human accepted for Glslang.NET. Our exposure is small, because 
 |---|---|---|---|
 | **meshoptimizer v1.3** ([repo](https://github.com/zeux/meshoptimizer), released 2026-09-25, MIT, active: last push 2026-12-13), vendored C, built per RID by `build-natives.yml` with Yeti's own P/Invoke of about 6 functions (`meshopt_buildMeshlets`, `…Bound`, `meshopt_optimizeMeshlet`, `meshopt_computeMeshletBounds`, `meshopt_optimizeVertexCache`, and `meshopt_simplify` later for LODs) | MIT | The reference meshlet builder; also gives cone bounds for culling | **Recommended.** Used only by `Yeti.Import` at build time (like BCnEncoder), so the native never ships in a game unless it opts into runtime import. Follows the ufbx precedent |
 | `Meshoptimizer.NET` 1.0.7 ([nuget](https://www.nuget.org/packages/Meshoptimizer.NET/1.0.7)) | MIT | One maintainer; last release 2025-08-27; binds only about 10 functions and **not** `meshopt_computeMeshletBounds`; net8.0; ships win-x64 and linux-x64 natives of an older meshoptimizer | **No** |
-| A Yeti-owned C# builder | none | Greedy clustering plus cone bounds, about 500 lines | Fallback if the human declines the native. Meshlet quality would be lower (worse culling, so more triangles drawn) |
+| A Yeti-owned C# builder | none | Greedy clustering plus cone bounds, about 500 lines | Fallback if the maintainer declines the native. Meshlet quality would be lower (worse culling, so more triangles drawn) |
 
 ### 2.4 Prototype on this machine
 
@@ -624,7 +624,7 @@ GPU frame line.
 3. **Device tests that skip without the feature:** VRS tests report **skipped** on lavapipe (the M21 macOS precedent),
    never pass silently. The capability matrix in the docs says what CI covers.
 4. **A human check on an RT GPU, once per milestone:**
-   - the human's RTX 4060 Laptop: native self-test, goldens, showcase with every toggle, a GPU-time readout, plus VRS
+   - the maintainer's RTX 4060 Laptop: native self-test, goldens, showcase with every toggle, a GPU-time readout, plus VRS
    - with the LunarG SDK installed for local validation (a tool, not a dependency)
    - **The NVIDIA driver here is 560.94 (Vulkan 1.3.280).** Updating it before the check is recommended but not
      required.
@@ -662,7 +662,7 @@ projects; A6 splits by feature folder).
 | B4 | **VRS:** a shading-rate image built in compute from fog density, motion and the screen edges, with a game hook (`ShadingRateSource`); per-draw rates for the sky and particles | M23a (independent) |
 | B5 | **Rest of the migration:** foliage, particles, fog, decals, impostors, LOD, trails, scatter, editor. The SDL3 workarounds disappear on the full tier. **The v1 shim is deleted.** v1 user shaders are deprecated | M23a |
 | B6 | **Showcase:** each feature toggles live, with **GPU time** beside its fallback; a pitch-deck update | B2–B4 |
-| B7 | **Proof, docs, review, PR,** the human check on the RTX 4060 | all |
+| B7 | **Proof, docs, review, PR,** the maintainer check on the RTX 4060 | all |
 
 **Parallel work:** B4 and B5 run alongside B1–B3 in separate worktrees. B5 can itself split by feature folder.
 
@@ -682,7 +682,7 @@ projects; A6 splits by feature folder).
     the gate is "native ≤ SDL3"
   - the lavapipe job
   - `dotnet pack`
-  - the human's RT check (B7)
+  - the maintainer's RT check (B7)
 - **Re-runs** only after a real failure that was fixed. Known noise goes in `yeti-goldens/README.md`.
 
 ## 6. Risks
@@ -693,7 +693,7 @@ projects; A6 splits by feature folder).
    - **Mitigation:** barriers come only from the graph, never hand-written; synchronization validation runs on
      lavapipe in CI; Debug builds run the validation layers locally (install the LunarG SDK).
 3. **Validation without RT hardware in CI.** lavapipe's RT is a reference implementation, so CI proves correctness at
-   tiny sizes, not performance or driver quirks. NVIDIA's RT driver paths are covered only by the human's check. AMD
+   tiny sizes, not performance or driver quirks. NVIDIA's RT driver paths are covered only by the maintainer's check. AMD
    and Intel aren't covered at all: the docs' capability matrix will say "tested on NVIDIA (Ada) and lavapipe".
 4. **8 GB VRAM on the laptop.**
    - At the measurements here (66 MB AS + 20 MB scratch per 1 M triangles before compaction), Forest's BLASes, the
@@ -704,7 +704,7 @@ projects; A6 splits by feature folder).
      - `VK_EXT_memory_budget` through VMA, with the quality tier lowering RT resolution (half-resolution reflections
        and GI)
      - a hard cap that turns RT off with one warning
-5. **Driver age.** The human's driver (560.94) is Vulkan 1.3; 1.4 features stay optional. Old drivers have known RT
+5. **Driver age.** The maintainer's driver (560.94) is Vulkan 1.3; 1.4 features stay optional. Old drivers have known RT
    bugs, so recommend updating before B7.
 6. **The portable adapter's fidelity.** If the adapter drifts, GL and SDL3 output changes.
    - **Mitigation:** the raylib and SDL3 goldens stay the guard, the adapter has command-stream snapshot tests, and
@@ -717,9 +717,9 @@ projects; A6 splits by feature folder).
    - Silk.NET 2.23 is a tested fallback for the binding.
 9. **Public changes:** the default backend becomes native Vulkan (Q4; deferred from M23a's merge to M23b B0a, the default stays raylib until then), and v1 user shaders become deprecated (Q5).
    Both are deliberate and documented. Reverse-Z (Q6) changes depth-derived effects slightly, so the full-tier goldens
-   are re-baselined once, after the human looks.
+   are re-baselined once, after the maintainer looks.
 
-## 7. Decisions for the human
+## 7. Decisions for the maintainer
 
 ### 7.1 New dependencies (AGENTS rule 8)
 
@@ -728,7 +728,7 @@ projects; A6 splits by feature folder).
 | A1 | **Vortice.Vulkan** | **3.4.0** (2026-11-24) | MIT | Managed only (1.69 MB, net10.0). No natives: the Vulkan loader comes from the driver | The Vulkan binding for `Yeti.Backend.Vulkan`. Covers Vulkan 1.4.363 and every extension M23 needs, through function-pointer tables with no per-call allocations |
 | A2 | **Vortice.VulkanMemoryAllocator** | **1.9.0** (2026-11-24) | MIT; it wraps **VMA 3.4.0** (MIT, AMD) | Managed 36 KB + native `vma.dll` 205 KB (win-x64) / `libvma.so` 162 KB (linux-x64); other RIDs are pruned by our `buildTransitive` target | GPU memory allocation: sub-allocation, aliasing of transient targets, budget queries for the 8 GB laptop, BDA and AS buffers |
 | A3 | **meshoptimizer** | **v1.3** (2026-09-25) | MIT | Vendored C source, built per RID by `build-natives.yml` (the ufbx route); native only in `Yeti.Import` (build time), never in a published game unless it opts into runtime import | Meshlet building and cone bounds for mesh-shader rendering (A7); later LOD simplification |
-| (tools) | Mesa lavapipe 26.2.4 and the Khronos validation layers 1.4.341, from Ubuntu 26.04's apt; the LunarG Vulkan SDK on the human's machine | n/a | MIT / Apache-2.0 | CI and dev tools, not shipped | Already accepted as CI tools in M20 (D-074 Q3); listed again because the job now covers the native device |
+| (tools) | Mesa lavapipe 26.2.4 and the Khronos validation layers 1.4.341, from Ubuntu 26.04's apt; the LunarG Vulkan SDK on the maintainer's machine | n/a | MIT / Apache-2.0 | CI and dev tools, not shipped | Already accepted as CI tools in M20 (D-074 Q3); listed again because the job now covers the native device |
 
 ### 7.2 Questions
 
@@ -739,10 +739,10 @@ projects; A6 splits by feature folder).
 | Q3 | **SDL_gpu and GL through one generic portable adapter** (v2's portable tier mapped onto their existing v1 devices), rather than SDL3 keeping v1 with its own renderer paths, or a direct SDL_gpu v2 implementation (D3) | **The adapter.** One renderer, no new code in the frozen backends, and the SDL_gpu workarounds become the adapter's job instead of every feature's |
 | Q4 | **Default backend:** `WindowConfig.Backend = null` picks native Vulkan on Windows and Linux when the baseline is met, and SDL3 otherwise; macOS gets SDL3; raylib only on request. Today the default is raylib | **Yes, from M23a's merge**, after A3's parity proof. The crash guard falls back to SDL3. Templates and samples need no change. *Amended (2026-12-21): the default stays raylib at M23a's merge; the flip is deferred to M23b B0a, once native is at or below SDL3 (D-077, "Default backend, corrected"). Landed in B0a (2026-12-21).* |
 | Q5 | **Public user shaders:** keep GLSL 330 surface and screen shaders (units 5–11, `texture0`) working through M23 (the shim, then a compatibility prelude); document shader interface v2 in M23a; deprecate v1 user shaders in M23b; remove them no earlier than M24 | **Yes.** No game breaks in M23, and the migration guide ships with the deprecation |
-| Q6 | **Reverse-Z with an infinite far plane** on the full tier (GL and SDL3 keep standard depth through the adapter) | **Yes.** It's the standard for large outdoor scenes and fixes far-depth precision in Forest. The cost is a one-time golden re-baseline of the native captures after the human looks |
+| Q6 | **Reverse-Z with an infinite far plane** on the full tier (GL and SDL3 keep standard depth through the adapter) | **Yes.** It's the standard for large outdoor scenes and fixes far-depth precision in Forest. The cost is a one-time golden re-baseline of the native captures after the maintainer looks |
 | Q7 | **Native baseline:** Vulkan 1.3 + descriptor indexing + BDA + `drawIndirectCount` required; mesh, RT and VRS optional (D7) | **Yes.** Turing/RDNA1/Xe and newer, and lavapipe, all qualify; older GPUs get SDL3 |
 | Q8 | **Project layout:** `Yeti.Backend.Vulkan` references `Yeti.Backend.Sdl3` for its platform, importers and shader toolchain, with an internal device-factory seam (D10), rather than splitting `Yeti.Backend.Sdl3` | **Reference, don't split,** for M23. Revisit the split if the SDL3 backend stops needing raylib for audio and decoders |
-| Q9 | **CI:** pin the lavapipe job to `ubuntu-26.04`, rename it `vulkan-lavapipe`, run the native self-test (including mesh, AS, ray query and RT pipeline) with synchronization validation; VRS tests report skipped; RT quality and performance are checked by the human on the RTX 4060 once per milestone | **Yes** (section 4) |
+| Q9 | **CI:** pin the lavapipe job to `ubuntu-26.04`, rename it `vulkan-lavapipe`, run the native self-test (including mesh, AS, ray query and RT pipeline) with synchronization validation; VRS tests report skipped; RT quality and performance are checked by the maintainer on the RTX 4060 once per milestone | **Yes** (section 4) |
 | Q10 | **Bindless mechanism:** classic descriptor indexing (one update-after-bind set), not `VK_EXT_descriptor_buffer` or `VK_EXT_descriptor_heap` | **Descriptor indexing.** It's Vulkan 1.2 core, runs everywhere including lavapipe, and has the best validation coverage. Revisit descriptor heaps when drivers and lavapipe have them |
 
 ### 7.3 Proposed D-077 (for the orchestrator)
@@ -770,7 +770,7 @@ projects; A6 splits by feature folder).
 - **Packages:** Vortice.Vulkan 3.4.0, Vortice.VulkanMemoryAllocator 1.9.0 (VMA 3.4.0), meshoptimizer v1.3 (vendored,
   build time).
 - **CI:** lavapipe on `ubuntu-26.04` (Mesa 26.2.4: Vulkan 1.4, mesh, AS, ray query, RT pipeline; no VRS) with
-  validation and synchronization validation, plus the human's RTX 4060 check per milestone.
+  validation and synchronization validation, plus the maintainer's RTX 4060 check per milestone.
 
 ---
 

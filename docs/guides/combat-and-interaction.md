@@ -193,7 +193,7 @@ Call the finder from `FixedUpdate` for gameplay (read the button with `WasPresse
 
 Combat shapes are tested against each other, not against the world, so they don't need a physics engine: they are cheap math in Yeti.Core. That keeps them deterministic, usable by 2D games (at z = 0) and by servers without a physics package, and free of physics' broadphase and contact rules. Line of sight, the one question that needs the world, is a callback you wire to the physics you use.
 
-## What's not there yet
+## Limits
 
 - No swept hitboxes: a very fast blade can pass through a thin hurtbox between two steps. Make blades thick or add a sphere chain along the swing.
 - No spatial partitioning: every active hitbox is tested against every hurtbox.

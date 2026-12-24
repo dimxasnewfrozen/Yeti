@@ -25,6 +25,9 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - **YetiEditor loads its own `Yeti.AI*` and `Yeti.Dialogue*`**, as it does the other engine packages, so an
   `editorPlugins` project that references them uses the editor's copies.
 
+- **Steam stats that fail to send are sent again** after the interval, instead of being dropped.
+- **Play in YetiEditor runs the whole Wildwood sample**: its forest, camera, controls, HUD and sounds were only in the client. See
+  [Playing the whole game in YetiEditor](guides/editor.md#playing-the-whole-game-in-yetieditor) to do the same in your game.
 - **Published games no longer contain paths of the machine that built them.** Stack traces show `/_/` for the game's folder.
   See [Publish defaults](PUBLISHING.md#publish-defaults).
 - **Pressing on an asset or an object no longer selects it at once** in the editor; letting go without dragging does. So you
@@ -169,7 +172,7 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
   `GraphicsSettings.Anisotropy`, `QualityTier.Anisotropy` or `RenderQuality.Anisotropy` (1 turns it off). See
   [Anisotropic filtering](guides/textures-and-import.md#anisotropic-filtering).
 
-- **A crisper image with temporal anti-aliasing** (M24, the human: "blurry"). The resolve reads its history with a
+- **A crisper image with temporal anti-aliasing** (M24, the maintainer: "blurry"). The resolve reads its history with a
   Catmull-Rom filter, textures take a mip bias of -1 level while TAA runs (`TemporalAntiAliasing.MipBias`), and the
   defaults changed: `FeedbackMin`/`FeedbackMax` 0.88/0.97 → 0.82/0.95, `MotionRejection` 24 → 16 px, `Sharpness`
   0.25 → 0.75 (now the full 3x3 contrast-adaptive sharpening, which adds no halos). Set the old values on

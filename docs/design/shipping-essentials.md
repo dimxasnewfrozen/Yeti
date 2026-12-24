@@ -2,7 +2,7 @@
 
 Status: **implemented** (D-075, PR #10, merged 2026-12-20). Originally the M21 design spike; kept as the design record. Author: orchestrator spike. Date: 2026-12-19.
 
-**Scope.** This doc covers six features that any released game needs: settings and rebinding, crash reporting, compressed textures and streaming, FBX import, Steamworks, and macOS. For each one it gives the design, the library options (verified on NuGet and GitHub on 2026-12-19), a recommendation, mergeable steps and risks. It ends with an ordered M21 plan, the approvals the human must give (AGENTS rule 8), and open questions.
+**Scope.** This doc covers six features that any released game needs: settings and rebinding, crash reporting, compressed textures and streaming, FBX import, Steamworks, and macOS. For each one it gives the design, the library options (verified on NuGet and GitHub on 2026-12-19), a recommendation, mergeable steps and risks. It ends with an ordered M21 plan, the approvals the maintainer must give (AGENTS rule 8), and open questions.
 
 **Rules this design keeps:**
 - **Rule 2 (SDK boundary):** no third-party type appears in a public Yeti signature. Every library below sits behind Yeti types, referenced with `PrivateAssets="compile"`.
@@ -401,7 +401,7 @@ The glTF importers (raylib's cgltf path and the SDL3 SharpGLTF port, bit-identic
 | Original AssimpNet | `AssimpNet` 5.0.0-beta1 (2020) | MIT | n/a | Abandoned | **No** |
 
 ### 4.3 Recommendation
-ufbx v0.23.2 (or the newest tag at least two weeks old when FB1 starts), vendored and built by our CI behind `yeti_fbx.c`, converting to GLB at import. Assimp is the fallback if the human rejects building natives (Q5).
+ufbx v0.23.2 (or the newest tag at least two weeks old when FB1 starts), vendored and built by our CI behind `yeti_fbx.c`, converting to GLB at import. Assimp is the fallback if the maintainer rejects building natives (Q5).
 
 ### 4.4 Steps
 
@@ -574,7 +574,7 @@ Game.app/Contents/
 ### 6.4 Risks
 - **No Mac available to the team** (Q7). Without one, Metal rendering is unproven, and the most CI can show is that the shaders translate and compile.
 - **MSL edge cases:** sampler arrays split by S1, `uvec4` bone inputs, `gl_InstanceID` with `firstInstance` (SPIRV-Cross's `msl_options.enable_base_index_zero`). Each engine shader is translated and Metal-compiled in CI to catch these.
-- **Hardened runtime and the JIT:** a missing entitlement only shows up after notarization. The step tests a Developer ID build on the human's Mac before calling MO3 done.
+- **Hardened runtime and the JIT:** a missing entitlement only shows up after notarization. The step tests a Developer ID build on the maintainer's Mac before calling MO3 done.
 - **CI cost:** macOS minutes count 10× on private repositories (free on public ones). If the repository is private, run the macOS job on `main` pushes and on PRs labelled `macos` only.
 
 ---
@@ -606,13 +606,13 @@ Game.app/Contents/
 | 3 | **ST2** | tools | (covered) | `Yeti.Build` slot after CT3 |
 | 4 | Docs: guides "Settings and rebinding", "Crash reports", "Textures and import", "FBX", "Steam", "macOS"; DocFX 0 warnings | orchestrator + authors | no | Every milestone updates the guides |
 | 5 | **Integration:** the full check list once (build, format, tests, goldens incl. the new BC and FBX scenes, Forest `--smoke-flow`, headless and boundary checks, pack, publish e2e on 3 OSes) | qa | no | Once only (AGENTS verification budget) |
-| 6 | `pr-reviewer` pass, fixes, PR merged on green CI with the human's OK; MO4 and the Steam manual check as human checks | orchestrator | n/a | |
+| 6 | `pr-reviewer` pass, fixes, PR merged on green CI with the maintainer's OK; MO4 and the Steam manual check as human checks | orchestrator | n/a | |
 
 **Critical path:** SDL3 perf merge → CT1 → MO1 → MO2/MO3 → MO4. Everything else fits in parallel around it.
 
 ---
 
-## 8. Approvals needed from the human
+## 8. Approvals needed from the maintainer
 
 | # | Library or redistributable | Licence | What ships, and where | Recommendation |
 |---|---|---|---|---|
@@ -620,7 +620,7 @@ Game.app/Contents/
 | A2 | **bcdec**, ported to C# (iOrange/bcdec) | MIT or Unlicense | About 1k lines of C# in `Yeti.Client` (the runtime CPU fallback for BCn). The licence notice goes in `THIRD-PARTY-NOTICES` | **Approve** |
 | A3 | **ufbx** v0.23.2 (vendored C) + our `yeti_fbx.c` shim, built by our CI | MIT or Unlicense | Natives (about 1 MB per RID) in `Yeti.Import.Fbx`, a build-time package. **Not in games** unless a game opts into runtime FBX | **Approve** |
 | A4 | **Valve Steamworks redistributable** (`steam_api64.dll`, `libsteam_api.so`, `libsteam_api.dylib`; SDK 1.65 tested) | **Proprietary** (Steamworks SDK Access Agreement): **a rule-8 exception** | Only in **Steam games' publish output**, copied by `Yeti.Build` from the developer's own SDK folder. Never in the Yeti repo, packages or CI artifacts | **Approve the exception, scoped exactly as in §5.4** |
-| A5 | Steam binding: **none** (our own flat-API P/Invoke) | Ours | `Yeti.Steam.dll` | **Approve.** Alternative: `Steamworks.NET` 2024.8.0 (MIT), if the human prefers a proven binding over about 45 of our own signatures |
+| A5 | Steam binding: **none** (our own flat-API P/Invoke) | Ours | `Yeti.Steam.dll` | **Approve.** Alternative: `Steamworks.NET` 2024.8.0 (MIT), if the maintainer prefers a proven binding over about 45 of our own signatures |
 | A6 | **`SDL3-CS.MacOS` 3.4.20** | zlib | `libSDL3.dylib` (osx-arm64/x64) in macOS games | **Approve** (same family as D-074's approved packages) |
 | A7 | macOS natives of already-approved packages: Glslang.NET 1.2.0, Vortice.SpirvCross 1.7.0, Raylib-cs 8.1.0 | BSD-3/Apache-2.0, Apache-2.0, zlib | Their osx dylibs, no longer pruned, in macOS games | **Confirm** (no new package) |
 | A8 | **CI and host tools:** the GitHub `macos-latest` runner; Xcode tools (`codesign`, `notarytool`, `stapler`, `metal`, `iconutil`) | n/a (host tools, not shipped) | Nothing ships | **Approve** |
@@ -635,8 +635,8 @@ Game.app/Contents/
 3. **Q3. Should crash reporting be on by default?** *Recommendation:* yes, writing local files only (never uploading), with `DefaultPlugins.CrashReports` to turn it off. A shipped game without crash files is the worse default.
 4. **Q4. Should texture compression be on by default for 3D projects?** *Recommendation:* yes for publish (`YetiTextureCompression=bc` in the 3D template), off in dev runs. The 2D template stays `none`.
 5. **Q5. Will the team maintain a native build (ufbx) in CI?** *Recommendation:* yes: one C file, a pinned tag, hashes re-verified. If not, the fallback is AssimpNetter 6.0.6 (an MIT wrapper of BSD-3 Assimp; 6–15 MB per RID), still at import time only.
-6. **Q6. For Steam, our own binding or Steamworks.NET?** *Recommendation:* our own (A5). If the human wants less code to own, use Steamworks.NET 2024.8.0 and accept SDK 1.60 and its per-RID assemblies.
-7. **Q7. Does the human have a Mac (Apple silicon) for MO4?** *Recommendation:* if not, ship macOS as **"experimental: CI-built, shaders verified, not visually verified"** in M21, and keep the human check open. Don't buy cloud Mac time for it yet.
+6. **Q6. For Steam, our own binding or Steamworks.NET?** *Recommendation:* our own (A5). If the maintainer wants less code to own, use Steamworks.NET 2024.8.0 and accept SDK 1.60 and its per-RID assemblies.
+7. **Q7. Does the maintainer have a Mac (Apple silicon) for MO4?** *Recommendation:* if not, ship macOS as **"experimental: CI-built, shaders verified, not visually verified"** in M21, and keep the maintainer check open. Don't buy cloud Mac time for it yet.
 8. **Q8. Universal macOS binaries, or arm64 only?** *Recommendation:* arm64 only in M21 (`osx-x64` can be published separately); universal binaries later if a game asks.
 9. **Q9. Should published games encode textures on the player's machine if a product is missing?** *Recommendation:* no. `yeti-import` never ships, and a missing product falls back to the source PNG with a warning.
 10. **Q10. Should the native-crash environment variables be set by a relaunch of the game itself?** *Recommendation:* no, too fragile, especially with the Steam overlay. Use the session marker + memory-mapped ring for clients, and the Dockerfile `ENV` for servers. Revisit if crash data from players proves too thin.

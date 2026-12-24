@@ -7,7 +7,7 @@ templates. They are examples: the engine assumes nothing about them.
 ```sh
 dotnet new install templates/content                  # from this repo
 dotnet new yeti-3d -n MyGame --YetiSource <repo>/src  # project references to this checkout
-dotnet new yeti-2d -n MyGame                          # or NuGet packages (--YetiVersion, default 0.1.0-preview.1; not published yet)
+dotnet new yeti-2d -n MyGame                          # or NuGet packages (--YetiVersion, default 0.1.0-preview.1; from a feed of your own)
 dotnet build MyGame/MyGame.slnx
 ```
 That installs them into your global `dotnet new` template list, which is the way to use them from the command line.

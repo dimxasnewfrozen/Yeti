@@ -368,7 +368,7 @@ extension (meshoptimizer v1.3 builds them, with tight bounds and cones; `--no-me
 unimported file in a Debug run, a generated mesh) gets simpler meshlets built when it loads, in index order: the same
 triangles, so the same pixels, but looser bounds that cull less.
 
-## What's not there yet
+## Limits
 
 - No octahedral impostors, no impostor depth (they are flat cards), and no saving baked atlases to disk.
 - Scatter sets cull and pick LOD levels on the CPU per camera and shadow tile, on every backend. For dense procedural grass and trees placed, culled (with Hi-Z occlusion) and drawn on the GPU, use a `FoliageLayer` ([GPU particles and foliage](gpu-effects.md#gpu-foliage)); it reuses `ScatterPrototype` and the brush rules.

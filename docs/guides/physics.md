@@ -277,7 +277,7 @@ The hero in `samples/Sandbox3D.Shared/Hero.cs` runs up a ramp and steps, jumps w
 
 `Physics2DConfig` and `Physics3DConfig`, passed to the plugin, hold gravity, the solver settings, the 2D pixels-per-meter and tile collision, and the 3D mesh limits. A `ContactFilter` callback per world decides which pairs collide, and friction and restitution combine modes are settings too.
 
-## What's not there yet
+## Limits
 
 - No 2D polygon or chain colliders. Tile maps get 2D collision automatically, and terrains get 3D collision automatically ([Terrain](terrain.md#collision)).
 - No cloth, soft bodies or vehicles.

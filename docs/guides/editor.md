@@ -454,6 +454,22 @@ The registration above runs in your client, so it reaches the in-game editor (F2
 
 YetiEditor then builds the editor project (which builds the gameplay project too), loads both before the first world, and adds each listed plugin after its own `EditorPlugin`, so `EditorExtensions` is there when they build. Rebuild & Reload picks up changes to either project. A plugin type needs a public parameterless constructor. To use the same extensions in the in-game editor, add the editor project to your client's Debug build and add the plugin after `EditorPlugin` there.
 
+### Playing the whole game in YetiEditor
+
+For the same reason, Play in YetiEditor lacks whatever only your client's `Program.cs` adds: the camera, the controls, the HUD, sounds. Client-only components in a scene are skipped too, with a warning in Output that no loaded type matches them. To play the whole game there:
+
+1. Move those systems from `Program.cs` into a public plugin in the client project, with a public parameterless constructor. `Program.cs` adds it after the gameplay plugin.
+2. Name the client project and that plugin under `editorPlugins`:
+
+   ```json
+   "editorPlugins": {
+     "project": "MyGame.Client/MyGame.Client.csproj",
+     "types": ["MyGame.Client.MyGameClientPlugin"]
+   }
+   ```
+
+The plugin's `Phase.Update` systems also run while you edit. Entities they create come back as new ones after Stop, so tag them and find them by tag. Reset anything kept in resources on `App.WorldRestored`. The Wildwood sample does all of this (`HuntClientPlugin`).
+
 ## See also
 
 - [Painting tools](painting-tools.md): the tile map, terrain and scatter brushes.

@@ -239,7 +239,7 @@ Inside the editor itself, Play runs the scene offline with your game plugin, wit
 - **Very large entities:** a snapshot message is capped at `MaxReliableMessageBytes` (64 KiB by default, on both configs). A single replicated entity bigger than that can't be sent: the server leaves it out of snapshots and logs one warning, and everything else keeps replicating. Split huge state across entities, or send it as messages.
 - **Deploying:** `deploy/` has a Dockerfile for any `*.Server` project, and `deploy/README.md` explains running servers on Linux.
 
-**Not yet:** lag compensation (rewinding the world for hit checks), choosing message channels, and matchmaking or lobbies (that's your login service's job, or a platform's). Protection against volumetric (DDoS) attacks needs a host or a relay in front of the server.
+**Limits:** no lag compensation (rewinding the world for hit checks), choosing message channels, and matchmaking or lobbies (that's your login service's job, or a platform's). Protection against volumetric (DDoS) attacks needs a host or a relay in front of the server.
 
 ## See also
 

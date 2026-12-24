@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Yeti Game Engine</title>
+<meta name="description" content="Yeti is a free, open source C# engine for 2D, 3D and online games, with a full editor and its own Vulkan renderer.">
+<link rel="icon" href="images/favicon.ico">
+<meta property="og:title" content="Yeti Game Engine">
+<meta property="og:description" content="A free, open source C# engine for 2D, 3D and online games.">
+<meta property="og:image" content="https://dimxasnewfrozen.github.io/Yeti/site/images/share.jpg">
+<meta property="og:url" content="https://dimxasnewfrozen.github.io/Yeti/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: the headline sits on snow, then one wide "viewport" of real engine frames; the editor tour is the second viewport; the rest is quiet two-column prose and code. */
+:root{--bg:#EAF0F2;--fg:#13211F;--mu:#4A5B5A;--ln:#C3D0D2;--raise:#F7FAFA;--ac:#A8420C;--on:#FFF7F1;--code:#12201E;--codefg:#DCE8E6;--codemu:#8FA8A4;--codeac:#F0A070;
+--disp:"Bricolage Grotesque","Trebuchet MS",sans-serif;--body:"Instrument Sans","Segoe UI",system-ui,sans-serif;--mono:"JetBrains Mono",Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0D1516;--fg:#E4EDEC;--mu:#9DB0AE;--ln:#283839;--raise:#142021;--ac:#F0935A;--on:#24110A;--code:#080E0F;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0D1516;--fg:#E4EDEC;--mu:#9DB0AE;--ln:#283839;--raise:#142021;--ac:#F0935A;--on:#24110A;--code:#080E0F;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:400 1.0625rem/1.6 var(--body);-webkit-font-smoothing:antialiased}
+.wrap{max-width:76rem;margin-inline:auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+a{color:var(--ac);text-underline-offset:.2em}
+:focus-visible{outline:3px solid var(--ac);outline-offset:3px;border-radius:3px}
+h1,h2,h3{font-family:var(--disp);text-wrap:balance;margin:0;letter-spacing:-.02em}
+h1{font-size:clamp(2.7rem,7.4vw,6rem);line-height:.95;font-weight:800;max-width:13ch}
+h2{font-size:clamp(1.9rem,3.6vw,2.9rem);line-height:1.05;font-weight:700}
+h3{font-size:1.2rem;line-height:1.25;font-weight:600;letter-spacing:-.01em}
+p{margin:0}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.75rem;padding-block:1.25rem}
+.mark{display:flex;align-items:center;gap:.6rem;font:800 1.5rem/1 var(--disp);letter-spacing:-.04em;color:var(--fg);text-decoration:none;margin-right:auto}
+.top nav{display:flex;flex-wrap:wrap;gap:.25rem 1.5rem}
+.top nav a{color:var(--fg);text-decoration:none;font-weight:500;padding-block:.35rem}
+.top nav a:hover{color:var(--ac)}
+.hero{display:grid;gap:1.75rem;padding-block:clamp(2rem,6vw,4.75rem) clamp(1.75rem,4vw,3rem)}
+.head{display:flex;flex-wrap:wrap-reverse;align-items:end;justify-content:space-between;gap:1rem 2rem}
+.head h1{flex:1 1 20rem}
+.head img{width:clamp(7.5rem,26vw,20rem);height:auto}
+.intro{display:grid;gap:1.5rem 3rem}
+.intro p{max-width:36rem;font-size:1.2rem;line-height:1.5;color:var(--mu)}
+.acts{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}
+.btn{display:inline-block;padding:.8rem 1.25rem;border-radius:6px;font-weight:600;text-decoration:none;border:2px solid var(--ac)}
+.btn.main{background:var(--ac);color:var(--on)}
+.btn.alt{color:var(--fg);border-color:var(--ln)}
+.btn.alt:hover{border-color:var(--fg)}
+@media (min-width:60rem){.intro{grid-template-columns:1fr auto;align-items:end}}
+.view{margin:0}
+.view img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:var(--code)}
+.view figcaption{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;align-items:center;justify-content:space-between;padding-top:.9rem;color:var(--mu);font-size:.95rem}
+.scenes{display:flex;flex-wrap:wrap;gap:.4rem}
+.scenes button{font:500 .95rem/1 var(--body);color:var(--fg);background:transparent;border:1.5px solid var(--ln);border-radius:6px;padding:.65rem .9rem;cursor:pointer}
+.scenes button:hover{border-color:var(--fg)}
+.scenes button[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+section{padding-block:clamp(3.25rem,8vw,6.5rem)}
+.rule{border-top:1px solid var(--ln)}
+.lead{color:var(--mu);max-width:38rem;font-size:1.125rem}
+.duo{display:grid;gap:2rem 3.5rem}
+.duo>*{min-width:0}
+.stack{display:grid;gap:1.1rem;align-content:start}
+@media (min-width:56rem){.duo{grid-template-columns:5fr 7fr;align-items:start}.duo.flip{grid-template-columns:7fr 5fr}}
+pre{margin:0;background:var(--code);color:var(--codefg);border-radius:10px;padding:1.4rem 1.5rem;overflow-x:auto;font:400 .92rem/1.7 var(--mono);tab-size:4}
+pre .c{color:var(--codemu)}pre .k{color:var(--codeac)}
+.shot{display:block;width:100%;height:auto;border-radius:10px}
+.feat{display:grid;margin-top:2.25rem;border-top:1px solid var(--ln)}
+.feat>div{display:grid;gap:.3rem 2.5rem;padding-block:1.15rem;border-bottom:1px solid var(--ln)}
+.feat p{color:var(--mu);max-width:46rem}
+@media (min-width:46rem){.feat>div{grid-template-columns:14rem 1fr}}
+.now ul{margin:0;padding-left:1.1rem;display:grid;gap:.6rem;color:var(--mu)}
+.now .duo{grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))}
+.band{background:var(--code);color:var(--codefg)}
+.band h2{max-width:18ch}
+.band .lead{color:var(--codemu)}
+.band .btn.main{background:#F0935A;border-color:#F0935A;color:#24110A}
+.band .btn.alt{color:var(--codefg);border-color:#3A5250}
+.band :focus-visible{outline-color:#F0935A}
+footer{padding-block:2rem;color:var(--mu);font-size:.95rem}
+footer .wrap{display:flex;flex-wrap:wrap;gap:.5rem 2rem;justify-content:space-between}
+.tour{display:grid;gap:1.5rem 2.5rem;margin-top:2rem}
+.tour>*{min-width:0}
+.tools{display:flex;flex-wrap:wrap;gap:.4rem;align-content:start}
+.tools button{font:600 1rem/1.3 var(--body);text-align:left;color:var(--fg);background:transparent;border:1.5px solid var(--ln);border-radius:6px;padding:.65rem .9rem;cursor:pointer}
+.tools button:hover{border-color:var(--fg)}
+.tools button[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.tour figure{margin:0;display:grid;gap:.9rem}
+.tour figure img{display:block;width:100%;height:auto;aspect-ratio:1280/713;object-fit:cover;border-radius:10px;background:var(--code)}
+.tour figcaption{color:var(--mu);max-width:44rem;min-height:3.2em}
+@media (min-width:56rem){.tour{grid-template-columns:13rem 1fr}.tools{flex-direction:column}}
+.wide{display:block;width:100%;height:auto;border-radius:10px;margin-top:2rem}
+.team{display:grid;gap:0;margin:2rem 0 0;padding:0;list-style:none;border-top:1px solid var(--ln)}
+.team li{display:grid;gap:.2rem 2.5rem;padding-block:1rem;border-bottom:1px solid var(--ln)}
+.team p{color:var(--mu);max-width:46rem}
+@media (min-width:46rem){.team li{grid-template-columns:14rem 1fr}}
+</style>
+</head>
+<body>
+<header class="wrap top">
+  <a class="mark" href="#top"><img src="site/images/yeti.png" width="44" height="44" alt="">Yeti</a>
+  <nav aria-label="Main">
+    <a href="#editor">Editor</a>
+    <a href="#features">Features</a>
+    <a href="#status">Status</a>
+    <a href="guides/index.html">Docs</a>
+    <a href="https://github.com/dimxasnewfrozen/Yeti">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+  <div class="wrap hero">
+    <div class="head"><h1>Your game is a normal C# project.</h1><img src="site/images/yeti.png" width="420" height="420" alt="Yeti's mascot: a laughing yeti with orange goggles"></div>
+    <div class="intro">
+      <p>Yeti is a free, open source engine for 2D, 3D and online games. It has a full editor, its own Vulkan renderer, and no royalties.</p>
+      <div class="acts">
+        <a class="btn main" href="guides/getting-started.html">Get started</a>
+        <a class="btn alt" href="https://github.com/dimxasnewfrozen/Yeti">View the source</a>
+      </div>
+    </div>
+    <figure class="view">
+      <img id="frame" src="site/images/trail.jpg" width="1600" height="900" alt="A hooded hunter with a bow on a sunlit forest trail among ferns and trees">
+      <figcaption>
+        <span>Wildwood, a playable sample. These are unedited frames from the engine.</span>
+        <span class="scenes" role="group" aria-label="Choose a scene">
+          <button type="button" id="s-trail" aria-pressed="true" data-src="site/images/trail.jpg" data-alt="A hooded hunter with a bow on a sunlit forest trail among ferns and trees">Morning</button>
+          <button type="button" id="s-clearing" aria-pressed="false" data-src="site/images/clearing.jpg" data-alt="A stag standing in tall grass in a forest clearing">Clearing</button>
+          <button type="button" id="s-rain" aria-pressed="false" data-src="site/images/rain.jpg" data-alt="Rain falling on a forest path with puddles">Rain</button>
+          <button type="button" id="s-campfire" aria-pressed="false" data-src="site/images/campfire.jpg" data-alt="A campfire at night lighting the grass, with a stag among fireflies">Campfire</button>
+        </span>
+      </figcaption>
+    </figure>
+  </div>
+
+  <section class="rule" id="editor">
+    <div class="wrap">
+      <div class="stack">
+        <h2>Build the world by hand.</h2>
+        <p class="lead">Place objects, press Play in the same window, and change things while the game runs. Change your code and the editor reloads it with your scene still open.</p>
+      </div>
+      <img class="wide" src="site/images/editor.jpg" width="1600" height="654" loading="lazy" alt="The Yeti editor with a hunter selected in a forest: the scene tree on the left, its properties on the right">
+      <div class="tour">
+        <div class="tools" role="group" aria-label="Choose an editor tool">
+        <button type="button" id="t-materials" aria-pressed="true" data-src="site/images/tool-materials.jpg" data-alt="The material editor beside metal, rock and bark spheres" data-text="Metal, roughness, textures and your own shaders, with a live preview. One material file can dress a whole level.">Materials</button>
+        <button type="button" id="t-terrain" aria-pressed="false" data-src="site/images/tool-terrain.jpg" data-alt="A terrain brush on a green valley ringed by mountains" data-text="Raise, smooth and paint the ground with brushes. Rock can cover steep slopes by itself.">Terrain</button>
+        <button type="button" id="t-scatter" aria-pressed="false" data-src="site/images/tool-scatter.jpg" data-alt="The scatter brush clearing trees along a path, seen from above" data-text="Paint thousands of trees and rocks with one brush, and keep them off the paths.">Forests</button>
+        <button type="button" id="t-dialogue" aria-pressed="false" data-src="site/images/tool-dialogue.jpg" data-alt="A branching conversation drawn as connected boxes" data-text="Draw a conversation as connected boxes, with choices, conditions and quest events.">Dialogue</button>
+        <button type="button" id="t-animation" aria-pressed="false" data-src="site/images/tool-animation.jpg" data-alt="An animation graph linking move, jump, punch and dead" data-text="Link idle, run, jump and punch in a graph, and blend between them by speed.">Animation</button>
+        <button type="button" id="t-behaviour" aria-pressed="false" data-src="site/images/tool-behaviour.jpg" data-alt="A behaviour tree with conditions, sequences and actions" data-text="Behaviour trees decide who to chase, where to look and when to give up.">Enemy AI</button>
+        <button type="button" id="t-menus" aria-pressed="false" data-src="site/images/tool-menus.jpg" data-alt="A main menu being built over a forest scene" data-text="Build main menus, pause screens and a HUD on top of the running scene.">Menus</button>
+        </div>
+        <figure>
+          <img id="tool" src="site/images/tool-materials.jpg" width="1280" height="713" alt="The material editor beside metal, rock and bark spheres">
+          <figcaption id="tooltext" aria-live="polite">Metal, roughness, textures and your own shaders, with a live preview. One material file can dress a whole level.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="rule">
+    <div class="wrap duo">
+      <div class="stack">
+        <h2>Start with a working player. Then make it yours.</h2>
+        <p class="lead">Players, cameras, enemies, health, doors and menus come ready-made. Add one from a menu and set it up without code.</p>
+        <p class="lead">When you want something different, replace just that rule in C#. This is the whole of a double jump.</p>
+        <p><a href="guides/gameplay.html">See the ready-made behaviours</a></p>
+      </div>
+<pre><code><span class="k">public sealed class</span> DoubleJump : MoveRules3D
+{
+    <span class="k">public override bool</span> Jumps(
+        <span class="k">in</span> MoveStep3D step, <span class="k">ref</span> CharacterMotion3D motion) =&gt;
+        <span class="k">base</span>.Jumps(step, <span class="k">ref</span> motion)
+        || (step.Input.Jump
+            &amp;&amp; !step.Ground.IsGrounded
+            &amp;&amp; motion.Jumps &lt; 2);
+}
+
+<span class="c">// in your game's plugin</span>
+app.Resources.Insert&lt;MoveRules3D&gt;(<span class="k">new</span> DoubleJump());</code></pre>
+    </div>
+  </section>
+
+  <section class="rule">
+    <div class="wrap duo flip">
+<pre><code><span class="c"># the game, in a window</span>
+dotnet run --project MyGame.Client
+
+<span class="c"># the same gameplay, no window or graphics card</span>
+dotnet run --project MyGame.Server
+
+<span class="c"># add a test project, and test it like any C# code</span>
+dotnet test</code></pre>
+      <div class="stack">
+        <h2>Your server is your game, without the window.</h2>
+        <p class="lead">Gameplay lives in a project with no graphics in it, so it runs on a Linux server as it is. Client prediction, replication and encrypted connections are built in.</p>
+        <p class="lead">Start a server and several players from the editor with one button.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="rule" id="features">
+    <div class="wrap">
+      <h2>What's in the box</h2>
+      <div class="feat">
+        <div><h3>Graphics</h3><p>Our own Vulkan 1.3 renderer: ray-traced shadows, reflections and global light, physically based materials, volumetric fog, GPU-driven grass and temporal upscaling. It falls back on older machines.</p></div>
+        <div><h3>Worlds</h3><p>Terrain, forests that sway in the wind, a day and night sky, tile maps, and streaming for large maps.</p></div>
+        <div><h3>Characters</h3><p>Animation graphs, inverse kinematics, root motion, ragdolls and character controllers.</p></div>
+        <div><h3>Physics</h3><p>2D and 3D bodies, joints, raycasts and triggers, on clients and servers.</p></div>
+        <div><h3>AI and story</h3><p>Behaviour trees, sight and hearing, pathfinding, branching dialogue, quests and translations.</p></div>
+        <div><h3>Shipping</h3><p>Windows and Linux builds from one command, asset packs, saves, player settings, key rebinding, crash reports and Steam.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="rule">
+    <div class="wrap">
+      <div class="stack">
+        <h2>Built by a team of AI agents, directed by a person.</h2>
+        <p class="lead">Yeti is also an experiment in making serious software this way. The agents' rules, every design decision and every milestone are public, in the repository.</p>
+      </div>
+      <ul class="team">
+        <li><h3>A person</h3><p>Sets the goals, tries the results and approves every merge.</p></li>
+        <li><h3>An orchestrator</h3><p>Splits each goal into tasks, hands them out and puts the results together.</p></li>
+        <li><h3>Six specialists</h3><p>Core, graphics, physics, networking, tools and testing. Each owns its own part of the code.</p></li>
+        <li><h3>A reviewer</h3><p>Hunts for bugs and broken rules, and never edits the code itself.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="rule now" id="status">
+    <div class="wrap stack">
+      <h2>Where Yeti is today</h2>
+      <p class="lead">Yeti is a public preview. You can make and publish Windows and Linux games with it now.</p>
+      <div class="duo" style="margin-top:1rem">
+        <div class="stack"><h3>What works</h3><ul><li>The editor and games, on Windows and Linux</li><li>2D, 3D and online project templates</li><li>A guide that builds a whole game, step by step</li><li>More than 2,800 automated tests on every change</li></ul></div>
+        <div class="stack"><h3>What to know first</h3><ul><li>You run Yeti from its source, with the .NET 10 SDK</li><li>Public API can change between versions</li><li>There are no console, phone or web builds, and macOS builds are experimental</li><li>No commercial game has shipped with it</li></ul></div>
+        <div class="stack"><h3>What's next</h3><ul><li>One Vulkan renderer everywhere</li><li>NuGet packages and an editor download</li><li>A real game, made in Yeti and published</li><li>Community plugins, then an asset store</li></ul></div>
+      </div>
+      <p><a href="ROADMAP.html">Read the full roadmap</a></p>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap duo">
+      <div class="stack">
+        <h2>Free, and your game stays yours.</h2>
+        <p class="lead">Yeti is MIT licensed. Use it, change it and sell what you make. There are no fees and no royalties.</p>
+        <div class="acts">
+          <a class="btn main" href="guides/getting-started.html">Get started</a>
+          <a class="btn alt" href="guides/build-forest/index.html">Build a whole game</a>
+        </div>
+      </div>
+<pre style="border:1px solid #2C403E"><code><span class="c"># needs the .NET 10 SDK</span>
+git clone https://github.com/dimxasnewfrozen/Yeti.git
+cd Yeti
+dotnet run --project src/Yeti.EditorApp</code></pre>
+    </div>
+  </section>
+</main>
+
+<footer><div class="wrap"><span>Yeti is open source under the MIT licence.</span><span>Sample art: <a href="https://github.com/dimxasnewfrozen/Yeti/blob/main/samples/Wildwood/CREDITS.md">credits</a></span></div></footer>
+
+<script>
+(function(){
+  function pick(sel,img,text){
+    var f=document.getElementById(img), t=text&&document.getElementById(text), b=[].slice.call(document.querySelectorAll(sel));
+    b.forEach(function(x){x.addEventListener('click',function(){
+      f.src=x.dataset.src; f.alt=x.dataset.alt;
+      if(t) t.textContent=x.dataset.text;
+      b.forEach(function(y){y.setAttribute('aria-pressed',String(y===x))});
+    })});
+  }
+  pick('.scenes button','frame');
+  pick('.tools button','tool','tooltext');
+})();
+</script>
+</body>
+</html>

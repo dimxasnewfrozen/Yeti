@@ -218,7 +218,7 @@ dotnet run --project samples/Wildwood/Wildwood.Client -- --measure gpu-foliage #
 
 The panel has a switch for each feature, with its GPU time beside its fallback's, and a Measure row that runs the [frame-time probe](rendering-performance.md#measuring-what-a-feature-costs). Its [README](https://github.com/dimxasnewfrozen/Yeti/blob/main/samples/Wildwood/README.md) lists every flag and the controls.
 
-## What's not there yet
+## Limits
 
 - No GPU simulation for 2D or mesh particles, and no readback of the GPU's live particle count.
 - GPU particles collide with the screen's depth only: what no camera sees isn't solid, and there are no collision planes or signed distance fields.
