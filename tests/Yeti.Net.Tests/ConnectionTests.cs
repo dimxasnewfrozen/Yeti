@@ -151,7 +151,7 @@ public class ConnectionTests
         client.Disconnect();
         Assert.Equal(NetClientState.Disconnected, client.State);
         Assert.Equal(DisconnectCause.Local, client.DisconnectCause);
-        net.WaitFor(() => serverLog!.Disconnected.Count == 1, "server disconnect event", timeoutSeconds: 2);
+        net.WaitFor(() => serverLog!.Disconnected.Count == 1, "server disconnect event");
         Assert.Equal(DisconnectCause.Remote, serverLog!.Disconnected[0].Cause);
         Assert.Equal(id, serverLog.Disconnected[0].Connection);
     }
@@ -166,7 +166,7 @@ public class ConnectionTests
 
         server.Shutdown();
         net.Forget(server);
-        net.WaitFor(() => c1.State == NetClientState.Disconnected && c2.State == NetClientState.Disconnected, "clients notified", 3);
+        net.WaitFor(() => c1.State == NetClientState.Disconnected && c2.State == NetClientState.Disconnected, "clients notified");
         Assert.Equal(DisconnectCause.Remote, c1.DisconnectCause);
         Assert.Equal("The server shut down.", c1.DisconnectReason);
         Assert.Equal("The server shut down.", c2.DisconnectReason);
