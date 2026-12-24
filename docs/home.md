@@ -4,7 +4,7 @@ _layout: landing
 
 <img src="images/yeti.png" width="180" alt="Yeti's mascot: a laughing yeti with orange goggles">
 
-# Yeti
+# Yeti documentation
 
 Yeti is a 2D and 3D game engine for C# and .NET 10, built on an entity component system. It's an SDK: your game is an ordinary .NET program that uses `Yeti.*` packages, and proven open-source libraries do the work underneath. The same game code runs in a window or as a headless dedicated server, on Windows and Linux.
 
@@ -24,7 +24,8 @@ The [guides overview](guides/index.md) lists every page.
 
 - [Design](DESIGN.md): the architecture, package by package.
 - [Decisions](DECISIONS.md): every settled design choice and why.
-- [Roadmap](ROADMAP.md): milestones, done and planned.
+- [Roadmap](ROADMAP.md): what works today, what's next, and the known issues.
+- [Milestones](MILESTONES.md): what was built, in order.
 - [Publishing](PUBLISHING.md): building a game for release.
 - [Release notes](RELEASE-NOTES.md): what changed.
 - [Working on Yeti](CONTRIBUTING.md): building, testing and documenting the engine.

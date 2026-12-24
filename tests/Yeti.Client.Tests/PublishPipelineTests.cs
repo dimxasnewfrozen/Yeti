@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Reflection.Metadata;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Yeti.Assets;
@@ -147,6 +149,37 @@ public sealed class PublishPipelineTests(PublishPipelineTests.Game game) : IClas
         {
             GpuInterop.Detach(device);
         }
+    }
+
+    [Fact]
+    public void A_published_game_has_no_path_of_the_build_machine()
+    {
+        var dist = Path.Combine(game.Root, "dist-paths");
+        var run = Run.Dotnet(game.Root, Timeout, ["msbuild", Path.Combine(game.Root, "Pub3D.Client", "Pub3D.Client.csproj"), "-restore", "-t:YetiPublish", "-nologo",
+            "-p:YetiRids=win-x64", "-p:YetiAppVersion=1.0.0", "-p:YetiDistDir=" + dist]);
+        Assert.True(run.ExitCode == 0, run.ToString());
+
+        string[] roots = [game.Root, Path.GetFullPath(Repo.Root).TrimEnd(Path.DirectorySeparatorChar)];
+        var files = Directory.GetFiles(dist, "*", SearchOption.AllDirectories);
+        var found = new List<string>();
+        foreach (var file in files)
+        {
+            var bytes = File.ReadAllBytes(file);
+            foreach (var root in roots)
+                if (bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(root)) >= 0 || bytes.AsSpan().IndexOf(Encoding.Unicode.GetBytes(root)) >= 0)
+                    found.Add($"{Path.GetFileName(file)}: {root}");
+        }
+
+        // A .pdb stores each source path in pieces, so the search above can't see those.
+        foreach (var path in files.Where(f => Path.GetFileName(f) is "Pub3D.Client.pdb" or "Pub3D.Server.pdb" or "Pub3D.Shared.pdb" or "Yeti.Core.pdb"))
+        {
+            using var pdb = MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(path));
+            var reader = pdb.GetMetadataReader();
+            var sources = reader.Documents.Select(d => reader.GetString(reader.GetDocument(d).Name)).ToArray();
+            Assert.Contains(sources, x => x.StartsWith(Path.GetFileName(path) == "Yeti.Core.pdb" ? "/yeti/" : "/_/", StringComparison.Ordinal));
+            found.AddRange(sources.Where(x => roots.Any(root => x.StartsWith(root, StringComparison.OrdinalIgnoreCase))));
+        }
+        Assert.Empty(found);
     }
 
     [Fact]

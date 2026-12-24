@@ -367,7 +367,7 @@ Leave the 24 shader files, the `#include` expansion, the `#define` injection and
 | Slang | Apache-2.0 with LLVM exception | Strong, but a new language for users, and its GLSL compatibility is partial. Runner-up |
 | HLSL as the source language | n/a | No: users would have to rewrite their shaders |
 
-All of these are **new dependencies, so they need the human's approval** (rule 8). M19 adds none.
+All of these are **new dependencies, so they need the maintainer's approval** (rule 8). M19 adds none.
 
 ---
 
@@ -469,7 +469,7 @@ The SDK boundary test needs one new allowed public type, `ClientBackend`. It hol
 1. **Deterministic captures (step S0, before any code moves).**
    - Add an internal `YETI_DEBUG_FIXED_DELTA=0.016666` to the runner, so the frame time is constant, and `--smoke-frames N` to the samples' arguments. `--smoke N` is wall-clock based today, and the DialogueDemo timeline runs on real time.
    - Seed or disable client-only randomness in the golden scenes. Particles are the known case.
-2. **Golden set.** Capture each on the human's Windows machine:
+2. **Golden set.** Capture each on the maintainer's Windows machine:
    - Bounce, Platformer, Sandbox3D (default, forest, VFX and dialogue scenes)
    - Forest: overview, forest, `--hour 21`, `--top-down`
    - one editor frame (`--editor`)
@@ -533,7 +533,7 @@ That is about 19k lines touched over 14 merges, and at most 3 or 4 worktrees at 
 
 ---
 
-## 7. Open questions for the human
+## 7. Open questions for the maintainer
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -542,7 +542,7 @@ That is about 19k lines touched over 14 merges, and at most 3 or 4 worktrees at 
 | Q3 | How does a game select a backend: `WindowConfig.Backend` or a backend plugin? | **`WindowConfig.Backend`**: it can't arrive in the wrong order, and it is one line. Change the roadmap wording ("one plugin") to match. |
 | Q4 | M20 shader toolchain? | **GLSL kept as the source; glslang for SPIR-V (BSD-3); SPIRV-Cross for reflection (Apache-2.0).** Slang is the runner-up. Approval needed (rule 8). |
 | Q5 | M20 API targets? | **Vulkan only, on Windows and Linux.** Add D3D12 only if needed (`dxil.dll` is closed-source and would need a rule-8 ruling); Metal only if macOS becomes a target. |
-| Q6 | Where do the golden screenshots live? | **Outside git**, on the human's Windows machine and as a CI artifact, because they depend on the driver. Command-stream snapshots go **in git**. |
+| Q6 | Where do the golden screenshots live? | **Outside git**, on the maintainer's Windows machine and as a CI artifact, because they depend on the driver. Command-stream snapshots go **in git**. |
 | Q7 | Audio and decoding in M20: keep raylib's raudio and stb decoders under the SDL3 window, or move to SDL3 audio (plus a mixer) and pure-C# decoders? | **Keep raylib** for audio, images, fonts and animations: exact parity and no new dependencies. Write only a **C# glTF/OBJ importer**. |
 | Q8 | User shaders that read `gl_FragCoord.y` directly will be flipped on SDL3. Should we rewrite them automatically? | **No.** Document `yetiFragCoord()` in M19 and warn in M20 when the shader text uses raw `gl_FragCoord`. Automatic rewriting would need `#define` tricks that break user code. |
 | Q9 | GPU timers on SDL3, whose GPU API has no timestamp queries? | **Accept it.** `Caps.TimestampQueries = false`, and the profiler shows CPU times with "GPU n/a". Revisit if SDL adds queries. |

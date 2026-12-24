@@ -87,24 +87,21 @@ That's the ECS model, like Unity DOTS or Unreal's Mass. It's fast and keeps game
 - **2D units are pixels with y down**, matching screen coordinates. 3D is meters with y up.
 - **Shared code is headless.** Gameplay in `<Game>.Shared` can't touch sprites, sounds or the window, because a server runs it. Raise an event and let the client react.
 
-## What Yeti doesn't have (yet)
+## What Yeti doesn't have
 
-Yeti is young. Some of these are planned and some are out of scope on purpose.
+Check this list before you choose Yeti for a project. The [roadmap](../ROADMAP.md) says which of these are being worked on.
 
-**Out of scope:** visual scripting, an asset marketplace.
-
-**Not there yet:**
+- **Visual scripting:** none, on purpose. Dialogue, animation and AI have visual graphs; other logic is C#.
+- **An asset store:** none. Models, textures and sounds in common formats import directly.
 - **Platforms:** Windows and Linux. A macOS (`osx-arm64`) cross-publish is offered but untested and unsigned, and there is no macOS editor. No mobile, web or console targets.
-- **Distribution:** the Yeti packages aren't on NuGet yet, and YetiEditor has no installer; you run both from source. Games publish with one command ([Publishing](../PUBLISHING.md)).
+- **Distribution:** you run Yeti and its editor from source. There are no NuGet packages or installers. Games publish with one command ([Publishing](../PUBLISHING.md)).
 - **Editor:** some undo steps (create, delete, paste, Make Local, script edits) don't survive a Rebuild & Reload. Game editor extensions reach YetiEditor through a separate editor project ([The editor](editor.md#extensions-in-yetieditor)).
-- **Rendering:** no lightmaps, no shader graph, one shadow-casting directional light, and no Direct3D backend. Global illumination and other ray-traced effects need native Vulkan and a ray-tracing GPU ([Rendering and shadows](rendering-and-shadows.md#whats-not-there-yet), [What runs where](gpu-effects.md#what-runs-where)).
+- **Rendering:** no lightmaps, no shader graph, one shadow-casting directional light, and no Direct3D backend. Global illumination and other ray-traced effects need native Vulkan and a ray-tracing GPU ([Rendering and shadows](rendering-and-shadows.md#limits), [What runs where](gpu-effects.md#what-runs-where)).
 - **Physics:** box, circle/sphere and capsule colliders, plus 3D convex-hull and triangle-mesh colliders (mesh colliders are static or kinematic only), and kinematic character controllers. No 2D polygon colliders, and no vehicles or one-way platforms built into the controller.
 - **Navigation:** navmeshes, a 2D grid and agents with avoidance are there; crowd formations, flow fields and multi-size navmeshes in one bake aren't.
 - **Animation:** no full-body IK and no morph targets.
 - **Text:** left-to-right text without shaping, so no right-to-left or complex scripts.
 - **Networking:** no lag compensation; no matchmaking or lobbies.
-
-The [roadmap](../ROADMAP.md) has the full list of what's next.
 
 ## Where to start
 

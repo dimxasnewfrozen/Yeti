@@ -17,7 +17,10 @@ internal sealed class ClientState
     public bool Scripted;
 
     /// <summary>Where the camera looks (world yaw and pitch in radians, the <see cref="Placement.Direction"/> convention).</summary>
-    public float LookYaw, LookPitch = -0.12f;
+    public float LookYaw, LookPitch = StartPitch;
+
+    /// <summary>The pitch a hunt starts with (radians): a little down.</summary>
+    public const float StartPitch = -0.12f;
 
     /// <summary><c>--view hunter|stag|aim</c>: a close look at the hunter, the stag, or the hunter drawing the bow, from the front (screenshots, checks).</summary>
     public string? View;
@@ -60,9 +63,11 @@ internal static class CameraControl
 internal sealed class HuntCameraSystem(HuntState hunt, ClientState state, DevState dev, InputAction look) : GameSystem
 {
     private float _endYaw;
+    private int _generation;
 
     protected override void OnUpdate()
     {
+        if (_generation != hunt.Generation) (_generation, state.LookYaw, state.LookPitch) = (hunt.Generation, 0f, ClientState.StartPitch); // a new hunt
         var camera = state.Camera;
         if (!camera.IsAlive || !camera.Has<HuntCamera>())
         {
@@ -70,7 +75,6 @@ internal sealed class HuntCameraSystem(HuntState hunt, ClientState state, DevSta
             foreach (var chunk in World.Query<HuntCamera>().Chunks)
                 if (chunk.Length > 0) state.Camera = camera = chunk.Entities[0];
             if (!camera.IsAlive) return;
-            camera.AddTag<Yeti.Audio.AudioListener>();
         }
         var pan = dev.Options.Pan * (float)App.Time.Delta; // --pan: a steady turn on the game clock
         if (state.Shot.IsAlive)

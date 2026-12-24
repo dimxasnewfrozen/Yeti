@@ -1,57 +1,70 @@
 # Decisions
 
-These are settled choices. Newest is at the bottom. To change one, add a new entry that supersedes it.
+Every settled choice about Yeti's design, and why. The newest is at the bottom. An entry isn't rewritten when a choice changes: a new entry supersedes it, and the old one says so. What's planned is in the [Roadmap](ROADMAP.md).
 
-**D-001: C# / .NET 10 LTS with standard open-source libraries** (2026-12-16)
-The human chose C# with raylib over a C++ engine. Stack: Raylib-cs, System.Numerics, Microsoft.Extensions.Logging.
+**Replaced decisions**, for readers who jump in:
 
-**D-002: Friflo.Engine.ECS for the ECS** (2026-12-16)
-The human chose Friflo over Arch or a custom ECS, because it has a built-in hierarchy, serialization and systems. Yeti builds on Friflo's systems and queries rather than wrapping them.
+| Decision | Replaced by |
+|---|---|
+| D-005: ImGui drawn through rlImGui-cs | D-073: Yeti's own ImGui renderer |
+| D-018: Box3D for 3D physics | D-020: BepuPhysics v2 |
+| D-031: a skinned mesh copy per entity | D-056: GPU skinning |
+| D-032: no pathfinding | D-060: the navigation package |
+| D-036: reload into a collectible load context | D-045: restart the editor process |
+| D-043: no overrides on linked scenes | D-083: overrides per instance |
+| D-043: no marketplace | D-086: an ecosystem as a long-term goal |
+| D-073 to D-076: raylib, then SDL3, as the default renderer | D-077: native Vulkan |
 
-**D-003: The engine ships as importable NuGet packages** (2026-12-16)
+## D-001: C# / .NET 10 LTS with standard open-source libraries (2026-12-16)
+The maintainer chose C# with raylib over a C++ engine. Stack: Raylib-cs, System.Numerics, Microsoft.Extensions.Logging.
+
+## D-002: Friflo.Engine.ECS for the ECS (2026-12-16)
+The maintainer chose Friflo over Arch or a custom ECS, because it has a built-in hierarchy, serialization and systems. Yeti builds on Friflo's systems and queries rather than wrapping them.
+
+## D-003: The engine ships as importable NuGet packages (2026-12-16)
 The engine is a library: the game owns `Main`, and both engine features and games use `IPlugin`. Packages: Yeti.Core, Yeti.Client, Yeti.Editor (plus planned physics and net packages). Distribution is private to start.
 
-**D-004: Windows + Linux, with dedicated headless servers** (2026-12-16)
+## D-004: Windows + Linux, with dedicated headless servers (2026-12-16)
 Because of the server requirement, `Yeti.Core` (and physics, net and game `*.Shared` projects) must never depend on raylib. Servers use `HeadlessRunner`.
 
-**D-005: Raylib-cs 8.1 with rlImGui-cs 3.2** (2026-12-16)
+## D-005: Raylib-cs 8.1 with rlImGui-cs 3.2 (2026-12-16)
 rlImGui-cs declares a dependency on Raylib-cs 7.0.1. Running it on 8.1 was verified by a client smoke run with the overlay rendering. If an incompatibility shows up, fall back to Raylib-cs 7.0.2. (M1 note: Raylib-cs 8.1.0 bundles raylib **6.0**. Its `GetGamepadAxisMovement` applies no deadzone of its own; raylib 5.0 did. Recheck this whenever the Raylib-cs version changes.)
 *Superseded (rlImGui-cs) by D-073's S10 addendum: the editor draws ImGui with Yeti's own renderer, and rlImGui-cs was removed.*
 
-**D-006: Agent team** (2026-12-16)
-The work is done by an orchestrator, which runs as the main session, plus six specialists: core, client, physics, netcode, tools and qa. Their ownership is set in AGENTS.md. Agents running in parallel each use a git worktree. Milestone branches merge to `main` only after the human approves.
+## D-006: Agent team (2026-12-16)
+The work is done by an orchestrator, which runs as the main session, plus six specialists: core, client, physics, netcode, tools and qa. Their ownership is set in AGENTS.md. Agents running in parallel each use a git worktree. Milestone branches merge to `main` only after the maintainer approves.
 
-**D-007: Yeti's own transform components; interpolation is opt-in** (2026-12-16, M1)
+## D-007: Yeti's own transform components; interpolation is opt-in (2026-12-16, M1)
 Yeti uses `Transform2D` (y-down, radians) and `Transform3D`, not Friflo's built-in `Position`/`Rotation`/`Scale3`. `WorldMatrix` is the current state, for simulation. `RenderMatrix` is interpolated, for drawing. Interpolation is turned on per entity by `PreviousTransform*` (`EnableInterpolation()`). Draw order (z) belongs to render components, not transforms. `WorldMatrix`/`RenderMatrix` exist only on entities that have a transform: the plugin adds them and removes them.
 
-**D-008: Built-in plugins are registered in `App`'s constructor** (2026-12-16, M1)
+## D-008: Built-in plugins are registered in `App`'s constructor (2026-12-16, M1)
 `TransformPlugin` is registered first, then `InputPlugin`. Their systems therefore run before any game system in each phase: transform snapshot, then input latch, at the start of FixedUpdate; propagation first in PostUpdate.
 
-**D-009: Pause and time scale semantics** (2026-12-16, M1)
+## D-009: Pause and time scale semantics (2026-12-16, M1)
 Pause stops fixed steps, including the remaining steps of the current frame, freezes the accumulator and `FixedAlpha`, and keeps the variable phases running with `Delta = 0`. `StepOnce()` runs one step while paused.
 
-**D-010: Input edges for fixed steps** (2026-12-16, M1)
+## D-010: Input edges for fixed steps (2026-12-16, M1)
 Fixed systems read `WasPressedFixed`/`WasReleasedFixed`. These hold an edge until the next fixed step and are dropped if the game is paused at the start of the frame and no step runs. So a key pressed in a pause menu never reaches gameplay. Raw devices are read only in variable phases.
 
-**D-011: BenchmarkDotNet for performance tracking** (2026-12-16, M1)
+## D-011: BenchmarkDotNet for performance tracking (2026-12-16, M1)
 BenchmarkDotNet is a dev-only tool, MIT-licensed. Benchmarks are in `benchmarks/` and don't run in CI. `tools/check-headless.ps1` runs in CI and fails if a server-side project pulls in raylib, ImGui or the client or editor packages.
 
-**D-012: Yeti is an SDK; third-party libraries are hidden** (2026-12-16)
-The human decided this after M1. Game code uses only `Yeti.*` APIs, plus System.Numerics and the BCL. No public Yeti signature may expose a raylib, ImGui, Box2D, Bepu, LiteNetLib or DotTiled type. Engine packages reference those libraries with `PrivateAssets="compile"`: the native and runtime assets still reach games, but their types don't compile in game code.
+## D-012: Yeti is an SDK; third-party libraries are hidden (2026-12-16)
+The maintainer decided this after M1. Game code uses only `Yeti.*` APIs, plus System.Numerics and the BCL. No public Yeti signature may expose a raylib, ImGui, Box2D, Bepu, LiteNetLib or DotTiled type. Engine packages reference those libraries with `PrivateAssets="compile"`: the native and runtime assets still reach games, but their types don't compile in game code.
 
-**D-013: Yeti's ECS is a facade over Friflo** (2026-12-16)
-The human chose this. Games write `Yeti.IComponent`, `Yeti.World`, `Yeti.Entity` and Yeti system and query types. Friflo stays the storage engine underneath. `Yeti.IComponent` derives from Friflo's interface, so the assembly is still a transitive reference, but Friflo names never appear in game code, docs or public signatures. The wrappers must be zero-cost. Engine packages reach Friflo internally through `InternalsVisibleTo`.
+## D-013: Yeti's ECS is a facade over Friflo (2026-12-16)
+The maintainer chose this. Games write `Yeti.IComponent`, `Yeti.World`, `Yeti.Entity` and Yeti system and query types. Friflo stays the storage engine underneath. `Yeti.IComponent` derives from Friflo's interface, so the assembly is still a transitive reference, but Friflo names never appear in game code, docs or public signatures. The wrappers must be zero-cost. Engine packages reach Friflo internally through `InternalsVisibleTo`.
 
-**D-014: Engine render systems run after game systems** (2026-12-16, M2)
+## D-014: Engine render systems run after game systems (2026-12-16, M2)
 `ClientPlugin` appends the camera pass as the last `Render` system, and the `Draw.Screen` replay as the last `RenderUI` system, both at startup. Editor overlays append after those. At the end of the frame: flush, then any queued screenshot, then present.
 
-**D-015: Box2D's internal per-step allocations are accepted** (2026-12-16, M2)
+## D-015: Box2D's internal per-step allocations are accepted (2026-12-16, M2)
 Yeti's physics sync allocates nothing. Box2D.NET's `b2World_Step` allocates about 0.3–1.4 KB per step while bodies are awake, and about 0 once they sleep. This is accepted and documented, and we'll recheck it on Box2D.NET upgrades. The resource is named `PhysicsWorld2D`, because a class named `Physics2D` inside the `Yeti.Physics2D` namespace is ambiguous.
 
-**D-016: Yeti.Client references Yeti.Tiled** (2026-12-16, M2)
+## D-016: Yeti.Client references Yeti.Tiled (2026-12-16, M2)
 Tile layers render automatically once `TiledPlugin` is added and a map is spawned. Yeti.Tiled stays headless, and servers never reference Yeti.Client, so the headless guarantee still holds. Each tile layer is one sort item: put foreground layers on a higher `DrawOrder` layer.
 
-**D-017: Recursive delete and system ordering** (2026-12-16, M2 review)
+## D-017: Recursive delete and system ordering (2026-12-16, M2 review)
 - `Entity.Delete()` keeps its current behaviour: children are detached and become roots. `Entity.DeleteTree()` and `CommandBuffer.DeleteTree(id)` delete the entity and all its descendants.
 - `App.AddSystem(phase, system, order = SystemOrder.Default)` takes an optional order. Systems are sorted stably by order, then by the order they were added. The named anchors are:
   - `SystemOrder.Engine` (built-ins: transform snapshot, input)
@@ -63,22 +76,22 @@ Tile layers render automatically once `TiledPlugin` is added and a map is spawne
 
   Plugins insert their resources in `Build`. A game system can therefore take them through its constructor, whatever order the plugins were added in.
 
-**D-018: Box3D for 3D physics, replacing the BepuPhysics plan** (2026-12-16)
-The human chose Box3D: Erin Catto's 3D engine, a fork of Box2D (MIT, C17), through the `Box3D` NuGet bindings by Happypig375. Those target net10.0, track upstream closely, and ship natives for win/linux/osx on x64 and arm64. Concepts and API style match Box2D, which Yeti.Physics2D already uses.
+## D-018: Box3D for 3D physics, replacing the BepuPhysics plan (2026-12-16)
+The maintainer chose Box3D: Erin Catto's 3D engine, a fork of Box2D (MIT, C17), through the `Box3D` NuGet bindings by Happypig375. Those target net10.0, track upstream closely, and ship natives for win/linux/osx on x64 and arm64. Concepts and API style match Box2D, which Yeti.Physics2D already uses.
 - **Risk:** Box3D is young (0.1.x) and its API may churn. It is hidden behind `Yeti.Physics3D` (`PrivateAssets="compile"`), so a later swap doesn't affect games.
 - **Native library:** unlike Box2D.NET it isn't pure C#. The Linux server container must have the linux-x64 native (shipped in the package's runtimes folder).
 - **3D conventions:** right-handed, **y-up**, meters. Gravity (0, -9.81, 0). A camera looks down its local -Z.
 *Superseded by D-020 (BepuPhysics v2); the 3D conventions still apply.*
 
-**D-019: 3D rendering conventions** (2026-12-16, M3)
+## D-019: 3D rendering conventions (2026-12-16, M3)
 - 3D cameras use Yeti's own OpenGL-style view and projection matrices, overriding raylib's, so that picking (`ScreenRay`, `WorldToScreen`) matches what's drawn exactly.
 - 2D and 3D cameras sort together by `Order`.
 - Primitive meshes are centered on the origin. `OrthoSize` is the full visible height.
 - Record `Draw` world and 3D commands in `Update`; `RenderUI` is too late for them.
 - Box3D's Debug builds load the asserting native library (`box3dd`). *Superseded by D-020: Box3D is gone, so this no longer applies.*
 
-**D-020: BepuPhysics v2 for 3D physics, superseding D-018** (2026-12-16, M3)
-Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images, Ubuntu 24.04 and the CI runners, so it breaks D-004 (Linux servers). The human chose **BepuPhysics v2** (`2.5.0-beta.33`, Apache-2.0), following Stride's pattern.
+## D-020: BepuPhysics v2 for 3D physics, superseding D-018 (2026-12-16, M3)
+Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images, Ubuntu 24.04 and the CI runners, so it breaks D-004 (Linux servers). The maintainer chose **BepuPhysics v2** (`2.5.0-beta.33`, Apache-2.0), following Stride's pattern.
 - It's pure C# with no native libraries, so it runs anywhere .NET runs, uses SIMD, and keeps its own pools, so the GC sees nothing per step.
 - The public `Yeti.Physics3D` API stays as built on Box3D. Only the internals are rewritten.
 - The 3D conventions from D-018 still apply: right-handed, y-up, meters, gravity (0, -9.81, 0).
@@ -87,13 +100,13 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
 - **Contact Begin/End** use hysteresis: a pair begins within 5 mm and ends past 50 mm. Events arrive one step after the impact.
 - **Verified on Linux:** the Sandbox3D server ran under Ubuntu 22.04 (glibc 2.35).
 
-**D-021: Assets: typed handles over one AssetServer** (2026-12-16, M4)
+## D-021: Assets: typed handles over one AssetServer (2026-12-16, M4)
 - Games keep using typed handle structs per asset kind (`Texture`, `Font`, `Model`, `Mesh`, `TileMapHandle`). There is no generic `Handle<T>`.
 - All of them go through Core's `AssetServer`: paths relative to the asset root, a two-stage loader (decode on a worker, then finish on the main thread for GPU uploads), load states, refcounts and pins, a per-frame event span, and Debug hot reload. The asset swaps in under the same id, and dependencies are tracked.
 - **Lifetime:** `Load` and `LoadNow` each add a reference. Ids are never reused. `Dispose` doesn't unload assets.
 - **Scenes:** handles implement `IAssetHandle<TSelf>`, so scenes save them as paths. Procedural built-ins use virtual `yeti:` paths, e.g. `yeti:mesh/cube?size=1`.
 
-**D-022: Scenes and prefabs** (2026-12-16, M4)
+## D-022: Scenes and prefabs (2026-12-16, M4)
 - **Format:** versioned JSON (`*.scene.json`), loaded through `AssetServer`, so scenes get caching, refcounts and hot reload. Spawning copies a template parsed once, so every scene works as a prefab.
 - **What's saved:** all `IComponent`s and `ITag`s, named by `[SceneName]` or the full type name; `[Transient]` excludes a type. Asset handles are saved as paths relative to the asset root, and `Entity` fields as scene-local ids that are remapped on spawn.
 - **Unknown names** are skipped and logged once, so servers can load scenes saved by clients.
@@ -101,7 +114,7 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
 - **Not saved:** `WorldMatrix` and `RenderMatrix` are transient. `PreviousTransform*` is saved as a marker and reset on spawn. `SpriteAnimator` is transient, because clip ids exist only at runtime; saving clips by name is a follow-up.
 - **Asset lifetime (M4 review):** a loaded scene holds references to its assets. Instances don't. Keep a prefab or scene loaded (don't `Release` it) for as long as its instances exist, the way Unity and Godot hold prefab assets. `SpawnAll` spawns a multi-root scene without a wrapping root. Two scenes that refer to each other keep each other loaded; that cycle isn't detected.
 
-**D-023: The networking model** (2026-12-16, M5)
+## D-023: The networking model (2026-12-16, M5)
 - **Package:** `Yeti.Net` is headless and used by both sides. It's built on LiteNetLib (UDP, MIT), hidden with `PrivateAssets="compile"`.
 - **Authority:** an authoritative server. The same `App` runs either `NetServerPlugin(NetServerConfig)` or `NetClientPlugin(NetClientConfig)`, never both. A dedicated server is `HeadlessRunner` + `NetServerPlugin`.
 - **Handshake:** the client sends `GameId` (a string) and a `ProtocolVersion` (an int). A mismatch is rejected with a reason that both sides can read. The server assigns each client a `ConnectionId` (an int, never reused).
@@ -139,8 +152,8 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
   - The client releases its asset references on despawn and on disconnect.
 - **Deployment:** a `deploy/` Dockerfile based on the official .NET runtime image, publishing `linux-x64`, plus a compose file and run scripts.
 
-**D-024: Secure connections with connect tokens** (2026-12-16, M5.5)
-The human asked that only authorized clients can connect and that traffic is protected. The design follows the netcode.io pattern:
+## D-024: Secure connections with connect tokens (2026-12-16, M5.5)
+The maintainer asked that only authorized clients can connect and that traffic is protected. The design follows the netcode.io pattern:
 - **Login:** players authenticate outside the game server, with a login service over HTTPS (custom accounts, or platform tickets from Steam, Epic or similar). Game servers never handle credentials.
 - **Connect tokens:** the login service issues a **connect token**, sealed with AEAD under a private key shared only by the login service and the game servers. It holds the protocol and game id, the user id (plus optional user data), the allowed server addresses, creation and expiry times (about 30–60 s), a token id (nonce), and random client-to-server and server-to-client session keys. The client also gets the keys and a timeout, outside the sealed part.
 - **Validation:** the server validates the token **before allocating any per-connection state**: it decrypts and checks the AEAD tag, checks expiry, checks that its own address is in the allowed list, and checks the token id against a replay cache kept until expiry. A token can only be used once.
@@ -168,7 +181,7 @@ The human asked that only authorized clients can connect and that traffic is pro
     - Volumetric DDoS protection belongs to the host or a relay.
 - **Out of scope:** anti-cheat (handled by server authority and input validation), volumetric DDoS (host or relay level), and integration with specific platform auth SDKs (the login service decides).
 
-**D-025: Editor model** (2026-12-16, M6)
+## D-025: Editor model (2026-12-16, M6)
 - **Where it lives:** the editor is in `Yeti.Editor`, which uses ImGui and is Debug-only, as an `EditorPlugin` the game adds in Debug builds. It runs **inside the game process**, like Godot and Bevy's in-game inspectors, rather than as a separate application.
 - **Edit and play modes:**
   - **Edit mode** pauses the simulation (`Time.Paused`). Rendering, the editor UI and editor cameras keep running.
@@ -185,12 +198,12 @@ The human asked that only authorized clients can connect and that traffic is pro
   - Edit view captures keyboard, mouse **and gamepads** (`InputDevices.GamepadCapturedByUI`).
   - Asset-field undo commands hold their own references until they leave the stack.
 - **Known limits:** 2D rotation is mirrored under a mirrored parent; editor labels allocate. (Fixed in M8: snapping is absolute, D-029; 3D picking hits mesh triangles; physics bodies are rebuilt at once on Stop and undo through `App.NotifyWorldRestored`.) `DockBuilder` reads an ImGui internal at a fixed offset; recheck it whenever ImGui.NET is upgraded.
-- **Not in scope:** a standalone editor executable, prefab overrides (the human declined those), and asset import pipelines.
+- **Not in scope:** a standalone editor executable, prefab overrides (the maintainer declined those), and asset import pipelines.
 
-**D-026: Roadmap reprioritised for making games** (2026-12-16)
-After M6, the human approved putting the game-making essentials first: M7 game essentials (scenes, audio, UI, timers, saves), M8 level editing, M9 rendering and effects, M10 gameplay systems, M11 shipping, M12 testing.
+## D-026: Roadmap reprioritised for making games (2026-12-16)
+After M6, the maintainer approved putting the game-making essentials first: M7 game essentials (scenes, audio, UI, timers, saves), M8 level editing, M9 rendering and effects, M10 gameplay systems, M11 shipping, M12 testing.
 
-**D-027: M7 game-essentials contracts** (2026-12-16)
+## D-027: M7 game-essentials contracts (2026-12-16)
 - **Scene manager** (Core, `Yeti.Scenes`):
   - The `SceneManager` resource has `Load(string path, SceneLoadMode mode = Single, SceneTransition? transition = null)`, which returns a `SceneInstance` id, plus `Unload(SceneInstance)`, `Active`, `IsTransitioning` and per-frame `Events` (Loaded/Unloaded).
   - **Loading:** asynchronous through `Scenes`/`AssetServer`. The switch happens at a frame boundary.
@@ -216,7 +229,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - While the pointer is over UI, game mouse actions are captured. A reference resolution plus scale mode keep layouts consistent across window sizes.
   - **Text input:** `InputDevices.Text`, a per-frame span of typed characters plus backspace and enter, filled by the raylib backend.
 
-**D-028: M7 implementation notes** (2026-12-16)
+## D-028: M7 implementation notes (2026-12-16)
 - **Scene manager:**
   - Single loads delete every root that isn't `Persistent`, including entities created in code, as Unity does.
   - Single loads and transitions share one queue, and a new Single load replaces anything queued.
@@ -247,9 +260,9 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **Timers:** `Every` fires at most 4 times per frame when catching up.
   - **Cancellation:** a cancelled scene load raises `Failed` with "Cancelled".
 
-**D-029: Scene settings and level-editing model** (2026-12-16, M8)
+## D-029: Scene settings and level-editing model (2026-12-16, M8)
 - **`SceneSettings`** (Core, `Yeti.Scenes`) is one plain-data component per scene. Its nullable fields cover gravity 2D/3D, clear colour, ambient light, fog and a default camera. Engine plugins apply whichever values are set when the scene becomes active (the active Single scene wins), and unset values leave current settings alone. Physics and the client each apply their own part.
-- **Placing prefabs:** dropping a `.scene.json`/`.prefab.json` from the asset browser into the viewport spawns it with `Scenes.Spawn`. The placement point is the cursor's world position in 2D. In 3D it's where the camera ray hits mesh or model triangles, or the y=0 plane otherwise. Placement snaps to the grid when snapping is on. These are flat copies, with no prefab links (the human declined links and overrides).
+- **Placing prefabs:** dropping a `.scene.json`/`.prefab.json` from the asset browser into the viewport spawns it with `Scenes.Spawn`. The placement point is the cursor's world position in 2D. In 3D it's where the camera ray hits mesh or model triangles, or the y=0 plane otherwise. Placement snaps to the grid when snapping is on. These are flat copies, with no prefab links (the maintainer declined links and overrides).
 - **Copy/paste:** copies go onto the system clipboard as scene JSON, through the same writer and reader as scenes, so they work between scenes and editor sessions.
 - **Grid snapping** is absolute: positions snap to multiples of the step, not by the step relative to where the drag started.
 - **Controls** (edit view):
@@ -272,7 +285,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **Physics sync:** `App.WorldRestored` / `NotifyWorldRestored()` lets physics rebuild bodies without stepping. The editor fires it after Stop, undo, redo and each recorded edit.
   - **Scaling a multi-selection** uses the group's axes, approximated with rotation and scale where an exact result would need shear.
 
-**D-030: Render targets, post-processing and shadows** (2026-12-17, M9)
+## D-030: Render targets, post-processing and shadows (2026-12-17, M9)
 - **Render targets:** a `RenderTarget` is a handle from `RenderTargets` (RGBA8 color plus a depth renderbuffer), not an asset. Its texture view is an external entry in `Textures`, so every texture consumer accepts it.
   - Targets and the camera `Target` fields are not saved in scenes (`[Transient]`).
   - All off-screen rendering flips the projection's Y, so row 0 is the top of the image. To keep facing correct under the flip, 2D draws off-screen without culling, 3D culls front faces, and `lit.frag` takes a `flipFacing` uniform.
@@ -288,7 +301,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - The map is sampled from texture unit 14, above raylib's material maps.
   - Scenes can override shadow distance and strength through `SceneSettings`.
 
-**D-031: Particles and skeletal animation** (2026-12-17, M9, client only)
+## D-031: Particles and skeletal animation (2026-12-17, M9, client only)
 - **Particles:** `ParticleEmitter` is plain data. Its particles live in pooled arrays per entity, owned by the `Particles` resource and recycled when the entity or the component goes away.
   - The simulation runs on the client in PostUpdate (Late) with the frame delta, after transform propagation, so new particles spawn at the emitter's current position. Servers never simulate particles.
   - 2D emitters are a `RenderableKind` sorted by `DrawOrder`.
@@ -309,12 +322,13 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **Freeing skinned copies:** they are freed through raylib's `UnloadMesh` with only the buffers the copy owns, so the number of vertex buffers in the native build doesn't matter.
   - **Shadow depth range:** shadow casters outside the light's footprint no longer stretch it.
 
-**D-032: Pathfinding is deferred** (2026-12-17, M10 planning)
+## D-032: Pathfinding is deferred (2026-12-17, M10 planning)
 - Navigation is not part of M10. M10 covers netcode only: client-side prediction and reconciliation, and quantized replication.
-- **Why:** how characters use paths (AI behaviour) is game logic, and many games never need pathfinding. The human chose to defer it rather than ship it now.
+- **Why:** how characters use paths (AI behaviour) is game logic, and many games never need pathfinding. The maintainer chose to defer it rather than ship it now.
 - **If it comes back:** an opt-in `Yeti.Navigation` package, like physics. It would bake navmeshes with DotRecast for 3D, offer grid A* for 2D, and answer path queries. AI behaviour would stay in game code.
+*Superseded by D-057 and D-060: `Yeti.Navigation` shipped in M17.*
 
-**D-033: Client-side prediction and quantized replication** (2026-12-17, M10)
+## D-033: Client-side prediction and quantized replication (2026-12-17, M10)
 - **Prediction is opt-in per entity**, through the `Predicted` tag or `NetClientConfig.PredictOwned`.
   - The game chooses what re-simulates. Systems added with `NetEndpoint.AddPredictedSystem` run normally on the server. On the client they are restricted to `Predicted` entities (through an internal `GameSystem.RequireTag` hook) and re-run in fixed-update order during replay.
   - Shared gameplay reads input with `TryGetCommand<T>(entity)`.
@@ -339,15 +353,15 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Both sides rebuild identical canonical bytes, so the baseline history matches the server's.
 - **Result:** Bounce snapshots went from 13.8 KB to 4.3 KB.
 
-**D-034: General-purpose audit** (2026-12-17)
-- The human asked that Yeti stay general-purpose and not make decisions that belong to games. This is now AGENTS.md rule 10: "mechanism, not policy."
+## D-034: General-purpose audit (2026-12-17)
+- The maintainer asked that Yeti stay general-purpose and not make decisions that belong to games. This is now AGENTS.md rule 10: "mechanism, not policy."
 - A read-only audit found these gaps:
   - **Blockers:** text beyond ASCII, custom mesh shaders, custom renderables or render passes, host-and-play in one app, physics joints, and pluggable transports.
   - **Awkward:** plugins that can't be opted out, unreplaceable asset loaders, scene collections, save storage, interest management, input sources, lighting limits, and editor extension.
   - **Hard-coded values:** debug keys, gamepad count, MSAA, particle limits.
 - **Plan:** the networking items go into M10. Everything else becomes a new milestone, M11 Extensibility. Shipping moves to M12 and Testing to M13.
 
-**D-035: Host mode, pluggable transports, interest management, custom codecs** (2026-12-17, M10)
+## D-035: Host mode, pluggable transports, interest management, custom codecs (2026-12-17, M10)
 - **Host mode:** `NetServerConfig.LocalPlayer` gives the server a socketless local connection (`LocalConnection`) instead of running a second world.
   - Its commands are the app's own `NetInput<T>`, read live through `TryGetCommand`.
   - The server tags the local player's entities `LocallyOwned`.
@@ -377,15 +391,16 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **Own entities:** `NetServer.OwnerAlwaysRelevant` is on by default, so the relevance filter can't hide a client's own entities.
   - **Host player:** counts toward `MaxClients` and is covered by `DuplicateUserPolicy`.
 
-**D-036: Standalone editor that loads the game's code** (2026-12-17)
-- The human wants a separate Yeti editor executable that developers use to start games from a 2D or 3D template, as with Godot or Unity.
+## D-036: Standalone editor that loads the game's code (2026-12-17)
+- The maintainer wants a separate Yeti editor executable that developers use to start games from a 2D or 3D template, as with Godot or Unity.
 - **Chosen model:** `YetiEditor.exe` builds the game's gameplay library and loads it into a collectible `AssemblyLoadContext`. After a code change it rebuilds and reloads the library without restarting. Game projects keep the samples' Shared/Client/Server layout.
 - **Rejected:** a hub that only launches each game in its in-game editor. That would be simpler, but the editor would stay inside each game's window.
 - **Kept:** the in-game editor plugin (F2) remains, for debugging a running game.
 - **Order:** the editor and templates come after M11 (extensibility), which they depend on, as M12. Shipping moves to M13 and Testing to M14.
+*The reload plan is superseded by D-045: the editor restarts its process instead.*
 
-**D-037: Entity scripts on top of the ECS** (2026-12-17, planned for M12)
-- The human wants entities to be scriptable, as in Unity, while following Yeti's standards.
+## D-037: Entity scripts on top of the ECS (2026-12-17, M12)
+- The maintainer wants entities to be scriptable, as in Unity, while following Yeti's standards.
 - **Design, following Stride's `SyncScript`/`AsyncScript`:**
   - A script is a game class derived from `Yeti.Script`, attached to an entity.
   - The entity's `Scripts` component stays plain data: script type names and serialized field values. The live script instances are held by a `ScriptRunner` resource, so components never hold references (rule 5).
@@ -394,7 +409,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Field rules:** the same serialization rules as scenes. Scripts work in the editor's inspector and in hot reload through the game's `AssemblyLoadContext` (D-036).
 - **Servers:** server builds can run scripts too. They must not touch client-only types.
 
-**D-038: Core extensibility** (2026-12-17, M11)
+## D-038: Core extensibility (2026-12-17, M11)
 - **Built-in plugins:**
   - `AppConfig.DefaultPlugins` flags choose them (default `All`). `AppConfig.EarlyPlugins` are added before the built-ins, so a game can put replacements in place.
   - `AddPlugin` keeps the first instance of each type.
@@ -414,7 +429,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - `InputDevices` carries touch points, written by the client backend.
   - The gamepad count is a setting: 4 by default, up to 16.
 
-**D-039: Physics joints and contact policy** (2026-12-17, M11)
+## D-039: Physics joints and contact policy (2026-12-17, M11)
 - **Joints:** `Joint2D`/`Joint3D` are plain components on any entity.
   - Bodies are referenced by `Entity`: a null A means the joint's own entity, and a null B means the world.
   - A is the moving part and B its base. Angles, motors and limits describe A relative to B, the opposite of the backends' native convention, so the roles are swapped internally.
@@ -429,7 +444,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - The 3D filter can run every step on worker threads, so it must be thread-safe.
   - Contact and solver tuning moved into config, with the previous values as defaults.
 
-**D-040: Editor extensibility and settings** (2026-12-17, M11)
+## D-040: Editor extensibility and settings (2026-12-17, M11)
 - **Extensions:** games extend the editor through the `EditorExtensions` resource: panels, component and field inspector drawers, menu items with shortcuts, toolbar buttons, viewport gizmos and per-frame hooks.
   - Extensions draw only through `EditorGui`, a Yeti facade with no public ImGui types. It includes an inspector-style `Fields<T>`.
   - They edit through `EditorContext` (undo, merging, asset references) and map world to screen with `EditorViewport`.
@@ -439,7 +454,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Collections:** collection fields are edited by replacing the whole collection. Undo and snapshots deep-copy values, and entity references are remapped inside collections.
 - **Self-checks** moved out of the engine into `tools/Yeti.Editor.Checks`; M14 turns them into tests.
 
-**D-041: Client extensibility** (2026-12-17, M11)
+## D-041: Client extensibility (2026-12-17, M11)
 - **Loaders:**
   - Client loaders read only through `AssetLoadContext`.
   - Model loads route raylib's file callbacks to the provider for the length of the call, on the main thread.
@@ -473,8 +488,8 @@ After M6, the human approved putting the game-making essentials first: M7 game e
     - 3D joints report `BodyRemoved` exactly once and stay silent on rebuilds.
   - **Editor self-checks** live in `tools/Yeti.Editor.Checks`. CI also builds Debug, so the samples' Debug-only references are compiled.
 
-**D-042: Display scaling (high DPI)** (2026-12-17)
-- **Problem:** the human's 2560×1440 monitor at 150% scaling showed a small window and tiny editor text after maximizing.
+## D-042: Display scaling (high DPI) (2026-12-17)
+- **Problem:** the maintainer's 2560×1440 monitor at 150% scaling showed a small window and tiny editor text after maximizing.
 - **Decision:** Yeti stays in physical pixels, and raylib's `FLAG_WINDOW_HIGHDPI` stays off, because it has coordinate and size quirks on Windows.
 - **Where the scale comes from:** the OS (`GetDpiForWindow` on Windows, GLFW's window content scale on Linux), exposed as `Window.ContentScale`. Without HIGHDPI mode, raylib's `GetWindowScaleDPI` reports 1 on Windows.
 - **Window size:** `WindowConfig.ScaleWithDpi` (on by default) treats the configured size as logical.
@@ -488,9 +503,9 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - An optional TTF editor font, because ProggyClean looks blocky when large.
   - Verify on Linux.
 
-**D-043: Principles: best of Unity, Unreal, Godot and Stride, minus their pain points** (2026-12-17)
-- **Direction from the human:** don't recreate Unity. Combine what Unity, Unreal and Godot do well, and fix their common pain points within the milestones' scope. The list is in DESIGN.md, under "Principles".
-- **Nested scenes are linked, Godot-style.** An instance of a scene updates when its source changes. There are no per-instance overrides; "make local copy" unlinks an instance. This reverses the M7/D-029 choice of flat copies only: the human accepted linked nesting as part of this direction.
+## D-043: Principles: best of Unity, Unreal, Godot and Stride, minus their pain points (2026-12-17)
+- **Direction from the maintainer:** don't recreate Unity. Combine what Unity, Unreal and Godot do well, and fix their common pain points within the milestones' scope. The list is in DESIGN.md, under "Principles".
+- **Nested scenes are linked, Godot-style.** An instance of a scene updates when its source changes. There are no per-instance overrides; "make local copy" unlinks an instance. This reverses the M7/D-029 choice of flat copies only: the maintainer accepted linked nesting as part of this direction.
 - **M12 scope**, in build order:
   1. Project hub and templates (2D, 3D, networked)
   2. DLL-only hot reload
@@ -506,8 +521,9 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   12. Diff-friendly scenes
   13. Editor-authored samples
 - **M13 and M14:** M13 adds one-command publishing. M14 adds public headless test helpers.
+*Superseded in part: linked scenes have per-instance overrides since D-083, and D-086 makes an ecosystem a long-term goal.*
 
-**D-044: Authoring runtime: scripts, data assets, authored entities, linked scenes** (2026-12-17, M12)
+## D-044: Authoring runtime: scripts, data assets, authored entities, linked scenes (2026-12-17, M12)
 - **Scripts:**
   - Each entity's scripts live in a plain-data `Scripts` component (type names and serialized fields), plus a `ScriptRunner` resource; `ScriptsPlugin` is on by default.
   - Scripts cost nothing when there are none and don't allocate per frame. Servers run them too.
@@ -527,7 +543,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Renames:** `AssetReferences.Rewrite` is schema-aware: it parses the file, rewrites only real references and keeps the layout.
 - **Load order:** component types must be loaded before the first World (Friflo's schema). Types from a later assembly are skipped, with an error that names the assembly.
 
-**D-045: Editor reload by process restart, not a collectible ALC** (2026-12-17, M12; replaces D-036's reload plan)
+## D-045: Editor reload by process restart, not a collectible ALC (2026-12-17, M12; replaces D-036's reload plan)
 - **Why not in-process reload:** Friflo.Engine.ECS builds its component schema once per process, from the assemblies loaded when the first `EntityStore` is created.
   - Types from an assembly loaded later throw in `StructInfo<T>`/`TagInfo<T>`.
   - Registered types pin their load context, so it can never be unloaded.
@@ -542,7 +558,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Undo history and the selection don't survive a reload.
   - In-process reload would need a Friflo schema-reset API upstream.
 
-**D-046: Built-in tile maps with Tiled import** (2026-12-17, M12)
+## D-046: Built-in tile maps with Tiled import (2026-12-17, M12)
 - **Data:** `TileMap2D` and the `TileSet` data asset are headless plain data in Core (`Yeti.Tilemaps`).
   - Core is the only place both Physics2D and Client can use them without adding a package dependency.
   - Layers are `TileGrid`s with change counters that grow as you paint. Scenes save them as run-length rows through a built-in converter.
@@ -551,7 +567,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Tiled:** `Yeti.Tiled` keeps its read-only loader and adds a one-way `TiledImport`.
 - **Objects** are entities and prefabs; there is no object layer.
 
-**D-047: Physics events reach scripts inside the step; samples are editor-authored** (2026-12-17, M12)
+## D-047: Physics events reach scripts inside the step; samples are editor-authored (2026-12-17, M12)
 - **Events:** Physics2D and Physics3D deliver `CollisionEnter/Exit`, `TriggerEnter/Exit` and joint-broken events to scripts through `ScriptRunner.Raise`.
   - Both entities in a pair receive the event.
   - Delivery happens inside the physics step system, right after `CollisionEvents2D/3D` are filled, so before fixed systems at `Default`.
@@ -573,12 +589,12 @@ After M6, the human approved putting the game-making essentials first: M7 game e
     - **Templates:** the hub creates projects from a private template hive, and template parameters are escaped for XML and MSBuild.
     - **Trust prompt:** the first time a project path is opened, the hub warns that opening it builds and runs its code. Projects the hub creates are trusted automatically.
 
-**D-048 (planning): Package feed and API docs** (2026-12-17, M13)
-- **No feed for now.** NuGet packages are only built as CI artifacts; nothing is published to GitHub Packages or nuget.org yet (the human's choice).
+## D-048: Package feed and API docs (2026-12-17, M13)
+- **No feed for now.** NuGet packages are only built as CI artifacts; nothing is published to GitHub Packages or nuget.org yet (the maintainer's choice).
 - **API docs use DocFX.** It is a build-time tool pinned in `.config/dotnet-tools.json`, and it isn't shipped with Yeti.
 - **The docs site stays private.** CI builds it as an artifact only. There is no GitHub Pages deploy, because the repo is private.
 
-**D-049: One-command publishing via Yeti.Build** (2026-12-17, M13)
+## D-049: One-command publishing via Yeti.Build (2026-12-17, M13)
 - **Where it lives:** publishing is an MSBuild package, `Yeti.Build`. It is used only at build time and is marked as a development dependency, so none of it ships in a game. Its one-command `YetiPublish` target needs only the .NET SDK on any OS. `publish.ps1`/`.sh` and YetiEditor's Game → Publish… just call it.
 - **Publish defaults:**
   - Publishing for a target platform is self-contained and ReadyToRun.
@@ -604,7 +620,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **YetiEditor:** Publish and build, run and reload block each other. Cancelling kills the whole process tree. The output folder is validated.
   - **Docs:** they are built with `docs/build-docs.ps1/.sh`, which run DocFX's net10.0 build so a newer default SDK doesn't break them.
 
-**D-050: Scene files and game editor extensions in YetiEditor** (2026-12-17, M13)
+## D-050: Scene files and game editor extensions in YetiEditor (2026-12-17, M13)
 - **Scene files:** both editors have File → New Scene and Save Scene As.
 - **Save as Prefab:** writes the selected subtree to a `.prefab.json`, with its root at the origin, and replaces the selection with a linked instance in the same place, as one undoable step.
 - **Game editor extensions:** `yeti.project.json` can list `editorPlugins { project, types }`.
@@ -613,16 +629,16 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Game panels written with D-040 now work in YetiEditor as well as in the in-game editor.
 - **Configurable keys:** Ctrl+S and Ctrl+R are `EditorConfig.Keys` settings.
 
-**D-051: Public docs on GitHub Pages; LoginService tested without an HTTP host** (2026-12-17, M14)
-- **Docs:** the human chose a public docs site on GitHub Pages. The repo itself turned out to be public. A `docs-pages` workflow builds the DocFX site and deploys it on every push to `main`. This supersedes D-048's "no Pages deploy".
-- **LoginService:** the human declined `Microsoft.AspNetCore.Mvc.Testing`. The token-issuing logic is tested directly, with no in-memory HTTP host.
+## D-051: Public docs on GitHub Pages; LoginService tested without an HTTP host (2026-12-17, M14)
+- **Docs:** the maintainer chose a public docs site on GitHub Pages. The repo itself turned out to be public. A `docs-pages` workflow builds the DocFX site and deploys it on every push to `main`. This supersedes D-048's "no Pages deploy".
+- **LoginService:** the maintainer declined `Microsoft.AspNetCore.Mvc.Testing`. The token-issuing logic is tested directly, with no in-memory HTTP host.
 - **M14 lifts the "no new tests" rule.** The test pass is split across four parallel tracks:
   1. Core, plus a public `Yeti.Testing` helper package
   2. Networking, using a deterministic loopback harness
   3. Physics, tiles and the client's headless logic
   4. CI hardening, editor and EditorApp tests under xvfb, publish end-to-end runs, and Docker
 
-**D-052: M14 test pass results** (2026-12-17)
+## D-052: M14 test pass results (2026-12-17)
 - **Coverage:** the suite grew from 440 to 996 tests. Three consecutive full runs passed with 0 failures. 19 tests are skipped by design: GUI tests that run only under CI's xvfb, plus Unix-only and symlink-privilege tests.
 - **`Yeti.Testing`** is a public, headless test-helper package for games and the engine: `TestApp`, simulated time and input, in-memory assets and saves, scene helpers, assertions. See the "Testing your game" guide.
 - **Determinism:**
@@ -647,7 +663,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Accepted exception to rule 7:** Box2D.NET itself allocates about 350 B per world step, even for an empty world. It's third-party code, so Yeti's own 2D paths stay allocation-free and are tested that way. Report it upstream if it matters.
 - **Testability refactors** split out internal-only seams, with no behaviour change: `AnimatorTiming`, `ShadowFit`, render-target native seams, tile placement helpers, and `NetEndpoint.Clock`.
 
-**D-053: M15 polish** (2026-12-18)
+## D-053: M15 polish (2026-12-18)
 - **Server salt (closes a known D-024 limit):**
   - At accept time, the server mixes 16 random bytes per session into the session keys through HKDF-SHA256.
   - The salt travels in the clear. Over UDP it is prefixed to sealed packets until the client's first sealed packet verifies; over the engine seal it is the first message.
@@ -681,7 +697,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Open and New Scene keep the game's `Persistent` roots: those that aren't `Authored` (a scene file brings its own copy). Open while playing stops play (restores the snapshot) first.
   - Selection and undo history survive Ctrl+R (`.yeti/session.history.json`), keyed by `Authored` id. Component, tag and reparent edits carry over. Create, delete, paste, Make Local and script edits don't; the history stops at the first of those. This revises D-045's "undo is lost". The history file carries a session id also written beside `session.scene.json` (`.id`); a mismatched, malformed or failing history is dropped with a warning (the restored world stays), and the file is deleted after each restore.
 
-**D-054: Shadows for every light type, and instancing** (2026-12-18, M16; extends D-030)
+## D-054: Shadows for every light type, and instancing (2026-12-18, M16; extends D-030)
 - **Directional light:** cascaded shadow maps, 1–4 cascades (default 1), all in one atlas on texture unit 14.
   - Cascades are split with the practical scheme (`CascadeSplitLambda`), snapped to texels per cascade, and blended over a band (`CascadeBlend`).
   - `DebugCascades` tints each cascade a different colour.
@@ -700,7 +716,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Transparent items are never batched.
 - **Measured:** 5,000 objects with 11 shadow tiles take 2.9 ms per frame with instancing, against 33 ms without.
 
-**D-055: Animation events, lit particles, render targets as assets, post effects in scenes** (2026-12-18, M16; supersedes D-030's "targets aren't assets")
+## D-055: Animation events, lit particles, render targets as assets, post effects in scenes (2026-12-18, M16; supersedes D-030's "targets aren't assets")
 - **Events:** clips and sprite frames fire events over half-open spans that are unwrapped across loops.
   - Each animator fires at most `MaxEventsPerAnimator` events per frame.
   - During a crossfade, only the target clip fires.
@@ -713,7 +729,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Render targets:** `.rendertarget.data.json` files load as texture assets that own a framebuffer. Cameras, materials, sprites and UI save them by path, and hot reload resizes them.
 - **Post effects:** `PostEffect` is a plain-data struct (a shader, an enabled flag, and a 4-slot uniform block), so `PostProcess.Effects` saves in scenes.
 
-**D-056: GPU skinning** (2026-12-18, M16; supersedes D-031's per-entity skinned mesh copies, which remain only in CPU mode)
+## D-056: GPU skinning (2026-12-18, M16; supersedes D-031's per-entity skinned mesh copies, which remain only in CPU mode)
 - **Where it happens:** skinning runs in the vertex shader, through `yetiDeform` and `YETI_SKINNING` shader variants that are compiled on demand.
 - **Bone data:** skin matrices live in one RGBA32F bone texture per frame, on unit 13, at 3 texels per bone. Uniforms couldn't hold them within GL 3.3 limits, and a texture also allows instancing.
 - **Meshes:** bone ids and weights (vertex attributes 6–7) are uploaded once per shared mesh. Each entity keeps only its pose.
@@ -730,14 +746,14 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **`#include`** expands only on real directive lines.
   - **`PostEffect`** copy semantics are documented, and editor "+ Add" creates an enabled effect.
 
-**D-057 (planning): M17 Gameplay toolkit** (2026-12-18)
-- **Scope:** the human chose M17 to be a gameplay toolkit: character controllers, animation state machines and IK, and the navigation package deferred in D-032.
+## D-057: M17 Gameplay toolkit (2026-12-18)
+- **Scope:** the maintainer chose M17 to be a gameplay toolkit: character controllers, animation state machines and IK, and the navigation package deferred in D-032.
 - **Navigation:** it is an opt-in package, `Yeti.Navigation`, and stays headless, as D-032 sketched. It uses DotRecast (zlib license) for navmeshes and grid A* for 2D, and it only answers path queries and steers agents. AI behaviour stays in game code, following rule 10.
-  - **New dependency:** DotRecast. The human approved it by choosing this scope.
+  - **New dependency:** DotRecast. The maintainer approved it by choosing this scope.
 - **Animation parameters:** they live in a headless Core component. Client animation graphs read them, so shared gameplay code (and servers) can drive animation without referencing Client.
 
-**D-061 (planning): M18 Outdoor worlds and action toolkit** (2026-12-18)
-- **Why:** the human wants a third-person or top-down action RPG set in a big forest, with NPCs. The gap analysis was split by rule 10: the engine provides mechanisms, and the game decides policy and content.
+## D-061: M18 Outdoor worlds and action toolkit (2026-12-18)
+- **Why:** the maintainer wants a third-person or top-down action RPG set in a big forest, with NPCs. The gap analysis was split by rule 10: the engine provides mechanisms, and the game decides policy and content.
 - **Engine (Phase A):** terrain, dense-instance rendering (LOD, impostors, alpha cutout), a scatter brush for any mesh, chunk streaming, and sky/atmosphere.
 - **Engine (Phase B):** generic camera rigs with occluder cutaway, root motion, retargeting, ragdolls, hitbox/hurtbox events, an interaction helper, world-space UI, rich text, grid widgets, localization, trails and mesh particles, audio zones, material tags, and a profiler.
 - **Optional packages (Phase C):** `Yeti.AI` (behaviour tree, utility AI and perception runtime) and `Yeti.Dialogue` (graph asset, runner and editor).
@@ -747,7 +763,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Proof:** a new `samples/Forest` vertical slice.
 - **Order:** M18 starts after M17 merges.
 
-**D-058: Kinematic character controllers** (2026-12-18, M17)
+## D-058: Kinematic character controllers (2026-12-18, M17)
 - **Moving a controller:** `CharacterController2D/3D` move only through an immediate call, `PhysicsWorld2D/3D.Move(entity, delta, sideEffects)`, which returns `CollisionFlags` the same tick.
   - Why immediate, not an intent the physics step consumes: prediction replay (D-033) re-runs predicted systems but never the physics step.
   - A replay needs only the transform position plus the transient `CharacterControllerState`. Pass `sideEffects: false` during replays to skip pushes and events.
@@ -757,7 +773,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Game logic:** gravity, jumping and speeds stay in game code. `JumpAssist` is optional.
 - **Bepu workaround:** every 3D controller sweep covers at least 1 m and ignores hits past the asked-for distance, because Bepu's convex-versus-mesh sweeps miss triangles on very short sweeps.
 
-**D-059: Animation graphs and IK** (2026-12-18, M17)
+## D-059: Animation graphs and IK (2026-12-18, M17)
 - **Parameters:** `AnimationParameters` is a fixed 16-slot plain-data Core component. Fixed slots rather than an array let it replicate with the field codec.
   - Triggers are counters. Each client consumes them locally and never writes back.
   - Triggers already set when a graph starts count as consumed.
@@ -769,7 +785,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Events:** within each layer, only the state being transitioned to fires events. Inside a blend tree, only the heaviest clip fires.
 - **IK:** two-bone and look-at goals are separate entities that name the character. They run after posing and before skinning. Foot placement uses a raycast callback the game supplies.
 
-**D-060: Navigation package** (2026-12-18, M17; implements D-032/D-057)
+## D-060: Navigation package (2026-12-18, M17; implements D-032/D-057)
 - **Packaging:** `Yeti.Navigation` depends only on Core and uses DotRecast 2026.3.1 (zlib). Physics integration lives in a separate optional bridge, `Yeti.Navigation.Physics3D`, so neither Navigation nor Physics3D depends on the other.
 - **3D navmesh:** tiled, baked in the background and applied in `First`.
   - `.navmesh` is a versioned Yeti binary format, validated before anything is allocated.
@@ -779,7 +795,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Avoidance uses Detour's velocity-obstacle sampler with priorities. `DtCrowd` isn't used because it allocates every update and owns agent positions.
 - **AI decisions** stay in game code (rule 10).
 
-**D-062: M17 review fixes and the thread-safety audit** (2026-12-18)
+## D-062: M17 review fixes and the thread-safety audit (2026-12-18)
 - **IK:** IK and skinning run in `PostUpdate` (`AnimatorSkinSystem`, at `SystemOrder.Late`), on render matrices. Feet and targets therefore agree with what is drawn.
   - The sampled pose is restored before IK, so IK never stacks frame on frame.
   - Non-finite IK inputs are ignored.
@@ -795,7 +811,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Allocation tests** measure several windows (`tests/Shared/Allocations.cs`), so one-off JIT tiering work doesn't make them flaky.
 - **Test runs:** one full run takes about 75 s. Normal changes get 1 run locally, concurrency fixes get 3–5, and CI runs the suite twice on `main`.
 
-**D-063: Heightfield terrain** (2026-12-18, M18 phase A; implements D-061)
+## D-063: Heightfield terrain (2026-12-18, M18 phase A; implements D-061)
 - **Data:** `TerrainData` is headless plain data in Core (`Yeti.Terrains`): heights, up to 8 splat layers and the chunking that rendering, collision and editing share. Saved as a versioned binary `.terrain` asset; the `Terrain` component's entity position is its corner (rotation and scale are ignored).
 - **One set of triangles:** sampling, raycasts (`TerrainQueries`), Bepu collision (a static mesh per chunk, rebuilt only where edited) and navmesh bakes (`TerrainNavGeometrySource`, no physics needed) all use the same two triangles per cell, so what stands, walks and is drawn agree.
 - **Rendering:** its own `TerrainKind`, one renderer item per chunk; heights in a float texture read by the vertex shader; distance LOD with stitched seams (`TerrainRendering.LodDistance`, `MaxLod`); the surface shader includes the engine's lighting, so terrains get every light, shadow, fog and the hemispheric ambient. Replaceable through `TerrainRendering.Shader`.
@@ -803,7 +819,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Editor:** sculpt (raise, lower, smooth, flatten, set height) and paint brushes in a Terrain panel, one undo step per stroke; `TerrainBrushes` gives games the same operations.
 - **Not done:** no caves or overhangs, no terrain streaming (several terrain entities side by side instead), no geomorphing between LOD levels.
 
-**D-064: Dense instances and scatter** (2026-12-18, M18 phase A; implements D-061's "foliage")
+## D-064: Dense instances and scatter (2026-12-18, M18 phase A; implements D-061's "foliage")
 - **LOD:** a `LodGroup` (up to four mesh or model levels) next to a `MeshRenderer` or `ModelRenderer`; each camera picks a level by screen size (or distance), with hysteresis or a crossfade band, in the lit and shadow passes. `Lods` holds global switches (enable, bias, force a level).
 - **Impostors:** an optional last level, a billboard card baked at runtime into an atlas (`Impostors`), never culled by size; impostor shadows are configurable.
 - **Alpha cutout and two-sided:** `Material.AlphaCutoff` and `TwoSided`, cut out in the shadow pass too.
@@ -812,7 +828,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Collision and navigation:** `ScatterColliders` (Physics3D) streams static colliders near `ScatterFocus` entities; `ScatterNavGeometrySource` bakes every instance's collider, streamed in or not.
 - **Not done:** octahedral impostors, alpha-to-coverage, GPU culling, per-instance animation or tint.
 
-**D-065: World streaming, sky and atmosphere** (2026-12-18, M18 phase A; revises D-043 as D-061 planned)
+## D-065: World streaming, sky and atmosphere (2026-12-18, M18 phase A; revises D-043 as D-061 planned)
 - **Streaming:** `WorldStreamer` (Core, headless) loads and unloads the cell scenes of a `StreamingWorld` data asset by distance to `StreamingSource`s, through additive `SceneManager` loads, with hysteresis and per-frame budgets; `Events` reports loads, unloads and failures. Servers can `LoadAll`. Cells remember nothing: per-cell state is game policy.
 - **Scale:** `Camera3D.LayerCullDistances` limits draw (and shadow-casting) distance per render layer, for every kind of renderable. No occlusion culling and no origin shift: the guide recommends staying within about 8 km of the origin.
 - **Sky:** a `Sky` component on a camera draws a procedural, panorama or cubemap background first in `DrawView`, its sun from the shadow-casting light; it can drive fog and the new hemispheric ambient (`Lighting.GroundAmbient`, uniform `ambientGround` in `yeti_lighting.glsl`).
@@ -820,7 +836,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **SSAO:** a `PostProcess.Ssao` pass on the scene's depth texture (the post buffer now has a sampleable depth), half resolution and bilateral blur by default.
 - **Decals:** forward depth-reconstruction box decals, as `Decal` components or a pooled, allocation-free `Decals.Spawn`. The opaque pass splits into receivers (`Decals.ReceiverLayers`), then decals, then non-receivers; while any decal exists, window cameras render through the post buffer for a depth texture.
 
-**D-066: Animation and combat building blocks** (2026-12-18, M18 phase B)
+## D-066: Animation and combat building blocks (2026-12-18, M18 phase B)
 - **Root motion:** extracted on the client into Core's `RootMotion` component, then consumed once per fixed step, so total distance doesn't depend on frame rate.
   - Modes: expose only, move the transform, or move a `CharacterController3D`.
   - Servers extract none, so authoritative movement comes from gameplay code.
@@ -836,7 +852,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Servers use `AnimationTiming` and `ClipPlayhead`, which apply the client's event rule. `EventTiming` moved to Core for this.
   - Damage, line-of-sight policy and prompts are game code.
 
-**D-067: UI building blocks** (2026-12-18, M18 phase B)
+## D-067: UI building blocks (2026-12-18, M18 phase B)
 - **World-space UI:** a `UiWorldAnchor` component on ordinary UI elements, projected at the end of PostUpdate through the main camera.
   - Occlusion is a hook the game wires to a raycast.
   - `FloatingText` is a pooled resource for floating damage numbers.
@@ -844,7 +860,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Slot grids:** `UiSlotGrid` only provides the mechanism. It pulls contents from `IUiSlotSource` and raises events; the game decides what moves.
 - **Localization:** headless, in Core. There is one `.strings.json` table per locale, read through the `Localizer` resource, with a documented subset of CLDR plural rules. Right-to-left text and shaping are out of scope.
 
-**D-068: Cameras, effects, audio zones and the profiler** (2026-12-18, M18 phase B)
+## D-068: Cameras, effects, audio zones and the profiler (2026-12-18, M18 phase B)
 - **Camera rig:** `CameraRig` runs in PostUpdate after transform propagation and writes the camera's final matrices before UI anchors read them. Collision uses a cast hook the game supplies.
   - **Occluder fade:** objects between camera and target fade out through a dither in the lit shader. Cutaway groups use `OccluderVolume`. Shadows are kept.
 - **Effects:** trails are CPU-built ribbons on the client. Mesh particles are drawn instanced.
@@ -852,7 +868,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Surface materials:** headless `ushort` ids on colliders and terrain layers. The `.terrain` format is now version 2.
 - **Profiler:** `FrameProfiler` lives in Core so servers can profile too. It times each system and costs nothing when off. GPU timer queries go through `rlGetProcAddress`. It exports Chrome trace files.
 
-**D-069: AI runtime package** (2026-12-18, M18 phase C)
+## D-069: AI runtime package (2026-12-18, M18 phase C)
 - **Package shape:** `Yeti.AI` is opt-in, headless, and depends only on Core.
 - **Behaviour code belongs to the game:** behaviours are game classes, registered by name or type name. Their parameters are typed public fields, filled from the asset.
 - **Assets:** behaviour trees (`.bt.data.json`) and utility brains (`.utility.data.json`) are hot-reloaded data assets.
@@ -863,7 +879,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Determinism:** a seeded `AIRandom` per agent, and an AI clock that sums fixed steps.
 - **Editor:** `Yeti.AI.Editor` adds a Behaviour Tree panel and a perception gizmo through `EditorExtensions`.
 
-**D-070: Dialogue package** (2026-12-18, M18 phase C)
+## D-070: Dialogue package (2026-12-18, M18 phase C)
 - **Package shape:** `Yeti.Dialogue` is opt-in, headless and Core-only. Presentation (`Yeti.Dialogue.Client`: `DialogueBox` and `SpeechBubbles`) and the editor panel (`Yeti.Dialogue.Editor`) are optional, so games can replace the presentation.
 - **Format:** a data asset with seven node kinds. The runtime compiles it per asset instance, and a hot reload continues by node id.
 - **Expressions:** a hand-written, bounded language that can reach only dialogue variables and registered functions. It never runs arbitrary code.
@@ -873,7 +889,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **On servers:** the server owns the session, and the client mirrors it with `Resume`/`Apply`.
 - **Editor:** the panel saves a diff-friendly layout with one node per line. Undoable edits from editor extensions go through `EditorContext.RecordAssetEdit`, now the single API for this (the AI and Dialogue packages were merged onto it).
 
-**D-071: M18 review fixes** (2026-12-18)
+## D-071: M18 review fixes (2026-12-18)
 - **Rendering:**
   - Terrain GPU data is shared per `TerrainData`, while placement and settings are kept per entity.
   - Terrain and sky textures are sampled through GL sampler objects, so shared textures are never modified. Before GL 3.3, the old mutation is kept as a documented fallback.
@@ -897,18 +913,18 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Forest still logs one "simulation fell behind" at startup, caused by world setup and the physics build on the second frame. The engine's first-frame exemption doesn't cover the first fixed steps.
   - With decals present, window cameras still go through the post buffer (documented, can be overridden).
 
-**D-072: Code standards** (2026-12-18)
-- **Why:** the human asked that the code follow Microsoft's .NET coding standards, that every public member be documented, and that the code be formatted and readable.
+## D-072: Code standards (2026-12-18)
+- **Why:** the maintainer asked that the code follow Microsoft's .NET coding standards, that every public member be documented, and that the code be formatted and readable.
 - **Rules:** the `.editorconfig` is the authoritative rule set: formatting, `using` order, naming (PascalCase; `I` and `T` prefixes; `_camelCase` for private fields and private mutable statics; PascalCase for internal fields, static readonly fields and constants), `var`, expression bodies and pattern matching.
 - **Analyzers:** the SDK's built-in analyzers run in every build, at `AnalysisLevel=latest-recommended` with `EnforceCodeStyleInBuild`, and warnings count as errors everywhere.
   - Rules that don't suit a game engine are turned off in `.editorconfig`, each with a one-line reason. For example: public fields on ECS components (CA1051), `ConfigureAwait` in a game loop (CA2007), and seeded game randomness (CA5394).
-  - There are no third-party analyzer packages; adding one needs the human's approval (rule 8).
+  - There are no third-party analyzer packages; adding one needs the maintainer's approval (rule 8).
 - **Docs:** every public member in `src/` and `samples/` needs an XML doc comment (CS1591). By house style, parameters may be described in the summary's prose with `<paramref>` rather than separate `<param>` tags.
 - **CI:** CI runs `dotnet format Yeti.slnx --verify-no-changes`. `AGENTS.md` has a "Code standards" section.
-- **Proposed, not done:** renaming the public `Bt*` types in Yeti.AI to `BehaviourTree*`. It would break the public API, so it waits for the human's decision.
+- **Proposed, not done:** renaming the public `Bt*` types in Yeti.AI to `BehaviourTree*`. It would break the public API, so it waits for the maintainer's decision.
 
 ## D-073: Render and platform backend abstraction (2026-12-19, M19)
-Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md`. The human accepted every recommended default (Q1–Q11) and allowed SIL OFL 1.1 for bundled fonts (the editor's Font Awesome icons) only.
+Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md`. The maintainer accepted every recommended default (Q1–Q11) and allowed SIL OFL 1.1 for bundled fonts (the editor's Font Awesome icons) only.
 
 - **Why:** to add a modern GPU backend (SDL3 GPU: Vulkan first, later D3D12/Metal) without forking the engine, and with no public API or visual change for games.
 - **Layers** (all internal):
@@ -968,7 +984,7 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
 
 ## D-074: SDL3 GPU backend (2026-12-19, M20)
 - **What:** `Yeti.Backend.Sdl3` implements the M19 contracts (`IPlatform`, `IGpuDevice`, importers) on SDL3's window, input and GPU API. The target is **Vulkan on Windows and Linux** only. D3D12 would need the closed-source `dxil.dll`, and Metal can wait until macOS is a target.
-- **Approved dependencies** (the human, 2026-12-19, AGENTS rule 8):
+- **Approved dependencies** (the maintainer, 2026-12-19, AGENTS rule 8):
   - SDL3 with C# bindings
   - glslang (GLSL to SPIR-V)
   - SPIRV-Cross (reflection)
@@ -983,7 +999,7 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
   - `UByte4` bone indices need a uint input or widening on upload
   - no timestamp queries ("GPU n/a")
   - a C# glTF/OBJ importer, and the backend's own default font
-- **Addendum (M20 design spike; the human accepted every recommendation 2026-12-19: the package set, with `Vortice.SPIRV` counted under SPIRV-Cross and Mesa lavapipe and the validation layers counted as CI tools; raylib kept for audio and image/font decoding on SDL3; Q4–Q6 and Q8–Q10).**
+- **Addendum (M20 design spike; the maintainer accepted every recommendation 2026-12-19: the package set, with `Vortice.SPIRV` counted under SPIRV-Cross and Mesa lavapipe and the validation layers counted as CI tools; raylib kept for audio and image/font decoding on SDL3; Q4–Q6 and Q8–Q10).**
 
 - **Packages:**
   - `SDL3-CS` 3.4.20 + `SDL3-CS.Windows`/`.Linux` 3.4.20 (stable SDL 3.4.20)
@@ -1041,7 +1057,7 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
     - The LOD and occluder dither is integer.
     - SSAO fades with fog visibility and where its radius is under a few pixels, and reads depth by whole texel. This fixed Forest's striped mountains.
     - With fog on, the sky below the horizon uses the fog colour; the new public `Sky.FogBelowHorizon` (default true) turns this off. This fixed the "bowls".
-  - **Cross-backend result:** 12/14 goldens meet the tolerance rule, and 2D is identical. Forest's spawn and overview differ only by single-pixel ties on foliage and impostor edges, because of the flipped framebuffer layout. The human accepted this. The raylib reference is now `yeti-goldens/baseline-m20`.
+  - **Cross-backend result:** 12/14 goldens meet the tolerance rule, and 2D is identical. Forest's spawn and overview differ only by single-pixel ties on foliage and impostor edges, because of the flipped framebuffer layout. The maintainer accepted this. The raylib reference is now `yeti-goldens/baseline-m20`.
   - **Performance:** SDL3 runs Forest overview about 27 % slower than raylib; M21 profiles it.
 - **Addendum (M20 review):** SDL 3.4's Vulkan backend binds only `MAX_UBO_SECTION_SIZE` = 4096 bytes of uniforms per stage (`SDL_gpu_vulkan.c`, release-3.4.20, lines 71, 5310 and 5429). This replaces the 16 KB cap above: each stage may read at most 4,096 bytes of its program's uniform block, and lit fits at every accepted `Lighting` setting (`LightUniformBudget`). Other review fixes:
   - **Shader disk cache:** entries carry a SHA-256 (format `YSC2`) and their contents are checked on read; an entry SDL rejects is recompiled once.
@@ -1052,7 +1068,7 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
 
 ## D-075: M21 shipping essentials and rough edges (2026-12-20)
 Design in `docs/design/shipping-essentials.md`.
-- **Approvals given by the human (2026-12-20, AGENTS rule 8):**
+- **Approvals given by the maintainer (2026-12-20, AGENTS rule 8):**
   - **Steamworks:** an exception for Valve's proprietary redistributable (`steam_api64.dll`, `libsteam_api.so`, `libsteam_api.dylib`). It is copied only from the developer's own Steamworks SDK folder into Steam builds' publish output, and is never stored in Yeti's repo, packages or CI artifacts. The binding is Yeti's own P/Invoke over Valve's C API, with no third-party binding. `Yeti.Steam` stays optional and safe on headless servers.
   - **macOS:** `SDL3-CS.MacOS` 3.4.20 (zlib), the macOS natives of the already-approved packages (Glslang.NET, Vortice.SpirvCross, Raylib-cs), and a `macos-latest` CI runner with Xcode tools. No Mac is available for a hands-on check, so macOS ships as **experimental**: CI builds it and checks its shaders, but nobody has seen it render.
   - **Textures and FBX (approved 2026-12-20):** BCnEncoder.Net 2.3.0 with CommunityToolkit.HighPerformance 8.4.0 (A1, build time only), a C# port of bcdec (A2, the CPU fallback for BC7) and ufbx v0.23.2 (A3, FBX to .glb at import; it ships only when a game opts into runtime FBX).
@@ -1135,7 +1151,7 @@ Design in `docs/design/shipping-essentials.md`.
 Design in `docs/design/advanced-visuals.md`.
 - **Human's answers (2026-12-20):**
   - **GL backend (D1):** features are split by what they need. Fragment-only features also run on raylib/GL 3.3: PBR, IBL, exposure, the filmic tone map, GTAO, bloom and depth of field. Features that need compute or storage buffers are SDL3 only: clustered lighting, GPU particles and foliage, volumetric fog, TAA and SSR. On GL those keep today's behaviour, and turning one on there logs one warning.
-  - **Lighting (D2):** PBR (metallic-roughness, GGX) becomes the default 3D lighting. `Lighting.Model = Classic` keeps the pre-M22 look. The 3D goldens are re-captured once, after the human looks at them.
+  - **Lighting (D2):** PBR (metallic-roughness, GGX) becomes the default 3D lighting. `Lighting.Model = Classic` keeps the pre-M22 look. The 3D goldens are re-captured once, after the maintainer looks at them.
   - **Showcase assets (D5):** CC0 only (Poly Haven, ambientCG), credited in `samples/Showcase/CREDITS.md`, at most 60 MB in the repo. Terrain, grass and particles are procedural.
 - **Device contract (D3):** storage and indirect buffers, storage and 3D textures, compute shaders and pipelines (GLSL 450, ShaderAbi 4), compute passes that declare their writes, dispatch and dispatch-indirect, a loop of indirect draws, storage bindings in graphics stages, and the `GpuCaps` flags `Compute`, `StorageBuffers`, `IndirectDraws` and `Textures3D`. GL 3.3 reports none of these flags.
 - **GPU cost without timestamps (D4):** SDL_gpu has no timestamp queries, so the showcase measures each feature with an A/B frame-time probe and labels it "frame time delta".
@@ -1177,10 +1193,10 @@ Design in `docs/design/advanced-visuals.md`.
   - **SDL3 tests:** every SDL3 device test class runs in one non-parallel collection (`Sdl3DeviceCollection`).
 - **S10 addendum (2026-12-20):**
   - **glTF colours:** `baseColorFactor` and vertex colours are linear in glTF. They are converted to display values once, at model load, because PBR decodes every tint, and the double decode turned amber robots orange.
-  - **Goldens:** the human approved the M22 re-baseline. The references are `m22-raylib`, `m22-sdl3` and `m22-showcase` in yeti-goldens. Cross-backend matches 13 of 14 scenes; `forest-overview` foliage shimmer is known noise.
-  - **Look:** Forest and Sandbox3D switched from ACES to AgX, the human's choice (ACES on linear light over-saturated browns). The engine default stays `ToneMapper.None`.
+  - **Goldens:** the maintainer approved the M22 re-baseline. The references are `m22-raylib`, `m22-sdl3` and `m22-showcase` in yeti-goldens. Cross-backend matches 13 of 14 scenes; `forest-overview` foliage shimmer is known noise.
+  - **Look:** Forest and Sandbox3D switched from ACES to AgX, the maintainer's choice (ACES on linear light over-saturated browns). The engine default stays `ToneMapper.None`.
 - **CI addendum (PR #11):** SDL_gpu's Vulkan backend binds read-only storage textures as sampled images. Lavapipe's validation layers caught VUID-07990, which NVIDIA's driver tolerates. The SDL3 toolchain now rewrites `readonly image*` declarations into `texture*` + `texelFetch`/`textureSize` (ShaderAbi 5), so shader sources keep the `imageLoad` convention. The device self-test now checks this path.
-- **glTF colours under Classic (the human's choice, 2026-12-20):** the glTF colour fix applies everywhere, PBR and `Classic`. glTF colours are now correct per the specification in both models. This is the one way `Classic` differs from the pre-M22 look: glTF models are lighter there. Documented in the rendering guide.
+- **glTF colours under Classic (the maintainer's choice, 2026-12-20):** the glTF colour fix applies everywhere, PBR and `Classic`. glTF colours are now correct per the specification in both models. This is the one way `Classic` differs from the pre-M22 look: glTF models are lighter there. Documented in the rendering guide.
 - **GTAO flicker addendum (2026-12-21, M23b):**
   - **Cause:** GTAO/SSAO ran after TAA from each frame's jittered depth with fixed per-pixel noise, so the occlusion on swaying grass and on every edge the jitter crosses changed frame to frame. In the Showcase's dawn meadow, 3.15 % of the lower half's pixels changed by more than 20 luma between still frames (native and SDL3 alike, since M22).
   - **Fix:** on cameras with motion vectors (TAA or SSR on), one more screen pass (`ao_temporal.frag`, after the blur) blends the occlusion with a per-camera history (RGBA16F at the occlusion's size: visibility, view depth, frames). The history is reprojected along the motion vectors and read with a bilateral 2x2 fetch, keeping only texels whose depth matches the surface in last frame's view. Where none match (a jittered edge or a disocclusion), it uses the plain bilinear history clamped to this frame's 3x3 occlusion. The history restarts on a cut, a reset, a resize or a gap. The flicker metric is now 0.09 %, below the ray-traced occlusion's 0.12 %. The pass costs 0.03 ms at 1600x900.
@@ -1189,7 +1205,7 @@ Design in `docs/design/advanced-visuals.md`.
   - **Goldens:** only the Showcase moves (`m23b-gtao-showcase-{vulkan,sdl3}`, grass and contact shadows); no `capture-goldens.ps1` scene runs TAA or SSR.
 
 ## D-077: Renderer v2 on native Vulkan (2026-12-20, M23)
-Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yeti over a new Vulkan-first project: about 110k of the 165k engine lines don't depend on the GPU API.
+Design in `docs/design/native-vulkan.md`. The maintainer chose renderer v2 inside Yeti over a new Vulkan-first project: about 110k of the 165k engine lines don't depend on the GPU API.
 - **Backends:**
   - **Native Vulkan** (`Yeti.Backend.Vulkan`) is primary on Windows and Linux, at contract v2's full tier.
   - **SDL3** is the portable path: macOS/Metal, and GPUs below the native baseline.
@@ -1202,15 +1218,15 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - Features move one at a time, and their SDL_gpu workarounds are deleted on the full tier.
   - The shim is removed at the end of M23b.
 - **Approvals (2026-12-20):**
-  - **Vortice.Vulkan 3.4.0** (MIT, managed only) and **Vortice.VulkanMemoryAllocator 1.9.0** (MIT, wraps VMA 3.4.0, small natives): the human chose Vortice over Silk.NET.Vulkan 2.23 (no net10 build; 2.x in maintenance, 3.x has no Vulkan package yet).
+  - **Vortice.Vulkan 3.4.0** (MIT, managed only) and **Vortice.VulkanMemoryAllocator 1.9.0** (MIT, wraps VMA 3.4.0, small natives): the maintainer chose Vortice over Silk.NET.Vulkan 2.23 (no net10 build; 2.x in maintenance, 3.x has no Vulkan package yet).
   - **meshoptimizer v1.3:** not yet approved. It's needed at step A7, and asked for then.
-- **The human's answers:**
+- **The maintainer's answers:**
   - **Q1:** split into M23a (native device and render graph, bindless, core renderer, meshlets/mesh shaders) and M23b (RT shadows, reflections and AO, RT GI, VRS, the rest of the migration, the Showcase).
   - **Q4:** native Vulkan becomes the default on Windows/Linux from M23a's merge, once parity is proven. SDL3 is used on macOS and below the baseline; raylib only on request. (Deferred: native is opt-in at M23a's merge and the flip moves to M23b B0a; see "Default backend, corrected" below.)
   - **Q5:** GLSL 330 custom shaders keep working through M23, are deprecated in M23b with a migration guide, and are removed no earlier than M24.
 - **Defaults taken (no objection):**
   - **Baseline:** Vulkan 1.3 + descriptor indexing + buffer device address + `drawIndirectCount`; mesh, RT and VRS optional.
-  - **Goldens:** native goldens are re-baselined once, after the human looks.
+  - **Goldens:** native goldens are re-baselined once, after the maintainer looks.
   - **Projects:** `Yeti.Backend.Vulkan` references `Yeti.Backend.Sdl3` (no split).
   - **CI:** pinned to `ubuntu-26.04` (Mesa 26.2.4 lavapipe: Vulkan 1.4, mesh, AS, ray query, RT pipeline; no VRS), with validation and synchronization validation.
   - **Tools:** lavapipe, the validation layers and the LunarG SDK are tools, not shipped dependencies.
@@ -1270,7 +1286,7 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **Decided:**
     1. **Finite far plane:** while v1 islands share depth targets (until B5), v2 programs use the same finite-far reverse-Z projection as the shim's v1 mapping (stored = 1 − standard), not `GpuConventions2.Perspective`'s infinite far. Infinite far comes with B5.
     2. **Atlases:** shadow, IBL, probe and impostor atlases keep v1's unflipped layout and are read through `yetiNdcToUv`. When an atlas's writer moves to v2, `yetiNdcToUv` flips under `YETI_V2_TARGET` in the same commit.
-    3. **Goldens:** the window-drawn native scenes (`bounce`, `sandbox3d-ui`, `forest-editor`) differ by MSAA and half-pixel ties on mirrored rows. They go into the one planned native re-baseline at A8, after the human looks.
+    3. **Goldens:** the window-drawn native scenes (`bounce`, `sandbox3d-ui`, `forest-editor`) differ by MSAA and half-pixel ties on mirrored rows. They go into the one planned native re-baseline at A8, after the maintainer looks.
     4. **Timestamps:** the `WindowConfig.GpuTimestampsPerFrame` default rises from 256 to 512 (Showcase rain exceeded 256).
   - **Re-scoped:** A6 is split into A6b (chain switch, done), A6c (per-draw storage, mesh/lit and shadows on v2) and A6d (sky/IBL, terrain, 2D/text/UI, post core).
 - **A6c addendum (mesh/lit and shadows on v2):**
@@ -1281,7 +1297,7 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **Shader sources:** v1 compiles strip the `YETI_V2` branches, so v1 text and seeds are unchanged.
   - **Atlas layout** (refines A6b decision 2): an atlas flips only when all its writers have moved. `yetiNdcToUv` also maps camera images (SSAO, SSR), so the flip then uses a separate atlas-UV helper. The shadow atlas keeps v1's layout for now (terrain, foliage and impostors still write it).
   - **Measured:** Forest overview native 1.27 vs SDL3 1.18 ms (A6b: 1.51 vs 1.36). v2 replay saves 0.07 ms of CPU, but the v2 lit shader costs about 0.08 ms more GPU; tuning is left for later. Showcase is level (9.81 vs 9.76 ms).
-- **meshoptimizer v1.3 approved (the human, 2026-12-21, AGENTS rule 8):** MIT. Vendored C source built per RID by `build-natives.yml` (the ufbx route) and used at import time only, to build meshlets and cone bounds (A7).
+- **meshoptimizer v1.3 approved (the maintainer, 2026-12-21, AGENTS rule 8):** MIT. Vendored C source built per RID by `build-natives.yml` (the ufbx route) and used at import time only, to build meshlets and cone bounds (A7).
 - **A6d addendum (terrain, sky/IBL, post core, 2D on v2):**
   - **What moved:** on the native full tier, terrain (and its shadow casters), the camera sky, the IBL capture and filter, probe face resampling, the 13 post screen passes, the exposure and SSR kernels, and Batch2D's default shader (sprites, text, UI, shapes, lines) are v2 twins. The Hi-Z kernels stay v1 until B5 (shared with GPU foliage).
   - **Record families:** terrain, sky and IBL families extend the mesh record and use MeshDraw's writer. Batch families are generated from each program's v1 declarations.
@@ -1310,9 +1326,9 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
     - Showcase meadow: on par within noise (9.77 vs 9.64 ms).
     - Native is GPU-bound. With v2 off it matches SDL3; at 320×180 it beats SDL3 (0.97 vs 1.10 ms).
     - The gap is the v2 twins' fragment stage: 77–88 storage-buffer loads per pixel where v1 reads uniforms, about +0.08 ms each for lit and terrain.
-  - **The human's rule applied:** native stays opt-in (`--backend vulkan`) at M23a's merge, and SDL3 stays the default. The fragment-path redesign (per-draw uniform data for the fragment stage, combined image-sampler heap slots, texel-fetch shadow taps) is M23b B0a. The default flips there, once native is at or below SDL3.
+  - **The maintainer's rule applied:** native stays opt-in (`--backend vulkan`) at M23a's merge, and SDL3 stays the default. The fragment-path redesign (per-draw uniform data for the fragment stage, combined image-sampler heap slots, texel-fetch shadow taps) is M23b B0a. The default flips there, once native is at or below SDL3.
 - **Default backend, corrected (2026-12-21):** the default is still **raylib**. `ClientPlugin.DefaultBackend()` never flipped after M20, and the D-074 note says raylib stayed the default. The A7b addendum's "SDL3 stays the default" should read "the default stays raylib". Native Vulkan is opt-in at M23a's merge. B0a revisits the default for Windows/Linux once native is at or below SDL3 (D-077 Q4: native default there; SDL3 on macOS and below the baseline). The settings menu now labels the two Vulkan paths "Vulkan (SDL3)" and "Vulkan (native)".
-- **M23a merged (2026-12-21, PR #12):** the human approved `yeti-goldens/m23a-vulkan` as the native golden reference. It differs from SDL3 only in edge ties in the three window-drawn scenes.
+- **M23a merged (2026-12-21, PR #12):** the maintainer approved `yeti-goldens/m23a-vulkan` as the native golden reference. It differs from SDL3 only in edge ties in the three window-drawn scenes.
 - **B0a addendum (v2 fragment path; default flip, 2026-12-21):**
   - **Draw records are uniform blocks** at set 2, binding 0, std430 (`uniformBufferStandardLayout`, now in the baseline), bound per draw at a 256-byte-aligned dynamic offset into the frame ring. They're at set 2, not set 1 binding 1, so each ring chunk's single uniform set serves frame constants and records even when they're in different chunks. Task, mesh and compute stages read the record through its buffer device address (push words 0–1).
   - **Combined image-sampler slots** at heap binding 4, fixed at 16,384 (glslang's I/O mapper rejects an unsized combined-sampler array), made per (texture, sampler) on first use.
@@ -1375,7 +1391,7 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
     - reflections: 0.09 ms, and SSR's 0.12 ms no longer runs;
     - all three: +0.6 ms frame total (13.82 → 14.42 ms).
   - **Goldens:** with ray tracing off, native captures match B1 (13/14 identical; `forest-editor` differs only in the FPS readout). `lit.frag`'s discards now go through `YETI_DISCARD`, so GL's shader text (and the preprocessing hash test) changed, but GL's captures are identical to B1's.
-  - **Open look questions (for the human):**
+  - **Open look questions (for the maintainer):**
     - Ray-traced occlusion doesn't see grass, so meadows are brighter than with GTAO. Proposal: combine it with screen-space occlusion.
     - Culled or faded objects can leave occlusion blobs.
     - Alpha-tested tree shadows are scratchy without TAA.
@@ -1400,7 +1416,7 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
     - spatial denoising, and probes updating in subsets to cut cost;
     - the blend's cost (`pow` per ray and texel; one workgroup per probe);
     - emission, point lights and grass don't light the probes;
-    - the look on the Showcase and Forest at dawn, for the human;
+    - the look on the Showcase and Forest at dawn, for the maintainer;
     - validation layers aren't installed on this machine, so the B3a validation run had no layers (no errors logged).
 - **B3b addendum (ray-traced GI, quality and cost, 2026-12-21):**
   - **Fixed rays:** a quarter of each probe's rays (16 of 64; at least 4, at most 32; none when both features are off) are an unrotated spherical Fibonacci set, traced only about a cell far (1.5 cell diagonals) and not shaded. They don't feed the probe's light; they drive relocation and classification, so a static scene gives a steady answer.
@@ -1503,8 +1519,8 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **Checks:** no pixels changed (no goldens). Native self-test passes. Debug Showcase `--rt on --vrs on` with the layers: "validation on", 0 messages.
 
 ## D-078: M24 foliage, characters and the Wildwood demo (2026-12-22)
-The human's choices when M24 started:
-- **Upscaling is Yeti's own temporal upscaler (TAAU)**, built on the existing TAA (jitter, motion vectors, history), on native and SDL3. AMD FSR stays out (it would be a vendored dependency, rule 8); DLSS stays out unless the human approves its SDK.
+The maintainer's choices when M24 started:
+- **Upscaling is Yeti's own temporal upscaler (TAAU)**, built on the existing TAA (jitter, motion vectors, history), on native and SDL3. AMD FSR stays out (it would be a vendored dependency, rule 8); DLSS stays out unless the maintainer approves its SDK.
 - **The Wildwood demo's asset budget is 150 MB in the repo, with 2k textures at most**, CC0 only (Poly Haven, ambientCG, Quaternius), credited in the sample's CREDITS.md, in plain git (no LFS). It replaces the Showcase's 60 MB policy (D-076 D5) for this sample; the Showcase's assets are deleted with it.
 - **The demo is original.** It uses the reference's style (a sunlit, dense forest; a hunter with a bow), never characters, creatures, names, art, music or levels from an existing game.
 - **A1+A2 foliage shading (2026-12-22):**
@@ -1514,15 +1530,15 @@ The human's choices when M24 started:
   - `FoliagePrototype.RootOcclusion` darkens a plant's ambient light towards its root; foliage gets specular occlusion.
   - SDL3 gets the translucency only. OpenGL gets none of it (a zero constant, so its output is unchanged).
   - The still-camera flicker metric can't show the widening (0.091 % → 0.097 %; the far grass is under fog). It is measured again in Wildwood with a moving camera.
-- **Anisotropic filtering (2026-12-22, the human: "the distance looks super foggy and blurry"):** `SamplerDesc.MaxAnisotropy` on native Vulkan and SDL3 (GL skipped: it needs an extension check). `QualityTier.Anisotropy` defaults are Low 2, Medium 4, High 8, Ultra 16; the player's `GraphicsSettings.Anisotropy` wins over the tier. It applies to mipmapped, linear, repeat-wrapped colour textures, never to depth, shadow, post or UI. The Forest's fog moved from 70–600 m to 120–1300 m.
+- **Anisotropic filtering (2026-12-22, the maintainer: "the distance looks super foggy and blurry"):** `SamplerDesc.MaxAnisotropy` on native Vulkan and SDL3 (GL skipped: it needs an extension check). `QualityTier.Anisotropy` defaults are Low 2, Medium 4, High 8, Ultra 16; the player's `GraphicsSettings.Anisotropy` wins over the tier. It applies to mipmapped, linear, repeat-wrapped colour textures, never to depth, shadow, post or UI. The Forest's fog moved from 70–600 m to 120–1300 m.
 - **A3 hierarchical wind (2026-12-22):**
   - A `Wind` resource plus `WindResponse` on `Material`, `ModelRenderer` and `FoliagePrototype`; off by default.
   - It runs on native v2 only: the lit, shadow and foliage vertex stages, with last frame's wind in the motion vectors. SDL3 and GL draw at rest.
   - Vertex colours: R is the flutter mask, G the branch phase, B the branch stiffness and A the trunk weight. Without them, height weighting.
   - Ray tracing keeps the rest pose. Windy draws skip meshlets.
   - Open: merge `FoliageSettings`' wind into `Wind`. Skinned and LOD-group models ignore wind, and culling bounds aren't widened.
-- **Wildwood may use CC-BY assets (the human, 2026-12-22)**, besides CC0. Each is credited in `samples/Wildwood/CREDITS.md` with author, source URL and licence version. NC, ND and SA licences, and anything that recreates an existing game's characters or creatures, stay out. The 150 MB / 2k budget is unchanged.
-- **Crispness (2026-12-22, the human: "overall just seems blurry"):**
+- **Wildwood may use CC-BY assets (the maintainer, 2026-12-22)**, besides CC0. Each is credited in `samples/Wildwood/CREDITS.md` with author, source URL and licence version. NC, ND and SA licences, and anything that recreates an existing game's characters or creatures, stay out. The 150 MB / 2k budget is unchanged.
+- **Crispness (2026-12-22, the maintainer: "overall just seems blurry"):**
   - Measured causes: bilinear TAA history, no mip bias under jitter, heavy feedback with weak sharpening, imported model textures without mips, terrain repeat, and the Showcase's strong DoF and bloom.
   - Fixes: Catmull-Rom history; `TemporalAntiAliasing.MipBias` −1 while TAA runs (plus log2(render/output), ready for TAAU); feedback 0.82/0.95, motion rejection 16 px and CAS sharpening 0.7; imported glTF/OBJ textures get mips, trilinear and anisotropy (NEAREST samplers stay exact); `TextureFilter.Trilinear`; `TerrainLayer.AntiTiling` on by default (`.terrain` v3; GL draws with 0, so its output is unchanged).
   - Results: the Showcase is 27 % sharper still and 39 % sharper panned (mean gradient). Grass flicker went from 0.097 % to 0.118 %, under the 0.15 % limit.
@@ -1550,38 +1566,38 @@ The human's choices when M24 started:
   - Cut-out, blade-width and LOD dithers move each frame while TAA runs (native only). `TemporalAntiAliasing.DefaultSharpness` is 0.75.
   - Flicker 0.093 % → 0.009 %; sharpness within 3 % at native scale.
   - Open: at 0.67, thin grass near a moving camera smears slightly; contact-shadow noise shows as a faint checker while the camera moves.
-- **Wildwood's developer panel (2026-12-22):** F1 carries the Showcase's switches, measurements and flags; golden shots are data (`path`, `clearing`, `night`, `rain`). The level uses the engine's default shadow bias (the human). Before the Showcase is deleted, its lost coverage (hundreds of clustered lights, baked reflection probes, SSR on large water) moves to Sandbox3D.
+- **Wildwood's developer panel (2026-12-22):** F1 carries the Showcase's switches, measurements and flags; golden shots are data (`path`, `clearing`, `night`, `rain`). The level uses the engine's default shadow bias (the maintainer). Before the Showcase is deleted, its lost coverage (hundreds of clustered lights, baked reflection probes, SSR on large water) moves to Sandbox3D.
 - **A7 texture streaming (2026-12-22):** design in `docs/design/texture-streaming.md`.
   - Native Vulkan streams mips of KTX2, trilinear PNG, terrain and glTF material textures within a budget, by screen size and UV density from the CPU. SDL3 and GL load whole (SDL3 keeps M21's KTX2 streaming).
   - Off in every tier: it touches every texture, and Wildwood fits without it. PNG streaming saves GPU memory only, since the whole file is decoded each time.
   - Wildwood at 64 MiB instead of 308 MiB: one mip softer, no measurable frame cost.
   - Left out: KTX2 inside glTF, OBJ and data-URI textures.
-- **The Showcase is deleted (the human, 2026-12-22).** Wildwood's four golden shots, approved the same day, replace its goldens. No new test scenes were added for what only the Showcase covered (hundreds of clustered lights, baked reflection probes, SSR on large water): nothing uses them now. This replaces the plan above to move that coverage to Sandbox3D.
-- **Character shading is parked (the human, 2026-12-22)** until a realistic character needs it.
+- **The Showcase is deleted (the maintainer, 2026-12-22).** Wildwood's four golden shots, approved the same day, replace its goldens. No new test scenes were added for what only the Showcase covered (hundreds of clustered lights, baked reflection probes, SSR on large water): nothing uses them now. This replaces the plan above to move that coverage to Sandbox3D.
+- **Character shading is parked (the maintainer, 2026-12-22)** until a realistic character needs it.
 
 ## D-079: The editor's Graphite look (2026-12-22)
-The human finds ImGui too limited for a cutting-edge editor and chose to restyle it first, in the "Graphite" style, before deciding on another UI toolkit.
+The maintainer finds ImGui too limited for a cutting-edge editor and chose to restyle it first, in the "Graphite" style, before deciding on another UI toolkit.
 - `EditorTheme` holds every panel colour, size and spacing; the extension facade picks it up, so extensions need no changes.
 - Inter 4.1 (SIL OFL 1.1) is embedded for the editor's text, beside Font Awesome (D-073). No packages were added.
 - Extensions can give an entity kind an icon with `EditorExtensions.AddEntityIcon<T>`.
-- Avalonia is the leading alternative (C#, MIT core, can show Vulkan images). It needs the human's approval and a spike first.
+- Avalonia is the leading alternative (C#, MIT core, can show Vulkan images). It needs the maintainer's approval and a spike first.
 
 ## D-080: Configure in the editor, override in code (2026-12-22, M25)
-The human wants most of a game built by configuring it in the editor, with code as the override, not the starting point.
+The maintainer wants most of a game built by configuring it in the editor, with code as the override, not the starting point.
 - **`Yeti.Gameplay` is a new optional package** (approved) for ready-made behaviours. Core and the client stay free of game policy (rule 10); a game that doesn't reference the package gets none of it.
 - **Every behaviour is an ordinary component** with its own system. A game can change its values, replace one part, or disable it and write its own.
 - **Event lists instead of visual scripting:** simple cause and effect is configured; anything beyond that is C#.
-- **The measure is the Forest sample, rebuilt mostly without code** (the human, 2026-12-22), with a step-by-step guide that builds it from an empty project. It replaces both the planned new sample and the separate Forest rework.
-- **Packages are added from the editor (the human, 2026-12-22).** Yeti's own optional packages come first (M25), because `Yeti.Gameplay` must be addable without code. They stay ordinary references plus plugins, so code can do the same. Third-party packages use NuGet rather than a store of our own (M27), with consent before their code runs.
-- **Store integrations are add-ons, not engine parts (the human, 2026-12-22).** `Yeti.Steam` leaves the engine in M27, once packages can hook into publishing. Core keeps only the store-neutral interfaces. This will supersede D-075's place for Steam in the engine repository; its rules about Valve's files still hold.
+- **The measure is the Forest sample, rebuilt mostly without code** (the maintainer, 2026-12-22), with a step-by-step guide that builds it from an empty project. It replaces both the planned new sample and the separate Forest rework.
+- **Packages are added from the editor (the maintainer, 2026-12-22).** Yeti's own optional packages come first (M25), because `Yeti.Gameplay` must be addable without code. They stay ordinary references plus plugins, so code can do the same. Third-party packages use NuGet rather than a store of our own (M27), with consent before their code runs.
+- **Store integrations are add-ons, not engine parts (the maintainer, 2026-12-22).** `Yeti.Steam` leaves the engine in M27, once packages can hook into publishing. Core keeps only the store-neutral interfaces. This will supersede D-075's place for Steam in the engine repository; its rules about Valve's files still hold.
 
 ## D-081: Yeti is MIT licensed (2026-12-22)
-The human chose MIT, as Godot uses: free to use, change and sell, with no royalties or claims on games made with Yeti.
+The maintainer chose MIT, as Godot uses: free to use, change and sell, with no royalties or claims on games made with Yeti.
 - `LICENSE` covers Yeti's own code. Bundled libraries and fonts keep their own licences, in the files beside them. Sample art follows each sample's `CREDITS.md`.
 - Dependencies stay permissive (rule 8), so a game made with Yeti can always be sold and closed source.
 
-## D-082: One renderer, native Vulkan (2026-12-22, planned as M26)
-The human wants raylib removed and native Vulkan as the only renderer, to cut code and complexity. It comes after M25. Sound moves from raylib to SDL3 first. Whether SDL3's drawing goes too, and experimental macOS support with it, is still to be confirmed.
+## D-082: One renderer, native Vulkan (2026-12-22; next on the roadmap)
+The maintainer wants raylib removed and native Vulkan as the only renderer, to cut code and complexity. It comes after M25. Sound moves from raylib to SDL3 first. Whether SDL3's drawing goes too, and experimental macOS support with it, is still to be confirmed.
 
 ## D-083: M25 step by step (2026-12-22)
 - **Step 1, settings that stick:**
@@ -1605,4 +1621,27 @@ The human wants raylib removed and native Vulkan as the only renderer, to cut co
   - Controls are an asset (`InputMap`), compatible with player rebinding.
   - Forest would still need code for its quest, HUD, damage numbers, ragdolls, saves and day clock.
 - **Forest guide, chapters 1 to 4:** built from the text alone with `YETI_EDITOR_DRIVE`, which drives YetiEditor with scripted clicks. Things any game wants went into `Yeti.Gameplay` (day clock, footsteps by surface, hit effects, health bars, flickering lights); what is Forest's own is two short scripts. No event lists or drawn paths were needed so far. CI builds every chapter project (`tools/check-guide-projects.ps1`).
-- **Forest guide, chapters 5 to 7:** a quest is a global dialogue variable that conversations, objects, UI and scripts all read (`Yeti.Gameplay.Dialogue`). Menus are ordinary UI canvases with `MenuScreen` and `MenuButton`, in their own package (`Yeti.Menus`). Saves store differences by scene id on top of a freshly loaded level. The old Forest sample stays until the human decides.
+- **Forest guide, chapters 5 to 7:** a quest is a global dialogue variable that conversations, objects, UI and scripts all read (`Yeti.Gameplay.Dialogue`). Menus are ordinary UI canvases with `MenuScreen` and `MenuButton`, in their own package (`Yeti.Menus`). Saves store differences by scene id on top of a freshly loaded level. The old Forest sample stays beside the guide's game: only it shows ragdolls, foot IK, a second language and co-op.
+
+## D-084: YetiEditor can run a game's client systems (2026-12-24)
+YetiEditor loads the gameplay project, so a game whose camera, controls, HUD and dressing live in its client showed an empty level, and Play wasn't the real game. Wildwood was one.
+- **A game names its client project and a plugin in it under `editorPlugins`.** That entry already loaded editor extensions, so nothing was added to the engine or the project file.
+- The client's setup moves from `Program.cs` into that plugin, which the game itself also adds. There is one set-up, not two.
+- A game's state outside components resets on `App.WorldRestored`, because Stop recreates every entity.
+- **Rejected:** YetiEditor loading the client project by itself. A client's `Program.cs` owns its window and flags, and the editor can't guess which parts to run.
+
+## D-085: Published builds don't know where they were built (2026-12-24)
+- `YetiPublish` maps the game's folder to `/_/` and the engine's source to `/yeti/` in assemblies and symbols, and turns source link off. A test publishes a game and searches every file for the build machine's paths.
+- Game code reads assets through `AssetServer.Files`, never `File.*`: a published game's assets are in a pack.
+
+## D-086: An open source ecosystem is a long-term goal (2026-12-24)
+The maintainer wants others to be able to build on Yeti and share what they make. This replaces D-043's "no marketplace".
+- **Code is shared as NuGet packages** that the Packages panel can find and add, as D-080 decided. Nothing runs before the developer has seen the author, licence and version, and agreed.
+- **An asset store** for models, sounds and tools comes after that. Its hosting, moderation and licences are open, and nothing is scheduled.
+- Node-based visual scripting stays out of scope.
+
+## D-087: The roadmap is for readers, the milestones are the record (2026-12-24)
+`ROADMAP.md` had grown into a 550-line work log that a visitor couldn't read.
+- `ROADMAP.md` holds what works today, what's next, what's not planned, and the known issues.
+- `MILESTONES.md` holds what was built. Nothing open lives there.
+- Guides end with a **Limits** section that says plainly what a feature doesn't do, without hinting at dates.

@@ -80,21 +80,16 @@ if (buildWorld != null)
 }
 
 if (args.Contains("--cpu-skinning")) app.Resources.Get<Animators>().Skinning = SkinningMode.Cpu; // an A/B check of the skinning path
-var state = app.Resources.Insert(new ClientState
+var state = new ClientState
 {
     Scripted = smokeFlow, View = After("--view"),
     ViewDistance = After("--view-distance") is { } vd ? float.Parse(vd, CultureInfo.InvariantCulture) : 0f,
     NoWoods = args.Contains("--no-woods"), NoUndergrowth = args.Contains("--no-undergrowth"),
-});
-var devState = DevTools.Add(app, dev, config.Backend?.Name);
-if (args.Contains("--no-mist")) devState.Look[Feature.Mist] = false;
+};
+app.AddPlugin(new HuntClientPlugin(state, dev, config.Backend?.Name));
+if (args.Contains("--no-mist")) app.Resources.Get<DevState>().Look[Feature.Mist] = false;
 if (dev.Golden != null) Golden.Add(app, state, dev.Golden);
 var hunt = app.Resources.Get<HuntState>();
-Look.Add(app, state);
-CameraControl.Add(app, state);
-Controls.Add(app, state);
-app.AddSystem(Phase.Update, new HudSystem(hunt, state, app.Resources.Get<Draw>(), app.Resources.Get<Window>()), SystemOrder.Late + 60);
-app.AddSystem(Phase.Update, new HuntSoundsSystem(hunt, state), SystemOrder.Late + 40);
 if (smokeFlow) SmokeFlow.Add(app, hunt);
 app.OnStartup(a =>
 {

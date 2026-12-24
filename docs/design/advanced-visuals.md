@@ -1,6 +1,6 @@
 # M22 design: advanced visuals
 
-Status: **implemented** (D-076, PR #11, merged 2026-12-20). Approved 2026-12-20: the human chose the recommendation
+Status: **implemented** (D-076, PR #11, merged 2026-12-20). Approved 2026-12-20: the maintainer chose the recommendation
 for D1, D2 and D5; the rest are the orchestrator's design.
 
 M22 adds the modern lighting and effects pass to Yeti, mostly on the SDL3 GPU backend (Vulkan, and Metal on macOS),
@@ -138,7 +138,7 @@ then S6 and S7). The showcase grows in every step.
 | Step | What | Backends |
 |---|---|---|
 | S1 | Device contract additions (D3), SDL3 implementation, recording-device validation, self-test cases, ShaderAbi 4 | SDL3 (GL reports no caps) |
-| S2 | PBR, IBL, reflection probes; golden re-baseline after the human's look (D2) | both |
+| S2 | PBR, IBL, reflection probes; golden re-baseline after the maintainer's look (D2) | both |
 | S3 | Post stack: exposure, filmic tone map, GTAO, bloom, DoF | both (compute parts SDL3) |
 | S4 | TAA and motion vectors, then SSR | SDL3 |
 | S5 | Clustered lighting | SDL3 |
@@ -157,6 +157,6 @@ at S10.
   a few hundred particles) and test the real sizes with the device self-test on a GPU.
 - **TAA and foliage ghosting:** the hardest image-quality problem of the milestone. Budget time for tuning against the
   showcase, not just a test scene.
-- **Golden churn from PBR:** one deliberate re-baseline, after the human looks.
+- **Golden churn from PBR:** one deliberate re-baseline, after the maintainer looks.
 - **macOS (experimental):** Metal has no 3D storage-texture writes on some older GPUs. Volumetric fog checks a caps
   flag and falls back to distance fog.

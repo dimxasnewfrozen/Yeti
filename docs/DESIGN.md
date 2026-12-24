@@ -25,7 +25,7 @@ Yeti is not a Unity clone. It takes what Unity, Unreal, Godot and Stride do well
   - **Heavy engine:** small, opt-in packages.
   - **Complex packaging:** one-command publish.
   - **Gameplay tests that need the editor:** headless test helpers.
-- **Out of scope:** visual scripting, a marketplace.
+- **Out of scope:** node-based visual scripting.
 - **Always:** mechanism, not policy (AGENTS.md rule 10). The SDK boundary holds (rule 2), and servers stay headless (rule 1).
 
 ## Packages
@@ -284,7 +284,7 @@ Each section says which milestone built it. Plans are in [ROADMAP.md](ROADMAP.md
   - `NetServer.Relevance` takes an `IRelevanceFilter` that decides, per client, which entities that client receives. By default every client receives everything.
   - An entity that stops being relevant despawns on that client; when it becomes relevant again it spawns with full state.
 - **Custom codecs (M10, D-035):** `Replicate<T>(writer, reader)` is for components the reflection codec can't express.
-- **Not yet:**
+- **Not supported:**
   - lag compensation
   - choosing message channels
 - **Phases:**
@@ -486,7 +486,7 @@ Each section says which milestone built it. Plans are in [ROADMAP.md](ROADMAP.md
 
 ## Distribution
 
-- **Repo:** https://github.com/dimxasnewfrozen/Yeti. Milestone branches `m<n>-<slug>` merge to `main` after the human approves.
+- **Repo:** https://github.com/dimxasnewfrozen/Yeti. Milestone branches `m<n>-<slug>` merge to `main` after the maintainer approves.
 - **CI:** GitHub Actions on Windows, Ubuntu and macOS, for pushes to `main` and for pull requests. [Working on Yeti](CONTRIBUTING.md#continuous-integration) lists the jobs.
 - **Packages:** `dotnet pack` writes them to `artifacts/packages`, and CI uploads them as artifacts. To share them: a local folder feed, or GitHub Packages.
 - **Versioning:** SemVer. Once the API settles, the public surface is tracked with `Microsoft.CodeAnalysis.PublicApiAnalyzers`.
@@ -501,4 +501,4 @@ Each section says which milestone built it. Plans are in [ROADMAP.md](ROADMAP.md
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md). Settled choices are recorded in [DECISIONS.md](DECISIONS.md).
+See [ROADMAP.md](ROADMAP.md) for what's next and [MILESTONES.md](MILESTONES.md) for what was built. Settled choices are recorded in [DECISIONS.md](DECISIONS.md).

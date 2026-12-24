@@ -156,12 +156,12 @@ public sealed class SteamStats
         if (_dirty) _urgent = true;
     }
 
-    /// <summary>Sends pending changes now.</summary>
+    /// <summary>Sends pending changes now. If Steam doesn't take them, they stay pending and are sent again after the interval.</summary>
     public void Flush()
     {
         if (!_dirty || _api is null) return;
-        _api.StoreStats();
-        _dirty = _urgent = false;
+        _dirty = !_api.StoreStats();
+        _urgent = false;
         _sinceStore = 0;
     }
 

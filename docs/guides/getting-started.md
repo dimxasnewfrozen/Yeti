@@ -2,7 +2,7 @@
 
 This guide takes you from nothing to a running 2D project in the Yeti editor. It takes about ten minutes.
 
-These guides and the API reference are online at **https://dimxasnewfrozen.github.io/Yeti/**.
+These guides and the API reference are online at **https://dimxasnewfrozen.github.io/Yeti/guides/index.html**.
 
 You'll:
 1. install the .NET SDK,
@@ -25,7 +25,7 @@ Yeti runs on **Windows and Linux**, and YetiEditor runs on both. There is no mac
 
 ## 2. Start YetiEditor
 
-YetiEditor isn't a separate download yet. You run it from a copy of the Yeti repository:
+You run YetiEditor from a copy of the Yeti repository:
 
 ```sh
 git clone https://github.com/dimxasnewfrozen/Yeti.git
@@ -45,7 +45,7 @@ In the hub's **New project** section:
 1. **Name:** `MyGame`. It must be a valid C# identifier: letters, digits and underscores, not starting with a digit.
 2. **Location:** a full path to a folder. The project goes in `Location/MyGame`, and that folder must be empty or missing.
 3. **Template:** **2D**. It gives you a camera, a ground and a ball that jumps when you press Space.
-4. **Engine:** keep **Local engine source**. The project then uses the Yeti source you're running the editor from. (The **NuGet packages** option needs published Yeti packages, which don't exist yet.)
+4. **Engine:** keep **Local engine source**. The project then uses the Yeti source you're running the editor from. (The **NuGet packages** option is for a package feed of your own: Yeti's packages aren't on nuget.org.)
 5. Click **Create**.
 
 The hub runs `dotnet new`, builds the project and opens it. Build output streams into the hub; if something fails, the errors stay on screen.
@@ -145,7 +145,7 @@ You don't need the editor to make or run a Yeti game. The same templates work wi
 dotnet new install templates/content
 ```
 
-Then make a game. Until the Yeti packages are published, point the project at your checkout's `src` folder with `--YetiSource`:
+Then make a game. Point the project at your checkout's `src` folder with `--YetiSource`:
 
 ```sh
 dotnet new yeti-2d -n MyGame --YetiSource /path/to/Yeti/src     # also yeti-3d and yeti-net

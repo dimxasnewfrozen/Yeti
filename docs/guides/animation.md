@@ -596,7 +596,7 @@ The hero and the walking robots in `samples/Sandbox3D.*` put this together:
 - `Sandbox3D.Client --hero` runs a scripted course and logs each layer's state, the parameters and the foot heights.
 - `Sandbox3D.Client --ragdoll` (`Ragdoll.cs`) shoots the hero from the camera into a ragdoll (F, or by script every few seconds) and gets it up again where it fell. Its `RagdollProfile` names the robot's bones; its feet hang from the shins.
 
-## What's not there yet
+## Limits
 
 - Retargeting is per-bone rotation: no full-body IK retargeting (feet sliding when proportions differ a lot), and no finger map.
 - No powered (active) ragdolls: bodies don't try to hold the animated pose.

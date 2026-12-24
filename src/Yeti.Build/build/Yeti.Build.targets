@@ -581,6 +581,24 @@
       <_YetiPublishCommon>-c $(YetiConfiguration) -nologo -tl:off -nodeReuse:false -p:YetiAppVersion=$(_YetiVersion) -p:YetiAssetPack=$(YetiAssetPack)$(_YetiPublishDefaultArgs)$(_YetiForwardedArgs) $(YetiPublishArgs)</_YetiPublishCommon>
     </PropertyGroup>
 
+    <!--
+      No path of the build machine in what ships. The compiler writes source paths into every .dll and .pdb (stack traces
+      and crash reports show them), and Source Link adds the repository's folder and address. The game's folder becomes
+      /_/ and the engine's, when building against its source, /yeti/. Passed as environment variables, so they reach the
+      game's libraries and the engine's projects too, and a project or the command line can still set its own.
+    -->
+    <PropertyGroup Condition="'$(YetiPublishDefaults)' == 'true'">
+      <_YetiEntryDirectory>$([System.IO.Path]::GetDirectoryName('$(YetiClientProject)'))</_YetiEntryDirectory>
+      <_YetiEntryDirectory Condition="'$(YetiClientProject)' == ''">$([System.IO.Path]::GetDirectoryName('$(YetiServerProject)'))</_YetiEntryDirectory>
+      <_YetiGameRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(_YetiEntryDirectory)', 'yeti.project.json'))</_YetiGameRoot>
+      <_YetiGameRoot Condition="'$(_YetiGameRoot)' == ''">$([System.IO.Path]::GetDirectoryName('$(_YetiEntryDirectory)'))</_YetiGameRoot>
+      <_YetiEngineRoot Condition="Exists('$(MSBuildThisFileDirectory)../../Yeti.Core/Yeti.Core.csproj')">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../..'))</_YetiEngineRoot>
+      <!-- In a path map, "," and "=" inside a path are doubled. -->
+      <_YetiPathMap>$(_YetiGameRoot.Replace(',', ',,').Replace('=', '=='))=/_/</_YetiPathMap>
+      <_YetiPathMap Condition="'$(_YetiEngineRoot)' != ''">$(_YetiPathMap),$(_YetiEngineRoot.Replace(',', ',,').Replace('=', '=='))=/yeti/</_YetiPathMap>
+      <_YetiPublishEnvironment>PathMap=$(_YetiPathMap);EnableSourceLink=false</_YetiPublishEnvironment>
+    </PropertyGroup>
+
     <ItemGroup>
       <_YetiClientRid Include="$([MSBuild]::Unescape($(YetiRids.Replace(',', ';').Replace(' ', ';'))))" Condition="'$(YetiPublishClient)' != 'false' and '$(YetiClientProject)' != ''" />
       <_YetiServerRid Include="$([MSBuild]::Unescape($(YetiServerRids.Replace(',', ';').Replace(' ', ';'))))" Condition="'$(YetiPublishServer)' != 'false' and '$(YetiServerProject)' != ''" />
@@ -597,9 +615,9 @@
     <RemoveDir Directories="@(_YetiOutput)" />
     <Delete Files="@(_YetiOutput->'%(Identity).zip')" />
 
-    <Exec Condition="'@(_YetiClientJob)' != ''" StandardOutputImportance="high"
+    <Exec Condition="'@(_YetiClientJob)' != ''" StandardOutputImportance="high" EnvironmentVariables="$(_YetiPublishEnvironment)"
           Command="&quot;$(_YetiDotnet)&quot; publish &quot;$(YetiClientProject)&quot; -r %(_YetiClientJob.Identity) -o &quot;%(_YetiClientJob.OutDir)&quot; $(_YetiPublishCommon)" />
-    <Exec Condition="'@(_YetiServerJob)' != ''" StandardOutputImportance="high"
+    <Exec Condition="'@(_YetiServerJob)' != ''" StandardOutputImportance="high" EnvironmentVariables="$(_YetiPublishEnvironment)"
           Command="&quot;$(_YetiDotnet)&quot; publish &quot;$(YetiServerProject)&quot; -r %(_YetiServerJob.Identity) -o &quot;%(_YetiServerJob.OutDir)&quot; $(_YetiPublishCommon)" />
 
     <YetiZipDirectory Condition="'$(YetiZip)' == 'true'" SourceDirectory="%(_YetiOutput.Identity)" DestinationFile="%(_YetiOutput.Identity).zip"

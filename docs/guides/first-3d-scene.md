@@ -221,7 +221,7 @@ app.AddSystem(Phase.FixedUpdate,
 
 On a server, the same prefab loads without its `MeshRenderer` (one log line says so), so the simulation is identical.
 
-## What's not there yet
+## Limits
 
 - Only one directional light casts shadows (spot and point lights can cast too, within the per-camera limits).
 - No lightmaps. Bounce light needs [ray tracing](ray-tracing.md). Materials are PBR, lit by the sky and reflection probes ([Rendering and shadows](rendering-and-shadows.md#materials-and-the-lighting-model)); terrain and level of detail have guides of their own ([Terrain](terrain.md), [Large scenes](large-scenes.md)).

@@ -414,7 +414,7 @@ app.OnStartup(a =>
 
 Cameras with a target render before window cameras. Remember that they skip shadows unless `Camera3D.Shadows` is `On`. Render targets need the window, so load or create them in `app.OnStartup` or in a system, not while building the app.
 
-## What's not there yet
+## Limits
 
 - No lightmaps, and no global illumination without ray tracing: indirect light comes from the sky, reflection probes and the ambient. Probes are baked on demand, not updated live.
 - Occlusion culling only for GPU foliage (Hi-Z, [GPU particles and foliage](gpu-effects.md#gpu-foliage)); everything else uses frustum culling and per-layer draw distances ([World streaming and scale](world-streaming.md#distance-culling-per-layer)).

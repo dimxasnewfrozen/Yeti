@@ -113,6 +113,15 @@ public struct Dressing : IComponent
 }
 
 /// <summary>
+/// On the entities <c>DressingSystem</c> makes to draw the forest, so it finds them again after the editor's Stop, which
+/// recreates every entity.
+/// </summary>
+[Transient]
+public struct Drawn : ITag
+{
+}
+
+/// <summary>
 /// How the forest is drawn (<c>dressing.data.json</c>): one model per scatter prototype for the woods (the scatter set's
 /// trees, rocks, stumps and logs, which have colliders), and the undergrowth's foliage layers placed by rules around the
 /// camera (ferns, shrubs, the clearing's grass). Artists tune it in the Inspector; the game rebuilds the forest when it

@@ -49,6 +49,8 @@ bash docs/build-docs.sh --serve         # the same, then serves it at http://loc
 
 On Windows: `powershell -ExecutionPolicy Bypass -File docs/build-docs.ps1`. Use the script rather than a plain `dotnet docfx`, which can pick a build of the tool that needs a newer .NET.
 
-`docs-pages.yml` publishes the site to https://dimxasnewfrozen.github.io/Yeti/ on every push to `main`. A new repository needs it turned on once, under **Settings > Pages > Source: GitHub Actions**.
+**The website** is one static page, `docs/website/index.html`, with its pictures in `docs/website/site/`. The build puts it at the site's root, and the documentation's own overview is `docs/home.md`. Keep its claims in step with `README.md` and `docs/ROADMAP.md`.
+
+`docs-pages.yml` publishes both to https://dimxasnewfrozen.github.io/Yeti/ on every push to `main`. A new repository needs it turned on once, under **Settings > Pages > Source: GitHub Actions**.
 
 **Code in the guides is compiled.** Examples live in `*GuideExample*` tests next to the package they use. The how-to guides' code is `tests/Yeti.HowTo.Tests`, where a test checks that every code block in `docs/guides/how-to/` is part of that project. Change both together.

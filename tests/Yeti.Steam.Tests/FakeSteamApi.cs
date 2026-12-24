@@ -62,10 +62,12 @@ internal sealed class FakeSteamApi : ISteamApi
     public bool GetStat(string name, out float value) => FloatStats.TryGetValue(name, out value);
     public bool SetStat(string name, float value) => FloatStats.ContainsKey(name) && (FloatStats[name] = value) == value;
 
+    public bool StoreWorks = true;
+
     public bool StoreStats()
     {
         StoreCalls++;
-        return true;
+        return StoreWorks;
     }
 
     public bool SetRichPresence(string key, string? value)

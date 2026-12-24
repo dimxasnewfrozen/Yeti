@@ -80,14 +80,14 @@ A terrain has up to eight **layers**, each with a texture. You'll make four.
 
 Only the first layer shows, because nothing is painted with the others yet. Snow first: it lies above 58 meters.
 
-6. Click **3: ground_snow.png** in the list. That picks the layer and the paint brush, and the **Brush** section above shows its limits.
-7. Set **Min height (m)** to `58`.
+6. Click **3: ground_snow.png** in the list. That picks the layer and switches **Tool** to **Paint**.
+7. Open the **Brush** section above **Layers**, if it is closed. Under the slope fields, set **Min height (m)** to `58`.
 8. Click **Paint Everywhere**. The mountains turn white.
 
 Then rock, wherever it is steep:
 
 9. Click **2: ground_rock.png**.
-10. Set **Min height (m)** back to `0`, and **Min slope (degrees)** to `38`.
+10. Set **Min height (m)** back to `0`, and **Min slope (degrees)** to `38`. Leave **Max slope (degrees)** at `90`.
 11. Click **Paint Everywhere**.
 12. Set **Min slope (degrees)** back to `0`, for the paths you'll paint later.
 
