@@ -80,7 +80,8 @@ jobs:
         run: |
           for run in $(seq 1 "$TEST_RUNS"); do
             echo "::group::test run $run of $TEST_RUNS"
-            dotnet test -c Release --no-build --report-xunit-trx --results-directory "TestResults/run$run"
+            # Two test programs at a time: all twenty at once starve the ones that keep real time (sockets, the editor).
+            dotnet test -c Release --no-build --max-parallel-test-modules 2 --report-xunit-trx --results-directory "TestResults/run$run"
             echo "::endgroup::"
           done
       - name: Upload test results

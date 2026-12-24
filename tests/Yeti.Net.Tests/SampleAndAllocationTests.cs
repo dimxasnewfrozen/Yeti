@@ -72,8 +72,8 @@ public class AllocationTests(ITestOutputHelper output)
         // A frame that runs late steps several fixed ticks and receives more at once, which can still raise a
         // high-water mark (a pooled buffer, a list); steady state means frames on time, so a window with a hitch
         // is measured again. A per-frame allocation shows in every window; a rare one-off (LiteNetLib's packet pool
-        // missing once, ~1.5 KB on the client) shows in one, so any clean on-time window passes.
-        string? failure = null;
+        // missing once, ~1.5 KB on the client) shows in one, so any clean on-time window passes, and one dirty window alone proves nothing.
+        var failures = new List<string>();
         for (var window = 0; window < 5; window++)
         {
             long server = 0, client = 0;
@@ -89,10 +89,33 @@ public class AllocationTests(ITestOutputHelper output)
             }
             if (hitched) continue;
             if (server == 0 && client == 0) return;
-            failure = $"allocated over 120 on-time frames: server {server} B, client {client} B ({string.Join(", ", frames)})";
+            failures.Add($"allocated over 120 on-time frames: server {server} B, client {client} B ({string.Join(", ", frames)})");
         }
-        Assert.True(failure == null, failure);
-        Assert.Skip("The machine was too busy for 120 on-time frames in a row; steady state wasn't measured.");
+        Assert.True(failures.Count < 2, string.Join("; ", failures));
+        Assert.Skip("The machine was too busy for two on-time windows of 120 frames; steady state wasn't measured.");
+    }
+
+    /// <summary>The same without sockets: Yeti's own code, on the simulated clock, so it is measured on every machine.</summary>
+    [Fact]
+    public void Steady_state_allocates_nothing_on_the_simulated_clock()
+    {
+        using var net = new SimNet();
+        var server = net.Server(Proto.Build);
+        for (var i = 0; i < 300; i++)
+            server.World.CreateEntity(new Transform2D(new Vector2(i, i)), new Health { Value = i, Name = "static " + i }).AddTag<Replicated>();
+        var client = net.ConnectedClient(server, Proto.Build);
+        net.WaitFor(() => client.Resources.Get<NetClient>().IsServerTickSynced && Proto.All<Health>(client.World).Count == 300, "mirrors");
+        net.Frames(300); // warm-up: pings slow down, stats, pools fill
+
+        // The best of a few windows: the runtime itself may allocate once on this thread, a leak shows in all of them.
+        var least = long.MaxValue;
+        for (var window = 0; window < 3; window++)
+        {
+            long total = 0;
+            for (var i = 0; i < 120; i++) total += net.MeasuredFrame().Sum();
+            least = Math.Min(least, total);
+        }
+        Assert.Equal(0, least);
     }
 
     /// <summary>

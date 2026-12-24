@@ -8,9 +8,9 @@ public class InputTests
 {
     private sealed record Applied(int Seq, bool Repeated);
 
-    private static (NetHarness Net, App Server, App Client, List<Applied> Log, ServerInputs<Cmd> Inputs) Setup()
+    private static (SimNet Net, App Server, App Client, List<Applied> Log, ServerInputs<Cmd> Inputs) Setup()
     {
-        var net = new NetHarness();
+        var net = new SimNet();
         var log = new List<Applied>();
         ServerInputs<Cmd>? inputs = null;
         var server = net.Server(app =>
@@ -96,7 +96,7 @@ public class InputTests
         // A client hitch: one frame runs 6 fixed steps, so 6 commands arrive at once.
         var start = log.Count;
         var before = clientApp.Time.FixedTick;
-        clientApp.Update(6 * NetHarness.Dt);
+        clientApp.Update(6 * SimNet.Dt);
         var burst = clientApp.Time.FixedTick - before;
         net.Frames(10);
         var seqs = log.Skip(start - 1).Where(a => !a.Repeated).Select(a => a.Seq).ToList();
@@ -126,7 +126,7 @@ public class InterpolationTests
     [Fact]
     public void Steady_motion_is_monotonic_and_tracks_the_server_at_RenderTick()
     {
-        using var net = new NetHarness();
+        using var net = new SimNet();
         var server = net.Server(Mover);
         var clientApp = net.ConnectedClient(server, Proto.Build);
         var c = clientApp.Resources.Get<NetClient>();
@@ -155,14 +155,13 @@ public class InterpolationTests
     [Fact]
     public void Jumps_longer_than_SnapDistance_snap()
     {
-        using var net = new NetHarness();
+        using var net = new SimNet();
         var server = net.Server(Proto.Build);
         var clientApp = net.ConnectedClient(server, Proto.Build, c => c with { SnapDistance = 50 });
         var c = clientApp.Resources.Get<NetClient>();
         var e = server.World.CreateEntity(new Transform2D(), new Health());
         e.AddTag<Replicated>();
-        // Generous timeouts: under a full parallel test run frames can lag far behind the wall clock. The checks
-        // are on values, never on how many frames something takes.
+        // The checks are on values, never on how many frames something takes.
         net.WaitFor(() => c.IsServerTickSynced && Proto.Mirror(clientApp, e).IsAlive, "mirror", 15);
         var mirror = Proto.Mirror(clientApp, e);
         // Interpolating the resting entity (render time past its first sample), not a fixed frame count.
@@ -184,7 +183,7 @@ public class InterpolationTests
     [Fact]
     public void Extrapolation_is_capped_when_snapshots_stop()
     {
-        using var net = new NetHarness();
+        using var net = new SimNet();
         var server = net.Server(Mover);
         var clientApp = net.ConnectedClient(server, Proto.Build, c => c with { MaxExtrapolation = 0.1 });
         var c = clientApp.Resources.Get<NetClient>();
