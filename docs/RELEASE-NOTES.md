@@ -25,6 +25,8 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - **YetiEditor loads its own `Yeti.AI*` and `Yeti.Dialogue*`**, as it does the other engine packages, so an
   `editorPlugins` project that references them uses the editor's copies.
 
+- **Published games no longer contain paths of the machine that built them.** Stack traces show `/_/` for the game's folder.
+  See [Publish defaults](PUBLISHING.md#publish-defaults).
 - **Pressing on an asset or an object no longer selects it at once** in the editor; letting go without dragging does. So you
   can drag one onto a field of the object you are editing.
 

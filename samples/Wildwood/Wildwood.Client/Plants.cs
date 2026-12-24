@@ -33,11 +33,12 @@ internal static class Plants
 {
     public static PlantPart[] Load(AssetServer assets, Meshes meshes, Textures textures, string path)
     {
+        // Through the asset server's files, not File.*: a published game keeps its assets in a pack.
         var file = assets.ResolvePath(path);
         var folder = Path.GetDirectoryName(path)!.Replace('\\', '/');
-        using var json = JsonDocument.Parse(File.ReadAllBytes(file));
+        using var json = JsonDocument.Parse(assets.Files.ReadAllBytes(file));
         var root = json.RootElement;
-        var blob = File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(file)!, root.GetProperty("buffers")[0].GetProperty("uri").GetString()!));
+        var blob = assets.Files.ReadAllBytes(Path.Combine(Path.GetDirectoryName(file)!, root.GetProperty("buffers")[0].GetProperty("uri").GetString()!));
         var accessors = root.GetProperty("accessors");
         var views = root.GetProperty("bufferViews");
 

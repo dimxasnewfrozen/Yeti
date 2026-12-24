@@ -71,6 +71,11 @@ They apply to any `dotnet publish -r <rid>` of a project that imports Yeti.Build
 | Hot reload in the published game | off (recorded in `runtimeconfig.json`) | `-p:YetiHotReload=true` or `auto`, or `AssetConfig.HotReload` |
 | All of the above | | `-p:YetiPublishDefaults=false` restores the SDK's defaults |
 
+**No paths of your machine.** The compiler normally writes the full path of every source file into the `.dll` and `.pdb`
+files. `YetiPublish` (the scripts and the editor) replaces them: your game's folder becomes `/_/` and an engine checkout
+`/yeti/`, so a crash report says `/_/MyGame.Client/Program.cs:line 12`. Set `PathMap` or `EnableSourceLink` yourself to
+change that. A plain `dotnet publish` doesn't do this.
+
 **Games that use Yeti.Build as a package** (the templates' default): NuGet restores a project without the props its
 packages bring, so a plain `dotnet publish -r <rid>` restores for a framework-dependent build and then fails with
 NETSDK1112 once the self-contained default applies. Add `--self-contained -p:PublishReadyToRun=true` to such a command,
