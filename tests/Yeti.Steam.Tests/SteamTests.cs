@@ -123,6 +123,21 @@ public class SteamTests
     }
 
     [Fact]
+    public void Stats_that_fail_to_send_are_sent_again()
+    {
+        var api = new FakeSteamApi { StoreWorks = false };
+        using var t = Create(api, Config with { StoreInterval = 0.5 });
+        var stats = t.Get<Steam>().Stats;
+        stats.Set("kills", 5);
+        stats.Flush();
+        Assert.True(stats.HasPendingChanges);
+        api.StoreWorks = true;
+        t.Frame(0.2).Frame(0.2).Frame(0.2);
+        Assert.False(stats.HasPendingChanges);
+        Assert.Equal(2, api.StoreCalls);
+    }
+
+    [Fact]
     public void Rich_presence_and_overlay()
     {
         var api = new FakeSteamApi();
