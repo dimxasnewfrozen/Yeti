@@ -13,6 +13,7 @@ Every settled choice about Yeti's design, and why. The newest is at the bottom. 
 | D-036: reload into a collectible load context | D-045: restart the editor process |
 | D-043: no overrides on linked scenes | D-083: overrides per instance |
 | D-043: no marketplace | D-086: an ecosystem as a long-term goal |
+| D-075: experimental macOS support | D-088: not supported |
 | D-073 to D-076: raylib, then SDL3, as the default renderer | D-077: native Vulkan |
 
 ## D-001: C# / .NET 10 LTS with standard open-source libraries (2026-12-16)
@@ -1645,3 +1646,9 @@ The maintainer wants others to be able to build on Yeti and share what they make
 - `ROADMAP.md` holds what works today, what's next, what's not planned, and the known issues.
 - `MILESTONES.md` holds what was built. Nothing open lives there.
 - Guides end with a **Limits** section that says plainly what a feature doesn't do, without hinting at dates.
+
+## D-088: macOS isn't supported (2026-12-24)
+The maintainer dropped it. Nobody on the project has a Mac, no frame was ever seen on one, and GitHub often had no macOS machine for the CI job, which failed the whole run. This replaces D-075's experimental support.
+- **Gone:** the `macos` CI job, `osx-arm64` in YetiEditor's Publish dialog and the scripts' help, and every claim in the guides.
+- **Still in the code, unsupported and untested:** the Metal shader path and the app-bundle publishing. They go with SDL3's renderer (D-082), rather than in a rushed change to working platforms.
+- The Windows build job may take 90 minutes instead of 40, because the suite runs twice on `main` and was being cut off.

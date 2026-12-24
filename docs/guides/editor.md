@@ -322,7 +322,7 @@ If a reload never comes back, for example because your new code throws on startu
 
 ## Publishing
 
-**Game > Publish...** builds a ready-to-ship copy of your game: a self-contained client per platform (`win-x64`, `linux-x64`; `osx-arm64` is offered but untested and unsigned), the headless server with a Dockerfile, optionally one `assets.yetipak` instead of loose asset files, and a zip per folder. It runs the same Yeti.Build target as the project's `publish.cmd` and `publish.sh`, and streams the output into the Output panel. [Publishing](../PUBLISHING.md) has the details.
+**Game > Publish...** builds a ready-to-ship copy of your game: a self-contained client per platform (`win-x64`, `linux-x64`), the headless server with a Dockerfile, optionally one `assets.yetipak` instead of loose asset files, and a zip per folder. It runs the same Yeti.Build target as the project's `publish.cmd` and `publish.sh`, and streams the output into the Output panel. [Publishing](../PUBLISHING.md) has the details.
 
 - **One thing at a time.** Publish waits until a build, run or reload has finished, and Build & Run, Run Server + Clients and Rebuild & Reload are off while a publish runs.
 - **Cancel Publish** (the same menu item while it runs) stops it at once, with every process it started. Reloading, switching projects or exiting during a publish asks first.

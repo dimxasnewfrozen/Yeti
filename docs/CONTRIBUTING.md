@@ -29,7 +29,6 @@ dotnet pack -c Release                                   # packages in artifacts
 | `build` (Windows, Ubuntu) | Formatting, Release build, the headless and SDK-boundary checks, all tests, server smoke runs, packages, publishing samples |
 | `editor` (Ubuntu) | The editor's self-checks and the YetiEditor smoke runs, on a virtual display with software OpenGL |
 | `vulkan-lavapipe` (Ubuntu) | The SDL3 and native Vulkan backends on software Vulkan, with the validation layers, and screenshots compared with the previous run |
-| `macos` | The build, the tests, every engine shader compiled for Metal, a signed `.app` |
 | `package-e2e` (Ubuntu) | A game generated from the packed templates and engine, published and run |
 | `publish-windows` | A generated game's `publish.cmd` under Windows PowerShell 5.1 |
 | `docker` (Ubuntu) | The server images run as a non-root user and stop cleanly |

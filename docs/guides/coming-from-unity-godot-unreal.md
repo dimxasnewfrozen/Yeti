@@ -93,7 +93,7 @@ Check this list before you choose Yeti for a project. The [roadmap](../ROADMAP.m
 
 - **Visual scripting:** none, on purpose. Dialogue, animation and AI have visual graphs; other logic is C#.
 - **An asset store:** none. Models, textures and sounds in common formats import directly.
-- **Platforms:** Windows and Linux. A macOS (`osx-arm64`) cross-publish is offered but untested and unsigned, and there is no macOS editor. No mobile, web or console targets.
+- **Platforms:** Windows and Linux. No macOS, mobile, web or console.
 - **Distribution:** you run Yeti and its editor from source. There are no NuGet packages or installers. Games publish with one command ([Publishing](../PUBLISHING.md)).
 - **Editor:** some undo steps (create, delete, paste, Make Local, script edits) don't survive a Rebuild & Reload. Game editor extensions reach YetiEditor through a separate editor project ([The editor](editor.md#extensions-in-yetieditor)).
 - **Rendering:** no lightmaps, no shader graph, one shadow-casting directional light, and no Direct3D backend. Global illumination and other ray-traced effects need native Vulkan and a ray-tracing GPU ([Rendering and shadows](rendering-and-shadows.md#limits), [What runs where](gpu-effects.md#what-runs-where)).

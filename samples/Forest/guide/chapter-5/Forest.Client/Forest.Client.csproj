@@ -12,7 +12,7 @@
     <YetiReference Include="Yeti.Editor" Condition="'$(Configuration)' == 'Debug'" />
     <YetiReference Include="Yeti.AI.Editor" Condition="'$(Configuration)' == 'Debug'" />
     <YetiReference Include="Yeti.Dialogue.Editor" Condition="'$(Configuration)' == 'Debug'" />
-    <!-- Yeti.Client brings its default backend (native Vulkan; SDL3 on macOS). To pick a backend in code, reference its
+    <!-- Yeti.Client brings its default backend (native Vulkan). To pick a backend in code, reference its
          package, then set Backend in Program.cs (docs: Choosing a backend): -->
     <!-- <YetiReference Include="Yeti.Backend.Raylib" /> -->
   </ItemGroup>

@@ -40,7 +40,7 @@ Yeti.Core        ECS facade (World, Entity, queries, systems), App, phases, Syst
   │     │              the recording/null backends; the public opaque ClientBackend (D-073)
   │     ├── Yeti.Backend.Raylib   on request: raylib window/input/audio, the OpenGL 3.3 device,
   │     │                         raylib's importers (the only Raylib-cs user; frozen)
-  │     ├── Yeti.Backend.Sdl3     SDL3 window/input, SDL_gpu device (Vulkan; Metal on macOS); the macOS default
+  │     ├── Yeti.Backend.Sdl3     SDL3 window/input, SDL_gpu device (Vulkan); the first fallback
   │     └── Yeti.Backend.Vulkan   the native Vulkan device on Sdl3's platform; the Windows/Linux default
   │                               (references Yeti.Backend.Sdl3; M23, D-077; default since M23b B0a)
   ├── Yeti.Client      window, 2D/3D cameras, shapes, sprites, animation, text, tile
@@ -487,7 +487,7 @@ Each section says which milestone built it. Plans are in [ROADMAP.md](ROADMAP.md
 ## Distribution
 
 - **Repo:** https://github.com/dimxasnewfrozen/Yeti. Milestone branches `m<n>-<slug>` merge to `main` after the maintainer approves.
-- **CI:** GitHub Actions on Windows, Ubuntu and macOS, for pushes to `main` and for pull requests. [Working on Yeti](CONTRIBUTING.md#continuous-integration) lists the jobs.
+- **CI:** GitHub Actions on Windows and Ubuntu, for pushes to `main` and for pull requests. [Working on Yeti](CONTRIBUTING.md#continuous-integration) lists the jobs.
 - **Packages:** `dotnet pack` writes them to `artifacts/packages`, and CI uploads them as artifacts. To share them: a local folder feed, or GitHub Packages.
 - **Versioning:** SemVer. Once the API settles, the public surface is tracked with `Microsoft.CodeAnalysis.PublicApiAnalyzers`.
 - **While the engine is under active development**, games can use a `ProjectReference` to the engine source instead of the package.

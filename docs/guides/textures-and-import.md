@@ -165,7 +165,7 @@ Writes are atomic, so parallel imports and interrupted builds never leave half a
 
 Every format is checked against the GPU (`SupportsFormat`) when the texture loads. On native Vulkan and SDL3 the device answers for
 itself; on raylib, BC4 and BC5 are core, BC7 needs `GL_ARB_texture_compression_bptc` or GL 4.2, and BC1 needs S3TC.
-When a format is missing (old Mesa drivers, macOS's GL 4.1 has no BC7), the loader decodes the blocks to RGBA8 on the
+When a format is missing (old Mesa drivers), the loader decodes the blocks to RGBA8 on the
 asset worker with a C# port of bcdec, byte for byte the same as the reference decoder. The texture looks the same and
 takes 4× (BC7, BC5) or 8× (BC4, BC1) the memory. The log says so once per format:
 `This GPU can't sample Bc7 textures: they are decoded on the CPU ...`.

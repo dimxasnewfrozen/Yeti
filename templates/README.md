@@ -56,7 +56,7 @@ Both values are taken literally: the templates write them through derived symbol
 ```sh
 publish.cmd --rid win-x64 --pack-assets --version 1.0.0       # Windows; elsewhere: bash publish.sh ...
 ```
-Flags: `--rid` (repeat; default `win-x64` and `linux-x64`, also `osx-arm64`), `--version`, `--pack-assets`,
+Flags: `--rid` (repeat; default `win-x64` and `linux-x64`), `--version`, `--pack-assets`,
 `--no-server`, `--no-client`, `--zip`, `--docker`, `--output`, `-c`, `--prop Name=value` (or `-p:Name=value`). The editor's **Game > Publish...**
 runs the same target. Output layout, defaults and limits: `docs/PUBLISHING.md`.
 

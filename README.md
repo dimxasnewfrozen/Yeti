@@ -142,7 +142,7 @@ Before you commit a project to it, know that:
 
 - you run Yeti from this repository; there are no NuGet packages or installers
 - public API can change between versions, and the [release notes](docs/RELEASE-NOTES.md) list every break
-- there are no console, phone or web builds, and macOS builds are experimental
+- it runs on Windows and Linux only: no macOS, consoles, phones or web
 - no commercial game has shipped with it
 
 The [roadmap](docs/ROADMAP.md) has what's next and the known issues.

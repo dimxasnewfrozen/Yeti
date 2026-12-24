@@ -10,7 +10,7 @@
       dist/YetiGame-<version>-<rid>/          the client, self-contained (no .NET install needed)
       dist/YetiGame.Server-<version>-<rid>/   the server (a Linux one has a Dockerfile)
 
-    --rid <rid>          a RID to publish (repeat it, or a,b). Default: win-x64 and linux-x64. Also: osx-arm64
+    --rid <rid>          a RID to publish (repeat it, or a,b). Default: win-x64 and linux-x64
     --version <v>        the version, with at least one dot (default: the project's Version)
     --pack-assets        pack assets/ into assets.yetipak next to the executable
     --no-server          skip the server            --no-client   skip the client

@@ -20,8 +20,7 @@ Yeti targets .NET 10. Install the **.NET 10 SDK or newer** from [dot.net](https:
 dotnet --version     # 10.0.100 or higher
 ```
 
-Yeti runs on **Windows and Linux**, and YetiEditor runs on both. There is no macOS editor; publishing offers an
-`osx-arm64` cross-publish of a game, but it is untested and unsigned ([Publishing](../PUBLISHING.md)).
+Yeti runs on **Windows and Linux**, and YetiEditor runs on both. macOS isn't supported.
 
 ## 2. Start YetiEditor
 

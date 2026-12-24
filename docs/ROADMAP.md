@@ -42,7 +42,7 @@ You can make and publish a 2D, 3D or online game with Yeti now, on Windows and L
 
 - **Node-based visual scripting.** Dialogue, animation and AI have visual graphs; other logic is C#.
 - **Fees or royalties.** Yeti is [MIT licensed](https://github.com/dimxasnewfrozen/Yeti/blob/main/LICENSE).
-- **Consoles, phones and the web.** Nothing is scheduled.
+- **macOS, consoles, phones and the web.** Nothing is scheduled.
 - **Lobbies and matchmaking** in the engine. Your login service or a platform does that.
 
 ## Known issues
@@ -58,6 +58,5 @@ You can make and publish a 2D, 3D or online game with Yeti now, on Windows and L
 | Windows, NVIDIA | Two of about 80 runs crashed in the driver while closing. The likely cause is fixed, but too rare to prove |
 | Editor | Some long labels overflow in the Animation Graph panel |
 | Editor | Patrol routes draw over menus in the edit view |
-| macOS | Published games are experimental: CI builds them, but nobody has tried one on a real Mac |
 
 Limits of each feature are at the end of its guide. Found something else? [Open an issue](https://github.com/dimxasnewfrozen/Yeti/issues).

@@ -7,8 +7,7 @@ optional (add the plugin or don't), works on headless servers, and does nothing 
 
 Steamworks is proprietary, so Yeti makes a narrow exception to its open-source rule:
 
-- **Yeti ships no Valve file.** Valve's library (`steam_api64.dll` on Windows, `libsteam_api.so` on Linux,
-  `libsteam_api.dylib` on macOS) is never in Yeti's repository, its NuGet packages or its CI artifacts.
+- **Yeti ships no Valve file.** Valve's library (`steam_api64.dll` on Windows, `libsteam_api.so` on Linux) is never in Yeti's repository, its NuGet packages or its CI artifacts.
 - **You supply it** from your own Steamworks SDK download (`sdk/redistributable_bin`), having accepted Valve's
   Steamworks SDK Access Agreement, and it goes only into your **Steam** builds.
 - **The binding is Yeti's own**: `Yeti.Steam.dll` calls 43 functions of Valve's flat C API by P/Invoke. There is no
@@ -38,7 +37,6 @@ or in the client's project file, read from an environment variable so the path s
 | `win-x64` | `win64/steam_api64.dll` |
 | `win-x86` | `steam_api.dll` |
 | `linux-x64` | `linux64/libsteam_api.so` |
-| `osx-arm64`, `osx-x64` | `osx/libsteam_api.dylib` (inside the `.app`, signed with your identity) |
 
 - `YetiSteamSdk` may name the folder you unzipped the SDK into, its `sdk/` folder, or `redistributable_bin` itself.
 - The library goes into the **publish output only**, never `bin/`. Yeti's `.gitignore` keeps Valve's files out of the
@@ -133,7 +131,7 @@ app.AddPlugin(new SteamPlugin(new SteamConfig { AppId = 480 }));
 folder. To try the real thing, use the Platformer sample:
 
 ```sh
-set YETI_STEAM_SDK=C:\sdks\steamworks          # Linux/macOS: export YETI_STEAM_SDK=...
+set YETI_STEAM_SDK=C:\sdks\steamworks          # Linux: export YETI_STEAM_SDK=...
 cd samples/Platformer.Client && dotnet run -- --steam
 ```
 

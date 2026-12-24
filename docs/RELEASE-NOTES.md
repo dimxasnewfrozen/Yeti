@@ -25,6 +25,7 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 - **YetiEditor loads its own `Yeti.AI*` and `Yeti.Dialogue*`**, as it does the other engine packages, so an
   `editorPlugins` project that references them uses the editor's copies.
 
+- **macOS is no longer supported.** It was experimental and never tried on a real Mac. YetiEditor's Publish dialog offers Windows and Linux.
 - **Steam stats that fail to send are sent again** after the interval, instead of being dropped.
 - **Play in YetiEditor runs the whole Wildwood sample**: its forest, camera, controls, HUD and sounds were only in the client. See
   [Playing the whole game in YetiEditor](guides/editor.md#playing-the-whole-game-in-yetieditor) to do the same in your game.

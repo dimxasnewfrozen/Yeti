@@ -2,10 +2,10 @@
 
 Yeti opens its window, reads input and draws through a **client backend**. Your game code is the same on each one. Most games never touch this: leave `WindowConfig.Backend` out and Yeti picks the best backend the machine can run. Read on if you want to name one yourself, support old machines, or write shaders.
 
-| | **Native Vulkan** (default on Windows and Linux) | **SDL3** (default on macOS) | **raylib** (on request) |
+| | **Native Vulkan** (default on Windows and Linux) | **SDL3** (the first fallback) | **raylib** (on request) |
 |---|---|---|---|
-| Graphics | Vulkan 1.3 | SDL's GPU API: Vulkan, or Metal on macOS ([experimental](#macos-experimental)) | OpenGL 3.3 |
-| Platforms | Windows and Linux (x64), on a GPU that meets the [baseline](#requirements-and-fallback) | Windows and Linux with a Vulkan driver; macOS 12 or later | Windows and Linux (macOS best effort) |
+| Graphics | Vulkan 1.3 | SDL's GPU API, on Vulkan | OpenGL 3.3 |
+| Platforms | Windows and Linux (x64), on a GPU that meets the [baseline](#requirements-and-fallback) | Windows and Linux with a Vulkan driver | Windows and Linux |
 | Rendering features | everything | everything but wind, contact shadows, cut-out anti-aliasing, ray tracing, variable-rate shading and meshlets | the basics: PBR, shadows, image-based light, most of the post stack ([What runs where](gpu-effects.md#what-runs-where)) |
 | GPU times in the profiler | yes, per render pass | no ("GPU n/a"); use the [frame-time probe](rendering-performance.md#measuring-what-a-feature-costs) | yes |
 | Model formats | glTF/GLB, OBJ | glTF/GLB, OBJ | glTF/GLB, OBJ, IQM, VOX, M3D |
@@ -24,10 +24,10 @@ takes the first backend that can run:
 
 1. **Native Vulkan** (Windows and Linux): the Vulkan loader loads, an instance starts, and a GPU meets the native
    [baseline](#requirements-and-fallback). The probe creates no device and no window.
-2. **SDL3** (on Vulkan; Metal on macOS): SDL's own check says it can create its device. Asked only below the
-   native baseline, and on macOS.
+2. **SDL3** (on Vulkan): SDL's own check says it can create its device. Asked only below the
+   native baseline.
 3. **raylib** (OpenGL 3.3, the last resort): no Vulkan driver at all, as on some VMs, remote desktop
-   sessions, old integrated GPUs and CI machines with only software OpenGL (Mesa llvmpipe); or no Metal device.
+   sessions, old integrated GPUs and CI machines with only software OpenGL (Mesa llvmpipe).
 
 The log says which and why in one line at startup, a warning when it had to fall back to raylib:
 
@@ -221,17 +221,6 @@ An ordinary `dotnet build` would copy the natives of every platform the packages
 **Building against the engine's source** (a template game with `YetiSource` set, too) prunes the same way: `Yeti.Build`'s targets, which such a project imports, bring the two backends' targets with them. The pruning covers the backends' own libraries; Dear ImGui's and raylib's natives still come for every platform they ship.
 
 Dedicated servers never reference a client backend.
-
-## macOS (experimental)
-
-The SDL3 backend runs on macOS through SDL's **Metal** driver. CI builds it, runs the tests and compiles every engine shader for Metal, but **nobody has seen it render on a real Mac yet**. Treat it as a preview. There is no native Vulkan there.
-
-Nothing changes in your shaders: Yeti compiles them to SPIR-V as on Vulkan, then translates them to Metal's language and caches the result. Two things to know:
-
-- Volumetric fog needs compute writes to 3D textures, which some older Mac GPUs lack; they get distance fog.
-- Run with `MTL_DEBUG_LAYER=1` to have Metal check every call.
-
-If you have a Mac, `cd samples/Sandbox3D.Client && MTL_DEBUG_LAYER=1 dotnet run -- --backend sdl3 --device-selftest` should print "Device self-test ... PASS" with "SDL3 Metal". Reports are welcome. Packaging a Mac `.app`, signing and notarization are not covered yet ([Publishing](../PUBLISHING.md)).
 
 ## Known differences
 

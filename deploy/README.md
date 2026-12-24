@@ -76,7 +76,7 @@ docker compose -f deploy/docker-compose.yml down
 You need the .NET 10 SDK. The scripts publish to `artifacts/servers/<Name>/` and run the result:
 
 ```sh
-deploy/run-server.sh                                    # Linux / macOS
+deploy/run-server.sh                                    # Linux
 deploy/run-server.sh samples/Platformer.Server --ticks 600
 ```
 

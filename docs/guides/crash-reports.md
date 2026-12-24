@@ -42,7 +42,7 @@ Set them through `AppConfig.CrashReports`. Every value has a default:
 | `LogLines` | 1000 | Lines in the in-memory log ring and in `log.txt`. 0 turns the ring off. |
 | `PersistLogRing` | `true` | Mirrors the ring into a memory-mapped file, so the lines survive native crashes. |
 | `PersistedLineBytes` | 512 | Bytes per line in that file (about 500 KB for 1000 lines). |
-| `Dump` | `Small` | `None`, `Small` (a few MB) or `WithHeap` (hundreds of MB, inspectable with SOS). None on macOS. |
+| `Dump` | `Small` | `None`, `Small` (a few MB) or `WithHeap` (hundreds of MB, inspectable with SOS). |
 | `DumpTimeout` | 30 s | How long Linux waits for `createdump`. |
 | `WriteToStdErr` | `null`: on with `HeadlessRunner` | Also prints a summary to stderr. |
 | `ArmOnRun` | `true` | Arm when `App.Run` starts; `false` leaves it to you (`CrashReports.Arm()`). |
@@ -151,7 +151,6 @@ A crash in native code (a driver, a native library), being killed by the OS for 
 |---|---|---|
 | Windows | `dump.dmp` | `MiniDumpWriteDump` from `dbghelp.dll` (part of Windows), in-process. Open it in Visual Studio or WinDbg. |
 | Linux | `core.<pid>` | The .NET runtime's own `createdump`, which ships with the runtime and in self-contained publishes. Open it with `dotnet-dump analyze`. |
-| macOS | none | The report and the log are still written; `dump.error` says why. |
 
 On Linux, `createdump` attaches to the game with ptrace. Yeti allows that for the child under Yama's default scope 1, as the runtime does. Under scopes 2 and 3, or a strict seccomp profile (some containers), the dump is refused, and `dump.error` in the report says so.
 
