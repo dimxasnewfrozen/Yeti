@@ -38,9 +38,9 @@ public class ServerTickTests
 
 public class ReplicationTests
 {
-    private static (NetHarness Net, App Server, App Client, NetClient C) Setup(Action<App>? serverBuild = null)
+    private static (SimNet Net, App Server, App Client, NetClient C) Setup(Action<App>? serverBuild = null)
     {
-        var net = new NetHarness();
+        var net = new SimNet();
         var server = net.Server(app => { Proto.Build(app); serverBuild?.Invoke(app); });
         var clientApp = net.ConnectedClient(server, Proto.Build);
         return (net, server, clientApp, clientApp.Resources.Get<NetClient>());
@@ -252,7 +252,7 @@ public class ReplicationTests
     [Fact]
     public void LocallyOwned_is_only_on_the_owners_client()
     {
-        using var net = new NetHarness();
+        using var net = new SimNet();
         var server = net.Server(Proto.Build);
         var app1 = net.ConnectedClient(server, Proto.Build);
         var app2 = net.ConnectedClient(server, Proto.Build);
@@ -387,10 +387,10 @@ public class ReplicationTests
     [Fact]
     public void State_converges_under_simulated_loss_and_latency()
     {
-        using var net = new NetHarness();
+        using var net = new SimNet { Loss = 0.1, LatencyMs = 30 };
         var rng = new Random(7);
-        var server = net.Server(Proto.Build, c => c with { SimulatePacketLoss = 0.1, SimulateLatencyMs = 30 });
-        var client = net.ConnectedClient(server, Proto.Build, c => c with { SimulatePacketLoss = 0.1, SimulateLatencyMs = 30 });
+        var server = net.Server(Proto.Build);
+        var client = net.ConnectedClient(server, Proto.Build);
         var entities = new List<Entity>();
         for (var i = 0; i < 300; i++) entities.Add(Replicated(server, new Health { Value = i, Name = "n" + i }));
 
