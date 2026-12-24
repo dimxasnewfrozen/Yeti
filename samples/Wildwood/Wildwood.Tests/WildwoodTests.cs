@@ -102,6 +102,28 @@ public class WildwoodTests
         Assert.Single(t.All<Creature>());
     }
 
+    [Fact]
+    public void ALevelTheEditorPutBackStartsTheHuntOverAndRestartReplacesIt()
+    {
+        using var t = Level(autopilot: true);
+        var hunt = t.Get<HuntState>();
+        StepUntil(t, () => hunt.EventCount > 0, 60f);
+
+        // What the editor's Stop does: every entity goes, the authored level comes back, and the app is told.
+        foreach (var e in hunt.LevelRoots.ToArray()) e.DeleteTree();
+        var scenes = t.Get<Yeti.Scenes.Scenes>();
+        scenes.SpawnAll(hunt.Scene, t.World, new Yeti.Entity[scenes.Get(hunt.Scene).RootCount], default, Yeti.Scenes.SpawnOptions.Authored);
+        t.App.NotifyWorldRestored();
+        Assert.Equal((HuntPhase.Tracking, 0f, 0), (hunt.Phase, hunt.Elapsed, hunt.EventCount));
+        t.StepFixed(2);
+        Assert.True(hunt.Hunter.IsAlive);
+
+        hunt.RestartRequested = true;
+        t.StepFixed(2);
+        Assert.Single(t.All<Hunter>());
+        Assert.Single(t.All<Creature>());
+    }
+
     [Theory]
     [InlineData(20f, 0f)]
     [InlineData(40f, -3f)]

@@ -110,8 +110,11 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state, DevLook 
 
     private void Build(Entity woods, ScatterAsset data, ForestDressing set)
     {
-        foreach (var e in _made)
-            if (e.IsAlive) e.DeleteTree();
+        // By tag: after the editor's Stop, the last ones are back as new entities.
+        _made.Clear();
+        foreach (var chunk in World.Query<Transform3D>().WithTag<Drawn>().Chunks)
+            foreach (var e in chunk.Entities) _made.Add(e);
+        foreach (var e in _made) e.DeleteTree();
         _made.Clear();
         (_built, _generation, _translucent, _gpu) = (set, hunt.Generation, true, true);
         var models = Resources.Get<Models>();
@@ -222,6 +225,7 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state, DevLook 
             Placement = FoliagePlacement.Auto,
             DensityMap = kind.AreaSize.X > 0f && kind.AreaSize.Y > 0f ? Area(kind.AreaMin, kind.AreaSize) : null,
         }, new Name(kind.Name ?? "Undergrowth"));
+        layer.AddTag<Drawn>();
         terrain.AddChild(layer); // a layer scatters on its parent's terrain
         _made.Add(layer);
     }
@@ -237,6 +241,7 @@ internal sealed class DressingSystem(HuntState hunt, ClientState state, DevLook 
     private void Add(Entity woods, ScatterRenderer renderer, string name)
     {
         var e = World.CreateEntity(new Transform3D(), renderer, new Name(name));
+        e.AddTag<Drawn>();
         woods.AddChild(e);
         _made.Add(e);
     }

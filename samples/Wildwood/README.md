@@ -11,6 +11,7 @@ dotnet run --project samples/Wildwood/Wildwood.Client                  # play (n
 dotnet run --project samples/Wildwood/Wildwood.Client -- --smoke-flow  # the autopilot plays it to "The End" (about 80 s)
 dotnet test samples/Wildwood/Wildwood.Tests                            # the hunt, headless
 dotnet run --project samples/Wildwood/Wildwood.Client -- --editor      # Debug: the level in the editor
+dotnet run --project src/Yeti.EditorApp -- samples/Wildwood            # the project in YetiEditor; Play runs the hunt
 ```
 
 ## How to play
@@ -82,7 +83,7 @@ hidden. To add one, add the file and its name to `DevOptions.Goldens`.
 | Folder | What |
 |---|---|
 | `Wildwood.Shared/` | The rules, headless: the hunter and the bow, arrows (gravity, hits), the stag (route, grazing, startling, falling), the trail, the hunt's phases, the autopilot. Client, tests and editor add `HuntPlugin`. |
-| `Wildwood.Client/` | What a player sees, hears and presses: the forest's look and dressing, the camera, the keys, the HUD, sounds, the smoke flow, the developer panel (`Dev*.cs`, `Features.cs`, `Golden.cs`), and the `--build-world` tool. |
+| `Wildwood.Client/` | What a player sees, hears and presses (`HuntClientPlugin`, which YetiEditor adds too, so Play there is the real game): the forest's look and dressing, the camera, the keys, the HUD, sounds, the smoke flow, the developer panel (`Dev*.cs`, `Features.cs`, `Golden.cs`), and the `--build-world` tool. |
 | `Wildwood.Tests/` | The hunt on the real level, headless: the autopilot from the first track to "The End", the trail's order, startling, restarts, the bow's maths; the developer panel's flags, overrides and Reset, and the golden shots' data. |
 | `assets/` | The level, prefabs and data assets, the terrain and the woods' scatter set, models, textures, sounds. |
 

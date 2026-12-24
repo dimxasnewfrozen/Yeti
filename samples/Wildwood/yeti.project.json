@@ -4,5 +4,9 @@
   "gamePlugin": "Wildwood.HuntPlugin",
   "assets": "assets",
   "startupScene": "wildwood.scene.json",
-  "clientProject": "Wildwood.Client/Wildwood.Client.csproj"
+  "clientProject": "Wildwood.Client/Wildwood.Client.csproj",
+  "editorPlugins": {
+    "project": "Wildwood.Client/Wildwood.Client.csproj",
+    "types": ["Wildwood.Client.HuntClientPlugin"]
+  }
 }

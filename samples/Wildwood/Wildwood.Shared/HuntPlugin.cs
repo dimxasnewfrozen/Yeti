@@ -53,6 +53,14 @@ public sealed class HuntPlugin(HuntConfig? config) : IPlugin
         app.AddSystem(Phase.FixedUpdate, new TrackSystem(hunt), SystemOrder.Default + 30);
         app.AddSystem(Phase.FixedUpdate, new HuntFlowSystem(hunt), SystemOrder.Late + 10);
 
+        // The editor opened a level, or its Stop put the edited one back: the hunt starts over with it.
+        app.WorldRestored += _ =>
+        {
+            if (hunt.Hunter.IsAlive) return;
+            hunt.Reset();
+            hunt.Generation++;
+        };
+
         app.OnStartup(a =>
         {
             if (Config.LoadScene) Spawn(a, hunt);
@@ -62,6 +70,13 @@ public sealed class HuntPlugin(HuntConfig? config) : IPlugin
     /// <summary>Spawns the level (again): deletes what a previous spawn made and resets the hunt.</summary>
     public static void Spawn(App app, HuntState hunt)
     {
+        if (hunt.LevelRoots.Count == 0)
+        {
+            // The level the editor opened: its top-level entities.
+            foreach (var chunk in app.World.Query<Authored>().Chunks)
+                foreach (var e in chunk.Entities)
+                    if (!e.Parent.IsAlive) hunt.LevelRoots.Add(e);
+        }
         foreach (var e in hunt.LevelRoots)
             if (e.IsAlive) e.DeleteTree();
         hunt.Reset();
