@@ -6,7 +6,7 @@ Everything here is client-side (`Yeti.Client`, namespace `Yeti.Graphics`). The G
 
 ## What runs where
 
-raylib draws with OpenGL 3.3, which has no compute shaders, so the features that need them run only on native Vulkan and SDL3. On macOS, SDL3 uses Metal ([experimental](backends.md#macos-experimental)).
+raylib draws with OpenGL 3.3, which has no compute shaders, so the features that need them run only on native Vulkan and SDL3.
 
 | Feature | Native Vulkan | SDL3 | raylib (OpenGL 3.3) |
 |---|---|---|---|
@@ -20,7 +20,7 @@ raylib draws with OpenGL 3.3, which has no compute shaders, so the features that
 | [Temporal anti-aliasing](post-processing.md#temporal-anti-aliasing-and-screen-space-reflections) | yes | yes | no: a warning, no AA on post-processed cameras |
 | [Temporal upscaling](post-processing.md#temporal-upscaling) | yes | yes | no: renders at the output size |
 | [Screen-space reflections](post-processing.md#temporal-anti-aliasing-and-screen-space-reflections) | yes | yes | no: a warning; probes and sky reflect |
-| [Volumetric fog](sky-and-atmosphere.md#volumetric-fog) and `FogVolume` | yes | yes (on Metal: most GPUs, else distance fog) | no: distance fog |
+| [Volumetric fog](sky-and-atmosphere.md#volumetric-fog) and `FogVolume` | yes | yes | no: distance fog |
 | [GPU particles](#gpu-particles) | yes | yes | no: the CPU simulation |
 | [GPU foliage](#gpu-foliage) and Hi-Z culling | yes | yes | no: CPU placement and culling |
 | [Frame-time probe](rendering-performance.md#measuring-what-a-feature-costs) | yes, with GPU times | yes (frame time only) | yes (frame time only) |

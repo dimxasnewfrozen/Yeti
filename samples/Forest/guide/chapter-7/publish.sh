@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Publishes Forest: a ready-to-ship client per OS and the headless server, in dist/ (Linux, macOS or Git Bash;
+# Publishes Forest: a ready-to-ship client per OS and the headless server, in dist/ (Linux or Git Bash;
 # needs the .NET 10 SDK). A thin wrapper over the YetiPublish MSBuild target (Yeti.Build), which does the work the
 # same way on every OS and in the Yeti editor (Game > Publish...).
 #
 #   dist/Forest-<version>-<rid>/          the client, self-contained (no .NET install needed)
 #   dist/Forest.Server-<version>-<rid>/   the server (a Linux one has a Dockerfile)
 #
-#   --rid <rid>          a RID to publish (repeat it, or a,b). Default: win-x64 and linux-x64. Also: osx-arm64
+#   --rid <rid>          a RID to publish (repeat it, or a,b). Default: win-x64 and linux-x64
 #   --version <v>        the version, with at least one dot (default: the project's Version)
 #   --pack-assets        pack assets/ into assets.yetipak next to the executable
 #   --no-server          skip the server            --no-client   skip the client

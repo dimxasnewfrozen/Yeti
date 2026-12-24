@@ -138,7 +138,7 @@ Then name it in `yeti.project.json` (`editorPlugins` above). With it:
 - **Run Server + Clients** asks for N, the port and extra client arguments (split like a shell: quote an argument with
   spaces, `--name "Big Bob"`). It builds both projects, starts the server (`--port P`), then starts N clients
   (`--connect localhost:P`). Stop Running Games (or a reload) while it builds or waits cancels what hasn't started.
-- **Publish...:** a dialog with the platforms (`win-x64`, `linux-x64`, `osx-arm64`), the version (empty: the
+- **Publish...:** a dialog with the platforms (`win-x64`, `linux-x64`), the version (empty: the
   project's `Version`), pack assets into `assets.yetipak`, the server, its Docker image, zip each folder, and the output
   folder (default `<project>/dist`). It runs Yeti.Build's `YetiPublish` target on the client project, the same as the
   project's `publish.ps1`/`publish.sh` (`dotnet msbuild <client> -restore -t:YetiPublish -p:...`, with the client,

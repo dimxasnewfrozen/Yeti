@@ -18,10 +18,10 @@ namespace Yeti.EditorApp;
 internal sealed partial class ProjectHost
 {
     private const string PublishDialog = "Publish";
-    private static readonly string[] PublishRids = ["win-x64", "linux-x64", "osx-arm64"];
+    private static readonly string[] PublishRids = ["win-x64", "linux-x64"];
 
     private bool _openPublishDialog;
-    private readonly bool[] _publishRid = [true, true, false];
+    private readonly bool[] _publishRid = [true, true];
     private string _publishVersion = "";
     private bool _publishPack = true, _publishServer = true, _publishDocker, _publishZip;
     private string? _publishOutput;
@@ -138,7 +138,6 @@ internal sealed partial class ProjectHost
             if (i > 0) ImGui.SameLine();
             Widgets.Checkbox(PublishRids[i], ref _publishRid[i]);
         }
-        Widgets.Dim("osx-arm64 builds aren't signed; see PUBLISHING.md.");
         ImGui.SeparatorText("Options");
         ImGui.SetNextItemWidth(UiScaling.Px(200));
         ImGui.InputTextWithHint("Version", "the project's Version", ref _publishVersion, 64);

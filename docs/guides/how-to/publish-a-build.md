@@ -10,7 +10,7 @@ In YetiEditor: **Game > Publish...**, tick `win-x64` and `linux-x64`, type a ver
 
 ```sh
 .\publish.cmd --version 1.0.0 --pack-assets --zip           # Windows
-bash publish.sh --version 1.0.0 --pack-assets --zip         # Linux, macOS
+bash publish.sh --version 1.0.0 --pack-assets --zip         # Linux
 ```
 
 | Flag | What it does |
@@ -58,5 +58,5 @@ If the game crashes, it leaves a report in the player's data folder: ask for it 
 
 ## Next
 
-- Everything else (Docker, Steam, macOS bundles, all properties): [Publishing](../../PUBLISHING.md).
+- Everything else (Docker, Steam, all properties): [Publishing](../../PUBLISHING.md).
 - Steam builds and achievements: [Steam](../steam.md).

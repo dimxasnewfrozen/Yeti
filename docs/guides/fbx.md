@@ -78,7 +78,7 @@ MIT).
 ## Platforms and the native library
 
 `yeti_fbx` is built for win-x64 (MSVC) and linux-x64 (gcc on Ubuntu 22.04) by `native/ufbx/build.ps1` and `build.sh`,
-locally or by CI (`build-natives.yml`). macOS builds with `build.sh` but CI doesn't build it. The binaries aren't
+locally or by CI (`build-natives.yml`). The binaries aren't
 committed yet (`src/Yeti.Import.Fbx/NATIVE-VERSIONS.md`): on a machine without them, `FbxConverter.IsAvailable` is false
 and building them takes one command if a C compiler is installed.
 
